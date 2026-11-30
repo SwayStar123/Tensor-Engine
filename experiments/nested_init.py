@@ -51,7 +51,7 @@ def nested_normal_(p, std: float, seed: int, key: str):
 
 
 def nested_uniform_(p, std: float, seed: int, key: str):
-    """`_nested` with `init_law.uniform_`'s entries (RMS ``std``)."""
+    """`_nested` with `setup_runtime.uniform_`'s entries (RMS ``std``)."""
     bound = 3 ** 0.5 * std
     return _nested(p, lambda shape, rng: rng.uniform(-bound, bound, shape), seed, key)
 

@@ -599,6 +599,44 @@ CASES = [
      "            dict(**op.attrs).get('kind', 1), {**d, **op.attrs}.get('kind', 2))\n",
      "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.inputs).get('kind', 'rms'),\n"
      "            {**d}.get('kind', 2))\n"),
+    # setup-path guards
+    ("runtime-imports", "tensor_engine/setup_runtime.py",
+     "import torch\nimport re\nfrom .errors import FrontendError\n",
+     "import torch\nimport torch.nn.functional as F\nfrom torch.nn.utils import parametrize\n"),
+    ("ratio-default", "tensor_engine/parameterization.py",
+     "def f(ratios, axis, self):\n    return ratios.get(axis, 1), self.reference.get(axis) or 1\n",
+     "def f(ratios, axis, numeric_scales, key):\n"
+     "    if (found := ratios.get(axis, None)) is None:\n        raise ValueError(axis)\n"
+     "    return found, numeric_scales.get(key, ()), ratios[axis]\n"),
+    ("mro-unreversed", "tensor_engine/a.py",
+     "def f(kind):\n    return {k: v for cls in kind.__mro__[:-1] for k, v in vars(cls).items()}\n",
+     "def f(kind):\n    return ({k: v for cls in reversed(kind.__mro__[:-1]) for k, v in vars(cls).items()},\n"
+     "            {k: v for cls in kind.__mro__[::-1] for k, v in vars(cls).items()},\n"
+     "            {cls: len(vars(cls)) for cls in kind.__mro__}, [cls for cls in kind.__mro__])\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot):\n    return vars(module)[slot]\n",
+     "def f(module, slot, kind):\n    vars(module)[slot] = 1\n"
+     "    held = vars(module)[slot] if slot in vars(module) else None\n"
+     "    own = [vars(cls)[slot] for cls in kind.__mro__ if slot in vars(cls)]\n"
+     "    return held, own, vars(type(module))[slot], getattr(module, slot)\n"),
+    # the axis-keyed scale mapping too; the guard must test the indexed key; the class binding must enclose the read
+    ("ratio-default", "tensor_engine/setup_plan.py",
+     "def f(scale, axis):\n    return scale.get(axis, 1)\n",
+     "def f(numeric_scales, key, scale, axis):\n    return numeric_scales.get(key, ()), scale[axis]\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot):\n    return vars(module)[slot] if 'other' in vars(module) else None\n",
+     "def f(module, slot):\n    return vars(module)[slot] if slot in vars(module) else None\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(kind, cls, slot):\n    names = [cls for cls in kind.__mro__]\n    return names, vars(cls)[slot]\n",
+     "def f(kind, slot):\n    return [vars(cls)[slot] for cls in kind.__mro__]\n"),
+    # the membership test must dominate the read (an ``or`` does not); a loop variable rebound before the read is not
+    # the class the loop binds
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot, fallback):\n    if slot in vars(module) or fallback:\n        return vars(module)[slot]\n",
+     "def f(module, slot, fallback):\n    if slot in vars(module) and fallback:\n        return vars(module)[slot]\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        cls = module\n        return vars(cls)[slot]\n",
+     "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        return vars(cls)[slot], module\n"),
     # the activation_module exception covers vars() used for its names only, never a value
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"

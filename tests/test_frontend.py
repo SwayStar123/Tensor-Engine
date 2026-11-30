@@ -22,9 +22,10 @@ from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, d
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
-from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
+from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
 from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
-                                       bounded_input_range, positive_input_floor, subgaussian_input)
+                                       bounded_input_range, nonpositive_input, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -41,10 +42,11 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.act import (SUBGAUSSIAN_LAW, capped, input_regime, nonpositive_claims, nonpositive_read,
+                                         range_claims)
 from tensor_engine.graph import Count, Graph, total_size
-from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Tail,
-                                          data_premises, entry_floor, entry_tail)
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, NONPOSITIVE, POSITIVE, SUBGAUSSIAN, Tail,
+                                          data_premises, entry_ceiling, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import module_conformance
@@ -1811,7 +1813,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
 
     rules = parameterize(derive(traced.graph), ADAM)
     group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                                                        reference=traced.bases)
+                                                        reference=traced.bases, stock=True)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1851,7 +1853,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99),
+                       premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
@@ -2183,7 +2185,8 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
                and rules[name].lr is None for name in dead)
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
+                                 stock=True)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
     kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
@@ -2925,7 +2928,8 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
     ("ones_like", torch.bfloat16, "table that grows with a scaling axis"),
     ("ones_like", torch.float64, "table that grows with a scaling axis"),
     ("softmax_dtype", torch.bfloat16, "parameter view of 'weight'.*executable"),
-        ("ones_buffer", torch.bfloat16, "requires a fixed O\\(1\\) initial constant"),
+    # a ones buffer of the build's shape: the map differs between builds
+    ("ones_buffer", torch.bfloat16, "'weight' has scaling-axis-dependent structure"),
     ("to_int", torch.float32, "not an elementwise map"),
 ])
 def test_dtype_changing_noncasts_are_rejected(operation, dtype, reason):
@@ -3547,7 +3551,18 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
                 for op in traced.graph.ops]
 
     assert structure(module_trace) == structure(functional_trace)
-    assert parameterize(derive(module_trace.graph), ADAM) == parameterize(derive(functional_trace.graph), ADAM)
+    # the statements name tensors, sorted ('attained change not cancelled' opens with the pool, its change resting on
+    # the conv bias's upper-only own update): read each under its op's position, its opening list in any order
+    def blind(traced):
+        positions = {op.output.name: f"<{i}>" for i, op in enumerate(traced.graph.ops)}
+        pattern = re.compile("|".join(rf"\b{re.escape(name)}\b" for name in positions))
+
+        def statement(s):
+            listed, colon, rest = pattern.sub(lambda m: positions[m[0]], s.statement).partition(": ")
+            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest)
+        return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
+                for name, rule in parameterize(derive(traced.graph), ADAM).items()}
+    assert blind(module_trace) == blind(functional_trace)
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -3797,7 +3812,7 @@ def test_param_groups_and_init_apply_to_a_real_model():
     model = GPT(128)
     t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   base_betas=(0.9, 0.99), reference=t.bases, stock=True)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -3821,8 +3836,7 @@ def test_init_is_reproducible_across_independent_traces():
         t.init_(model, r, {"width": 256})
         inits.append(model.state_dict())
         plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
-                              premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                              base_betas=(0.9, 0.99), reference=t.bases).init)
+                              premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
         assert torch.equal(inits[0][name], inits[1][name]), name
@@ -4010,7 +4024,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   base_betas=(0.9, 0.99), reference=t.bases, stock=True)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -4030,7 +4044,8 @@ class MaybeUnused(nn.Module):
 SETUPS = {
     "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
     "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8,
-                                                                  base_betas=(0.9, 0.99), reference=t.bases),
+                                                                  base_betas=(0.9, 0.99), reference=t.bases,
+                                                                  stock=True),
     "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
 }
 
@@ -4262,12 +4277,10 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
-                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    base_betas=(0.9, 0.99), reference=t.bases).groups
+                    premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
-                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 base_betas=(0.9, 0.99), reference=t.bases)
+                 premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases)
 
 
 @pytest.mark.parametrize("width", [64, 100, 130])
@@ -4280,8 +4293,8 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
-                         premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                         init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
+                         premises=coefficient_premises(d), init_law="orthogonal", base_betas=(0.9, 0.99),
+                         reference=t.bases).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
         init(model)
@@ -5339,6 +5352,104 @@ def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn,
     (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
     premise = bounded_input_range(name, "exp", EXP_CLAIMS)
     assert _ranges(d) == ({premise, bounded_data("x")} if data else {premise})
+
+
+class Decayed(nn.Module):
+    """``fn(self, h)`` of a linear map h of a normalised input (no entry tail derived), with GDN's per-head A_log
+    (log U(1, 16), a random init) and a bias of ones."""
+    def __init__(self, width: int, fn):
+        super().__init__()
+        self.fn, self.fc, self.head = fn, nn.Linear(32, width, bias=False), nn.Linear(width, 10)
+        self.a_log = nn.Parameter(torch.empty(width).uniform_(1, 16).log())
+        self.bias = nn.Parameter(torch.ones(width))
+
+    def forward(self, x):
+        return self.head(self.fn(self, self.fc(F.rms_norm(x, (32,))) + self.bias))
+
+
+NONPOSITIVE_EXPS = {
+    "negated softplus": lambda m, h: torch.exp(-F.softplus(h)),
+    "regrouped": lambda m, h: torch.exp((-F.softplus(h)).reshape(h.shape[0], 2, -1).flatten(1)),
+    "GDN decay": lambda m, h: torch.exp(-torch.exp(m.a_log) * F.softplus(h)),
+    "negative multiple": lambda m, h: torch.exp(F.softplus(h) * -2.0),
+    "negated product": lambda m, h: torch.exp(-(F.softplus(h) * torch.sigmoid(h))),
+    "shifted sum": lambda m, h: torch.exp(-F.relu(h) - torch.exp(m.a_log) * F.softplus(h) - 1.0),
+}
+
+
+@pytest.mark.parametrize("fn", NONPOSITIVE_EXPS.values(), ids=NONPOSITIVE_EXPS.keys())
+def test_exp_of_an_input_kept_nonpositive_reads_its_claims_there(fn):
+    """exp of an input the graph keeps <= 0 at every step (`base.entry_ceiling`: a negated or negatively scaled
+    nonnegative activation, a gain through a parameter map of sign -1 such as -exp(A_log), products, sums and
+    nonpositive offsets of such) is read on (-inf, 0] (`assumptions.nonpositive_input`, no range or data premise): its
+    output lies in (0, 1], capped at every step and bounded at init, ahead of any sub-Gaussian law its input has."""
+    t = trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (op,) = [op for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    assert entry_ceiling(op.inputs[0]) == NONPOSITIVE and nonpositive_read(op)
+    assert capped(op.output) and entry_tail(op.output).law == BOUNDED and entry_floor(op.output) == NONNEGATIVE
+    d = derive(t.graph)
+    assert d.unresolved == []
+    assert _ranges(d) == set()
+    assert nonpositive_input(op.output.name, "exp", nonpositive_claims("exp")) in d.stated
+
+
+@pytest.mark.parametrize("fn", (lambda m, h: torch.exp(torch.exp(m.a_log) * F.softplus(h)),
+                                lambda m, h: torch.exp(-torch.exp(m.a_log) * h),
+                                lambda m, h: torch.exp(-(F.softplus(h) * h))))
+def test_exp_of_an_input_not_kept_nonpositive_is_refused(fn):
+    """No ceiling is derived for a positive gain of a nonnegative input, a negative gain of an unsigned one or a
+    product with an unsigned factor: with no derived tail either, refused."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_a_positive_offset_of_a_nonpositive_input_keeps_no_ceiling():
+    """exp(1 - softplus(h)) derives no ceiling, so exp reads its input's sub-Gaussian law instead."""
+    t = trace(lambda w: Decayed(w, lambda m, h: torch.exp(-F.softplus(h) + 1.0)), lambda m: (torch.randn(4, 32),),
+              (32, 64), {"x": "BF"})
+    (op,) = [op for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    assert entry_ceiling(op.inputs[0]) is None and input_regime("exp", op.inputs[0]) == SUBGAUSSIAN_LAW
+
+
+def test_gated_deltanet_decay_is_bounded_by_its_composition():
+    """GDN's exp(-e^A softplus(a)) with A_log = log U(1, 16) traces as softplus, a gain through the parameter map
+    -exp(A_log) (sign -1, a bounded random init: `frontend.BOUNDED_PARAMETER_MAP`) and exp read on a nonpositive input:
+    capped and bounded like `bounded_decay`, floored at 0 rather than at e^-5, and with no float32 contraction gap
+    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`DeltaRule._decay_issues`)."""
+    decays = {"GDN": NONPOSITIVE_EXPS["GDN decay"], "bounded_decay": lambda m, h: bounded_decay(h)}
+    traced = {name: trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+              for name, fn in decays.items()}
+    gdn, stand_in = ({op.attrs["fn"]: op for op in t.graph.ops if op.kind == "act"} for t in traced.values())
+    (gain,) = [op for op in traced["GDN"].graph.ops if op.kind == "gain"]
+    assert gain.param.name == "a_log" and gain.attrs["parameter_map"].sign == -1
+    assert gain.inputs[0] is gdn["softplus"].output and gdn["exp"].inputs[0] is gain.output
+    assert traced["GDN"].graph.fixed_inits == {"a_log"}
+    assert "regular map of a bounded parameter" in [s.name for s in traced["GDN"].graph.stated]
+    for op in (gdn["exp"], stand_in["bounded_decay"]):
+        assert capped(op.output) and entry_tail(op.output).law == BOUNDED
+    assert (entry_floor(gdn["exp"].output), entry_floor(stand_in["bounded_decay"].output)) == (NONNEGATIVE, POSITIVE)
+    assert of(gdn["exp"]).contraction_certificate(gdn["exp"]) is None
+    assert of(stand_in["bounded_decay"]).contraction_certificate(stand_in["bounded_decay"]) is not None
+
+
+@pytest.mark.parametrize(("fn", "sign"), (
+    (lambda w: torch.exp(w), 1), (lambda w: -torch.exp(w), -1), (lambda w: torch.exp(w) * -2.0, -1),
+    (lambda w: -(-torch.sigmoid(w)), 1), (lambda w: torch.exp(w) / 4.0, 1), (lambda w: -w, None),
+    (lambda w: torch.exp(w) + 1.0, None)))
+def test_a_parameter_maps_sign_holds_at_every_parameter_value(fn, sign):
+    """`frontend.ParameterMap.sign`: a nonnegative activation's output is >= 0 whatever its input, a negation or a
+    nonzero numeric factor keeps or flips the sign, anything else (a raw parameter, an offset) derives none."""
+    class Mapped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 10)
+            self.w = nn.Parameter(torch.empty(width).uniform_(-1, 1))
+
+        def forward(self, x):
+            return self.head(self.fc(x) * fn(self.w))
+    t = trace(Mapped, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (gain,) = [op for op in t.graph.ops if op.kind == "gain"]
+    assert gain.attrs["parameter_map"].sign == sign
 
 
 class Reduced(nn.Module):

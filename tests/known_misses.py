@@ -54,6 +54,7 @@ _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps mo
 _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
           "lead)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
@@ -239,6 +240,11 @@ MISSES: tuple[Miss, ...] = (
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "scores"),
          "Adam -0.52 for -1 (matches -1 + sigma / sqrt(2 ln N) = -0.51), Muon -0.16",
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
+    # test_feature_softmax `joint_router`'s weights' change `delta p`, allowance 0.25
+    Miss("feature softmax joint ray", ("muon", "ray"),
+         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds)",
+         "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
+         "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),
@@ -327,9 +333,7 @@ MISSES: tuple[Miss, ...] = (
           (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
            "W_in's shifted gradient stays within the allowance and margin"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes its own-change exponents, which the case does not check"),
-          (("sinkhorn", "delta", 1), "no detection under +1/2; W_logits forward still matches",
-           "the raised change rule re-derives a self-consistent init"))),
+           "the derivation changes its own-change exponents, which the case does not check"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",
          "tokens over seq^1/2 ids (beta = 1/2) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so "
          "the read keeps seq^-1/4 where the engine reads its asymptote over the fixed vocabulary: flat (P36)",

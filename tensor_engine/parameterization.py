@@ -23,7 +23,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, update_descriptors
+from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -100,12 +100,21 @@ class PastCrossover:
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
 
+    def __post_init__(self):
+        if not dict(self.orders).get(self.axis):
+            raise ValueError(f"{self.tensor}: its crossover's axis {self.axis!r} is no axis its moment moves on "
+                             f"({dict(self.orders)})")
+
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
-        """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
-        ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
-        exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise."""
+        """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
+        on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
+        (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
+        where that build ``confirmed`` its premise."""
         own = dict(self.orders)[self.axis]
-        moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
+        if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
+            raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
+                             "name every axis of the build")
+        moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
         at = self.at if set(self.premise) <= confirmed else None
@@ -233,12 +242,14 @@ class Rule:
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
-    # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
-    # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
-    plain_step: bool = field(kw_only=True)
+    # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
+    # manifold or coupled L2); None: `EngineOptimizer` only
+    stock: str | None = field(kw_only=True)
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    # (transform name, on a manifold), rendered or loaded (`calculus.update_identity`): `stock` is checked by it
+    update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
@@ -403,7 +414,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
-                           role=source_roles[name], plain_step=False, status=status, unit=gauge.unit)
+                           role=source_roles[name], stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
@@ -413,8 +424,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
-                               qualified_by=premises[name], role=roles[name], plain_step=False, status=status,
-                               unit=gauge.unit, past_crossover=past)
+                               qualified_by=premises[name], role=roles[name], stock=None,
+                               status=status, unit=gauge.unit, past_crossover=past)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -447,7 +458,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
-        plain = manifold is None and transform.plain_step
         # Certificates are conditional on execution arithmetic and bound to their update descriptors.
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
                           for c in d.exchange_certificates if name in c.params)
@@ -489,8 +499,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
-                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name], step_share=share,
+                           role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
+                           status=Status.STEPPED,
+                           unit=gauge.unit, update=descriptors[name],
+                           update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name), decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}

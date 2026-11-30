@@ -52,6 +52,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
 from __future__ import annotations
 
+import collections
 import math
 from dataclasses import InitVar, dataclass, field, replace
 from fractions import Fraction
@@ -605,10 +606,12 @@ def lookup_columns(counts: Sequence[float], delta: Stat, corr: float = 0.0) -> t
                  for c in counts)
 
 
-def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0) -> Column:
+def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0, fixed: int = 0) -> Column:
+    """``n`` columns each selected by ``fixed`` uses and a Binomial(k, p) count of others."""
     pmf = np.exp(_log_binom_pmf(k, p))
-    root = float(sum(pmf[c] * sum_root(c, delta, corr) for c in range(k + 1)))
-    return Column(n, k * p + corr * k * (k - 1) * p * p, root, 1.0 - float(pmf[0]))
+    root = float(sum(pmf[c] * sum_root(fixed + c, delta, corr) for c in range(k + 1)))
+    pairs = k * (k - 1) * p * p + 2 * fixed * k * p + fixed * (fixed - 1)
+    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]))
 
 
 def uniform_token_columns(n: int, uses: float, delta: Stat, corr: float = 0.0) -> tuple[Column, ...]:
@@ -932,8 +935,8 @@ class StepContext:
 
     def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
-        selects (tokens: i.i.d. over the unigram law, uniform by default; the position index: each of the first
-        ``seq_len`` indices once per sequence)."""
+        selects (tokens: i.i.d. over the unigram law, uniform by default, computed ids through their map; the position
+        index: each of the first ``seq_len`` indices once per sequence)."""
         n = self.ctx.numel(tensor.dims)
         u = self.uses_of(delta)
         if tensor.encoding == POSITION_INDEX:     # the batch's signals at one position come from different sequences
@@ -945,6 +948,18 @@ class StepContext:
             energy = self.batch * (1.0 + (self.batch - 1) * across)
             return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
+        if tensor.ids is not None:      # computed ids: their map's rows, grouped by law and fixed reads; the rest none
+            from .torch_ops import id_reads
+            if (positions := round(uses / self.batch)) != _input_positions(tensor, self):
+                raise ValueError(f"{tensor.name}: computed ids executed at {_input_positions(tensor, self)} positions, "
+                                 f"read at {positions}")
+            law, pads = id_reads(tensor, lambda d: self.ctx.numel((d,)), self.token_probs, positions)
+            steady = int(round(uses)) - self.batch * sum(pads.values())    # the uses at a token's position
+            groups = collections.Counter((float(p), self.batch * pads.get(row, 0)) for row, p in enumerate(law.tolist())
+                                         if p > 0 or row in pads)
+            active = sum(groups.values())
+            return (*(_binomial_column(count, steady, p, delta, corr, fixed) for (p, fixed), count in groups.items()),
+                    Column(n - active, 0.0, 0.0, 0.0))
         if self.token_probs is not None:
             if len(self.token_probs) != n:
                 raise ValueError(f"token_probs has {len(self.token_probs)} entries for an input of size {n}")
@@ -2028,15 +2043,18 @@ def _input_stat(t, sc) -> Stat:
     """A graph input's statistics: its encoding's moments (`torch_ops.ENCODINGS`); a one-hot input has one entry of size 1
     per position (mean absolute value 1 over that entry) and holds the same index at two uses with the probability the
     encoding gives (two tokens: sum of the squared unigram probabilities; two positions of different sequences: 1 / seq),
-    which is the mean of its correlation and its second moment (`use_kernels.indicator_uses`)."""
-    from .torch_ops import ENCODINGS
+    which is the mean of its correlation and its second moment (`use_kernels.indicator_uses`); computed ids
+    (`graph.IdMap`) by their map's law."""
+    from .torch_ops import ENCODINGS, id_law
     enc = ENCODINGS[t.encoding]
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
         return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
-    if enc.from_ids and sc.token_probs is not None:
+    if t.ids is not None:
+        rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs, positions) ** 2).sum())
+    elif enc.from_ids and sc.token_probs is not None:
         if len(sc.token_probs) != n:
             raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)

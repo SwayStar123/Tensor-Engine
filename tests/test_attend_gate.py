@@ -207,10 +207,11 @@ def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case
 
 
 def test_a_softmax_of_the_vanishing_draw_is_refused_before_the_gate():
-    """Its logits read the draw d -> m -> d: their source two maps up grows with the softmax (`joint_growth`)."""
+    """Its logits read the draw d -> m -> d: the contraction two maps up adds terms growing with the softmax
+    (`joint_growth`)."""
     with pytest.raises(DerivationError) as error:
         branch("softmax", "layer", False)
-    assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "d_model")
+    assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "n", "linear down", "forward")
 
 
 def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():

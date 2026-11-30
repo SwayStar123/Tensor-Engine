@@ -567,8 +567,8 @@ def patched_engine(model, monkeypatch, **change):
     ({"lr": Undetermined("synthetic")}, "undetermined"),
     ({"eps": Undetermined("synthetic")}, "undetermined"),
     ({"weight_decay": Undetermined("synthetic")}, "undetermined"),
-    ({"plain_step": False}, "cannot execute"),
-    ({"gradient_coupled_l2": True}, "cannot execute"),
+    ({"stock": None}, "cannot execute"),
+    ({"stock": "SGD"}, "cannot execute"),
 ])
 def test_engine_refuses_a_rule_it_cannot_execute(model, monkeypatch, change, message):
     name = patched_engine(model, monkeypatch, **change)
@@ -580,7 +580,7 @@ def test_engine_refuses_a_rule_it_cannot_execute(model, monkeypatch, change, mes
 @pytest.mark.corpus
 def test_engine_accepts_a_frozen_parameter_that_has_no_step(model, monkeypatch):
     patched_engine(model, monkeypatch, lr=None, eps=None, weight_decay=None, one_minus_beta1=None,
-                   one_minus_beta2=None, plain_step=False)
+                   one_minus_beta2=None, stock=None)
     assert h.engine.__wrapped__(model, TOY)[2]
 
 
@@ -1122,10 +1122,10 @@ def test_tree_hash_follows_the_files_of_the_imported_tree_not_caches(tmp_path, m
 
 
 def test_adamw_executability_check_names_every_unexecutable_rule_and_exempts_frozen_parameters():
-    def rule(lr=1.0, plain_step=True, gradient_coupled_l2=False):
-        return types.SimpleNamespace(lr=lr, plain_step=plain_step, gradient_coupled_l2=gradient_coupled_l2)
-    h.check_adamw_executable({"a": rule(), "frozen": rule(lr=None, plain_step=False, gradient_coupled_l2=True)})
-    rules = {"a": rule(), "b": rule(plain_step=False), "c": rule(gradient_coupled_l2=True)}
+    def rule(lr=1.0, stock="AdamW"):
+        return types.SimpleNamespace(lr=lr, stock=stock)
+    h.check_adamw_executable({"a": rule(), "frozen": rule(lr=None, stock=None)})
+    rules = {"a": rule(), "b": rule(stock=None), "c": rule(stock="SGD")}
     with pytest.raises(RuntimeError, match="cannot execute.*'b', 'c'"):
         h.check_adamw_executable(rules)
 

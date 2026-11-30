@@ -40,7 +40,7 @@ theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List 
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_SIGMOID_FORWARD,
       Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD, Claims.BOUNDED_DECAY_FORWARD,
-      Claims.ACT_EXP_FORWARD, Claims.ACT_EXP_SUBGAUSSIAN_FORWARD] at hrun
+      Claims.ACT_EXP_FORWARD, Claims.ACT_EXP_SUBGAUSSIAN_FORWARD, Claims.ACT_EXP_NONPOSITIVE_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
     subst hm

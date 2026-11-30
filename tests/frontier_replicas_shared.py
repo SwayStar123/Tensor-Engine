@@ -395,12 +395,21 @@ def define_tests(namespace):
         assert eps == ({Mono.of(depth=-1)} if reads else set())
 
     def test_mhc_mixing_only_gradients_are_upper_bounds(model, optimizer, replica_tier):
-        """Of the parameters upstream of a Sinkhorn, exactly those every path from the loss to which enters one have an
+        """Of the parameters upstream of a Sinkhorn, those every path from the loss to which enters one have an
         upper-bound gradient (`tests.test_mhc_depth`: the mixer's depth leverage is not attained); the projection that
-        also feeds the gates does not."""
+        also feeds the gates does not. Others upstream are upper bounds by their own upper-only rows (the replica's
+        attention and routing backward rows), as `tests.test_mhc_depth.OTHER_UPPER_ROWS` on the small graphs."""
+        from tensor_engine.solve import unattained_reasons
         d, _ = rules(model, optimizer, replica_tier)
         behind = behind_sinkhorns(d.graph)
-        assert behind and upper_gradients(d) & upstream_params(mixing_logits(d.graph)) == behind
+        upper = upper_gradients(d) & upstream_params(mixing_logits(d.graph))
+        assert behind and behind <= upper and not upper & (set(mhc_projections(d.graph)) - behind)
+        # each other upper one rests on an upper-only row of its own beside the mixers' cut (their unattained claim)
+        from tensor_engine.claims import CLAIMS
+        sinkhorn = {reason for name in behind for reason in unattained_reasons(d, name)
+                    if reason in CLAIMS and CLAIMS[reason].unattained}
+        assert all(set(unattained_reasons(d, name)) - sinkhorn for name in upper - behind), {
+            name: unattained_reasons(d, name) for name in upper - behind}
 
     def test_moe_replica_runs_and_traces_along_each_axis(model, replica_tier):
         rep = registry(replica_tier)[model]

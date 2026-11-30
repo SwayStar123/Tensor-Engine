@@ -13,8 +13,8 @@ from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+from .base import (first_order, CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Primitive, Sums,
+                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes, NONPOSITIVE)
 
 
 class Offset(Primitive):
@@ -76,6 +76,12 @@ class Offset(Primitive):
         value = op.attrs.get("value")
         positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
         return POSITIVE if positive and floors[0] is not None else None
+
+    def entry_ceiling(self, op, floors, ceilings):
+        # x + c <= 0 for a nonpositive x and a recorded constant c <= 0
+        value = op.attrs.get("value")
+        nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
+        return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices

@@ -1,4 +1,9 @@
 # Done
+- **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
+  claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
+  bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
+  terms not anticorrelated`; a gradient summed over consumers states `consumer-sum noncancellation` unless witnessed;
+  leaky ReLU's backward and change lower bounds proved (Lean). No release exponent moved; stated lists grew.
 - **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
   step's stored displacement against the derivation's first-step update (`validate.first_update`,
   `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on
@@ -2211,8 +2216,33 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
+  draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
+  (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
+  gate (k . RMSNorm(R)) / sqrt(d) over per-copy random keys derived infeasible; its deviation is Theta(1) (measured).
+- **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note, CPU replica (dense form derives with a full depth law),
+  its refusals pinned (`tests/test_qwen_flash_next.py`; findings 2026-11-26).
+- **Qwen3.8-Flash-Next's general primitives (2026-11-26).** `keymask`'s grouped top-k (QSA); exp of a structurally
+  nonpositive input (GDN's decay, entry ceilings and signed parameter maps); lookups of window ids (n-gram hashes); four
+  frontend crashes; an exactly-zero input read at no scale. GR's feature split traces through master's
+  `regroup_features`. The replica's QSA, decay and n-gram layers are the released forms (findings 2026-11-26).
+- **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
+  replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
+  (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a
+  returning run is freed by refcount; a raise schedules one collection. The rescale test's peak RSS: 0.64 → 0.60 GiB.
 - **O24 Earliest-layer stream evaluation (2026-11-26).** The solver reads each stream block at its earliest layer with
   the same rules (`solve.earliest_layer`, `Assumptions.earliest`). A parameter's gradient is the larger reading, and its
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
+- **Feature softmax sharp base (2026-11-28).** `joint_router`'s width-alone change miss is diagnosed as P1 at a sharp
+  base. The forward's moving factor is predicted and gated (`sharpness_deviation`); the change stays listed (todo O30;
+  findings 2026-11-28).
+- **Setup path: one runtime, one plan (2026-11-28).** `setup_runtime` (torch only, copied into generated files) and
+  `setup_plan.SetupPlan` are what Traced's setup and codegen both apply; `Rule.stock` names the torch.optim class that
+  executes an update; setup writes or verifies moved numeric constants. Guards: a four-way oracle, a cached-vs-uncached
+  fuzzer, four code_check rules and a field inventory with behavioural tests (findings 2026-11-28).
+- **Train v54 fixes (2026-11-29).** The forward-state digest reads library code (stdlib, the engine, installed
+  distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
+  (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
+  gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.

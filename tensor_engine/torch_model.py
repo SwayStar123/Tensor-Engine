@@ -29,7 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
-from .exponents import Mono
+from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
@@ -70,6 +70,9 @@ class Shape:
         d = graph.dims[dim_name]
         d.validate_extent(self.base[dim_name])
         return max(1, d.size.count(self.ratios, self.base[dim_name]))
+
+    def dim_size(self, graph: Graph, d) -> int:
+        return self.size(graph, d.name)
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
@@ -234,8 +237,13 @@ class GraphModel(torch.nn.Module):
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
 
+    def _collision(self, t, seq_len: int) -> float:
+        """Two uses of computed-ids input ``t`` holding one row, at its executed extent (its own, else ``seq_len``)."""
+        positions = (self.ctx.input_extents(t.name) or [seq_len])[0]
+        return float((ops.id_law(t, self._dim_size, positions=positions) ** 2).sum())
+
     def _dim_size(self, d) -> int:
-        return self.shape.size(self.graph, d.name)
+        return self.shape.dim_size(self.graph, d)
 
     def _base_dim_size(self, d) -> int:
         return self.shape.base[d.name]
@@ -355,7 +363,8 @@ class GraphModel(torch.nn.Module):
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
             state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
-                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))
+                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None else
+                                                               self._collision(t, seq_len)))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)
@@ -509,10 +518,12 @@ class GraphModel(torch.nn.Module):
         return None if violations else found
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
-        """An executed numeric attribute at this shape, relative to its value in the base graph."""
+        """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once
+        (`exponents.moved`, as setup's)."""
         value = op.attrs[attribute]
         derived = self.numeric_scales.get((op.output.name, attribute))
-        return value if derived is None else value * derived[0].value(self.shape.ratios)
+        what = f"{op.output.name}.{attribute}"
+        return value if derived is None else moved(derived[0], self.shape.ratios, what, value)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, *values: dict) -> None:
@@ -534,7 +545,7 @@ class GraphModel(torch.nn.Module):
                 run(op, 0)
 
     def forward(self, tokens: torch.Tensor | None, record: bool = False, retain_grad: bool = False,
-                inputs: Mapping[str, torch.Tensor] | None = None):
+                inputs: Mapping[str, torch.Tensor] | None = None, fold: bool = False):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
 
         Graph inputs are built by their encoding (`Graph.input`): one-hot inputs from ``tokens`` (batch,
@@ -558,7 +569,7 @@ class GraphModel(torch.nn.Module):
                                  f"{inp.name!r}: tensor}})")
             if tokens is None:
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
-            value = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
+            value = build(ops.input_ids(inp, tokens, self._dim_size, fold), self._dim_size(inp.dims[0]))
             dtype = next(self.parameters(), value).dtype
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value
@@ -600,28 +611,29 @@ class GraphModel(torch.nn.Module):
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                 base_steps: float | None = None, confirmed: frozenset[str] = frozenset()) -> list[dict]:
+                 base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                 stock: bool = False) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
-    ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
-    engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Every coefficient is
-    normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at sizes past a
-    crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
+    ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``), for
+    `torch_optim.EngineOptimizer` with an engine ``optimizer`` descriptor or a torch.optim class (``stock``). Every
+    coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
+    sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               moving=lambda value, ratios, what: value, confirmed=confirmed)
+                               moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock)
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                             base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                            base_steps: float | None = None) -> list[dict]:
+                            base_steps: float | None = None, stock: bool = False) -> list[dict]:
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               moving=lambda value, ratios, what: value)
+                               moving=lambda value, ratios, what: value, stock=stock)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

@@ -1,8 +1,8 @@
 """Area Universality: the non-Gaussian-init universality theorems, tensor_engine/claims/universality.py.
 
 No engine rule computes from these claims. The tests check what the proved statements assert on the executed ops
-(`torch_ops.linear`, factor 1/sqrt(n), also transposed) with the engine's own draws (`init_law.uniform_`,
-`init_law.orthogonal_`), float64 on CPU:
+(`torch_ops.linear`, factor 1/sqrt(n), also transposed) with the engine's own draws (`setup_runtime.uniform_`,
+`setup_runtime.orthogonal_`), float64 on CPU:
   * `netsor_general_master_univ*`, `master_univ_mix`, `netsor_general_master_univ_lip`: the averages of a program with
     transposed uses (tanh; relu at degree-1 tests) under uniform entries, and with only one of its two matrices
     uniform, agree with the Gaussian init's. Null: the same statistic between two independent Gaussian runs; the
@@ -27,7 +27,7 @@ import numpy
 import pytest
 import torch
 
-from tensor_engine import init_law, torch_ops
+from tensor_engine import setup_runtime, torch_ops
 from tests import bands
 from tests.cached import cache
 
@@ -52,11 +52,11 @@ def _draw(law: str, n: int, seed: int) -> torch.Tensor:
         if law == "gaussian":
             return w.normal_()
         if law == "uniform":
-            return init_law.uniform_(w, 1.0)
+            return setup_runtime.uniform_(w, 1.0)
         if law == "wide_uniform":                       # variance 1.15^2: the wrong law, for the detector
-            return init_law.uniform_(w, 1.15)
+            return setup_runtime.uniform_(w, 1.15)
         if law == "orthogonal":
-            return init_law.orthogonal_(w, 1.0, 1, n)
+            return setup_runtime.orthogonal_(w, 1.0, 1, n)
     raise ValueError(law)
 
 
@@ -183,7 +183,7 @@ def test_the_engine_draws_have_the_declared_moments():
     n = 1024
     torch.manual_seed(0)
     for std in (1.0, 0.37):
-        w = init_law.uniform_(torch.empty(n, n), std)
+        w = setup_runtime.uniform_(torch.empty(n, n), std)
         assert float(w.abs().max()) <= math.sqrt(3) * std
         assert abs(float(w.mean())) < bands.gaussian_mean(n * n, std, tests=4)
         low, high = bands.uniform_mean_square(n * n, tests=4)
@@ -258,7 +258,7 @@ def test_engine_orthogonal_draws_are_right_invariant():
     with torch.random.fork_rng():
         torch.manual_seed(5)
         for _ in range(draws):
-            q = init_law.orthogonal_(torch.empty(n, n), 1 / math.sqrt(n), 1, n)
+            q = setup_runtime.orthogonal_(torch.empty(n, n), 1 / math.sqrt(n), 1, n)
             first.append(q[0, 0])
             shifted.append((q @ householder)[0, 0])
     haar = 3 / (n * (n + 2))

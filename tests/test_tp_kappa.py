@@ -31,6 +31,7 @@ from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp import series
+from tensor_engine.tp import slices as slices_module
 from tensor_engine.tp.series import Floor, Series, Term
 from tensor_engine.tp.tape import Tape
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
@@ -1600,35 +1601,116 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
     assert abs(gap.mean().item()) <= bands.mean(gap.numpy()), (found, exact)
 
 
+class _RunObjects:
+    """Weak references to what each run allocates that a reference cycle could keep: its LimitModel, every `Slices`
+    (with its value) and every normaliser's radial callback (the covered gradient's, `Tape._radial`)."""
+
+    def __init__(self, monkeypatch):
+        self.runs, self.radials = [[]], 0
+        built, radial, init = kappa.LimitModel, Tape._radial, slices_module.Slices.__init__
+
+        def build(*args, **kwargs):
+            limit = built(*args, **kwargs)
+            self.runs[-1].append(weakref.ref(limit))
+            return limit
+
+        def held_radial(tape, *args):
+            pulls = radial(tape, *args)
+            self.runs[-1].extend(weakref.ref(f) for pull in pulls for f in pull.rad)
+            self.radials += sum(len(pull.rad) for pull in pulls)
+            return pulls
+
+        def held_slices(slices, value, *args, **kwargs):
+            init(slices, value, *args, **kwargs)
+            self.runs[-1].extend((weakref.ref(slices), weakref.ref(value)))
+        monkeypatch.setattr(kappa, "LimitModel", build)
+        monkeypatch.setattr(Tape, "_radial", held_radial)
+        monkeypatch.setattr(slices_module.Slices, "__init__", held_slices)
+
+    def next_run(self) -> int:
+        """Start recording a new run; how many of the earlier runs' objects are alive."""
+        alive = sum(ref() is not None for run in self.runs for ref in run)
+        self.runs.append([])
+        return alive
+
+
 @pytest.mark.parametrize("graph, optimizer, base, group", [
     (mlp, SGD, MLP_BASE, "W_h"),
     (mlp, ADAM, MLP_BASE, "W_h"),
     (_delta_readout, ADAM, DELTA_BASE, "W_v"),
 ], ids=["mlp-sgd", "mlp-adam", "delta-adam"])
 def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch, graph, optimizer, base, group):
-    """No two runs are alive at once without a collection: with the collector off, the run's LimitModel is dead as soon
-    as `kappa._run` returns (a reference cycle through the run would keep it)."""
-    limits, alive = [], []
-    stepped, run = kappa._stepped, kappa._run
-
-    def record(*args):
-        line = stepped(*args)
-        limits.append(weakref.ref(line.limit))
-        return line
+    """No two runs are alive at once without a collection: with the collector off, everything a run allocated that a
+    cycle could keep (`_RunObjects`, its rounding pass's radial callbacks included) is dead as soon as `kappa._run`
+    returns, and nothing is collected."""
+    model = _model(graph(), optimizer, base)
+    first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)    # first use builds caches (cycles)
+    objects, alive, run = _RunObjects(monkeypatch), [], kappa._run
 
     def check(*args):
         replica = run(*args)
-        alive.append(limits[-1]() is not None)
+        alive.append(objects.next_run())
         return replica
 
-    model = _model(graph(), optimizer, base)
-    first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)    # first use builds caches (cycles)
-    monkeypatch.setattr(kappa, "_stepped", record)
     monkeypatch.setattr(kappa, "_run", check)
+    monkeypatch.setattr(kappa, "gc", SimpleNamespace(collect=lambda: pytest.fail("a returning run was collected")))
     gc.collect()
     gc.disable()
     try:
         first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)
     finally:
         gc.enable()
-    assert alive and not any(alive)
+    assert alive and not any(alive) and objects.radials, (alive, objects.radials)
+
+
+@pytest.mark.parametrize("site, collects", [("build", True), ("build", False), ("stencil", True)],
+                         ids=["build", "build-planted-no-collection", "stencil"])
+def test_a_raising_run_is_collected_once_before_the_next_run_is_built(monkeypatch, site, collects):
+    """A run refused after its build (``site``: in `kappa._stepped`, held in cycles by its context; or in the stencil
+    after its rounding pass's backward) is dead before the next run is built (W_in's refused run, then W_h's): none of
+    its objects (`_RunObjects`) is alive, the next `kappa._run` having collected once. The plant skips that collection
+    and the build-site run survives."""
+    model = _model(mlp(), SGD, MLP_BASE)
+    first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"}, virtual=16)    # first use builds caches (cycles)
+    objects, alive, collected = _RunObjects(monkeypatch), [], []
+    built = kappa.LimitModel
+
+    def build(*args, **kwargs):
+        alive.append(objects.next_run())
+        return built(*args, **kwargs)
+
+    def refuse(*args):
+        raise LimitRefusal("planted refusal")
+
+    def collect():
+        collected.append(len(alive))
+        return gc.collect() if collects else 0
+
+    monkeypatch.setattr(kappa, "LimitModel", build)
+    monkeypatch.setattr(kappa, {"build": "take_unreached", "stencil": "_resolved"}[site], refuse)
+    monkeypatch.setattr(kappa, "gc", SimpleNamespace(collect=collect))
+    gc.collect()
+    gc.disable()
+    try:
+        found = first_steps(model, SGD, **PROBE, replicas=2, groups={"W_in", "W_h"}, virtual=16)
+    finally:
+        gc.enable()
+    assert all(isinstance(x, Undetermined) and "planted refusal" in x.reason for x in found.values()), found
+    assert collected == [1] and alive[0] == 0 and (alive[1] == 0) == collects, (collected, alive)
+
+
+def test_the_executed_probe_folds_its_held_out_draw_to_every_input(monkeypatch):
+    """Token tables of 12 and 4 rows: the step and the held-out batches (drawn over 12 ids) both read the 4-row input
+    folded, so the held-out pass reaches the pilot rather than failing on an id above 3."""
+    g = Graph()
+    hidden, out = g.dim("hidden", width=1), g.dim("out")
+    h = g.add(g.linear(g.input("a", g.dim("va")), hidden, "W_a"), g.linear(g.input("b", g.dim("vb")), hidden, "W_b"),
+              "h")
+    g.loss(g.linear(g.act(h, "tanh"), out, "Z"), CROSS_ENTROPY)
+    model = _model(g, SGD, {"va": 12, "vb": 4, "hidden": 16, "out": 8})
+
+    def stop_at_pilot(change):
+        raise LimitRefusal("reached the pilot")
+    monkeypatch.setattr(kappa, "_pilot", stop_at_pilot)
+    with pytest.raises(UnsupportedMeasurementError, match="reached the pilot"):
+        executed(model, SGD, "Z", **{**PROBE, "data": DataLaw.zipf(8)}, seeds=range(1))

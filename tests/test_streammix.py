@@ -21,7 +21,7 @@ from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
-from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
+from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_max, mono_min
@@ -755,6 +755,7 @@ class HyperConnection(nn.Module):
         self.alpha_pre, self.alpha_post, self.alpha_res = (nn.Parameter(torch.full((1,), 0.01)) for _ in range(3))
         self.base_pre, self.base_post = nn.Parameter(torch.zeros(n)), nn.Parameter(torch.zeros(n))
         self.base_res = nn.Parameter(torch.zeros(n, n))
+        self.eps = 1e-6         # the Sinkhorn's, a setting setup writes at depth (`Traced.numeric_writes`)
 
     def forward(self, X):
         B, T = X.shape[0], X.shape[1]
@@ -763,7 +764,7 @@ class HyperConnection(nn.Module):
         pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
-        return pre, post, sinkhorn(res)
+        return pre, post, sinkhorn(res, 20, self.eps)
 
 
 class MHCBlock(nn.Module):
@@ -878,23 +879,19 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
     generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                         premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99), reference=traced.bases).load()
+                         premises=coefficient_premises(derivation), base_betas=(0.9, 0.99),
+                         reference=traced.bases).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
         assert key.endswith(".eps")
         assert value["value"] == 0.25e-6
         assert value["scale"] == "L^-1"
-
-
-def test_codegen_rejects_incomplete_sinkhorn_constants():
-    traced = traced_mhc()
-    derivation = mhc_derivation(ADAM)
-    with pytest.raises(ValueError, match="complete derived numeric constants"):
-        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99),
-                 reference=traced.bases)
+    hyper = sorted(path for path, module in model.named_modules() if isinstance(module, HyperConnection))
+    assert sorted((path, name, value) for path, name, _, value in generated["NUMERIC_WRITES"]) == [
+        (path, "eps", 0.25e-6) for path in hyper]
+    generated["apply_multipliers"](model)
+    assert {model.get_submodule(path).eps for path in hyper} == {0.25e-6}
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
@@ -1061,11 +1058,20 @@ def _indexer_graph():
     return g
 
 
+SCORE_GRADIENT = ("attend", "backward", "attend_backward_probs", 0, "in0: g+x1")    # its mean term needs g aligned with v
+
+
 def test_head_sum_over_pair_scores_derives_and_executes():
+    """The index's change is driven by W_q / W_k / W_w gradients through the attention's score gradient, whose mean term
+    is attained conditionally (`SCORE_GRADIENT`, under its stated alignment reading): the softmax read is
+    nondegenerate and nothing is unmet."""
     g = _indexer_graph()
     d = derive_for(g, ADAM)
+    assert attainment.attains_table()[SCORE_GRADIENT][0] == "conditional"
+    assert positivity.READINGS[SCORE_GRADIENT] in d.stated
     read = next(read for read in d.reads if read.op == "probs")
-    assert d.regimes()[read] is None and d.unmet() == {}
+    assert (read.forward is not None, read.change is not None) == (True, True) and d.regimes()[read] is None
+    assert d.unmet() == {}
     model = GraphModel(g, d, parameterize(d, ADAM),
                        Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {}))
     (logits,), rec = model(torch.randint(0, 64, (2, 5)), record=True)

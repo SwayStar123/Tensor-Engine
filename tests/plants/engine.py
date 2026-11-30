@@ -260,7 +260,28 @@ def _reach(build, name: str):
     return solve._gate_reach(graph, solve._consumers(graph), {}, op, 0)
 
 
+def _writes(cancelling: bool, start_trains: bool = False) -> Graph:
+    """A stream with the write y and, ``cancelling``, its negation -y; its start frozen unless ``start_trains``
+    (`solve._accumulation_checked`)."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.input("side", vocab), width, "W")
+    h = g.residual(h, y, "plus")
+    if cancelling:
+        h = g.residual(h, g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    if not start_trains:
+        g.freeze("W_e")
+    return g
+
+
 SOLVE = {
+    "tensor_engine.solve:_accumulation_checked": (
+        Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
+              lambda: solve._accumulation_checked(_writes(False), "stream")),
+        Plant(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"),     # a moving start
+              lambda: solve._accumulation_checked(_writes(False), "stream"))),
     "tensor_engine.solve:_verify_sampled_rules": (
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
               lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),
@@ -744,12 +765,15 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
+    "tensor_engine.primitives.base:Primitive.entry_ceiling": "the default: no entry ceiling derived",
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",
     "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
     "tensor_engine.primitives.base:Primitive.law": "an output's init law label (gaussian, steady, or none known)",
     "tensor_engine.primitives.base:Primitive.role_path": "an operand's structural path label",
     "tensor_engine.primitives.base:Primitive.variant": "the default: no variant",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
+    "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
+    "tensor_engine.primitives.base:multiplied_ceiling": "the entry ceiling label of a one-signed multiple",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
     "tensor_engine.primitives.base:weaker": "the weakest of entry floor labels",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",

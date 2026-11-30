@@ -13,6 +13,7 @@ from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import ForwardSum
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -134,8 +135,11 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
+    def forward_sums(self, op):
+        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False),)
+
     def sum_rule(self, op, d):
-        return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
+        return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)

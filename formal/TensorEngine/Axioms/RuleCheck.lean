@@ -327,6 +327,9 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_act_exp_subgaussian_of_claim
 #print axioms Rules.deltaHyp_act_exp_subgaussian_of_claim
 #print axioms Rules.bwdHyp_act_exp_subgaussian_of_claim
+#print axioms Rules.fwdHyp_act_exp_nonpositive_of_claim
+#print axioms Rules.deltaHyp_act_exp_nonpositive_of_claim
+#print axioms Rules.bwdHyp_act_exp_nonpositive_of_claim
 #print axioms Rules.bwdHyp_identity_of_claim
 #print axioms Rules.bwdHyp_add_of_claim
 #print axioms Rules.bwdHyp_residual_of_claim

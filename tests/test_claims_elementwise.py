@@ -1014,6 +1014,37 @@ def test_exp_subgaussian_claims_hold_on_gaussian_samples():
     assert backward >= math.exp(2 * mean) * g.pow(2).mean().item()
 
 
+def test_exp_nonpositive_claims_hold_on_the_executed_exp():
+    """act_exp_nonpositive_*, on the executed exp (float64): for nonpositive inputs of mean square at most M (just under
+    half the entries carrying all of it, one entry carrying all of it, uniform draws) the output's mean square lies in
+    [e^(-2 sqrt(2M + 1)) / 2, 1]; a change keeping the entries nonpositive moves it by at most its own mean square
+    (equality approached near 0, where exp' = 1); the gradient's mean square is at most the output gradient's."""
+    gen = torch.Generator().manual_seed(0)
+    n = 10_000
+    for m in (0.25, 1.0, 4.0):
+        s = math.sqrt(2 * m + 1)
+        half = n // 2 - 1
+        spread = torch.zeros(n, dtype=torch.float64)
+        spread[:half] = -math.sqrt(n * m / half)
+        spike = torch.zeros(n, dtype=torch.float64)
+        spike[0] = -math.sqrt(n * m)
+        for x in (spread, spike, -torch.rand(n, generator=gen, dtype=torch.float64) * math.sqrt(2 * m)):
+            assert x.pow(2).mean().item() <= m * (1 + 1e-12)
+            forward = torch_ops.act(x, "exp").pow(2).mean().item()
+            assert math.exp(-2 * s) / 2 <= forward <= 1
+    x = -torch.rand(n, generator=gen, dtype=torch.float64) * 3
+    for scale in (1e-6, 0.5):
+        d = torch.minimum(torch.randn(n, generator=gen, dtype=torch.float64) * scale, -x)    # x + d <= 0
+        change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
+        assert change <= d.pow(2).mean().item()
+    near_zero = -torch.full((n,), 1e-9, dtype=torch.float64)
+    step = torch.full((n,), -1e-6, dtype=torch.float64)
+    near = (torch_ops.act(near_zero + step, "exp") - torch_ops.act(near_zero, "exp")).pow(2).mean().item()
+    assert near == pytest.approx(step.pow(2).mean().item(), rel=1e-5)           # exp' -> 1 at 0: the bound is tight
+    g = torch.randn(n, generator=gen, dtype=torch.float64)
+    assert (g * torch_ops.act(x, "exp")).pow(2).mean().item() <= g.pow(2).mean().item()
+
+
 @pytest.mark.parametrize("fn", ["sigmoid", "softplus", "sqrt_softplus"])
 def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
     """The act rule reads these claims' exponent 0 at any input it requires O(1) in RMS (`rules._bounded`, not an entry

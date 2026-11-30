@@ -12,6 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
+from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -20,7 +21,7 @@ from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -30,11 +31,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
-                 branch_ratios: Mapping[str, float] | None = None) -> list[dict]:
+                 branch_ratios: Mapping[str, float] | None = None, stock: bool = False) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
-    ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
-    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
+    ``optimizer`` descriptor, how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
+    `torch_optim.EngineOptimizer`; with ``stock``, a `torch.optim` class's groups: each names the class (``stock``)
+    executing its update and carries that class's own settings (SGD: ``momentum``, ``dampening``, ``nesterov``; AdamW:
+    ``betas``). The class is the descriptor's (`calculus.stock_class`) where one is given, which `Rule.stock` must
+    match (a loaded rule's otherwise); an update no class executes exactly, or groups needing two, are refused.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -54,6 +59,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``).
     """
+    if optimizer is None and not stock:
+        raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
+                         "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
     if len(base_betas) != 2:
@@ -113,7 +121,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
-        group["betas"] = betas
+        if stock:
+            group["stock"] = _stock(name, rule, base_weight_decay, optimizer,
+                                    *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))
+        if stock and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
+            group.update(momentum=betas[0], dampening=0.0, nesterov=False)
+        else:
+            group["betas"] = betas
         if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
@@ -128,7 +142,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
-        if optimizer is not None:
+        if optimizer is not None and not stock:
             declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
             if declared is not None and declared != (base_weight_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
@@ -143,7 +157,44 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
         groups.append(group)
+    if len(stocks := {group["stock"] for group in groups if "stock" in group}) > 1:
+        raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
+                                          "optimizer cannot run them; use EngineOptimizer")
     return groups
+
+
+def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
+    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does, where
+    the descriptor's (``optimizer``), the rendered update's or the update identity's is another, or where nothing
+    is there to check it against."""
+    if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
+                         f"torch.optim.{expected}: render the rules for this descriptor")
+    if rule.update is not None and rule.stock != (own := stock_of(rule.update)):
+        executes = "no torch.optim class" if own is None else f"torch.optim.{own}"
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where its update executes {executes}: "
+                         "render the rules again")
+    if rule.stock not in (None, *STOCK_CLASSES):
+        raise ValueError(f"{name}: unsupported torch.optim class {rule.stock!r} (supported: {STOCK_CLASSES})")
+    if rule.stock is None:
+        raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
+                                          "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
+                                          "EngineOptimizer")
+    if rule.update is None and rule.update_identity is None and optimizer is None:
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} with no update identity or descriptor to "
+                         "check it against: pass optimizer=")
+    if rule.update_identity not in (None, (STOCK_UPDATES[rule.stock], False)):
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock}, which executes the "
+                         f"{STOCK_UPDATES[rule.stock]} update on no manifold, where its update is "
+                         f"{rule.update_identity}: render the rules again")
+    if rule.gradient_coupled_l2:
+        raise ValueError(f"{name}: its rule adds L2 to the gradient, which torch.optim.{rule.stock} does not: render "
+                         "the rules again")
+    if rule.stock == "SGD" and base_weight_decay and rule.weight_decay is not None:
+        raise UnsupportedMeasurementError(f"{name}: torch.optim.SGD adds weight decay to the gradient before its "
+                                          "momentum, where the engine derived decoupled decay: pass optimizer= and use "
+                                          "EngineOptimizer")
+    return rule.stock
 
 
 class _Step:

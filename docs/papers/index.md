@@ -166,6 +166,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | deepseek_v41_flash | 2609.19969v1 | DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression |
 | kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
 | kimi_k3 | 2607.24653v1 (note from the official PDF) | Kimi K3: Open Frontier Intelligence |
+| qwen38_flash_next | none (official GitHub PDF, pinned by SHA-256) | On the Design of Qwen3.8-Next Architecture (Qwen3.8-Flash-Next) |
 | attnres | 2603.15031v1 | Attention Residuals |
 
 ## Number formats

@@ -57,7 +57,7 @@ from ..objectives import law as objective_law
 from ..objectives import seed as objective_seed
 from ..parameterization import Status
 from ..sde import Undetermined
-from ..torch_ops import ENCODINGS
+from ..torch_ops import ENCODINGS, shared_range, token_range
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
@@ -140,10 +140,10 @@ class FirstStep:
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
-    """(token ids, target classes) of a probe: below every id-encoded input's size, over the smallest loss input's
-    classes."""
+    """(token ids, target classes) of a probe: below the largest id-encoded input's token range (each input reads them
+    folded to its own, `torch_ops.input_ids`), over the smallest loss input's classes."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    return (min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+    return (shared_range([token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids]),
             min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
 
 
@@ -830,23 +830,34 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
                            f"{_rms(e):.3g} against {_rms(x):.3g} (`KAPPA_ROUNDING_ESTIMATE`)")
 
 
+_leaked = False      # whether the last run raised (`_run`)
+
+
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
-    moved, `_unread`, without a step given): its run is released on return (a refused one's before the next is built),
-    so no two are alive at once."""
-    gc.collect()        # a run is held in reference cycles (its context's bound methods) past its handled refusal
-    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+    moved, `_unread`, without a step given). No two runs are alive at once: a returning run is freed by refcount (the
+    `finally` drops its context); after a raise (KeyboardInterrupt too), which may leave it in reference cycles, the
+    next run collects first (only then: a full collection costs time in the heap's size)."""
+    global _leaked
+    if _leaked:
+        gc.collect()
+        _leaked = False
     try:
-        if line.unread:     # exact zeros, no step read: a later replica pilots
-            return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
-                            (0.0, 0.0), (0.0, 0.0))
-        readout = line.readout
-        step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
-        perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
-        replica = _replica(line, step, perp != 0)
-    finally:
-        line.limit.ctx = None       # its bound methods would keep the run in a cycle
+        line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+        try:
+            if line.unread:     # exact zeros, no step read: a later replica pilots
+                return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
+                                (0.0, 0.0), (0.0, 0.0))
+            readout = line.readout
+            step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
+            perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+            replica = _replica(line, step, perp != 0)
+        finally:
+            line.limit.ctx = None       # its bound methods would keep the run in a cycle
+    except BaseException:
+        _leaked = True
+        raise
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]
@@ -1409,7 +1420,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         (tokens, targets, inputs), held_out = batches
         controls.append(_controls(model.graph, model.shape.base, data, batches))
-        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch, net.shape.ratios).backward()
+        mean_loss(model.graph, net(tokens, inputs=inputs or None, fold=True)[0], targets, batch,
+                  net.shape.ratios).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in _measuring_param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)
@@ -1420,7 +1432,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         def at(c: float) -> list[torch.Tensor]:
             for k, p in net.params.items():
                 p.copy_(before[k] + c * step[k])
-            return net(held_out[0], inputs=held_out[2] or None)[0]
+            return net(held_out[0], inputs=held_out[2] or None, fold=True)[0]
 
         def loss(c: float) -> float:
             return expected_loss(model.graph, at(c), law, batch, net.shape.ratios).item()

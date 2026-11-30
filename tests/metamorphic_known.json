@@ -20,15 +20,6 @@
    "finding": "a",
    "refused": "no residual add found in stacks ['h']"
   },
-  "gpt_tied|manual_norms": {
-   "finding": "c",
-   "mismatches": [
-    ["h.0.c_out.bias", "h.0.c_out.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_out.bias", "h.0.c_out.bias", "unit", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_proj.bias", "h.0.c_proj.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_proj.bias", "h.0.c_proj.bias", "unit", "init_std", "L^-1", "L^(-1/2)"]
-   ]
-  },
   "gpt_tied|split_interleaved2": {
    "finding": "b",
    "refused": "graph check output differs (max abs difference {number})",
@@ -49,15 +40,6 @@
   "gpt|identity_transpose2": {
    "finding": "a",
    "refused": "no residual add found in stacks ['h']"
-  },
-  "gpt|manual_norms": {
-   "finding": "c",
-   "mismatches": [
-    ["h.0.c_out.bias", "h.0.c_out.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_out.bias", "h.0.c_out.bias", "unit", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_proj.bias", "h.0.c_proj.bias", "mup", "init_std", "L^-1", "L^(-1/2)"],
-    ["h.0.c_proj.bias", "h.0.c_proj.bias", "unit", "init_std", "L^-1", "L^(-1/2)"]
-   ]
   },
   "gpt|split_interleaved2": {
    "finding": "b",

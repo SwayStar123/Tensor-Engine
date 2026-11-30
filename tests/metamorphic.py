@@ -31,7 +31,7 @@ from tensor_engine.solve import eps_sized_for
 GAUGES = {gauge.name: gauge for gauge in (MultiplierFree(), UnitInit())}
 SOURCES = "_metamorphic_sources"     # attribute of a created parameter: the original parameters it holds rows of
 COMPARED = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status",
-            "plain_step", "memory_class")
+            "stock", "memory_class")
 
 
 # ----- module rewrites -------------------------------------------------------------------------------------------
@@ -663,7 +663,7 @@ def _in_every_build(case: Case, rewrite: Planned) -> set:
 
 
 SCALES = ("multiplier", "init_std", "lr", "eps", "weight_decay")     # what a gauge move changes (`moved_rule`)
-STEP = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status", "plain_step", "memory_class")
+STEP = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status", "stock", "memory_class")
 MOVED = 1e-9            # a loss change this large (relative, float64) after a parameter's move disproves invariance
 
 

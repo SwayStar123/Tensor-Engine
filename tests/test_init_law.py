@@ -13,7 +13,8 @@ from torch import nn
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
-from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
+from tensor_engine.init_law import InitLaw, plan_stated, stated, vector_like
+from tensor_engine.setup_runtime import orthogonal_, uniform_
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants

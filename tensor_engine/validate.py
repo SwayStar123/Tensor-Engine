@@ -213,10 +213,11 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: derived, but no offset")
         if self.offset is not None and self.cap is not None:
             raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
-        if self.offset is not None and (self.offset == 0 or (self.offset < 0) != (self.side == UPPER)):
+        if self.offset is not None and (not math.isfinite(self.offset) or self.offset == 0
+                                        or (self.offset < 0) != (self.side == UPPER)):
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
-        if self.cap is not None and self.cap <= 0:
-            raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
+        if self.cap is not None and not 0 < self.cap < math.inf:
+            raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive and finite")
         if self.premises and not self.derived:
             raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
 
@@ -264,7 +265,8 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one."""
+        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one (an
+        upper bound's also raised by its raising lift, `bounds._merged`)."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
@@ -273,9 +275,10 @@ class Check:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
+        raised = max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0
         slack = self.bound.slack if dev is None and self.bound is not None else 0.0
         return (-math.inf if self.side == UPPER else -allowance - slack,
-                math.inf if self.side == LOWER else allowance + slack)
+                math.inf if self.side == LOWER else allowance + raised + slack)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -346,8 +349,11 @@ class Check:
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
-        passes. A NaN slope fails; an upper bound's floor is gated from below the same way, whatever else is open."""
+        passes. An undetermined row fails as its named status, any other NaN slope as one; an upper bound's floor is
+        gated from below the same way, whatever else is open."""
         margin = self.margin(level)       # fewer than two seeds raise: no gate
+        if self.undetermined is not None:
+            return str(self)
         if math.isnan(self.error) or math.isnan(self.se):
             return f"{self}: NaN slope"
         low, high = self.band(allowance)
@@ -456,10 +462,10 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
-    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it) and a
-    derived offset whose premises the run does not state. An open side of a parameter's gradient row opens its damped
-    row's too: eps is sized on that gradient (`solve.eps_readings`; an offset or cap scales with the damped quantity's
-    degree, so a case states those itself)."""
+    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it)
+    unless `Deviation.derived` (a two-sided prediction refining it), and a derived offset whose premises the run does
+    not state. An open side of a parameter's gradient row opens its damped row's too: eps is sized on that gradient
+    (`solve.eps_readings`; an offset or cap scales with the damped quantity's degree, so a case states those itself)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -471,7 +477,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if dev.rests_on is not None and dev.rests_on not in check.stated:
             continue
-        if check.bound is not None and check.bound.side == dev.side:
+        if check.bound is not None and check.bound.side == dev.side and not dev.derived:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         if missing := [p.name for p in dev.premises if p not in check.stated]:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under {missing}, which "
@@ -700,19 +706,20 @@ def _positions(seq: int, positions: Mono, ratios) -> int:
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
-    uniform over the first dim of an input built from ids (one-hot), the position index, unit Gaussian dense
-    features."""
-    from .torch_ops import ENCODINGS
+    uniform over the first dim of an input built from ids (one-hot; computed ids through their map, `graph.IdMap`), the
+    position index, unit Gaussian dense features."""
+    from .torch_ops import ENCODINGS, input_ids, token_range
     values = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         build = ENCODINGS[t.encoding].build
         if build is None:
             values[t.name] = torch.randn(batch, T, *(shape.size(graph, d.name) for d in t.dims))
             continue
-        size = shape.size(graph, t.dims[0].name)
+        size_of = partial(shape.dim_size, graph)
         from_ids = ENCODINGS[t.encoding].from_ids
-        ids = torch.randint(0, size, (batch, T)) if from_ids else torch.zeros(batch, T, dtype=torch.long)
-        values[t.name] = build(ids, size)
+        ids = (input_ids(t, torch.randint(0, token_range(t, size_of), (batch, T)), size_of) if from_ids
+               else torch.zeros(batch, T, dtype=torch.long))
+        values[t.name] = build(ids, size_of(t.dims[0]))
     return values
 
 
@@ -2295,7 +2302,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
-                bound, floor = None, None       # its attained part leads over these ratios: two-sided here
+                # its attained part leads over these ratios: two-sided here, but for a raising lift
+                bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
@@ -3790,6 +3798,10 @@ class ShippedModel:
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
+    def dim_size(self, d) -> int:
+        """Dim ``d``'s size at the base build the checks execute."""
+        return self._base_build()[0][d.name]
+
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
         graph = self.derivation.graph
@@ -3912,6 +3924,10 @@ class UserModule:
         boundary = self.traced.graph.return_inputs[0]
         return None if self.traced.graph.objectives[boundary].law is not None else \
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
+
+    def dim_size(self, d) -> int:
+        """Dim ``d``'s size at the trace's base build the checks execute."""
+        return self.traced.base_sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
@@ -4536,11 +4552,11 @@ def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[
     return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
-def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
+def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (`_p_values`' upper)."""
+    uniform over ``size`` (or by ``law``, a probability per id) (`_p_values`' upper)."""
     ids = np.asarray(ids).ravel()
-    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.integers(0, size, (n, ids.size))), ids.size,
+    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(size, (n, ids.size), p=law)), ids.size,
                      draws)[0]
 
 
@@ -4554,12 +4570,13 @@ def _lookup_reads(d) -> dict:
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against as many uniform ids (`collision_p_value`); margin p / level,
-    `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
-    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
-    with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids (batch 1, 4
-    positions, 3 seeds)."""
-    from .torch_ops import ENCODINGS
+    pooled over batches and positions, against as many ids i.i.d. by its law (`collision_p_value`: uniform over its
+    rows, or computed ids' map's law, `torch_ops.id_law`); margin p / level, `ERROR_RATE` split over the inputs tested.
+    An id the map never reaches fails outright. Where even one id throughout would not reach p below the level, the
+    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data.
+    Power grows with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids
+    (batch 1, 4 positions, 3 seeds)."""
+    from .torch_ops import ENCODINGS, id_law
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
     reads = _lookup_reads(model.derivation)
@@ -4589,7 +4606,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
                         continue
                     read.add(t.name)
                     size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
-                    batches = pooled.setdefault(t.name, (size, []))[1]
+                    law = None if t.ids is None else id_law(t, model.dim_size).numpy()
+                    batches = pooled.setdefault(t.name, (size, law, []))[2]
                     if not _repeats(ids, batches):
                         batches.append(ids)
     tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
@@ -4597,9 +4615,13 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     level = ERROR_RATE / max(len(inputs), 1)
     p, unreachable = {}, {}
     for t in inputs:
-        ids, size = np.concatenate(pooled[t][1]), pooled[t][0]
-        p[t] = collision_p_value(ids, size)
-        if (least := collision_p_value(np.zeros_like(ids), size)) >= level:
+        (size, law, batches), ids = pooled[t], np.concatenate(pooled[t][2])
+        if law is not None and not law[ids].all():
+            p[t] = 0.0                                  # an id the map never reaches: refuted, whatever the power
+            continue
+        p[t] = collision_p_value(ids, size, law)
+        one = np.full_like(ids, 0 if law is None else int(law.argmax()))
+        if (least := collision_p_value(one, size, law)) >= level:
             unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
                               f"below the level {level:.3g}")
     unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
@@ -5053,8 +5075,9 @@ class StepMeasure:
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
-    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
-    from .torch_ops import ENCODINGS
+    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
+    tokens' map (`graph.IdMap`)."""
+    from .torch_ops import ENCODINGS, input_ids, token_range
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
@@ -5069,8 +5092,10 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
                                          dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, positions)) if p is None else
-                   torch.multinomial(p, batch * positions, True).view(batch, positions))
+            size_of = partial(shape.dim_size, graph)
+            tokens = (torch.randint(0, token_range(t, size_of), (batch, positions)) if p is None else
+                      torch.multinomial(p, batch * positions, True).view(batch, positions))
+            ids = input_ids(t, tokens, size_of)
             inputs[t.name] = enc.build(ids, size).double()
         else:
             inputs[t.name] = enc.build(torch.zeros(batch, positions, dtype=torch.long), size).double()

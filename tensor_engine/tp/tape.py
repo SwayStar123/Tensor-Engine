@@ -140,6 +140,9 @@ class Layout:
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
                 raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
 
+    def dim_size(self, d) -> int:
+        return self.base[d.name]
+
     @staticmethod
     def grows(d: Dim) -> bool:
         return d.size.get("width") == 1
@@ -1279,24 +1282,26 @@ class Tape:
                 cov.add_parts(e + d, [(value, par_mul(q, p), td) for value, q, td in t.parts()], origin)
             cov.floored(product_floor(Series.of(c, e, p), batch))
 
+        x_value, name, out_value, out_axes = x.value, x.name, out.value, out.axes    # x.rad holds radial: no nodes
+
         def radial() -> Series:
             if share is None:
                 return Series()
-            rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
+            rho = series_smooth(share, [x_value], [None], roles=["even"], all_orders=True)
             if rho.is_zero:
                 return rho
             def total(a):
                 return per_group(a, over, split, lambda t, ds: t.sum(ds, keepdim=True))
-            dims = [out.axes[i] for i in over]
-            kept = [a for i, a in enumerate(out.axes) if i not in over]
-            moment = Series(floor=self._sum_floor(product_floor(out.value, g), dims, kept))
-            for ef, tf in out.value.terms.items():
+            dims = [out_axes[i] for i in over]
+            kept = [a for i, a in enumerate(out_axes) if i not in over]
+            moment = Series(floor=self._sum_floor(product_floor(out_value, g), dims, kept))
+            for ef, tf in out_value.terms.items():
                 for cf, pf, df in tf.parts():
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
-                            origin = derivation_origin((ef, out.value, tf), (eg, g, tg))
+                            origin = derivation_origin((ef, out_value, tf), (eg, g, tg))
                             self._add_sum(moment, ef + eg, total(cf * cg), par_mul(pf, pg), dims, kept,
-                                          total(cf * cf * cg * cg), x.name, df | dg, origin,
+                                          total(cf * cf * cg * cg), name, df | dg, origin,
                                           groups=1 if split is None else split[1])
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over, split)]

@@ -69,6 +69,7 @@ class HyperConnection(nn.Module):
         self.alpha_pre, self.alpha_post, self.alpha_res = (nn.Parameter(torch.full((1,), 0.01)) for _ in range(3))
         self.base_pre, self.base_post = nn.Parameter(torch.zeros(n)), nn.Parameter(torch.zeros(n))
         self.base_res = nn.Parameter(torch.zeros(n, n))
+        self.eps = 1e-6         # the Sinkhorn's
 
     def forward(self, X):
         B, T, n = X.shape[0], X.shape[1], self.n
@@ -76,7 +77,7 @@ class HyperConnection(nn.Module):
         pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
-        return pre, post, sinkhorn(res)
+        return pre, post, sinkhorn(res, 20, self.eps)
 
 
 @torch.compiler.disable

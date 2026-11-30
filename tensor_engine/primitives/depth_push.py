@@ -64,6 +64,9 @@ class DepthPush(Gather, Primitive):
     def index_map(self, op):
         return position_wise(op)  # appends one position's block sum
 
+    def forward_sums(self, op):
+        return ()                           # its gradient sums the later reads; the forward concatenates
+
     def sum_rule(self, op, d):
         """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
         depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""

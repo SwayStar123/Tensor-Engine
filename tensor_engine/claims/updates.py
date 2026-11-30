@@ -17,6 +17,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ALIGNED_UPDATE_ACTION = Claim(
     name="aligned_update_action",
+    bounds=Bounds.EXACT,
     used_by="rules.update_gains ('aligned': an update built from the input acts with gain fan_in)",
     statement=("An update aligned with the input, dW_ij = a_i x_j, acts on x through the executed linear map "
                "(`Ops.linear`, fused factor k) as y_i = k a_i sum_j x_j^2 (exactly). With n = N^f inputs of "
@@ -35,6 +36,7 @@ ALIGNED_UPDATE_ACTION = Claim(
 
 INDEPENDENT_UPDATE_ACTION = Claim(
     name="independent_update_action",
+    bounds=Bounds.EXACT,
     used_by="rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2)",
     statement=("An update independent of the input acts like a random matrix (CLT), through the executed "
                "linear map (`Ops.linear`, fused factor k): row i's entries D_ij independent (over j), mean zero, "
@@ -63,6 +65,7 @@ INDEPENDENT_UPDATE_ACTION = Claim(
 
 SIGN_UPDATE_COHERENCE = Claim(
     name="sign_update_coherence",
+    bounds=Bounds.EXACT,
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
     statement=("Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map "
                "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from "
@@ -131,6 +134,7 @@ SIGN_UPDATE_COHERENCE = Claim(
 
 FLAT_UPDATE_ACTION = Claim(
     name="flat_update_action",
+    bounds=Bounds.EXACT,
     used_by=("rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank "
              "`assumptions.ExactRank` is r itself: the rank term alone)"),

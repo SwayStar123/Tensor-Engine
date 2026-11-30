@@ -68,7 +68,8 @@ def _routed(stack: bool = False):
 
 
 def _groups(traced, rules):
-    return traced.param_groups(MLP(128), rules, SCALE, 1e-3, 1e-8, reference=traced.bases, base_betas=(0.9, 0.95))
+    return traced.param_groups(MLP(128), rules, SCALE, 1e-3, 1e-8, reference=traced.bases, base_betas=(0.9, 0.95),
+                               stock=True)
 
 
 def _raises(name, reason, call):
@@ -100,8 +101,8 @@ def test_apply_multipliers():
 def test_codegen():
     traced, d, rules = _traced()
     _raises("head.bias", TEST_REFUSAL, lambda: generate(traced, MLP(128), rules, SCALE, 1e-3, 1e-8,
-                                                       premises=coefficient_premises(d), numeric_scales={},
-                                                       reference=traced.bases, base_betas=(0.9, 0.95)))
+                                                       premises=coefficient_premises(d), reference=traced.bases,
+                                                       base_betas=(0.9, 0.95)))
 
 
 def test_graph_model():

@@ -8,6 +8,8 @@ import pytest
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.claims import attainment
+from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
 
@@ -159,6 +161,16 @@ def test_independent_branch_discharges_where_detach_does_not():
     assert VANISHING_Z_DOT not in _stated(g, "use")
 
 
+def _discharged_reading_stated(g) -> bool:
+    """Whether ``g`` states the symmetric input reading through a pairing an input can discharge
+    (`positivity.SYMMETRIC_READS`): derived with the others (the Gaussian-only pairings, stated wherever their
+    activation is) not charged."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(attainment, "READINGS", {key: reading for key, reading in READINGS.items()
+                                               if reading is not SYMMETRIC_ACT_INPUT or key in SYMMETRIC_READS})
+        return SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+
+
 def _fixed_activation(growing: bool):
     """silu of an input odd only under one random draw: a linear map from data (growing: into width, else between
     fixed sizes) or a gain with a random init law."""
@@ -184,7 +196,7 @@ def test_fixed_size_draw_keeps_symmetric_input_stated(build, source):
     f = measurable.analyse(g)
     assert source in f.atoms[a.name] and f.parity[a.name].get(source) is None and source not in f.flips
     assert not f.symmetric(a) and not measurable.symmetric_input(f, y.producer)
-    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    assert _discharged_reading_stated(g)
 
 
 @pytest.mark.parametrize("build, source", [(_fixed_activation, "P")])
@@ -193,7 +205,7 @@ def test_growing_draw_discharges_symmetric_input(build, source):
     f = measurable.analyse(g)
     assert source in f.flips and f.parity[a.name][source] == -1 and f.symmetric(a)
     assert measurable.symmetric_input(f, y.producer)
-    assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+    assert not _discharged_reading_stated(g)
 
 
 def _readout(growing: bool):
@@ -243,14 +255,14 @@ def test_flip_through_a_scalar_is_not_entrywise_symmetric():
     f = measurable.analyse(g)
     assert f.parity[y.name]["Wg"] == -1
     assert not f.sliced[y.name] and not f.symmetric(y)
-    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    assert _discharged_reading_stated(g)
 
 
 def test_entrywise_odd_input_discharges_symmetric_activation():
     g, y = _scalar_gate(scalar=False)
     f = measurable.analyse(g)
     assert f.sliced_along(y, 0) == {"W2"} and f.symmetric(y)
-    assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+    assert not _discharged_reading_stated(g)
 
 
 def _pooled(kind: str):
@@ -291,7 +303,7 @@ def test_a_slice_growing_along_another_axis_keeps_symmetric_input_stated():
         f = measurable.analyse(g)
         assert f.sliced_along(z, 1, spread=True) == {"W"} and not f.sliced_along(z, 0)
         assert f.symmetric(z) is widened
-        assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is not widened
+        assert _discharged_reading_stated(g) is not widened
 
 
 def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
@@ -308,11 +320,11 @@ def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
     g, z = build(gain=True)
     f = measurable.analyse(g)
     assert f.sliced_along(z, 0) == {"gn"} and not f.sliced_along(z, 0, spread=True) and not f.symmetric(z)
-    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    assert _discharged_reading_stated(g)
     g, z = build(gain=False)
     f = measurable.analyse(g)
     assert f.sliced_along(z, 0, spread=True) == {"W"} and f.symmetric(z)
-    assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+    assert not _discharged_reading_stated(g)
 
 
 def test_a_shared_random_parameter_is_an_atom_at_every_use():
@@ -346,9 +358,9 @@ def test_a_dropout_mask_conditions_the_input():
     g, z = build(masked=True)
     f = measurable.analyse(g)
     assert "noise:drop" in f.atoms[z.name] and f.sliced_along(z, 0) == {"W"} and not f.symmetric(z)
-    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    assert _discharged_reading_stated(g)
     g, z = build(masked=False)
-    assert measurable.analyse(g).symmetric(z) and SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+    assert measurable.analyse(g).symmetric(z) and not _discharged_reading_stated(g)
 
 
 @pytest.mark.parametrize("scanned", [True, False])
@@ -364,7 +376,7 @@ def test_a_scan_carries_value_dependence(scanned):
     f = measurable.analyse(g)
     assert "W" in f.atoms[s.name] and f.symmetric(s) is not scanned
     assert VANISHING_Z_DOT in _stated(g, "back")
-    assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is scanned
+    assert _discharged_reading_stated(g) is scanned
 
 
 def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):

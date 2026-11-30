@@ -119,6 +119,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A tighter collision bracket for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
+- **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
+  at a shallow proxy, transferred along depth by d6 (ρ_W measured at k = 0, one run) and by CompleteP's α = 1 rule,
+  on an expanded-residual architecture (mHC, xHC or Block AttnRes), Engine vs CompleteP vs μP tuned per condition.
+  Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
+  misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
+  write-back in `hyper_residual`.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -282,14 +288,30 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
     `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
     through an offset and the writes' correlation from lineage, or check them.
-  - **O28 d6: harden and generalize (owner, release priority).** P150 (refereed) build list: the engine checks the
+  - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
+    deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
+    whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
+    LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
+    `saturate`'s rows), then the evaluation's `mono_min`, together.
+  - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
+    a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
+    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
+    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
+    (docs/research/feature_softmax_joint_growth.md).
+  - **O30 A sharp softmax's change factor (2026-11-28).** At a sharp base the softmax's change factor moves along an
+    axis that shrinks its logits, by a slope set by the logits' change's law against p: its self term J_p g through the
+    softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
+    the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
+    meets; findings 2026-11-28).
+  - **O31 d6: harden and generalize (owner, release priority).** P150 (refereed) build list: the engine checks the
     optimizer half of G1's sufficient reduction (per-block lr and eps) per factor; the exact H along the realized
     trajectory for depth reads (weighted Gram), hyper-connections (transported) and normalized streams (chord), from
     the graph. Both await P150's definitions. Open: g and ρ_T underived; the O(1/L0) transfer error; untied i.i.d.-init
     Adam outside the proven class. `DepthRead` declares no rescaling, so AttnRes states the gauge #351 measured exact.
-    Executed (GPT): misses at 1000 steps, matched at 3000; test 9 (2026-11-28) rejects d6 at L = 64 / 9000 steps, the
-    deep optimum at the Complete(d)P (ρ = 0) end; CompleteP (ρ = 1) is rejected in every cell. Open: why the ρ_T
-    correction fails, before any onset premise is stated.
+    Executed (GPT, ρ read at k = 0): misses at 1000 steps; inside the interval in every trained cell (D6g); at L = 64 /
+    9000 not separated from the Complete(d)P (ρ = 0) end by tests 11 and 12 (underpowered: per-seed vertex SD ≈ 1.7
+    bits); rejected at 27000 (8 seeds); CompleteP (ρ = 1) rejected everywhere. Open: what sets the deep optimum's
+    horizon drift, before any onset premise is stated.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -465,7 +487,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       lazy along it; reported provisional, strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
+  - Qwen3.8-Flash-Next, open (`tests/test_qwen_flash_next.py`, `papers/qwen38_flash_next.md` 9b): the released HF
+    model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4);
+    n-gram stand-ins: the EOS reset (cummax), the signed square root (`clamp_min`), the dilated conv's layout;
+    `avg_pool1d`; a Lean link for `act_exp_nonpositive_backward`'s lower half.
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
+  softplus' backward (`act_softplus_backward`) is upper-only, so every parameter below a softplus has an undetermined
+  damped row under Adam: prove its lower bound as `act_exp_nonpositive_backward`'s.
 - **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
@@ -634,6 +662,48 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
+  claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
+  - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
+    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
+    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
+    have a lower bound or a conditional premise (the noise-fires control stays).
+  - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
+    (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
+  - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
+    change has an unattained part (the PROP terms are filtered), so an upper bound serves as a lower-bound witness.
+    attn_plain's `indep_act_beta_half` coefficients rest on it (`tests/golden/derivation/attn_plain.txt`, every
+    optimizer): W_v's init seq^-1/4 and W_o's seq^1/4 come from W_v's upper-only change holding attn non-lazy
+    (`test_plain_attention_under_independent_activations_leaves_attn_open`, strict xfail); a kernel-1 conv1d and a
+    linear differ likewise (`test_archfuzz_fixtures`, strict xfail). Filtering them like PROP (b2f200f) drops those
+    powers and leaves attn / merge lazy, but moved 12 fast-tier tests (certified-solve pivots, `NoAlternatives` at the
+    engine's point, frozen reads, tp references) and took DeepSeek's derivation past 300 s.
+  - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
+    unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
+    claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
+  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
+    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
+       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
+       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
+       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
+       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
+       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
+    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
+       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
+       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
+    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
+       `EXPOSED` must be empty (strict xfail flips to a pass).
+    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
+       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
+    `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
+    function (drops `_PAIRED_FUNCTIONS`).
+  - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
+    scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
+  - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a
+    vanishing source's cone reads by its exits' exact orders, which `_state_consumer_sums` (per-op backward) does not
+    see; wiring it needs the exits as parts there (one exit: exact; several: still a max).
+  - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 - `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
   (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its

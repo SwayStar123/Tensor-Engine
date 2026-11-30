@@ -268,7 +268,7 @@ def test_no_base_weight_decay_is_no_decay_not_the_optimizers_default():
     """AdamW's own default (0.01) must not stand in for the rule: without ``base_weight_decay`` every group says 0."""
     t, rules = traced_gpt(ADAM)
     groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, base_betas=(0.9, 0.99),
-                            reference=t.bases)
+                            reference=t.bases, stock=True)
     assert all(g["weight_decay"] == 0.0 for g in groups)
     assert all(g["weight_decay"] == 0.0 for g in torch.optim.AdamW(groups).param_groups)
 
@@ -279,11 +279,12 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
-        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases)
+        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases,
+                       stock=True)
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     sgd = parameterize(derive_for(t.graph, SGD), SGD)
     assert all(rule.eps is None for rule in sgd.values())
-    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases)
+    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases, stock=True)
     assert groups and all("eps" not in g for g in groups)
 
 
@@ -295,7 +296,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
     groups = t.param_groups(model, rules, scale, base_lr=0.2, base_eps=1e-6, base_weight_decay=0.3,
-                            base_betas=(0.9, 0.99), reference=t.bases)
+                            base_betas=(0.9, 0.99), reference=t.bases, stock=True)
     for group in groups:
         rule = rules[t.engine_name(group["name"])]
         assert group["lr"] == pytest.approx(0.2 * rule.lr.value(ratios))
@@ -310,10 +311,10 @@ def test_target_scale_rejects_missing_and_unknown_axes():
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):
         t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99),
-                       reference=t.bases)
+                       reference=t.bases, stock=True)
     with pytest.raises(ValueError, match="unknown scaling axis 'epochs'"):
         t.param_groups(model, rules, {"width": 64, "batch": 32, "tokens": 8_000, "epochs": 2},
-                       base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99), reference=t.bases)
+                       base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99), reference=t.bases, stock=True)
 
 
 def test_scale_bases_cannot_replace_a_traced_stack_base():
@@ -330,4 +331,4 @@ def test_an_undetermined_coefficient_is_refused_whatever_base_values_are_given(c
     rules = {"W_h1": dataclasses.replace(rule, **{coefficient: Undetermined("planted")})}
     with pytest.raises(DerivationError, match=f"W_h1: {coefficient} is undetermined: planted"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1.0}, 1e-2,
-                     base_betas=(0.9, 0.99))
+                     base_betas=(0.9, 0.99), stock=True)

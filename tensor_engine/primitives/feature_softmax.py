@@ -6,8 +6,8 @@ over each node's incoming edges), a fixed N.
 Theory: a softmax over n slots (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE, the claims of `pool`'s
 weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMBERS`), and the weights' change from a
 logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis on which
-the dims its logits are computed from stay fixed (validated along the experts); growing with them is refused (not
-validated: `joint_growth`). Unlike `softmax` (attention weights over the implicit key
+every sum computing its logits adds a fixed number of terms (validated along the experts, stacked routers included);
+a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (attention weights over the implicit key
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
@@ -15,8 +15,10 @@ predicted RMS (`LOGIT_LAW`), by quadrature.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import cache, lru_cache
 
 import numpy as np
@@ -24,22 +26,23 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_mono
+from ..exponents import is_envelope, is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
-                   coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
+from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
+                   UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated")
+    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
+    "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`)")
 
 OVER = Var("over_size")
 
@@ -78,7 +81,10 @@ class FeatureSoftmax(Primitive):
 
     def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
-        return coupled_examples(op) if "groups" in op.attrs else super().own_stated(op, assumptions)
+        if "groups" in op.attrs:
+            return coupled_examples(op)
+        joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
+        return super().own_stated(op, assumptions) + ((JOINT_RAY_READING,) if joint else ())
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -97,9 +103,7 @@ class FeatureSoftmax(Primitive):
             raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
-                             f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
-                             "Tensor Programs limit depart from the rules)")
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
     @staticmethod
@@ -135,7 +139,10 @@ class FeatureSoftmax(Primitive):
         return dim == op.attrs["over"]          # e^x_e over one normaliser per position
 
     def sum_rule(self, op, d):
-        return softmax_sums(semantics.quantity(OVER, op), d, gradient_formed(op, d, 0))
+        return softmax_sums(op, d, gradient_formed(op, d, 0))
+
+    def forward_sums(self, op):
+        return softmax_forward(semantics.quantity(OVER, op))
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -302,19 +309,80 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
-    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
-    dims and the input dims of every op upstream that does not keep its dims (a bias, a softcap, a norm keep them). N
-    growing with the width it is read from is not validated, N growing alone is."""
+def _growing_sums(x: Tensor):
+    """(op, its unbounded declared forward sums) for each op computing the logits ``x``; sums None where it declares
+    none (`Primitive.forward_sums`)."""
     from . import of
-    sources = [*x.dims[:-1], *(d for op in Graph.upstream_ops((x,))
-                               if not (of(op).elementwise or of(op).layout_preserving)
-                               for t in op.inputs for d in t.dims)]
-    for axis, power in over.size.powers:
-        for d in sources:
-            if power > 0 and d.size.get(axis) > 0:
-                return axis, d
+    for op in Graph.upstream_ops((x,)):
+        try:
+            yield op, [s for s in of(op).forward_sums(op) if not s.bounded]
+        except UndeclaredSums:
+            yield op, None
+
+
+def joint_growth(x: Tensor, over: Dim) -> str | None:
+    """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
+    forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
+    size changes on, given it grows on one (docs/research/feature_softmax_joint_growth.md). A dim merely carried is
+    none; a ray mixing axes no one of which does is `JOINT_RAY_READING`'s."""
+    if not any(p > 0 for _, p in over.size.powers):
+        return None
+    for op, sums in _growing_sums(x):
+        if sums is None:
+            return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
+        for s in sums:
+            axis = next((a for a, p in over.size.powers if p != 0 and any(m.get(a) > 0 for m in _terms(s.length))),
+                        None)
+            if axis is not None:
+                return (f"a sum of {s.length} terms computing its logits ({op.kind} {op.output.name}'s {s.what}) "
+                        f"grows along {axis}, on which its size changes")
     return None
+
+
+def joint_ray(x: Tensor, over: Dim) -> dict | None:
+    """A ray (axis -> rate) on which ``over`` grows together with a sum computing the logits ``x``, or None; where
+    `joint_growth` passes, one mixing axes."""
+    for _, sums in _growing_sums(x):
+        for s in sums or ():
+            if (ray := _common_ray(over.size, s.length)) is not None:
+                return ray
+    return None
+
+
+def _terms(x) -> list:
+    """A monomial, or an envelope's every monomial (one grows wherever the envelope does)."""
+    return [m for g in x.groups for m in g] if is_envelope(x) else [x]
+
+
+def _common_ray(a, b) -> dict | None:
+    """A ray on which a monomial of ``a`` and one of ``b`` both grow: two strict linear conditions on the nonnegative
+    orthant hold on some ray iff on one of at most two axes, so each axis and pair of axes is tried, exactly."""
+    for m, n in itertools.product(_terms(a), _terms(b)):
+        axes = sorted(m.axes | n.axes)
+        for i, first in enumerate(axes):
+            for second in axes[i:]:
+                low, high = Fraction(0), Fraction(1)       # s on the ray first: s, second: 1 - s
+                for x in (m, n):
+                    start, slope = x.get(second), x.get(first) - x.get(second)
+                    if slope > 0:
+                        low = max(low, -start / slope)
+                    elif slope < 0:
+                        high = min(high, -start / slope)
+                    elif start <= 0:
+                        low, high = Fraction(1), Fraction(0)
+                s = (low + high) / 2
+                if low <= high and all(x.get(second) + (x.get(first) - x.get(second)) * s > 0 for x in (m, n)):
+                    return {first: s, second: 1 - s} if first != second else {first: Fraction(1)}
+    return None
+
+
+JOINT_RAY_READING = Stated(
+    "feature softmax joint-ray reading",
+    "on a ray mixing an axis the softmax's size N grows on with one a sum computing its logits grows on (a router's "
+    "experts and its fan-in's width), which the derivation's sampled directions read, its rules are read as each "
+    "axis's added. Not validated and partly contradicted: that ray is the guard's refusal projected to one axis, "
+    "where the measured router departs beyond its N-alone value under Muon (0.17 +- 0.07; Adam within noise; "
+    "docs/research/feature_softmax_joint_growth.md)")
 
 
 LOGIT_LAW = Stated(
@@ -347,6 +415,74 @@ def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMo
     return MemberMoments(float((p ** 2).sum(1).mean()), float((p ** 4).sum(1).mean()),
                          float(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), float(np.sqrt(w).sum(1).mean()),
                          float((w ** 2).sum(1).mean()))
+
+
+def sharpness_factors(n: int, logit_rms: float) -> tuple[float, float]:
+    """What the change rule reads at 1 (`SPREAD_MEMBERS`) over n i.i.d. N(0, logit_rms^2) logits (fixed-seed
+    quadrature): N rms(dp) / rms(ds), dp = p (ds - <p, ds>), for ds of i.i.d. entries independent of p (E Sum w, claim
+    `softmax_backward_second_moment`) and for ds = p u, u such. Both tend to sqrt(1 - 1/n) as the logits vanish."""
+    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    p = softmax_draws(n, logit_rms)
+    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
+    carried = (p4 - 2 * (p ** 5).sum(1) + p2 * p4).mean() / p2.mean()
+    return math.sqrt(n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), n * math.sqrt(carried)
+
+
+def sharpness_bracket(sizes, logit_rms, ratios) -> tuple[float, float]:
+    """The least-squares slope over ``ratios`` of the change's factor, conditional on ds being a sum of the two
+    `sharpness_factors` readings' parts in any share whose cross terms vanish in both |ds|^2 and |J_p ds|^2 (each size's
+    factor then between the readings): its exact range over that box, each log factor at the end the slope's weight
+    picks. A diagnostic of that model only: the softmax's own self term J_p g lies outside it."""
+    if not len(sizes) == len(logit_rms) == len(ratios) or not all(0 < r < math.inf for r in ratios) \
+            or not all(0 <= r < math.inf for r in logit_rms):
+        raise DerivationError(f"sharpness_bracket: sizes {sizes}, RMS {logit_rms}, ratios {ratios}: a slope needs one "
+                              "size and finite RMS per finite positive ratio")
+    if min(sizes) == 1:
+        raise DerivationError("sharpness_bracket: one member's weight is 1, so its change is 0 and has no log-slope")
+    x = np.log(ratios)
+    spread = ((x - x.mean()) ** 2).sum()
+    factors = np.array([sharpness_factors(n, r) for n, r in zip(sizes, logit_rms)])
+    if spread == 0 or not np.all((factors > 0) & np.isfinite(factors)):
+        raise DerivationError(f"sharpness_bracket: ratios {ratios}, factors {factors.tolist()}: a slope needs distinct "
+                              "ratios and finite positive factors")
+    factors, weights = np.log(factors), (x - x.mean()) / spread     # the least-squares slope is weights . log factors
+    return tuple(float(weights @ np.where((weights > 0) == up, factors.max(1), factors.min(1))) for up in (False, True))
+
+
+SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
+                 "Gaussian logits at their predicted RMS) against the exponent's 1 / N, slope over the measured sizes")
+
+
+def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict, ratios, batch: int, seq: int,
+                        base_depth=None, init_independent_of=("depth",)) -> tuple:
+    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` for a `validate.measure` run with these
+    settings and its defaults otherwise (gauge, init law, fixed positions, rules unedited; any other setting is no
+    argument): the least-squares slope over ``ratios`` of its predicted RMS over its exponent's value, the RMS pooled
+    over its layers as the measurement pools them. Empty where that correction does not move (beyond roundoff); refused
+    where a ratio rounds a count, whose rounding the correction would read as sharpness."""
+    from ..parameterization import parameterize
+    from ..solve import derive_for
+    from ..torch_model import GraphModel, Shape
+    from ..validate import LOWER, UPPER, Deviation, _ratios, _unrefused, at_measurement
+    base_depth = base_depth or {}
+    d = derive_for(at_measurement(graph, base, base_depth, batch=batch, seq=seq), optimizer,
+                   init_independent_of=init_independent_of)
+    rules, exponent = _unrefused(parameterize(d, optimizer)), d.forward[softmax]
+    correction = []
+    for r in ratios:
+        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), base_depth))
+        rounded = [dim.name for dim in d.graph.dims.values()
+                   if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(axis, r))]
+        if rounded:
+            raise DerivationError(f"sharpness_deviation: ratio {r} along {axis} rounds the counts of {rounded}: only "
+                                  "an exact-count sweep separates the weights' sharpness from count rounding")
+        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[softmax])))
+        correction.append(pooled / exponent.value(_ratios(axis, r)))
+    if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
+        return ()
+    offset = float(np.polyfit(np.log(ratios), np.log(correction), 1)[0])
+    return (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,
+                      derived=True, rests_on=SPREAD_MEMBERS),)
 
 
 @lru_cache(maxsize=None)

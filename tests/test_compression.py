@@ -288,11 +288,173 @@ def test_topk_selects_among_finite_selector_entries_and_passes_no_gradient():
         allowed = [i for i in range(5) if i < t]
         chosen = sorted(sorted(allowed, key=lambda i: -float(sel[0, t, i].detach()))[:2])
         assert [i for i in range(5) if torch.isfinite(out[0, 1, t, i])] == chosen   # shared by every head
-    probs = torch.softmax(torch.cat([out, torch.zeros(2, 3, 6, 1, dtype=DT)], dim=-1), dim=-1)
-    probs.sum().backward()
-    assert sel.grad is None                                                     # no gradient through the selection
+    _assert_masked_vjp(scores, out, sel)
+
+
+def _assert_masked_vjp(scores, out, selector):
+    """For a nonuniform cotangent c on the visible scores: their gradient is exactly c, the masked ones' 0, and the
+    selector gets none."""
     finite = torch.isfinite(out)
-    assert (scores.grad[~finite] == 0).all() and scores.grad[finite].abs().sum() > 0
+    cotangent = torch.randn_like(out)
+    (torch.where(finite, out, 0.0) * cotangent).sum().backward()
+    assert torch.equal(scores.grad[finite], cotangent[finite]) and (scores.grad[~finite] == 0).all()
+    assert selector.grad is None
+
+
+def test_grouped_topk_selects_whole_groups_of_keys_and_passes_no_gradient():
+    """With a block r, the top groups of the selector (one entry per group of r keys) are expanded to their member keys;
+    keys past the last complete group are never selected; the init-time `Visibility` draws whole allowed groups."""
+    torch.manual_seed(0)
+    r, Tk = 3, 11                                                               # 3 complete groups, a tail of 2
+    scores = torch.randn(2, 4, 9, Tk, dtype=DT, requires_grad=True)
+    sel = keymask(torch.randn(2, 9, Tk // r, dtype=DT), "blocks", block=r).requires_grad_(True)
+    out = keymask(scores, "topk", count=2, block=r, selector=sel)
+    for t in range(9):
+        allowed = [i for i in range(Tk // r) if i < t // r]
+        groups = sorted(allowed, key=lambda i: -float(sel[1, t, i].detach()))[:2]
+        assert [s for s in range(Tk) if torch.isfinite(out[1, 2, t, s])] == sorted(s for i in groups
+                                                                                   for s in range(i * r, i * r + r))
+    _assert_masked_vjp(scores, out, sel)
+    grouped = Visibility("topk", count=2, block=r, within=Visibility("blocks", block=r))
+    shown = grouped.mask(Tk)                                                    # the scores' full extent, Tk keys
+    assert grouped.keys(Tk) == Tk and shown.shape == (Tk, Tk) and not shown[:, Tk // r * r:].any()
+    for t in range(Tk):
+        groups = {s // r for s in np.flatnonzero(shown[t])}
+        assert len(groups) == min(2, t // r) and shown[t].sum() == r * len(groups) and max(groups, default=-1) < t // r
+
+
+def test_topk_ranks_only_finite_selector_entries():
+    """A nonfinite selector entry takes no rank: selector [+inf, 1, 0] at a count of one shows key (group) 1."""
+    scores, selector = torch.zeros(1, 1, 1, 6, dtype=DT), torch.tensor([[[float("inf"), 1.0, 0.0]]], dtype=DT)
+    assert torch.isfinite(keymask(scores[..., :3], "topk", count=1, selector=selector))[0, 0, 0].tolist() == [
+        False, True, False]
+    assert torch.isfinite(keymask(scores, "topk", count=1, block=2, selector=selector))[0, 0, 0].tolist() == [
+        False, False, True, True, False, False]
+
+
+def _grouped(**block):
+    """(graph, scores, selector, block): pairwise scores and a selector with one entry per complete group of a
+    ``block`` dim's keys (an indexer's query against pooled keys)."""
+    g = Graph(seq=T)
+    hd, block = g.dim("hd"), g.dim("block", **block)
+    h = g.input("x", g.dim("d", width=1), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    pooled = g.pool(g.linear(h, hd, "W_j"), g.linear(h, hd, "W_z", zero_init=True), block, "pooled")
+    return g, scores, g.contract(g.linear(h, hd, "W_i"), pooled, over=hd, name="selector"), block
+
+
+@pytest.mark.parametrize("scaled", [False, True], ids=["direct", "scaled"])
+def test_grouped_topk_visibility_keeps_the_scores_own_mask(scaled):
+    """The predicted visibility (`Keymask.predict`) of a grouped top-k over scores masked to a width-one window, also
+    through a positive scale between them, is the executed one: both groups selected, one finite key per row."""
+    g, scores, selector, block = _grouped(base_size=2)
+    window = g.keymask(scores, "window", "window", count=1)
+    held = g.scale(window, Mono(), "scaled", base_factor=2.0) if scaled else window
+    grouped = g.keymask(held, "grouped", "topk", selector=selector, count=2, block=block)
+    ctx = SimpleNamespace(notes={}, size=lambda dim: dim.base_size)
+    for op in (window.producer, grouped.producer):
+        of(op).predict(op, [None] * len(op.inputs), ctx)
+    executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1) * 2.0, "topk", count=2, block=2,
+                       selector=torch.zeros(1, 4, 2, dtype=DT))
+    assert (ctx.notes[grouped].mask(4) == torch.isfinite(executed)[0].numpy()).all()
+
+
+def test_grouped_topk_reads_exactly_the_complete_groups():
+    """A selector with a group per complete group of r keys: one more (a group over the incomplete tail) is refused."""
+    scores = torch.zeros(1, 1, 1, 11, dtype=DT)
+    with pytest.raises(ValueError, match="11 keys in groups of 3 has 3 complete groups, not the selector's 4"):
+        keymask(scores, "topk", count=4, block=3, selector=torch.zeros(1, 1, 4, dtype=DT))
+    shown = torch.isfinite(keymask(scores, "topk", count=3, block=3, selector=torch.zeros(1, 1, 3, dtype=DT)))
+    assert shown[0, 0, 0].tolist() == [True] * 9 + [False] * 2
+
+
+def test_grouped_topk_counts_its_member_keys():
+    """The builder's visible count is the selected groups times r, its extent the product; a block groups top-k keys
+    only."""
+    g, scores, selector, block = _grouped(base_size=4)
+    w = g.dim("w", seq=F(1, 2))
+    grouped = g.keymask(scores, "grouped", "topk", selector=selector, count=w, block=block)
+    assert grouped.producer.attrs["keys"] == w.size + block.size
+    assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
+    one = g.keymask(selector, "one", "window", count=1)              # one visible selector entry per query
+    confined = g.keymask(scores, "confined", "topk", selector=one, count=w, block=block)
+    assert confined.producer.attrs["keys"] == block.size         # the growing count capped by the selector's one
+    with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
+        g.keymask(scores, "windowed", "window", count=2, block=block)
+
+
+def _executed_counts(seq: int, r: int) -> tuple[int, int]:
+    """(most keys a query sees, most queries seeing a key) of a grouped top-k of one group per query over ``seq``
+    positions in groups of ``r``, its selector (one entry per complete group) masked to a width-one window."""
+    selector = keymask(torch.randn(1, seq, seq // r, dtype=DT), "window", count=1)
+    shown = torch.isfinite(keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "topk", count=1, block=r,
+                                   selector=selector))[0, 0]
+    return int(shown.sum(1).max()), int(shown.sum(0).max())
+
+
+def test_grouped_topk_counts_follow_a_restricted_selector():
+    """Groups of r = sqrt(T) keys and a selector seen by one query per entry: each query sees r keys and each key one
+    query, as executed at T = 16 and 64; the builder's counts carry the executed growth."""
+    g, scores, selector, block = _grouped(seq=F(1, 2))
+    one = g.keymask(selector, "one", "window", count=1)
+    grouped = g.keymask(scores, "grouped", "topk", selector=one, count=1, block=block).producer
+    executed = [_executed_counts(seq, int(seq ** 0.5)) for seq in (16, 64)]
+    growth = [T * F(math.log(large / small) / math.log(4)).limit_denominator(8)
+              for small, large in zip(*executed)]
+    assert (grouped.attrs["keys"], grouped.attrs["queries"]) == tuple(growth)
+
+
+def _read_per_key(seq: int, r: int, seeds: int = 4) -> float:
+    """The mean number of queries reading a key read at all, of a grouped top-k of one group (uniform: a random
+    selector over the complete groups) over scores under a causal window of r keys, over ``seeds``."""
+    counts = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        windowed = keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "window", count=r)
+        shown = torch.isfinite(keymask(windowed, "topk", count=1, block=r,
+                                       selector=torch.randn(1, seq, seq // r, dtype=DT)))[0, 0].sum(0)
+        counts.append(shown[shown > 0].double())
+    return float(torch.cat(counts).mean())
+
+
+def test_grouped_topk_under_a_causal_window_reads_each_key_a_fixed_number_of_times():
+    """A causal window of r = sqrt(T) keys and one of the T / r groups selected per query: a key read at all is read by
+    Theta(1) queries (executed at T = 64 and 1024): the executed growth is the builder's count's, not the group's r."""
+    g, scores, selector, block = _grouped(seq=F(1, 2))
+    window = g.keymask(scores, "window", "window", count=block)
+    grouped = g.keymask(window, "grouped", "topk", selector=selector, count=1, block=block).producer
+    small, large = _read_per_key(64, 8), _read_per_key(1024, 32)
+    exponent = math.log(large / small) / math.log(1024 / 64)
+    derived, group = float(grouped.attrs["queries"].get("seq")), float(block.size.get("seq"))
+    assert abs(exponent - derived) < abs(exponent - group)
+
+
+def _selected_per_key(seq: int, w: int, seeds: int = 4) -> float:
+    """The mean number of queries reading a key read at all, of a top-1 over full scores whose (random) selector is
+    masked to a causal window of w keys, over ``seeds``."""
+    counts = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        selector = keymask(torch.randn(1, seq, seq, dtype=DT), "window", count=w)
+        shown = torch.isfinite(keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "topk", count=1,
+                                       selector=selector))[0, 0].sum(0)
+        counts.append(shown[shown > 0].double())
+    return float(torch.cat(counts).mean())
+
+
+def test_top_one_under_a_causal_selector_window_reads_each_key_a_fixed_number_of_times():
+    """A selector masked to a causal window of w = sqrt(T) keys over full scores: an interior key is eligible for w
+    queries, each selecting it with chance 1 / w (executed at T = 64 and 1024): the builder's growth, not w's."""
+    g = Graph(seq=T)
+    hd, w = g.dim("hd"), g.dim("w", seq=F(1, 2))
+    h = g.input("x", g.dim("d", width=1), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    selector = g.keymask(g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="index"),
+                         "selector", "window", count=w)
+    top = g.keymask(scores, "top", "topk", selector=selector, count=1).producer
+    exponent = math.log(_selected_per_key(1024, 32) / _selected_per_key(64, 8)) / math.log(1024 / 64)
+    derived, window = float(top.attrs["queries"].get("seq")), float(w.size.get("seq"))
+    assert abs(exponent - derived) < abs(exponent - window)
 
 
 def test_softmax_of_masked_scores_is_the_restricted_softmax():
@@ -1372,6 +1534,8 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     g = conformance_graph()
     assert [str(c) for c in correlated_operands(g)[0]] == [
         "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
+        "grouped: keymask reads scores_grouped and selector as independent at init, but both read 'x' at the same "
+        "coordinates",
         "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
         "coordinates"]
     d = derive_for(g, ADAM)

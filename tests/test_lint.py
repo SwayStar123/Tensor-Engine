@@ -94,6 +94,10 @@ def test_blocks_fading_with_depth():
     and its primitive's depth sums, no name or axis."""
     derivation = _deep_fading_derivation(False)
     found = lint(derivation.source, sizes={"d_model": 16}, derivation=derivation)
+    # beside them, one finding for the coefficients read from upper-bound gradients (`linting.one_sided`)
+    one_sided = [f for f in found if f.kind == "one_sided"]
+    assert all(set(f.params) <= derivation.unattained_grads[0] for f in one_sided)
+    found = [f for f in found if f.kind != "one_sided"]
     assert [(f.kind, f.params) for f in found] == [
         ("fading", ("W_down", "W_up", "ln_mlp")),
         ("fading", ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")),

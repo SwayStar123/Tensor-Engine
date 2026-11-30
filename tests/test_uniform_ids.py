@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize
-from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
+from tensor_engine.assumptions import SPREAD_IDS, UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, collision_p_value, uniform_ids
@@ -24,7 +24,8 @@ def _zipf_law(size: int) -> np.ndarray:
 
 
 def test_the_assumption_is_checked_by_this_function():
-    assert UNIFORM_IDS.rung is Rung.CHECKABLE and uniform_ids.checks == (UNIFORM_IDS.name,)
+    assert UNIFORM_IDS.rung is SPREAD_IDS.rung is Rung.CHECKABLE
+    assert uniform_ids.checks == (UNIFORM_IDS.name, SPREAD_IDS.name)
 
 
 def test_the_collision_test_fires_on_uniform_ids_at_the_level():
@@ -114,3 +115,42 @@ def test_a_sample_that_cannot_reject_is_unmeasured():
     """One id, at every seed: no outcome has a collision, so no p falls below the level."""
     found = uniform_ids(_module(lambda model: (torch.zeros(1, 1, dtype=torch.long),)))
     assert found.unmeasured["embed.weight"].startswith("the sample cannot reject: 1 ids") and not found.margins
+
+
+class Hashed(nn.Module):
+    """Tokens looked up directly and at ``tokens % modulus``."""
+    modulus = 4
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.hashed = nn.Embedding(VOCAB, width), nn.Embedding(VOCAB, width)
+        self.out = nn.Linear(width, VOCAB, bias=False)
+
+    def forward(self, tokens):
+        return self.out(self.embed(tokens) + self.hashed(tokens % self.modulus))
+
+
+def test_computed_ids_are_checked_by_their_maps_law_through_either_adapter():
+    """t % 4: the module's own ids and the shipped model's draws confirm against the map's law."""
+    traced = trace(Hashed, _uniform, (16, 32), {"tokens": "BT"})
+    d = derive(traced.graph)
+    assert uniform_ids(UserModule(Hashed, _uniform, traced, d, parameterize(d, ADAM), inputs_are_data=True)).confirmed
+    assert uniform_ids(ShippedModel(d, ADAM, inputs_are_data=True)).confirmed
+
+
+def test_an_id_the_map_never_reaches_refutes_outright():
+    """The module's t % 4 ids read 4 rows on (rows 4..7, never reached): refuted, whatever the sample's power."""
+    traced = trace(Hashed, _uniform, (16, 32), {"tokens": "BT"})
+    d = derive(traced.graph)
+    user = UserModule(Hashed, _uniform, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+
+    class Shifted:
+        derivation, inputs_are_data, dim_size = d, True, user.dim_size
+
+        @staticmethod
+        def executions(ops, seed):
+            runs = user.executions(ops, seed)
+            return {op: [([x.roll(4, -1) if t.ids is not None else x for t, x in zip(op.inputs, inputs)], *rest)
+                         for inputs, *rest in found] for op, found in runs.items()}
+    found = uniform_ids(Shifted(), seeds=1)
+    assert found.refuted == ("hashed.weight",) and not found.unmeasured
