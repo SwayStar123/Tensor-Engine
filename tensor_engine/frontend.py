@@ -112,6 +112,7 @@ from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, requi
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
+from .primitives.route import Run
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
@@ -1062,7 +1063,7 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                     base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
@@ -1086,7 +1087,7 @@ class Traced:
         built, at = self._check_built_at(model, scale, frozenset())
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed)
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1094,7 +1095,8 @@ class Traced:
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
-                            member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at, stock=spec.stock)
+                            member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at,
+                            branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
@@ -1428,7 +1430,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
-    ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    ``batch`` (in the example's batch units: the step's uses are the traced ones times its ratio to the example's
+    batch, `Graph.step_batch`) and total ``tokens``. Any other such axis (a runtime-only ``seq``) has no traced count
+    law (`Graph.blind_axes`). Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
@@ -1596,6 +1600,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if invalid is not None:
         raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
     builder.result.bases.update(recorded_bases)
+    if "batch" in extra_bases:
+        if len(builder.batch_extents) != 1:
+            raise ValueError("an effective batch needs one traced batch extent, the inputs have "
+                             f"{sorted(builder.batch_extents)}")
+        builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
+    builder.g.blind_axes = frozenset(extra_bases) - {"batch", "tokens"}     # tokens: the run's, not a step's
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -4483,6 +4493,7 @@ class _Builder:
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
+        self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
@@ -5971,6 +5982,8 @@ class _Builder:
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
+            if role == "batch":
+                self.batch_extents.add(self.sizes(n, k)[0])
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
                 self.g.position_extents[(n.name, k)] = self.extent(self.sizes(n, k))

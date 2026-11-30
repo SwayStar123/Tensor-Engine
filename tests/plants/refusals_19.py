@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import math
 from fractions import Fraction
 
 import torch
@@ -16,7 +17,7 @@ from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.rules_data import _load_refused
-from tensor_engine.primitives.route import executed_bias
+from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
 from tests.frontend_cases_split import Unpatchify, image_example
@@ -160,6 +161,13 @@ def _maxima(running: bool):
         return solve.maxima_alone(*args, **kwargs)
 
 
+def _tail_refusal(steps=(1, 1), why=None, blind=()):
+    """A tail of c = 1024 at the base build, its eps moved to twice the batch: inside for a short declared run."""
+    tail = SelectionTail("w", (Fraction(1024), (("batch", Fraction(1)),)), (Fraction(4096), (("batch", Fraction(1)),)),
+                         (Fraction(4), ()), why, blind)
+    return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
+
+
 PLANTS = {
     "tensor_engine.fx_ops:call_key": (
         Plant(lambda: call_key("output", None), lambda: call_key("call_method", "relu"), fired=lambda key: key is None,
@@ -196,6 +204,13 @@ PLANTS = {
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
                                                              UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
+    "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
+        (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
+    "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
+        Plant(lambda f=fault: _tail_refusal(**f), _tail_refusal, fired=lambda r: r is not None,
+              silent=lambda r: r is None)
+        for fault in ({"steps": (10 ** 60,) * 2}, {"steps": None}, {"steps": Fraction(1)}, {"why": "coupled"},
+                      {"blind": ("seq",)})),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),

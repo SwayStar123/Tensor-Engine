@@ -1565,6 +1565,20 @@ ROUTED_SELECTION = Stated(
     "expected change falls with it; no rule reads this, so its change rows are crossed where that law's slope departs "
     "from 0 (`route.selection_crossovers`).")
 
+TAIL_SHORTFALL, TAIL_CHANCE = Fraction(1, 2), Fraction(1, 100)      # `LIMITING_MEMBER_TAIL`'s delta and eta
+LIMITING_MEMBER_TAIL = Stated(
+    "limiting member tail",
+    "A routed member's eps operand reads its base regime at every step of the run where every member's count at every "
+    "step, Binomial(P, k / N) under balanced exposure, is at least (1 - delta) of its mean c = P k / N: by the "
+    "Chernoff lower tail and a union over the N members and the run's T = D / B steps it fails with chance at most "
+    "N T exp(-delta^2 c / 2), at most eta wherever c >= (2 / delta^2) ln(N T / eta) (delta = "
+    f"{TAIL_SHORTFALL}, eta = {TAIL_CHANCE}: stated, not derived; `route.SelectionTail`), and never where k = N. "
+    "Holding at every step at once, it covers a statistic carried over steps (a running moment). An eps transfers "
+    "between two builds of the same counts over the same steps, else only where both lie there, each with the steps "
+    "its trainer executes (floor or ceil of D / B; undeclared, a moved D / B with no declared rule, or a change of the "
+    "tokens per step off the batch with one build's declared: refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
+    "between builds of the same counts.")
+
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "

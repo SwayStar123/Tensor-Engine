@@ -1,5 +1,6 @@
 """The damped statistic: what each executed step adds its eps to (`damped`, `EngineOptimizer.damped`), and the
 conformance row comparing its measured scaling with the rendered eps exponent (`validate`'s "damped" quantity)."""
+from dataclasses import replace
 import math
 from fractions import Fraction
 
@@ -9,6 +10,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL
 from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
@@ -529,20 +531,42 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag, as `conformance` does, also on the rows the routed selection's crossover leaves undetermined, which `gate`
-    fails as having no exponent."""
+    flag on every row, as `conformance` does; their experts grow with width at one position per step, across their
+    routed selection's crossover and outside their selection's tail bound (`route.SelectionTail`), so they are
+    undetermined and fail the gate on a NaN slope."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
     assert set(executed.unmeasured) == {"expert_up", "expert_down"}
     rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
                                                         executed=executed))}
-    direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
-    assert [str(c) for c in rows.values()] == [str(c) for c in direct]
+    direct = {c.name: c for c in _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))}
+    assert {n: (str(c), c.undetermined, c.unmeasured) for n, c in rows.items()} == {
+        n: (str(c), c.undetermined, c.unmeasured) for n, c in direct.items()}
     failing = validate.gate(list(rows.values()), SMALL_SIZES)[0]
     for name, why in executed.unmeasured.items():
         assert rows[name].unmeasured == why and "routed member selected" in rows[name].undetermined
+        assert LIMITING_MEMBER_TAIL.name in rows[name].undetermined
         assert f"{rows[name]}: NaN slope" in failing
+
+
+def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
+    """A determined damped row whose measurement left a unit unread (`Executed.unmeasured`, here marked on the MLP's
+    own run): `compare` keeps the flag and `gate` neither passes nor fails it, but leaves it unresolved. A guard of the
+    path the sparse case above no longer takes (its rows are crossed)."""
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", base_depth={}, **MLP)
+    why = "unmeasured: unit 0 at roundoff at ratio 2"
+    flagged = replace(executed, unmeasured={"W_in": why})
+    rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", MLP["ratios"], data, rules,
+                                                        executed=flagged))}
+    plain = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", MLP["ratios"], data, rules,
+                                                         executed=executed))}
+    row = rows["W_in"]
+    assert row.undetermined is None and row.unmeasured == why and plain["W_in"].unmeasured is None
+    failing, unresolved = validate.gate([row], ALLOWANCE)
+    assert validate.gate([plain["W_in"]], ALLOWANCE) == ([], [])       # the run's own row passes
+    assert failing == [] and unresolved == [str(row)]
+    assert {n for n, c in rows.items() if c.unmeasured is not None} == {"W_in"}
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():

@@ -32,6 +32,7 @@ from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Status
+from tensor_engine.primitives.route import Run
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -120,7 +121,8 @@ def make_groups(cfg, model, info):
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
-                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
+                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
+                                     base_steps=reference_run(cfg))
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)
@@ -249,6 +251,14 @@ def target_scale(cfg):
 def tuned_scale(cfg):
     """The build the base optimizer constants are tuned at: the config's reference on `target_scale`'s axes."""
     return {axis: cfg.reference[SCALE_FIELDS[axis]] for axis in target_scale(cfg)}
+
+
+EXECUTED = math.floor       # the trainer runs whole batches: floor(D / B) optimizer steps (`train.main`)
+
+
+def reference_run(cfg) -> Run:
+    """The reference run as the trainer executes it: `EXECUTED` of its D / B."""
+    return Run(Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq), EXECUTED)
 
 
 def _engine_key(cfg):

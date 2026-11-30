@@ -261,8 +261,8 @@ def _freeze(value, parameter_names=None, seen=None):
     if is_dataclass(value):
         return (
             type(value).__qualname__,
-            tuple((field.name, _freeze(getattr(value, field.name), parameter_names, seen))
-                  for field in fields(value)),
+            tuple((field.name, ("op", item.output.name) if isinstance(item := getattr(value, field.name), Op)
+                   else _freeze(item, parameter_names, seen)) for field in fields(value)),
         )
     if isinstance(value, dict):
         return tuple(sorted((str(key), _freeze(item, parameter_names, seen))

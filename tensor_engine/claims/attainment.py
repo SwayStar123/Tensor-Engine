@@ -255,7 +255,7 @@ class InitStructure:
         for block in roles.blocks(graph).values():
             inside = set(block.ops)
             sources = frozenset(name for name, uses in users.items()
-                                if all(o in inside for o in uses) and name not in graph.depth_tied
+                                if all(o in inside for o in uses) and not graph.params[name].depth_tied
                                 and self.fresh(uses[0].param)
                                 and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
             self._sources.update(dict.fromkeys(block.ops, sources))

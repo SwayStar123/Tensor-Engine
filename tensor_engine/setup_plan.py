@@ -17,6 +17,7 @@ from .exponents import Envelope, Mono, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
 from .primitives import of
+from .primitives.route import Run
 from .setup_runtime import parameters
 from .solve import Derivation
 
@@ -41,7 +42,7 @@ class Groups:
     base_eps: float | None = None
     optimizer: Optimizer | None = None
     base_weight_decay: float | None = None
-    base_steps: float | None = None
+    base_steps: float | Run | None = None
     reference_confirmed: frozenset[str] = frozenset()
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
 

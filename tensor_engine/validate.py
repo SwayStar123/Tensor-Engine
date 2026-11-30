@@ -70,7 +70,7 @@ from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
 from .primitives.softmax import plain_rows
-from .primitives.route import selects_every_member
+from .primitives.route import eps_selections, selects_every_member
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .lineage import WHOLE
@@ -1169,7 +1169,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
                 counts.append(value.numel() // features * copies)
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
-            tied = name in graph.depth_tied
+            tied = graph.params[name].depth_tied
             distinct = _distinct_inputs(graph, op.inputs[0], values, executions, reason) if tied else 1
             streams = held.get(id(op), [])
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
@@ -2241,6 +2241,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: one seed alone is nonzero at a ratio, so the "
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
+        unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
+
+        def undetermined(why: str, share: float = f.share) -> Check:
+            return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
+                         unmeasured=unmeasured)
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2252,15 +2257,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "damped":
             m = rules[name].eps
             if isinstance(m, Undetermined):
-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
-                                    undetermined=f"its eps is undetermined: {m}"))
+                checks.append(undetermined(f"its eps is undetermined: {m}", 1.0))
                 continue
             if damped_rows[name][3] and (few := executed.blocks.get(in_stream.get(name))) is not None and \
                     few < EARLIEST_DEPTH:
-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                checks.append(undetermined(
                     "outside the asymptotic claim's depth range: its eps is sized on its earliest layer's reading "
                     f"(`solve.EARLIEST_LAYER`), claimed from {EARLIEST_DEPTH} blocks (`solve.EARLIEST_DEPTH`), "
-                    f"measured from {few}")))
+                    f"measured from {few}", 1.0))
                 continue
         elif quantity in CLASS_QUANTITIES:
             probes = readings[True][0]
@@ -2287,8 +2291,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                           f"{type(error).__name__}: {error}")
             if unread is not None:
-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                    undetermined=unread))
+                checks.append(undetermined(unread))
                 continue
         elif quantity == "init":
             m = d.scales[name].sigma
@@ -2302,45 +2305,40 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
         _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
-                f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
-                f"{violated}")))
+            checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
+                                       f"bounds nothing: {violated}"))
             continue
         reads = rows + [("param", name)] * (quantity == "damped")    # its eps is sized on the gradient's row
         probed = class_branch.get((quantity, name), {})
         if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()) + probed.get(k, ()))):
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                undetermined=f"not derived for this run: {'; '.join(off)}"))
+            checks.append(undetermined(f"not derived for this run: {'; '.join(off)}"))
             continue
         if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
             reasons = unattained_reasons(grads, name)
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
+            checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
-                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why))))
+                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
         if crossings:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
+            checks.append(undetermined(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
-                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}"),
-                unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
+                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}"))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                undetermined=change_unread))
+            checks.append(undetermined(change_unread))
             continue
         if (quantity == "delta" or quantity in CLASS_QUANTITIES) and (
                 eps_rows := list(dict.fromkeys(eps_damped[k] for k in rows if k in eps_damped))):
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
-                f"measured across where its first step's eps damps it along {axis}: {'; '.join(eps_rows)}")))
+            checks.append(undetermined(
+                f"measured across where its first step's eps damps it along {axis}: {'; '.join(eps_rows)}"))
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
         if bound is not None and bound.side == UNDETERMINED:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                undetermined=f"its derived exponent's side is undetermined: {bound.why}"))
+            checks.append(undetermined(f"its derived exponent's side is undetermined: {bound.why}"))
             continue
         if quantity in CLASS_QUANTITIES:
             bound = Bound(UPPER, "one class's own step, or its decay, moves the loss inputs at most as the whole step "
@@ -2357,7 +2355,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
-                            unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
+                            unmeasured=unmeasured))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why)
                for key, why in executed.unread.items()]
@@ -3310,11 +3308,13 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1) -> list:
     """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``: it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
-    `solve.step_crossovers`)."""
+    `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
     r, geometry = d.params[name], param_geometry(d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
-    return [c for c in found if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+    return ([c for c in found if c.axis == axis and c.applies(step)
+             and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+            + [tail for tail in eps_selections(d, optimizer).get(name, ()) if tail.crossed_by(axis, ratios, step)])
 
 
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
@@ -4997,7 +4997,7 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
     # each block is its own update: the largest nu over them (overlaps across blocks are not modelled)
     found = []
     for (_, members, features), executed in by_block.items():
-        if name in graph.depth_tied or all(len(xs) == 1 for xs in executed):
+        if graph.params[name].depth_tied or all(len(xs) == 1 for xs in executed):
             copies = [[x for xs in executed for x in xs]]
         elif len({len(xs) for xs in executed}) == 1:
             copies = [list(xs) for xs in zip(*executed)]

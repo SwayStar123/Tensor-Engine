@@ -50,6 +50,7 @@ from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, c
 from tools.solver_certificates import certificates as solver_certificates, uniqueness as solver_uniqueness
 
 NOT_CHECKS = {
+    "tensor_engine.validate:_checks.<locals>.undetermined": "builds an undetermined row; `_checks` decides it",
     "tensor_engine.provenance:capped_share": "builds the bounded note of a share past the cap `solve` decided",
     "tensor_engine.claims.solver_certificates:_all_checks": "renders a Lean theorem gluing per-module checks: text",
     "tensor_engine.claims.solver_certificates:_unique_check": "renders a Lean uniqueness theorem's proof: text",

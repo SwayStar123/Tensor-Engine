@@ -33,6 +33,7 @@ from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
+from tensor_engine.primitives.route import eps_selections
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -2336,8 +2337,14 @@ def test_routed_experts_run_in_the_fast_tier():
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
+    # the damped rows whose eps operand's selection tail its experts' ratios cross: at P k / N = 16 the bound admits no
+    # expert move (`route.SelectionTail`)
+    ratios = dict(case.kwargs)["ratios"]
+    selected = {("damped", name) for name, tails in eps_selections(d, _optimizer("muon")).items()
+                if any(tail.crossed_by("experts", ratios, 1) for tail in tails)}
+    assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-        crossed | unverified | one_sided_damped(checks)
+        crossed | unverified | one_sided_damped(checks) | selected
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 

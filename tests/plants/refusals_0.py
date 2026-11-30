@@ -1079,7 +1079,10 @@ PLANTS = {
                   lambda: _block(lambda self, y: F.pad(y, (True, False))),
                   lambda: _stack(_Unparameterized), lambda: _block(free={"ghost": ("a",)})),
                  _block),
-        *_faults((lambda: _based(width=3), lambda: _based(batch=0)), _block, ValueError),
+        *_faults((lambda: _based(width=3), lambda: _based(batch=0),     # an effective batch, no traced batch axis
+                  lambda: trace(lambda width: _Made(width, lambda self, y: y, lambda self, width: None), REACH_TOKENS,
+                                (8, 16), {"x": "TSF"}, check=False, scale_bases={"batch": 4})),
+                 lambda: _based(batch=4), ValueError),
         Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError)),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),

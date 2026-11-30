@@ -2262,3 +2262,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph-derived means kept as carried, `BroadcastMean.carried`), a copy sum it no longer forms dropped and a use without
   copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused on the depth
   ray; seed 55, the todo's, derives on master).
+- **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`, `Param.init_use`); a
+  routed member's eps transfers inside its limiting member's tail bound (`route.SelectionTail`); tests left behind by
+  #442, #454, #476, #489 and the #486 lookup gather assert the new truths, with controls (findings 2026-11-28).

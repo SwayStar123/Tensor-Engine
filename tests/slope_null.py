@@ -1,14 +1,14 @@
 """Measured slopes with tolerances from a calibrated null: the spread of each slope over independent seed sets at the
 same sizes, read through Student's t (`Mean`); on the user's module through `validate.module_conformance` (`slopes`)."""
 import math
-from dataclasses import dataclass, fields, replace
+from dataclasses import MISSING, dataclass, fields, replace
 
 import numpy as np
 import pytest
 from scipy import integrate, stats
 
 from tensor_engine import roles
-from tensor_engine.assumptions import name_fields
+from tensor_engine.assumptions import Assumptions, name_fields
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate
@@ -191,7 +191,8 @@ def evaluated(derivation, scales: dict, graph=None, **assumptions):
     # with another graph, every top-level field naming its tensors (parameter names are shared, so kept)
     named = {f.path[0] for f in name_fields() if len(f.path) == 1 and f.kind != "param"}
     derived = {"propagation", "grown_starts", *(named if graph else ())}
-    defaults = {f.name: f.default for f in fields(derivation.assumptions) if f.name in derived}  # dropped: undeclared
+    defaults = {f.name: f.default_factory() if f.default is MISSING else f.default
+                for f in fields(derivation.assumptions) if f.name in derived}  # dropped: undeclared
     a = replace(derivation.assumptions, **{**defaults, **assumptions})
     return evaluate(graph or derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
 
