@@ -378,12 +378,14 @@ class BroadcastMean:
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
     mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
     graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
-    gradient scale.
+    gradient scale. ``carried``: its derivation's, carried onto a ray (`solve._along_assumptions`), kept as it is where
+    the ray infers another (not compared).
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
     bound: bool = False
+    carried: bool = field(default=False, compare=False)
 
 
 def attained_divisors(names) -> Stated:

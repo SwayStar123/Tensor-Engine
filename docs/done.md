@@ -2253,3 +2253,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   GQA's repeated keys keep a key bias dead; first-step rows an eps damping moves and damped rows past their step's
   crossovers are undetermined; nondegeneracy offers both branches of a sign-resolved re-run. Guard: a fast-tier
   `shard_run collect --write-times` needs a passing full-tier run within 30 first-parent commits (`tests/full_tier.json`).
+- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches (`onset.gradient_reach`: structural
+  cuts, loss-ignored tensors, detached and null uses) has none, not an unattained bound, and a reader sending none
+  leaves an independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual
+  refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, kept through a linear map,
+  consumed by an attention's weights; not determined: not refused), at build, and executed axis by axis where a key axis
+  may be involved (it crashed or silently misaligned the executor). A ray carries the derivation's assumptions (its
+  graph-derived means kept as carried, `BroadcastMean.carried`), a copy sum it no longer forms dropped and a use without
+  copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused on the depth
+  ray; seed 55, the todo's, derives on master).
