@@ -1824,6 +1824,10 @@ def test_a_row_binding_through_an_upper_only_operand_leaves_the_coefficient_unde
     (issue,) = [i for i in viewed.issues if isinstance(i, NotDerived)]
     assert issue.params == ("W",) and "rest on view's non-lazy row read through the upper-only change of W" in issue
     assert parameterize(viewed, ADAM)["W"].refused == (str(issue),)
+    graph = _input_branch_stack(True)
+    reevaluated = derive_for(graph, ADAM)
+    solve._evaluate_returned(graph, reevaluated, refuse=False)  # a coupled derivation's re-evaluation: keeps the refusal
+    assert reevaluated.issues.count(issue) == 1 and reevaluated.params["W"].sigma == viewed.params["W"].sigma
 
 
 def _random_affine(rng, variables):

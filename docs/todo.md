@@ -647,9 +647,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
     change has an unattained part (the PROP terms are filtered): `merge` can take attn's upper-only change as its
-    witness. Meanwhile the coefficients such rows bind on an enforced axis are refused as unresolved
-    (`Build.through`, `NotDerived`; a row narrowed alone may over-refuse); an enforced joint ray's (`_couplings`) are
-    not checked yet. Reading every non-lazy row's terms at its operands' attained parts
+    witness. Meanwhile the coefficients such rows bind on an enforced axis or adopted joint ray are refused as
+    unresolved (`Build.through`, `NotDerived`; a row narrowed alone may over-refuse). Reading every non-lazy row's terms at its operands' attained parts
     (`attained_terms_of`, tried in #518) keeps W_v at seq^-1/2 in attn_plain (attn witnessed by P dV's independent part)
     and moves no golden exponent, but the enforced point it gives DeepSeek's engine arm does not settle (its experts'
     copy deviations sweep to `MAX_STREAM_ITERATIONS` per evaluation: past an hour, against 6.6 min), and gauges along
