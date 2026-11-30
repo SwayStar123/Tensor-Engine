@@ -2,23 +2,22 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), a trace's forward numbers
-the graph holds at their base value (`Traced.unscaled`), reads that vanish along a ray
-(`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
-whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
-(`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
-parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
-is only an upper bound (`one_sided`: `Derivation.unattained_grads`), desiderata infeasible only through their witnessed
-terms (`unresolved`: `Derivation.desiderata_unresolved`), the saturated Gaussian bases of a given limit run
-(`rank_saturation`), coefficients held below their maximum
-(`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
-fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
-restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
-other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
-orders no rescaling or automorphism relates, an order not checked), and coefficients the theory leaves undetermined
-(`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
-against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
-precision analyses' findings (`precision.lint`).
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), a trace's forward numbers the
+graph holds at their base value (`Traced.unscaled`), reads that vanish along a ray (`Derivation.regimes`: the degenerate
+reads and the diagnostic ones, e.g. head collapse), per stream update, blocks whose summed writes vanish from the
+trained stream (`Primitive.depth_share`), tensors that do not learn (`Derivation.lazy`), symmetric factor pairs that
+only rounding seeds out of their saddle (`seeded.symmetric_pairs`), parameters whose data exposure vanishes with scale
+(`starved`: routed experts), coefficients read from a gradient that is only an upper bound (`one_sided`:
+`Derivation.unattained_grads`), desiderata infeasible only through their witnessed terms or met only through upper-only
+ones (`unresolved`: `Derivation.desiderata_unresolved`, `through_unwitnessed`), the saturated Gaussian bases of a given
+limit run (`rank_saturation`), coefficients held below their maximum (`Derivation.issues`, carried as `NotMaximal`: a
+row slice under its parameter's one rule, a peak-sized step, a crossed fan's held init, a concat part's over-read
+gradient), rescalings of parameters the loss is invariant to, which nothing restores (`rescaling.gauges`), fixed
+multipliers whose difference from the derived ones the rules carry in other parameters (`rescaling.placements`), the
+order choices the derivation states (`_order_choices`: a selection among orders no rescaling or automorphism relates, an
+order not checked), and coefficients the theory leaves undetermined (`parameterize`; the structures it does not derive,
+which `Derivation.issues` carries as `NotDerived`: a norm ball against a weight manifold or a binding radius, a tied use
+the step overdrives); then, given a run's number formats, the precision analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
@@ -235,6 +234,9 @@ def _conflicts(derivation) -> list[Finding]:
     left: dict[str, list[str]] = {}
     for ray, found in derivation.desiderata_unresolved.items():
         left.setdefault(str(found), []).append(ray)
+    for ray, tensors in derivation.through_unwitnessed.items():
+        left.setdefault(f"the non-lazy rows of {', '.join(tensors)} are met only through upper-only changes",
+                        []).append(ray)
     return [*(Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
                       "change the structure (a multiplier, a norm or the depth scaling) so that stability and the "
                       "stated desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")

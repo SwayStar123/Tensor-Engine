@@ -50,7 +50,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, MutableMapping, Sequence
@@ -489,8 +489,9 @@ class Derivation(DesiderataReport):
     # the rules refused as resting on a non-lazy row read through an upper-only change (`_bound_through_upper`):
     # issues kept through the returned rules' evaluation
     through_refused: list[NotDerived] = field(default_factory=list, repr=False, compare=False)
-    # by ray, the tensors whose non-lazy rows are met only through an upper-only change (`_bound_through_upper`)
-    through_unwitnessed: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # by enforced axis or adopted joint ray, the tensors whose non-lazy rows are met only through an upper-only change
+    # (`_bound_through_upper`; lint's ``unresolved``)
+    through_unwitnessed: dict[str, tuple[str, ...]] = field(default_factory=dict, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     # rays where only their witnessed terms are infeasible (`DesiderataConflict.admitted`): the desiderata left open
@@ -2132,16 +2133,11 @@ def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
 
 def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction], bound: frozenset[Var]
                          ) -> tuple[list[tuple[str, frozenset[Var]]], tuple[str, ...]]:
-    """Of the rule variables the non-lazy rows bind (``bound``), those the solve ``probe(desiderata)`` (raising) moves
-    off ``solution`` with the rows read through an upper-only change (`Build.through`) narrowed to their witnessed terms
-    and the splits rebuilt, by the row whose narrowing alone moves them, with why; and the tensors of the rows that,
-    narrowed alone, leave no point (met only through that change): those are dropped instead, moving what rests on them.
-    A solve failing otherwise moves every bound variable."""
-    if not bound:
-        return [], ()
-
+    """The rule variables of ``bound`` that ``probe`` moves off ``solution`` once the rows read through an upper-only
+    change (`Build.through`) are narrowed to their witnessed terms, by row, with why; and the tensors of the rows met
+    only through that change (narrowed alone: no point), which are dropped instead."""
     def moved(replaced: dict) -> frozenset[Var]:
-        """Raises `Infeasible`."""
+        """What the solve with ``replaced`` rows moves (all of ``bound`` if it fails); raises `Infeasible`."""
         rows = _pruned([row for item in build.pruning.before for row in (
             replaced[item.why] if item.family == "non_lazy" and item.why in replaced else (item,))]).after
         try:
@@ -2150,9 +2146,11 @@ def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Frac
             return bound
         return _moved_rules(solution, point) & bound
 
-    with suppress(Infeasible):
+    try:
         if not moved({why: narrowed for why, (_, narrowed, _) in build.through.items()}):
             return [], ()
+    except Infeasible:
+        pass    # some row is met only through its upper-only change
     replacement, by_row, unwitnessed = {}, {}, []
     for why, (tensor, narrowed, _) in build.through.items():
         try:
@@ -5153,12 +5151,14 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     if d.coupled:
         _evaluate_returned(graph, d, refuse)
     _state_bound(graph, d, _adopted_bound(d))
-    for binding in d.ray_binding:       # a joint ray's refusal where a returned rule takes its enforced value
-        if binding.unwitnessed:
+    for binding in d.ray_binding:       # a joint ray's findings where a returned rule takes its enforced value
+        def taken(variables):
+            return [v for v in variables
+                    if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]]
+        if binding.unwitnessed and taken(frozenset().union(*binding.moved.values())):
             d.through_unwitnessed[binding.label] = binding.unwitnessed
         for why, moved in binding.through:
-            _refuse_through(graph, d, binding.label, why, (
-                v for v in moved if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]))
+            _refuse_through(graph, d, binding.label, why, taken(moved))
     d.ray_binding = []
     return d
 

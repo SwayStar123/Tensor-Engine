@@ -15,7 +15,7 @@ import pytest
 from scipy import sparse
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, linting, parameterize, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import (Assumptions, Checked, NotDerived, NotMaximal, Verdict,
@@ -636,27 +636,30 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     assert not d.through_refused
 
 
-@pytest.mark.parametrize("narrowed, refuses, unwitnessed", [
-    ("dropped", True, ()), ("kept", False, ()), ("split", False, ()), ("unmet", True, ("mu",)),
-    ("slack_unmet", False, ("slack",)), ("slack_limit", True, ())])
+@pytest.mark.parametrize("narrowed, row, refuses, unwitnessed", [
+    ("dropped", "mu", True, False), ("kept", "mu", False, False), ("split", "mu", False, False),
+    ("unmet", "mu", True, True), ("slack_unmet", "slack", False, True), ("slack_limit", "slack", True, False)])
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
 def test_a_joint_ray_binding_through_an_upper_only_change_refuses_the_adopted_rule(monkeypatch, bounds, adopted,
-                                                                                    narrowed, refuses, unwitnessed):
-    """The same LP, one non-lazy row read through an upper-only change (`Build.through`), where a returned rule takes a
-    joint ray's enforced value (none where the ray's solution is discarded; no axis binds). Narrowed to nothing, mu
-    rests on it: refused as unresolved on the ray (`NotDerived`). Narrowed to itself, or through u held at its term by
-    u's rebuilt split, the witnessed terms bind the same point. Narrowed to no point, the row is unwitnessed
-    (`Derivation.through_unwitnessed`) and dropped: mu's row pins mu, the slack row nothing. A narrowed solve failing
-    otherwise refuses every bound rule."""
+                                                                                    narrowed, row, refuses, unwitnessed):
+    """The same LP, one non-lazy row read through an upper-only change (`Build.through`), on the joint rays whose
+    enforced value a returned rule takes (none where the solution is discarded; no axis binds). Narrowed to nothing, mu
+    rests on it: refused as unresolved (`NotDerived`). Narrowed to itself, or through u held at its term by u's rebuilt
+    split, its witnessed terms bind the same point. Narrowed to no point, it is unwitnessed (`through_unwitnessed`, lint's
+    ``unresolved``) and dropped: mu's row pins mu, the slack row nothing. A narrowed solve failing otherwise refuses
+    every bound rule."""
     d = _joint_binding(monkeypatch, bounds, narrowed)
     assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
     refused = [issue for issue in d.issues if isinstance(issue, NotDerived)]
     assert refused == d.through_refused and bool(refused) is (adopted and refuses)
-    labels = set(d.enforced.get("non_lazy", ()))
+    labels = sorted(d.enforced.get("non_lazy", ()))
     assert all(issue.params == ("weight",) and issue.split(":")[0].removeprefix("unresolved along ") in labels
-               and f"rest on {narrowed.split('_')[0] if narrowed.startswith('slack') else 'mu'}'s non-lazy row read "
-               "through the upper-only change of op" in issue for issue in refused)
-    assert d.through_unwitnessed == dict.fromkeys(labels, unwitnessed) if unwitnessed else not d.through_unwitnessed
+               and f"rest on {row}'s non-lazy row read through the upper-only change of op" in issue for issue in refused)
+    expected = dict.fromkeys(labels, (row,)) if unwitnessed else {}
+    assert d.through_unwitnessed == expected
+    assert [(f.kind, f.reason, f.scaling) for f in linting._conflicts(d)] == [
+        ("unresolved", f"the non-lazy rows of {row} are met only through upper-only changes",
+         f"on the rays {'; '.join(labels)}")] * bool(expected)
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
