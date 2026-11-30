@@ -694,12 +694,18 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
 
 
 def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int], float] | None = None,
-               rho_k: float | None = None) -> dict:
+               rho_k: float | None = None, alpha: float = 0.05, n_final: int | None = None,
+               z_final: float | None = None) -> dict:
     """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end (and whether it excludes 0, the
     rho = 1 end), its residual from d6 at each draw's rho, and F*(L) - F*(L0) (the optimum's loss: does depth help?).
     rho: rho_T at the draw's vertex, or with ``rho_k`` the draw's seed mean at k = ``rho_k``. Each depth's seeds are
     resampled on their own (unpaired). Verdicts read the point vertices; both intervals holding their value is
-    "undetermined (underpowered)" when the shift's SE exceeds ``se_plan[steps, L]``."""
+    "undetermined (underpowered)" when the shift's SE exceeds ``se_plan[steps, L]``. A value is held by the 95 %
+    interval and excluded by the 1 - ``alpha`` one (a group-sequential look's spent level); between the two the look is
+    "unresolved". With ``n_final`` (that look's deep seed count at the final), stage 1's futility: the d6 / rho = 0 gap
+    over the shift SE projected to ``n_final`` below ``z_final``."""
+    if (n_final is None) != (z_final is None):
+        raise ValueError("n_final and z_final go together (stage 1's futility)")
     for key in ("corpus", "width", "log2_lr"):
         if len({r.get(key) for r in rows}) != 1:
             raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
@@ -738,10 +744,13 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
             rho0 = predicted_shift(d, 0.0, 0.0)["rho=0 end"]
             ci = {name: [float(np.quantile(x[1:], q)) for q in (0.025, 0.975)]
                   for name, x in (("shift", shift), ("resid", resid), ("helps", helps))}
-            d6_ok = ci["resid"][0] <= 0 <= ci["resid"][1]
-            excludes = not ci["shift"][0] <= rho0 <= ci["shift"][1]
+            cx = {name: [float(np.quantile(x[1:], q)) for q in (alpha / 2, 1 - alpha / 2)]
+                  for name, x in (("shift", shift), ("resid", resid))}
+            holds = lambda c, v: c[0] <= v <= c[1]
+            d6_ok, d6_out = holds(ci["resid"], 0), not holds(cx["resid"], 0)
+            rho0_ok, excludes = holds(ci["shift"], rho0), not holds(cx["shift"], rho0)
             edge = "edge" in (own[0][1], base[0][1])
-            finite = all(np.isfinite(v).all() for v in ci.values())
+            finite = all(np.isfinite(v).all() for v in [*ci.values(), *cx.values()])
             se = float(np.std(shift[1:]))
             out[f"T={steps} L={d}"] = {
                 "seeds (L0, L)": [draws_at[L0][0], n], "vertices": [base[0][1], own[0][1]],
@@ -749,6 +758,8 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
                 "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho (L0, L)": [base[0][2], own[0][2]],
                 "rho read at": "vertex" if rho_k is None else f"k={rho_k:g}",
                 "shift": float(shift[0]), "shift se": se, "shift ci95": ci["shift"],
+                **({f"shift ci{1 - alpha:.4g}": cx["shift"], f"shift - d6 ci{1 - alpha:.4g}": cx["resid"]}
+                   if alpha != 0.05 else {}),
                 "rho=1 end excluded": not ci["shift"][0] <= 0 <= ci["shift"][1],
                 "d6 shift": float(shift[0] - resid[0]), "rho=0 end": rho0,
                 "shift - d6": float(resid[0]), "shift - d6 se": float(np.std(resid[1:])), "shift - d6 ci95": ci["resid"],
@@ -760,9 +771,14 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
                            "undetermined (edge vertex)" if edge else
                            "d6 separated from rho=0" if d6_ok and excludes else
                            ("undetermined (underpowered)" if se_plan is not None and se > se_plan[steps, d] else
-                            "not separated") if d6_ok else
-                           "not separated (d6 rejected, rho=0 end not)" if not excludes else
-                           "undetermined (d6 and rho=0 end both rejected)"}
+                            "not separated") if d6_ok and rho0_ok else
+                           "not separated (d6 rejected, rho=0 end not)" if d6_out and rho0_ok else
+                           "undetermined (d6 and rho=0 end both rejected)" if d6_out and excludes else
+                           "unresolved at this look"}
+            if n_final is not None:
+                gap = abs(rho0 - float(shift[0] - resid[0]))
+                z_proj = gap / (se * math.sqrt(n / n_final))
+                out[f"T={steps} L={d}"]["futility"] = {"projected z": z_proj, "futile": z_proj < z_final}
     return out
 
 
@@ -971,10 +987,11 @@ def main():
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     ap.add_argument("--se-plan", help="T:L:SE,...: separation's planned shift SE per cell")
     ap.add_argument("--rho-k", type=float, help="separation: read d6's rho at this k (seed mean), not at the vertex")
+    ap.add_argument("--alpha", type=float, default=0.05, help="separation: the exclusion level (a look's spent alpha)")
     ap.add_argument("--points", help="slope: p4:p_d6:p_rho0")
     ap.add_argument("--z", type=float, help="slope: this look's boundary")
-    ap.add_argument("--n-final", type=int, help="slope, stage 1: the final L seed count (futility)")
-    ap.add_argument("--z-final", type=float, help="slope, stage 1: the final boundary (futility)")
+    ap.add_argument("--n-final", type=int, help="slope / separation, stage 1: the final deep seed count (futility)")
+    ap.add_argument("--z-final", type=float, help="slope / separation, stage 1: the final boundary (futility)")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     ap.add_argument("--traj", type=Path, help="run: record each run's `Trajectory` into this directory")
     ap.add_argument("--tangent-threads", type=int, default=0, help="run (with --traj): carry the `Tangent` on N threads")
@@ -1024,7 +1041,7 @@ def main():
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
         plan = {(int(t), int(d)): float(se) for t, d, se in (p.split(":") for p in a.se_plan.split(","))} \
             if a.se_plan else None
-        out = separation(rows, se_plan=plan, rho_k=a.rho_k)
+        out = separation(rows, se_plan=plan, rho_k=a.rho_k, alpha=a.alpha, n_final=a.n_final, z_final=a.z_final)
         if a.cmd == "interim":           # the blinded look: seeds and standard errors only
             keys = ("seeds (L0, L)", "k* se (L0, L)", "shift se")
             out = {cell: {key: v[key] for key in keys} for cell, v in out.items()}

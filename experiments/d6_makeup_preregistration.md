@@ -661,3 +661,52 @@ duplicates. `separation --rho-k 0 --se-plan 9000:64:0.1035,27000:64:0.263`, ever
 - **Against test 12 (registered):** no verdict comparison (test 11 "undetermined (underpowered)", test 12
   "underpowered" by futility). Shifts **consistent**: +1.60 (SE 0.223) against +1.88 (SE 0.265), difference −0.28
   [−0.96, 0.40] (uncorrected test 12: −0.32 [−0.94, 0.30]).
+
+## Test 13: powered separation at L = 64 / 27000 (pre-registered 2026-11-30, before any of its rows)
+
+**Question:** at L = 64 against L = 4 and T = 27000 (the long-horizon cell), is the optimum shift d6's at ρ_W(k = 0) or
+the ρ = 0 end's? Test 11's 8-seed cell rejected d6 (+2.78 [1.44, 3.93] against +1.07). Secondary: the horizon trend.
+Protocol of test 11 (n = 64, base lr 2^-7 at L0 = 4, not retuned; corpus `b92220c0111bc31b`; plain `run` rows); the
+argmin grid, which the noise finding makes the efficient design.
+
+**Frozen from existing rows only** (tests 11 and 12 and D6g; nothing from test 13):
+- ρ_W(k = 0) at 27000: L = 64 0.0675 (test 11's 8 seeds 0.0684 pooled with D6g's 8 seeds 0.0666), L = 4 0.1573 (test
+  11, 32 seeds): d6 = +1.08, ρ = 0 end +2.0, gap 0.92. k*(4, 27000) = +0.13 (test 11, SE 0.12).
+- Predicted k*(64) ∈ [1.21, 2.13]; test 11 measured 2.91. **Grids:** L = 64 −1…5 (7 points: ≥ 2.2 bits beyond both
+  predictions and 2.1 above test 11's vertex), L = 4 −2…2 (≥ 1.87 bits beyond k*(4)). Step 1.
+- **Noise** (test 11, measured): per-seed vertex SD 1.70 at L = 64 (1.71 at 9000 too), 0.67 at L = 4.
+
+| cell | k grid | stage 1 seeds | stage 2 seeds |
+|---|---|---|---|
+| L = 4, 27000 | −2…2 | 4400–4463 (64) | 4464–4519 (+56 → 120) |
+| L = 64, 27000 | −1…5 | 4400–4431 (32) | 4432–4459 (+28 → 60) |
+
+Seeds 4400–4519: no harness run used them (and clear of the harness's probe generator 4242). Run lists:
+`experiments/d6_test13_runs_stage1.txt` (544 lines, 224 at L = 64), `..._stage2.txt` (476, 196). Rows
+`results/d6_makeup/t13_*.jsonl` on `cl-d6-t13-*`; per box the test 11 gate, a box whose `state_sha` differs from the
+others' contributing no rows.
+
+**Power** (`experiments/d6_test13_power.py`, normal model of the two-stage reading, L = 4 at twice the deep seeds): planned
+at **1.25× the measured SDs** (2.12 / 0.84), final SE 0.285, power to separate (the right verdict, either truth) **0.88**;
+at the measured SDs 0.96 (SE 0.228); at 1.5× 0.75 (SE 0.342). The wrong verdict in ≤ 2.5 %. (The model's futility uses the
+planned SE, so it never fires there; the registered rule uses the observed one.)
+
+**Two stages, O'Brien–Fleming (Lan–DeMets) at information fraction 32/60:** z_1 = 2.684 (α_1 = 0.00727), z_2 = 1.985
+(α_2 = 0.04714). A value is held by the 95 % interval and excluded by the look's 1 − α_j interval (`separation --alpha`);
+d6's prediction per draw from its seeds' k = 0 ρ_W (`--rho-k 0`), as test 11.
+- **Stage 1:** `separation STAGE1 --rho-k 0 --se-plan 27000:64:0.285 --alpha 0.00727 --n-final 60 --z-final 1.985`.
+  Stop on "d6 separated from rho=0", "not separated (d6 rejected, rho=0 end not)" or "undetermined (d6 and rho=0 end both
+  rejected)". **Futility:** otherwise, stop as "underpowered" if the d6 / ρ = 0 gap over the shift SE projected to 60
+  deep seeds is below 1.985. Otherwise stage 2 runs once ("unresolved at this look", an edge vertex, or a held pair,
+  whether read "not separated" or "undetermined (underpowered)"; neither stops the study).
+- **Final:** `separation ALL --rho-k 0 --se-plan 27000:64:0.285 --alpha 0.04714`, verdicts as test 11 (edge vertex
+  → "undetermined (edge vertex)"; both held → "not separated" if SE ≤ 0.285, else "undetermined (underpowered)"; "unresolved
+  at this look" cannot remain without a third look, and is reported as such).
+- **ρ = 1 check**, **dF = F*(64) − F*(4)** ("depth helps") and the draws' edge / concave fractions, as test 11.
+- **Horizon trend** (secondary): Δ = shift(27000, test 13) − shift(9000, test 11: +1.60, SE 0.223), SE √(SE_13² + 0.223²):
+  "positive" / "negative" if its 95 % interval excludes 0, else "unresolved"; d6's predicted trend d6(27000, test 13's
+  ρ_W) − 1.61 (test 11) "has the right sign" if it shares a resolved trend's sign.
+
+**Cost per line**, uncontended 64-core EPYC 7B12 (batch 2's L64/9000 1.9 h at 60 concurrent; × 3.0 for 27000 steps and
+× 0.069 for L = 4, both measured on test 11's box): L = 64 ≈ 20 500 s (5.7 h), L = 4 ≈ 1 400 s; peak PSS 1.3 / 1.0 GB.
+Stage 1 ≈ 1 400 core-hours (≈ 22 h on 64 cores: the 224 deep lines are 3.5 waves of 5.7 h), stage 2 ≈ 1 230.
