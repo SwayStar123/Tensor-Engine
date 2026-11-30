@@ -1811,7 +1811,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     gradient = torch.autograd.grad(output.sum(), engine_alpha)[0]
     assert tuple(gradient.shape) == stored_shape
 
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                                                         reference=traced.bases, stock=True)
                  if group["name"] == "alpha")
