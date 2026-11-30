@@ -1060,7 +1060,8 @@ def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermin
 def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers():
     """At P_eff = 64 the dense read's builds straddle the meeting: its lr is open with a past ratio, its weight decay
     (an envelope no sign crossover reads) open without one. Blockers are per coefficient: the rows only the lr reaches
-    qualify for the run past the meeting (`Executed.opened`), its decay row, which the decay blocks, does not."""
+    qualify for the run past the meeting (`Executed.opened`) and are lost to the straddle (`Unresolved.STRADDLED`); its
+    decay row, which the decay blocks too, is neither."""
     example, traced, d, rules, positions, declared_d = _dense(4, 16)
     assert {w.side for r in finite_width.report(d, ADAM, positions, "width", (1, 2, 4), damping=0.0)
             if r.param == "w.weight" for w in r.widths} == {finite_width.BEFORE, finite_width.AFTER}
@@ -1070,3 +1071,6 @@ def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
     assert "w.weight's weight_decay is open" in checks["decay", "w.weight"].undetermined
     assert ("update", "w.weight") in result.opened["width"] and ("decay", "w.weight") not in result.opened["width"]
+    # the update row's one blocker is the straddled lr; the decay row's are it and the decay, which no wider run reads
+    assert checks["update", "w.weight"].unresolved is validate.Unresolved.STRADDLED
+    assert checks["decay", "w.weight"].unresolved is None

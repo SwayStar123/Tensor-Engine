@@ -72,10 +72,8 @@ def _gate(name: str, cells, result) -> list[str]:
 
 
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
-    """The gate fails a listed cell absent or not failing, an unlisted failure, and an unlisted cell with a row measured
-    but not read (`Cell.lost`: across a crossover, a first step's crossover or a straddled meeting, or roundoff drops),
-    in the past sweep beside a decided base row too; a theory-open, unchecked, underpowered or refused cell passes, and
-    so does an undetermined row naming a crossover in its text alone."""
+    """The gate fails a listed cell absent or not failing, an unlisted failure, and an unlisted cell losing a row of
+    either sweep (`Cell.lost`, by kind, not by text); theory-open, unchecked, underpowered and refused cells pass."""
     from types import SimpleNamespace
     from tensor_engine.coverage import READS, Cell
     from tensor_engine.sde import Undetermined

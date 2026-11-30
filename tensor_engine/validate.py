@@ -233,7 +233,8 @@ class Deviation:
 
 
 class Unresolved(Enum):
-    """Why a row measured is not read (`Check.unresolved`): its coverage lost, unlike a status the derivation sets."""
+    """Why a row measured is not read (`Check.unresolved`): recoverable at other sizes, unlike a status the derivation
+    sets."""
     CROSSOVER = "measured across a crossover of its derived exponent"
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
@@ -254,6 +255,7 @@ class Check:
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     unresolved: Unresolved | None = None    # an undetermined row's coverage lost (measured, not read)
+    refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
     incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
     unmeasured: str | None = None   # a damped row's units not read (at roundoff, no held-out choice): never a pass
@@ -411,7 +413,7 @@ class Finding:
     evidence: str
     failed: str | None = None
     unexpected_zero: bool = False
-    floor = expected = bound = undetermined = unresolved = uncalibrated = side = unmeasured = None
+    floor = expected = bound = undetermined = unresolved = refuted = uncalibrated = side = unmeasured = None
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
@@ -436,17 +438,19 @@ def n_tests(checks: Sequence[Check | Finding]) -> int:
 
 
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
-    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and the others
-    unresolved: undetermined ones (no exponent to compare, so never a failure), underpowered ones (k se above the
-    allowance: their noise would hide a deviation it admits) with the seeds the power rule needs, and a damped row with
-    units it could not read (`Check.unmeasured`); k from ``level`` (default ERROR_RATE split over the tests, `n_tests`,
-    `Check.margin`). An upper bound's floor and a lower bound's ceiling are second
-    one-sided tests at the same level, so they count in that split. A pooled row (`Check.pooled`) is gated at it too,
-    though its tails exceed it (`POOLED_TAILS`)."""
+    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not) or refuting a stated
+    premise (`Check.refuted`), and the others unresolved: undetermined ones (no exponent to compare, so never a
+    failure), underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds
+    the power rule needs, and a damped row with units it could not read (`Check.unmeasured`); k from ``level`` (default
+    ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's floor and a lower bound's ceiling are
+    second one-sided tests at the same level, so they count in that split. A pooled row (`Check.pooled`) is gated at
+    it too, though its tails exceed it (`POOLED_TAILS`)."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, unresolved = [], []
     for c in checks:
-        if c.undetermined is not None:
+        if c.refuted is not None:
+            failing.append(str(c))
+        elif c.undetermined is not None:
             unresolved.append(str(c))
         elif (f := c.failure(allowance, level)) is not None:
             failing.append(f)
@@ -3098,6 +3102,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     first = probed_first if steps == 1 else None
     # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
     reached = _opened_rows(d, opened)
+    uncounted = frozenset(unverified)   # the rows an unverified use count leaves unread, whatever opens them
     unverified = {**reached, **unverified}
     # the rows only open coefficients with a past ratio reach: the run past their meetings may read them decided
     others = _opened_rows(d, {key: why for key, why in opened.items() if key not in pasts})
@@ -3108,8 +3113,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     mixed = _mixed_roundoff(dropped)
     unread.update(mixed)
-    straddle = _opened_rows(d, {key: opened[key] for key in straddled})     # read unless another reason shows
-    lost = {**{key: Unresolved.STRADDLED for key, why in unread.items() if straddle.get(key) == why},
+    blockers: dict[tuple[str, str], set] = {}     # per row, the open (class, coefficient)s reaching it
+    for key in opened:
+        for row in _opened_rows(d, {key: ""}):
+            blockers.setdefault(row, set()).add(key)
+    # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves
+    resolvable = straddled & pasts.keys()
+    lost = {**{row: Unresolved.STRADDLED for row in unread if row not in uncounted and blockers.get(row)
+               and blockers[row] <= resolvable},
             **dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -3411,7 +3422,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
-        unresolved = None       # its coverage lost (`Check.unresolved`): its gradient's, or its first step's crossover
+        unresolved = None       # its coverage lost (`Check.unresolved`), kept where it is the sole reason
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
         if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
@@ -3476,7 +3487,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
             out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why),
-                             unresolved=unresolved))
+                             unresolved=unresolved if len(why) == 1 else None))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
@@ -5119,9 +5130,9 @@ def _alignment_verdict(nus: tuple[tuple[float, ...], ...], x, level: float,
 def aligned_rows(checks: list, executed: Executed, level: float, allowance: float) -> tuple[list, CheckReading]:
     """``checks`` with each own row of a class stating `FIRST_STEP_ALIGNMENT` (`Executed.alignment`), not already
     undetermined, undetermined where its executed first steps refute it at the gate's ``level`` and ``allowance``
-    (`_alignment_verdict`) or do not decide it (a use not read, one seed, too few seeds), naming it; and the reading
-    (a row undetermined already, e.g. crossed, unmeasured with its reason: the premise is not read there, so the reading
-    is not `CheckReading.confirmed` on a model with a crossing)."""
+    (`_alignment_verdict`; `Check.refuted`, so `gate` fails it) or do not decide it (a use not read, one seed, too few
+    seeds), naming it; and the reading (a row undetermined already, e.g. crossed, unmeasured with its reason: the
+    premise is not read there, so the reading is not `CheckReading.confirmed` on a model with a crossing)."""
     closed = {c.name: c.undetermined for c in checks if isinstance(c, Check) and c.quantity == "own" and c.undetermined}
     margins, failures = {}, {}
     unmeasured = {name: f"its own row is undetermined already: {why}" for name, why in closed.items()
@@ -5143,7 +5154,8 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
                 failures[name] = why
     unread = {name: f"its own change reads `{FIRST_STEP_ALIGNMENT.name}`, undecided on its first steps: {why}"
               for name, why in unmeasured.items() if name not in closed}
-    out = [replace(c, engine=math.nan, undetermined=failures.get(c.name) or unread[c.name])
+    out = [replace(c, engine=math.nan, undetermined=failures.get(c.name) or unread[c.name],
+                   refuted=failures.get(c.name))
            if isinstance(c, Check) and c.quantity == "own" and c.name not in closed
            and (c.name in failures or c.name in unread) else c for c in checks]
     return out, CheckReading(margins, unmeasured, failures=failures)
