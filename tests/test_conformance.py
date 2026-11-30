@@ -33,9 +33,8 @@ from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.primitives.route import eps_selections
-from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
-                                    powered_seeds, stale)
+from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
+                                    measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -53,7 +52,7 @@ from tests.cached import cache, copied
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.conftest import is_slow
 from tests.known_misses import listed
-from tests.rank_counts import first_step_crossed, first_step_unverified
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -2338,21 +2337,24 @@ ROUTED_FAST_SEEDS = powered_seeds(56)
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
     first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
-    the damped rows whose eps is sized on a one-sided gradient (`one_sided_damped`)."""
+    the damped rows its ratios cross or whose eps is sized on a one-sided gradient."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    # the damped rows whose eps operand's selection tail its experts' ratios cross: at P k / N = 16 the bound admits no
-    # expert move (`route.SelectionTail`)
-    ratios = dict(case.kwargs)["ratios"]
-    selected = {("damped", name) for name, tails in eps_selections(d, _optimizer("muon")).items()
-                if any(tail.crossed_by("experts", ratios, 1) for tail in tails)}
+    # the damped rows whose crossovers its experts' ratios cross, its eps operand's selection tail among them: at
+    # P k / N = 16 the bound admits no expert move (`route.SelectionTail`)
+    selected = damped_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
+    # a damped row is open where it crosses, or where its eps is sized on an upper-only gradient (`validate._checks`)
+    open_damped = {(c.quantity, c.name): c.undetermined for c in checks
+                   if c.undetermined is not None and c.quantity == "damped"}
+    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_EPS)
+                                                  for key, why in open_damped.items())
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-        crossed | unverified | one_sided_damped(checks) | selected
+        crossed | unverified | open_damped.keys()
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 

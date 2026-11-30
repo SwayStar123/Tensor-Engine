@@ -8,7 +8,7 @@ import pytest
 from scipy import integrate, stats
 
 from tensor_engine import roles
-from tensor_engine.assumptions import Assumptions, name_fields
+from tensor_engine.assumptions import name_fields
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate

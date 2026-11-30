@@ -3716,8 +3716,9 @@ def test_granularity_conformance_muon():
     # a damped row is open where its step or its eps operand's selection tail crosses (`damped_crossed`) or an
     # upper-only gradient sizes its eps
     damped = damped_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
-    assert all(key in damped or c.undetermined.startswith(UPPER_ONLY_EPS)
-               for key, c in checks.items() if c.undetermined is not None and key[0] == "damped")
+    open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+                                                for key, why in open_damped.items())
     checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])

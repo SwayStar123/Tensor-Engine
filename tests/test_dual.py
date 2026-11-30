@@ -295,18 +295,6 @@ CROSSOVER_CAPS = listed("dual crossover caps")
 SETTLED_SIZES = 0.1
 
 
-def _dual_run(graph, axis: str, kwargs: dict) -> tuple:
-    """The run's own derivation and its checks as `conformance` builds them (`_checks` at the requested gradient
-    scale, `aligned_rows` at the gate's level)."""
-    kw = dict(kwargs)
-    ratios, base = kw.pop("ratios", validate.DEFAULT_RATIOS), kw.pop("base", None)
-    scale = kw.setdefault("gradient_scale", validate.GradientScale.TRAINING)
-    d, rules, data, executed = validate.measure(graph, DUAL, axis, ratios, base, kw.pop("base_depth", {}), **kw)
-    checks = validate._checks(d.graph, d, rules, axis, ratios, data, scale, executed, step=1)
-    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-    return d, validate.aligned_rows(checks, executed, level, validate.SMALL_SIZES)[0]
-
-
 def _exempt(d, graph, axis: str, ratios) -> set:
     """The rows a run leaves without an exponent: displacements and own changes whose first step crosses a crossover
     inside ``ratios`` (`first_step_crossed`), and first-step rows resting on a count no one step shows
@@ -327,7 +315,7 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
-def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
+def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
@@ -337,11 +325,23 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
+    derived, derive = [], validate.derive_for
+
+    def record(*args, **kwargs):        # the derivation each run compares with
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+    monkeypatch.setattr(validate, "derive_for", record)
+
+    def run(kwargs: dict) -> tuple:
+        before = len(derived)
+        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations() + own, axis)
+        assert len(derived) == before + 1       # the one derivation this run compares with
+        return derived[-1], checks
     runs = []
     for axis in case.axes:
         ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
-        d, checks = _dual_run(case.graph(), axis, dict(case.kwargs))
-        runs.append(expect(checks, case.deviations() + own, axis))
+        d, checks = run(dict(case.kwargs))
+        runs.append(checks)
         exempt = _exempt(d, case.graph(), axis, ratios)
         open_rows = {(c.quantity, c.name): c.undetermined for c in runs[-1] if c.undetermined is not None}
         assert {key for key in open_rows if key[0] != "damped"} == exempt
@@ -351,10 +351,9 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
                                                    for key, why in open_rows.items() if key[0] == "damped")
         assert off([c for c in runs[-1] if c.undetermined is None], case.allowance) == []
         if exempt:
-            control_d, control = _dual_run(case.graph(), axis, _clean_shape(case.graph(), dict(case.kwargs), axis,
-                                                                            ratios))
+            control_d, control = run(_clean_shape(case.graph(), dict(case.kwargs), axis, ratios))
             assert not _exempt(control_d, case.graph(), axis, ratios)
-            rows = [c for c in expect(control, case.deviations() + own, axis) if (c.quantity, c.name) in exempt]
+            rows = [c for c in control if (c.quantity, c.name) in exempt]
             assert {(c.quantity, c.name) for c in rows} == exempt and off(rows, case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 
