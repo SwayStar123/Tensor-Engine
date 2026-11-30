@@ -710,3 +710,22 @@ d6's prediction per draw from its seeds' k = 0 ρ_W (`--rho-k 0`), as test 11.
 **Cost per line**, uncontended 64-core EPYC 7B12 (batch 2's L64/9000 1.9 h at 60 concurrent; × 3.0 for 27000 steps and
 × 0.069 for L = 4, both measured on test 11's box): L = 64 ≈ 20 500 s (5.7 h), L = 4 ≈ 1 400 s; peak PSS 1.3 / 1.0 GB.
 Stage 1 ≈ 1 400 core-hours (≈ 22 h on 64 cores: the 224 deep lines are 3.5 waves of 5.7 h), stage 2 ≈ 1 230.
+
+## Test 13 stage 1 executed
+
+Rows `cl-d6-t13-stage1` (9871503): 544 of 544, all `complete`, corpus `b92220c0111bc31b`, no duplicates; four Vast Zen 2
+boxes (EPYC 7702, 7452, 2× 7K62), each gate `state_sha` 6e2c42745d21cdf8, so all rows count. `separation --rho-k 0
+--se-plan 27000:64:0.285 --alpha 0.00727 --n-final 60 --z-final 1.985`, both vertices interior:
+
+| seeds (4 / 64) | k*(4) / k*(64) | ρ_W(k=0) (4 / 64) | shift [95 %] / [99.27 %] | d6 | ρ = 0 end | shift − d6 [95 %] / [99.27 %] | dF [95 %] |
+|---|---|---|---|---|---|---|---|
+| 64 / 32 | +0.29 / 4.00 | 0.157 / 0.063 | +3.71 [1.55, 4.74] / [1.23, 5.03] | +1.12 | +2.0 | +2.59 [0.44, 3.62] / [0.10, 3.91] | −0.173 [−0.176, −0.168] |
+
+- **Verdict: "not separated (d6 rejected, ρ = 0 end not)"**, a stopping verdict at stage 1: the residual excludes 0 at
+  the spent level, the shift holds the ρ = 0 end at 95 %. **Stage 2 is not run.** (The futility reading, z 1.40, is moot.)
+- ρ = 1 end rejected; depth helps. Deep draws: 5.6 % edge, 2.9 % concave.
+- **The noise was not as planned:** shift SE 0.86 (stage-1 plan ≈ 0.39); per-seed vertex SD 4.7 at L = 64, 2.0 at L = 4
+  (test 11's 1.70 / 0.67). The deep seed-mean curve is a plateau from k = 2 to 5 (val 1.2414 / 1.2420 / 1.2405 /
+  1.2420; k = 1: 1.2457, k = 0: 1.2558); d6's k*(64) ≈ 1.4 sits on its lower shoulder, ~0.003–0.004 nats above it.
+- **Horizon trend:** Δ = +3.71 − 1.60 (test 11, 9000) = **+2.10 [0.36, 3.84], positive**; d6's predicted trend
+  1.12 − 1.61 = −0.49: **the wrong sign**.

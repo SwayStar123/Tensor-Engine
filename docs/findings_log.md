@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-30 — Test 13: d6 rejected at L = 64 / 27000, the ρ = 0 end held; the shift grows with the horizon, against d6's sign
+
+`experiments/d6_makeup.py separation --rho-k 0 --alpha 0.00727` (prereg `d6_makeup_preregistration.md`, test 13, before
+any row; two-stage O'Brien–Fleming, decisive at stage 1). n = 64, base lr 2^-7 un-retuned, corpus `b92220c0111bc31b`,
+27000 steps, fresh seeds 4400–4463 (L = 4, 64) and 4400–4431 (L = 64, 32); four Vast Zen 2 boxes, one gate
+`state_sha`. Rows: `cl-d6-t13-stage1`.
+- **"d6 rejected, ρ = 0 end not":** shift +3.71 [1.55, 4.74] against d6 +1.12 (ρ_W(k = 0) 0.063 / 0.157) and +2.0;
+  residual +2.59, excluding 0 at the spent level ([0.10, 3.91] at 99.27 %). Replicates test 11's 8-seed cell.
+- **Horizon trend:** shift(27000) − shift(9000, test 11) = +2.10 [0.36, 3.84]; d6 predicts −0.49 (ρ_W(64) rises
+  0.027 → 0.063 from 9000 to 27000): the wrong sign. ρ = 1 rejected; depth helps (dF −0.173).
+- **Plateau:** the deep seed-mean loss is flat to ±0.0008 from k = 2 to 5 (per-seed vertex SD 4.7, planned 2.1); d6's
+  point sits on its lower shoulder, 0.003–0.004 nats above it. At long horizons the deep optimum is broad and sits at or
+  above the ρ = 0 end, so d6's ρ_W correction points the wrong way. No coefficient changes.
+
 ## 2026-11-29 — Test 11: d6 not separated from ρ = 0 at L = 64 / 9000 (underpowered), rejected at 27000; test 12 agrees
 
 `experiments/d6_makeup.py separation --rho-k 0` (prereg `d6_makeup_preregistration.md`, test 11, before any row; one
