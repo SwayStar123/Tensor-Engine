@@ -329,7 +329,7 @@ PLANTS = {
     "tensor_engine.validate:UserModule.surrogate": Plant(
         lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
         lambda: _module("repeated", logits=True).surrogate()),
-    "tensor_engine.validate:_module_measure": (
+    "tensor_engine.validate:_module_measured": (
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),
