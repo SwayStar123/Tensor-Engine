@@ -65,6 +65,8 @@ class Cell:
 
 
 def _outcome(check, level: float) -> Outcome:
+    if check.refuted is not None:           # the run refutes the premise its derived exponent rests on, as `gate`
+        return Outcome.FAILED
     if check.undetermined is not None:
         return Outcome.UNDETERMINED
     if check.failure(SMALL_SIZES, level) is not None:

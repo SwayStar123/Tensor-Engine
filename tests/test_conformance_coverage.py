@@ -926,6 +926,15 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
         [(k, base[k], here) for k in (*keys[:3], keys[4])], [], [])
 
 
+def test_a_row_refuting_its_premise_fails_its_cell():
+    """A row whose run refutes the premise its derived exponent rests on (`Check.refuted`, e.g. a first step's
+    alignment) fails its coverage cell, as `validate.gate` fails it, though its exponent is left undetermined."""
+    refuted = Check("own", "w", math.nan, -0.3, 0.01, 8, undetermined="the first steps refute alignment",
+                    refuted="the first steps refute alignment")
+    cell = _cell("w", "lr", [("own", "w")], [(("own", "w"), refuted, object())], ERROR_RATE, {})
+    assert cell.status is Outcome.FAILED and str(refuted) in cell.reason
+
+
 class _Dense(nn.Module):
     """A dense projection from width / granularity features to width under a random readout: fed i.i.d. Gaussian
     inputs, with the probe loss's cotangent independent of them, its first sign step meets the routed positions law's
