@@ -912,6 +912,7 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
 Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
 Terms = list[tuple[Fraction, Fraction]]     # a product's factors x^g (`certified`)
 RUN_STEPS = SDE_STEPS.terms[0]      # the run's steps T = D / B along each axis
+Steps = Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
@@ -938,12 +939,9 @@ def _moved(reference, target, orders) -> Terms:
                                                             (Fraction(reference.get(axis, 1)), -order))]
 
 
-def runs(steps: float | None, reference, target) -> tuple[Fraction, Fraction] | None:
-    """The run's steps at builds ``reference`` and ``target`` (ratios to any one build) from ``steps`` at
-    ``reference``: T = D / B (`claims.SDE_STEPS`); None for undeclared steps."""
-    if steps is None:
-        return None
-    return Fraction(steps), Fraction(steps) * certified.exact_product(_moved(reference or {}, target, RUN_STEPS))
+def _moves(reference, target, orders) -> bool:
+    """Whether a quantity of ``orders`` differs between builds ``reference`` and ``target``."""
+    return not certified.product_is_one(_moved(reference, target, orders))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -987,28 +985,47 @@ class SelectionTail:
                 raise
             return True
 
-    def refusal(self, reference, target, steps: tuple[Fraction, Fraction] | None) -> str | None:
+    def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
+        """Each build's run steps from ``steps`` (`refusal`), or why they are not known."""
+        if steps is None:
+            return "the run's steps are not declared (base_steps)"
+        if isinstance(steps, tuple):
+            return Fraction(steps[0]), Fraction(steps[1])
+        if per_step := [axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
+                        and _moves(reference, target, ((axis, Fraction(1)),))]:
+            return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
+                    f"{per_step}, not the batch (declare each build's steps)")
+        return Fraction(steps), Fraction(steps) * certified.exact_product(_moved(reference, target, RUN_STEPS))
+
+    def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
-        None: it does), their runs' ``steps`` (`runs`): a move along a `blind` axis; else none where they read the same
-        counts; else, located, where one lies outside the region or the runs' steps are not declared."""
-        if blind := [axis for axis in self.blind
-                     if not certified.product_is_one(_moved(reference, target, ((axis, Fraction(1)),)))]:
+        None: it does). ``steps``: the run's steps T at ``reference``, the target's from it by T = D / B
+        (`claims.SDE_STEPS`), or each build's own (T_reference, T_target); None: undeclared. Refused: a move along a
+        `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
+        whose steps are not known, or a build outside the region."""
+        if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
-        if all(certified.product_is_one(_moved(reference, target, orders))
-               for _, orders in (self.selected, self.positions, self.members)):
+        counts = not any(_moves(reference, target, orders)
+                         for _, orders in (self.selected, self.positions, self.members))
+        horizon = (steps[0] == steps[1] if isinstance(steps, tuple)
+                   else not _moves(reference, target, RUN_STEPS))
+        if counts and horizon:
             return None
         if self.why is not None:
             return f"unlocated: {self.why}"
-        if steps is None:
-            return "the run's steps are not declared (base_steps)"
-        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), steps)
+        runs = self._runs(reference, target, steps)
+        if isinstance(runs, str):
+            return runs
+        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), runs)
                    if not self._inside(build, [(run, Fraction(1))])]
-        return f"the {' and the '.join(outside)} build lie outside it" if outside else None
+        if not outside:
+            return None
+        return f"the {' and the '.join(outside)} build{'s lie' if len(outside) > 1 else ' lies'} outside it"
 
     def crossed_by(self, axis: str, ratios, steps: int) -> bool:
         """Whether a measurement along ``axis`` at ``ratios`` (to its base build), each build run ``steps`` long,
         compares builds it does not admit."""
-        return any(self.refusal({axis: ratios[0]}, {axis: r}, (Fraction(steps),) * 2) is not None for r in ratios)
+        return any(self.refusal({axis: ratios[0]}, {axis: r}, (steps, steps)) is not None for r in ratios)
 
     def __str__(self) -> str:
         def base(count: Count) -> str:

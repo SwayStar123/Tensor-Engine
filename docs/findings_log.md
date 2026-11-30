@@ -11,8 +11,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   the members and the run's T = D / B steps, every member's count is at least c / 2 at every step with chance 99%
   wherever c >= 8 ln(100 N T) (`LIMITING_MEMBER_TAIL`, delta and eta stated), and always where k = N. Holding at every
   step at once, it covers a running moment. Each routed eps rests on that region (`route.SelectionTail`): it transfers
-  between two builds of the same counts, or two inside it, each with its run's steps (undeclared: refused), P read at
-  the step's effective batch (`Graph.step_batch`) and c a rational mean; an axis with no traced count law (a
+  between two builds of the same counts over the same steps, or two inside it, each with its run's steps (undeclared,
+  or a traced seq move with one build's declared: refused), P read at the step's effective batch (`Graph.step_batch`)
+  and c a rational mean, kept exact through the rank cap (`use_terms`); an axis with no traced count law (a
   runtime-only seq) refuses. Coupled L2's g + lambda W has no law in c and transfers only at fixed counts. W_gate along
   experts at 512 positions per step (c 256 .. 64, 32 seeds, one step) passes the gate; at 2 (c 1 .. 1/4, outside) it
   measures +0.08 against the rule's -0.50. The route case (c = 16) leaves its experts damped rows undetermined; the

@@ -71,7 +71,7 @@ from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, eps_selections,
                                             row_keeping_use, moe_block, rebase_routes, route, router_use_splits,
-                                            runs, selection_crossovers, support_stated)
+                                            selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -858,7 +858,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         assert (tail.positions[0], tail.selected[0], tail.members[0]) == (8, top, 8)
 
         def admits(reference, target, held=tail, run=steps):
-            return held.refusal(reference, target, runs(run, reference, target)) is None
+            return held.refusal(reference, target, run) is None
 
         def at(b):      # a batch ratio b at T = steps
             return {"batch": b, "tokens": b}
@@ -919,13 +919,49 @@ def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
     assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference, steps=1)
 
 
-def test_a_routed_members_expected_count_need_not_be_whole():
-    """2 sequences of 65 at an effective batch of 3, top 2 of 4 experts: P = 195 positions per step, a whole count, and
-    c = P k / N = 97.5 a mean, not a count: the tail is located at it (`route._selected`), not refused."""
-    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 65)),), None,
-              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 3})
-    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+@pytest.mark.parametrize("sequences, bases", [(2, {"batch": 3}), (3, None)], ids=["effective batch", "traced"])
+def test_a_routed_members_expected_count_need_not_be_whole(sequences, bases):
+    """Sequences of 65 at 3 per step (an effective batch over 2 traced, or 3 traced directly), top 2 of 4 experts:
+    P = 195 positions per step, a whole count, and c = P k / N = 97.5 a mean, not a count: the derivation keeps it
+    exact (`param_geometry.use_terms`) and the tail is located at it (`route._selected`), not refused."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (sequences, 65)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases=bases)
+    d = derive_for(t.graph, ADAM)
+    (tail,) = eps_selections(d, ADAM)["w_gate"]
     assert (tail.positions[0], tail.selected[0], tail.why) == (195, Fraction(195, 2), None)
+    assert [p.tail for p in parameterize(d, ADAM)["w_gate"].past_crossover if p.tail is not None] == [tail]
+
+
+def test_a_longer_run_at_the_same_counts_is_refused():
+    """P = 128, k = 2 of N = 4 (c = 64): the same counts over T = 1 step (the cutoff 8 ln(4 / 0.01) = 47.9) and over
+    T = 100 (84.8, above c) are not the same regime: the shortcut for equal counts needs equal steps too, and a
+    duration move with the steps undeclared is refused by name."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    assert tail.selected[0] == 64
+    longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
+    assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
+    assert tail.refusal({}, longer, 1) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
+    assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
+    assert tail.refusal({}, {"tokens": 2}, 1) is None
+
+
+def test_a_traced_seq_move_takes_each_builds_steps():
+    """Batch 4, seq 64 to 32 at a budget of 1024 tokens, top 2 of 4: c goes 128 to 64 and T 4 to 8, the target's
+    cutoff 8 ln(32 / 0.01) = 64.6 above its c. The tokens per optimizer step move along seq, which T = D / B does not
+    see: a single declared T is refused, each build's own steps decide it."""
+    class Sized(MoE):
+        def __init__(self, width, experts, batch, seq):
+            super().__init__(width, experts, 2)
+            self.batch, self.seq = batch, seq
+    t = trace(Sized, lambda m: (torch.randint(0, 64, (m.batch, m.seq)),), None, {"idx": "BT"},
+              axes={"width": (32, 64), "experts": (4, 8), "batch": (4, 8), "seq": (32, 64)}, objective=CROSS_ENTROPY)
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    reference, target = t.ratios({"batch": 4, "seq": 64}, set()), t.ratios({"batch": 4, "seq": 32}, set())
+    assert "tokens per optimizer step move along ['seq']" in tail.refusal(reference, target, 4)
+    assert tail.refusal(reference, target, (4, 8)) == "the target build lies outside it"
+    assert tail.refusal(reference, target, (4, 4)) is None
 
 
 def test_a_route_selecting_every_member_at_one_endpoint_holds_there():

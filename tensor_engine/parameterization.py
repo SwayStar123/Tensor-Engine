@@ -31,7 +31,7 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .primitives.route import SelectionTail, eps_selections, runs
+from .primitives.route import SelectionTail, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -112,7 +112,7 @@ class PastCrossover:
         selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build), of a
         run ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
-            return self.tail.refusal(reference or {}, ratios, runs(steps, reference, ratios)) is not None
+            return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
         moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
@@ -212,8 +212,7 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
     here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
     hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
-    run = runs(steps, reference, ratios)
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, run)}"
+    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover
            if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if off:

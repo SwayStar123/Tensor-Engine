@@ -39,7 +39,6 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.primitives.route import runs
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
@@ -1666,7 +1665,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         reference, target = {"batch": batch, "experts": 2}, {"batch": batch, "experts": 1}
         assert tail.selected[0] * math.prod(Fraction(reference.get(axis, 1)) ** order
                                             for axis, order in tail.selected[1]) == 32768, tail
-        assert tail.refusal(reference, target, runs(Fraction(proxy["tokens"], positions), reference, target)) is None
+        assert tail.refusal(reference, target, Fraction(proxy["tokens"], positions)) is None
 
 
 def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):

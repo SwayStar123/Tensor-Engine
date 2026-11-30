@@ -1536,7 +1536,8 @@ LIMITING_MEMBER_TAIL = Stated(
     "N T exp(-delta^2 c / 2), at most eta wherever c >= (2 / delta^2) ln(N T / eta) (delta = "
     f"{TAIL_SHORTFALL}, eta = {TAIL_CHANCE}: stated, not derived; `route.SelectionTail`), and never where k = N. "
     "Holding at every step at once, it covers a statistic carried over steps (a running moment). An eps transfers "
-    "between two builds whose counts differ only where both lie there, each with its run's steps (undeclared: "
+    "between two builds of the same counts over the same steps, else only where both lie there, each with its run's "
+    "steps (undeclared, or moved by a change of the tokens per step off the batch with one build's declared: "
     "refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
     "between builds of the same counts.")
 
