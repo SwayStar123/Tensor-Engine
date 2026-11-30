@@ -875,10 +875,13 @@ def _transformer_width(opt, init_law):
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by optimizer
-WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is unaligned "
-                                   "below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                   *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")))}
+# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
+# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
+WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
+                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
+                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
+                                                                       *("W_down",) * (law == "uniform"))))
+                for law in ("gaussian", "uniform", "orthogonal")}
 
 
 @pytest.mark.parametrize("opt,init_law", [
@@ -892,7 +895,7 @@ def test_transformer_width(opt, init_law):
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
 
 
 def test_transformer_width_head_change_is_seen():

@@ -79,15 +79,15 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, expected_quantities, gate,
-                                     held_reading, measure, measured, powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare,
+                                     expected_quantities, gate, held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
-from tests.rank_counts import first_step_crossed
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 
 F_ = Fraction
 
@@ -2075,9 +2075,12 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
     checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
-    crossed = {c.name: c for c in checks if c.undetermined is not None}
+    crossed = {c.name: c for c in checks if c.undetermined is not None and c.quantity != "damped"}
     assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
     assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
+    # a damped row is open across the selection too, or first where an upper-only gradient sizes its eps (`_checks`)
+    assert all(ROUTED_SELECTION.name in c.undetermined or c.undetermined.startswith(validate.UPPER_ONLY_EPS)
+               for c in checks if c.undetermined is not None and c.quantity == "damped")
     assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
 
@@ -3477,7 +3480,7 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
-MUON_GRANULARITY_SEEDS = powered_seeds(13)
+MUON_GRANULARITY_SEEDS = powered_seeds(25)     # the damped rows need ~25 (W_up)
 
 
 def _crossover_bounded(checks, derivation, axis: str) -> list:
@@ -3507,10 +3510,15 @@ def test_granularity_conformance_muon():
     assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
-    # meets the read fan-in) the ratios cross
-    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
-    assert {key for key, c in checks.items() if c.undetermined is not None} == unread
-    checks = {key: c for key, c in checks.items() if key not in unread}
+    # meets the read fan-in) the ratios cross, and the first-step rows resting on a routed member's use count no one
+    # step shows (`first_step_unverified`)
+    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"]) | first_step_unverified(d, MUON, graph)
+    assert {key for key, c in checks.items() if c.undetermined is not None and key[0] != "damped"} == unread
+    # a damped row is open where its step crosses (`damped_crossed`) or an upper-only gradient sizes its eps
+    damped = damped_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+    assert all(key in damped or c.undetermined.startswith(UPPER_ONLY_EPS)
+               for key, c in checks.items() if c.undetermined is not None and key[0] == "damped")
+    checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray

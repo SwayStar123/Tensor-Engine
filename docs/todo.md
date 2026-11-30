@@ -362,6 +362,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
     (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
+  - The registered Stage 1a smoke DeepSeek engine run (width 128 over its trace's 64) is refused since #427: embed's
+    rules rest on kv_norm / c_norm / kv_global_norm above eps at an underived crossover (`require_branch`); the tiny
+    widths (256 / 512 over 128) likely too (found by the dry run, 2026-11-29).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
     causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and
@@ -442,14 +445,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
-    experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
+    experts axes, and the own, step, decay, eps, damped and update rows, have no null (`gate.CALIBRATED_QUANTITIES`).
+    Seed 76: its norm gain's depth gradient reads +0.25 +- 0.093 against 0 since #475, a possible engine miss first;
+    no confirmation look is sized by the power rule to decide it (a strict xfail in `test_the_fixed_seed_subset_passes`). 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
   - ReLU MLP and GLU at a fixed hidden width: their first-step delta rows missed (-0.4 vs 0); the engine now refuses
     them along width alone (`OpenBranchConstants`, `tests/test_fuzz_open_misses.py`): re-read once that refusal lifts.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
-    rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
-    width + fixed fused rows, a concat slice straddling its parts;
+    rewrites"): ops on the stream and between blocks, interleaved feature stacks, width + fixed fused
+    rows, a concat slice straddling its parts;
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
     golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
     `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay
@@ -653,6 +658,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
+  ~60 needed): size its seed sets by the power rule (a strict xfail until then).
+- **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
+  each against #484 (a regression or a real change), then fix the engine or the expectation:
+  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
+    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
+    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
+    `test_engine_arm_executes_every_lint_fix[deepseek]`;
+  - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
+    L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
+  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` have no ATTAINS entry.
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
@@ -725,6 +741,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
   r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
+- **TP pruning at roundoff (2026-11-28).** mHC's `C@n` step-1 deviation order (`_mhc_compare`) is -1/2 or undecided
+  by one ulp of `W_up`'s unit gain (gain^2 fan_in = 1 +- 1 ulp, since #451's correctly rounded `base_gain`): the floor /
+  prune decision reads a rounding-scale cancellation. Decide it exactly or refuse it by name; until then
+  `test_ready_copy_deviation_orders_are_reported` leaves that one order unasserted.
 - TP limit, open after G1/G6/G14 (all refused): a score table over growing positions (the pairs per table row as a
   function of the length: the index table is a stated function of the length, `ScoreBias.score_bias`; the tape's
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise

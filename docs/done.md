@@ -2246,3 +2246,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
+  trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
+  damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the
+  stream (#472) and `x * 1` is an exact no-op; a trainable parameter without a first step kept no grown part (#475);
+  GQA's repeated keys keep a key bias dead; first-step rows an eps damping moves and damped rows past their step's
+  crossovers are undetermined; nondegeneracy offers both branches of a sign-resolved re-run. Guard: a fast-tier
+  `shard_run collect --write-times` needs a passing full-tier run within 30 first-parent commits (`tests/full_tier.json`).

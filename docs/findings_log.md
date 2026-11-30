@@ -13,6 +13,52 @@ deviation is O(1)" under the pinned norm gains), a test written before #509 (cop
 - Executed (`experiments/ngram_gate_spread.py`, widths 128-512, 8 seed sets): the spread over the 4 branches is 0.87
   at init (sqrt(3/4) for unit-variance gates), slope -0.003 +- 0.008; one Adam step's change: slope -0.61 +- 0.02.
 - Measuring it found a #504 crash: setup's check read the n-gram rows' law along a target's stack axes too.
+## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
+
+`test_vitmoe_misses_three_classes_own_steps_along_depth` (slow) finds rows beyond its listed misses, at 0.06 standard
+errors since #475's module loss cotangent (about 0.15 before, where the same gaps hid in the noise):
+- grad / param / eps / damped of `patch.*`, `flatten`, `transpose`: measured +0.27 ± 0.055 along depth against the
+  engine's −1/2, which #442 (N3, unread positions) set from L^0; N3 was checked only on LayerScale ViTs, vitmoe has none.
+- grad / param / eps of `moe.up`, grad `gelu_1`: −0.17 ± 0.064 against −1; own `moe.up` +0.86 against 0.
+Its listed `step attn.k` and `step moe.down` no longer fire. Open: theory first (possibly N3's position-read sweep);
+the test is a strict xfail until then.
+## 2026-11-29 — GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows
+
+Archfuzz's fixed-seed subset on master 6879f9622:
+- Engine, fixed: a key bias before grouped-query attention's `repeat_interleave` (`expand`) has an exactly zero
+  gradient (the key softmax cancels q . b_k), but `expand` passed only a feature-constant shift, so the engine stepped
+  it (seed 182: float64 / float32 gradient RMS 2.1e-9, a failed `signal` finding). An expand copies within a position,
+  so it passes position and key shifts too (`Expand.invariance`); the liveness tests' GQA graph (`gqa_biases`) agrees
+  with autograd at seeds 0, 1, 2 and fails without the rule. A zero-RMS crash hid it at #464; exposed since #475.
+- Engine, fixed: since #475 a first-step reading gives a parameter whose first update comes later no step (`mu` None);
+  the evaluation's normalisation (`solve._scales`) then dropped its grown part, which `first_updates` keeps, so a
+  zero-init bias's forward rule read nothing (seeds 112, 195: `KeyError: 'grown'`).
+- Measurement: Muon's use-count check (#476) refused the run where a use's tensor has no FX record (the packed
+  in_proj of `nn.MultiheadAttention`, seed 80); that count is now unverified, the rows resting on it undetermined
+  (`validate._unrecorded_uses`), as a routed member's.
+- Referee: the gate judged every row, but its null (master 36fae2e) measured forward, grad, delta and param rows only.
+  The damped (#454) and update (#476) rows, near-copies of a parameter's own rows, split the level until the 12
+  confirmation seeds were underpowered (seeds 6, 13, 80, 112, 173, 195, 210). It now judges the quantities its null
+  covers (`gate.CALIBRATED_QUANTITIES`); a null over the others is open.
+- Seed 32's along-copies under-statement (copies17, ln16) also confirms at step 3 since #484 (upper bounds no
+  longer read as attained; at its parent only step 1 does): listed with the step-1 rows.
+- Open: seed 76 stays underpowered under every optimizer on a calibrated row, the depth slope of its norm gain's
+  gradient (engine 0, +0.25 ± 0.093 at 12 seeds, three tests), a suspect since #475's module-loss cotangent; the fixed
+  12 confirmation seeds cannot power it, and the gate has no power-sized look.
+
+## 2026-11-29 — Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish
+
+The slow tier on master 6879f9622 (merge trains run the fast tier only):
+- Closed (`tests/metamorphic_known.json` shrinks): (c), the written-out LayerNorm's residual biases now init at L^-1
+  like the module's (#489's non-lazy row fix); identity reshapes and double transposes on the stream (GPT, Llama,
+  release Llama) keep the residual since #472; (e), a feature regroup after a conv, since train v49 (#450 / #459).
+- `x * 1` on the stream (a) read as a stream rescale since #472: a literal 1 multiplied is now an exact no-op like an
+  added 0 (`_Builder.multiply`, `fx_ops.identity_root`), and the four pairs agree. One between blocks stays refused,
+  its message extended by #450 (the lists may extend a refusal's message, `test_the_lists_only_shrink`).
+- Regression, fixed: since #472's carried chains, `sum([a, b])` (`0 + a + b`) was "no residual add found": the
+  literal zero hid the skip from the branch's ancestors. `fx_ops.identity_root` now passes through an added literal 0.
+- Since #459 a biased route reads its margin at the router's logits (`route.SELECTION_BIAS`): every MoE replica's
+  routers report that diagnostic vanishing along width, now part of the replica test's expected reads.
 
 ## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 

@@ -690,12 +690,18 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`).
+A full-tier `collect --write-times` records that run (sha, invocation, each failure's class from `--base`, which
+`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json` (the train commits
+it). The record passes when every failure meets bar (a): same on base or passed on rerun. A train runs the full tier
+at least every `FULL_EVERY` (30) first-parent commits: on a `cl-train-*` ref a fast-tier `prompts` is refused and
+`collect` fails unless the record passed and is that recent, and any fast-tier `--write-times` is refused; on other
+refs (a task PR's fast tier) both only print the note:
 
 ```bash
 python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
 python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
-python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
+python tools/shard_run.py collect --sha SHA --ref <branch> --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
 python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 

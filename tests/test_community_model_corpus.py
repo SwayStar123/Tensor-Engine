@@ -15,7 +15,7 @@ import torch.nn as nn
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
@@ -355,8 +355,8 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
 # the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
 # through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
-# 1/sqrt(head dim)
-SD3_LINT = ("dead", "dead", *("gauge",) * 4)
+# 1/sqrt(head dim); one-sided (#484): the feed-forward's first projection, whose gradient only an upper bound reaches
+SD3_LINT = ("dead", "dead", "one_sided", *("gauge",) * 4)
 # theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
 SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
                            for s in ("bias", "weight")), -1, 4),)
@@ -447,6 +447,9 @@ def traced_case(name: str):
 
 
 TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma", "hf_gemma3")
+# #427: Gemma's tied embedding rests on rms_norm's above-eps branch, its crossover at an underived, unpremised ratio, so
+# no wider build applies (`require_branch`; no reading can confirm an unpremised location)
+PAST_CROSSOVER = {"hf_gemma", "hf_gemma3"}
 
 
 @cache
@@ -515,7 +518,8 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
 @pytest.mark.slow
 @pytest.mark.parametrize("name", TIED_HEAD_CASES)
 def test_tied_head_resolves_through_every_setup_entry(name):
-    """Setup at another width resolves both names for the shared embedding and groups it once under its canonical name."""
+    """Setup at another width resolves both names for the shared embedding and groups it once under its canonical name;
+    `PAST_CROSSOVER`'s init there is refused instead."""
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
@@ -530,6 +534,11 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     head_name = "model.lm_head.weight"
     assert aliases[head_name] is embedding
     assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
+    if name in PAST_CROSSOVER:
+        with pytest.raises(DerivationError, match="past crossover at width an underived ratio: eps-dominated branch of "
+                                                  "rms_norm"):
+            traced.init_(model, rules, scale)
+        return
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
                                  stock=True)

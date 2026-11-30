@@ -26,7 +26,8 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
-from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off, stale
+from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, measured, off,
+                                     powered_seeds, stale)
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -650,12 +651,16 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
 CLT_CLASSES = -0.5
 CROSSOVER = ("the head's RMS over vocab = 512 classes is dominated by the CLT classes at these widths (d_model 32-256 "
              "<< vocab / k), below the aligned logits' exponent")
-HEAD_CROSSOVER = tuple(Deviation(quantity, "unembed", UPPER, CROSSOVER) for quantity in ("forward", "delta"))
+# the tied embedding's own change is one RMS over its use outputs' changes (`validate._class_changes`): the head's vocab
+# logits per position outnumber the lookup's d_model entries, so it shows the same crossover
+HEAD_CROSSOVER = (*(Deviation(quantity, "unembed", UPPER, CROSSOVER) for quantity in ("forward", "delta")),
+                  Deviation("own", "embed", UPPER, CROSSOVER))
 # the finite-size allowance (`validate.off`) of the dense transformer's width check at these settings: a pre-norm
 # block's subleading terms over d_model 32-256 at two heads (`test_conformance.TRANSFORMER_SIZES`)
 TIED_SIZES = 0.3
-# seeds giving every check of each run k se within TIED_SIZES (`validate.off`'s power rule)
-TIED_SEEDS, PARTS_SEEDS = 28, 12
+# seeds giving every check of each run k se within TIED_SIZES (`validate.off`'s power rule): the width run's, 32 needed
+# at 28 seeds (the damped W_q; 29 on held-out seeds 2000-2027, none on 1000-1027)
+TIED_SEEDS, PARTS_SEEDS = powered_seeds(32), 12
 _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
 
@@ -663,8 +668,9 @@ _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 8
 def test_tied_transformer_conformance_across_widths():
     """deep_transformer(tied=True) under DUAL on the shipped path at d_model 32-128, vocab 512 (sqrt(vocab) <= d <<
     vocab: the head's own step, rescaled), 4 positions per step: every expected quantity is measured, and has the
-    engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two: the crossover's
-    deviation below the engine's (seen), at its CLT classes' exponent within the same allowance."""
+    engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two and the tied
+    embedding's own change (read over the head's logits too): the crossover's deviation below the engine's (seen), at
+    its CLT classes' exponent within the same allowance."""
     graph = M.deep_transformer(tied=True)
     checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
                          seq=4, seeds=TIED_SEEDS, gradient_scale="init")

@@ -5251,9 +5251,10 @@ def _check_frozen(graph: Graph, zero) -> None:
 
 
 def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
-    """A parameter's scales: frozen ones have no update, and a grown part (``grown``) only if pretrained."""
+    """A parameter's scales: a trained one grows by its update (by ``grown`` where it takes no step, ``mu`` None: a
+    first-step reading's later starter), frozen ones have no update and a grown part only if pretrained."""
     if p.trainable:
-        return ParamScales(sigma, mu, mu)
+        return ParamScales(sigma, mu, grown if mu is None else mu)
     return ParamScales(sigma, None, grown if p.pretrained else None)
 
 

@@ -1032,6 +1032,9 @@ def test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint(tmp_pat
 TRAINER = """
 import os, signal, sys
 from experiments.release import train
+from experiments.release.config import RunConfig
+name = RunConfig.load(sys.argv[1]).name    # a fresh process: the trainer checks' registry admits this config
+train.authorize = lambda found, _root: None if found["name"] == name else f"{found['name']} is not {name}"
 log = train._log
 def log_then_die(path, record):
     log(path, record)
@@ -1345,13 +1348,23 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
     exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
-    not a defect); nothing dead, lazy, vanishing or undetermined."""
+    not a defect); nothing dead, lazy, vanishing or undetermined. A route selecting on a bias buffer adds what
+    `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
+    vanishing read) and liveness unchecked, the buffer being its stacked block's (todo: a buffer inside a repeated
+    block), so that arm's dead parameters go unchecked."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided"}, \
-        "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "unchecked",
+                                                      "vanishing"}, "\n".join(map(str, findings))
+    routes = [op for op in traced.graph.ops if op.kind == "route"]
+    reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
+    assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)
+    assert {finding.params for finding in findings if finding.kind == "vanishing"} == {(read.tensor,) for read in reads}
+    buffers = sorted(op.attrs["buffer"] for op in routes if "buffer" in op.attrs)
+    assert [finding.reason for finding in findings if finding.kind == "unchecked"] == [
+        f"liveness: the graph loads module buffers {buffers}, whose values it does not hold"] * bool(buffers)
     assert {p for finding in findings if finding.kind == "one_sided" for p in finding.params} == set(
         derivation.unattained_grads[0])
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
@@ -1363,7 +1376,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     for finding in findings:
         if finding.kind == "gauge":
             assert all(min(decays[name]) > 0 for name in finding.params), finding
-        elif finding.kind != "one_sided":       # one-sided: checked against the derivation above
+        elif finding.kind in ("exposure", "not_maximal"):     # one-sided, unchecked, vanishing: checked above
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert_only_crossed_inits_held(traced.graph, derivation.issues)
 

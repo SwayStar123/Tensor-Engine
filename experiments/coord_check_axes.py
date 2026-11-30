@@ -3,14 +3,17 @@
     python -m experiments.coord_check_axes run --data <cifar-10-batches-py> --out results/coord_check_axes
     python -m experiments.coord_check_axes analyze --out results/coord_check_axes
     python -m experiments.coord_check_axes conformance --out results/coord_check_axes
-    python -m experiments.coord_check_axes run --conditions width_outer --ratios 1,2,4,8,16,32 \\
+    python -m experiments.coord_check_axes run --conditions width_outer+width_mid --ratios 1,2,4,8,16,32 \\
         --out results/coord_check_wide
 
 Each of width_outer, width_mid, depth_outer, depth_mid is grown alone and each pair together (``--conditions``,
 ``--ratios``; default ratios 1, 2, 4, 8). Two arms train a few Adam steps on CIFAR-10 diffusion: ``engine`` (the traced
 rules) and ``standard`` (the model's own init, one lr). Every module's RMS output change on a fixed probe batch and its
 RMS output at init are recorded; ``analyze`` fits their exponents over the ratios. The trace is built with
-``check=False`` (``hdit_diffusion.TRACE_CHECK``), so a mistrace is not excluded.
+``check=False`` (``hdit_diffusion.TRACE_CHECK``), so a mistrace is not excluded. The engine arm is not run at a
+condition whose setup the engine refuses (`refusals`: e.g. ``OpenBranchConstants`` where an envelope's branches move
+apart, which HDiT's merge.proj init does under every condition growing one width axis without the other); ``analyze``
+reports it refused.
 
 Criterion (engine arm, per module): |slope - predicted slope| <= ``FINITE_SIZE`` plus the slope's margin
 (`validate.Check`: the Student-t quantile times the standard error of the seeds' slopes, `validate.fit`'s reading, at
@@ -47,7 +50,7 @@ from torch.nn.utils import parametrize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, factor_branches, validate
+from tensor_engine import ADAM, DerivationError, factor_branches, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
@@ -173,6 +176,20 @@ def build_arm(engine, arm, scale, seed, lr=LR):
     return model, optimizer, free_factors
 
 
+def refusals(engine, conditions, ratios):
+    """{condition: the engine's refusal of its arm's setup (a `DerivationError` from `build_arm`) at the first of
+    ``ratios`` it refuses}."""
+    refused = {}
+    for condition in conditions:
+        for ratio in ratios:
+            try:
+                build_arm(engine, "engine", axes_at(condition, ratio), seed=0)
+            except DerivationError as error:
+                refused[condition] = f"{type(error).__name__} at ratio {ratio}: {error}"
+                break
+    return refused
+
+
 def train(images, model, optimizer, seed, steps=STEPS, batch=BATCH):
     """``steps`` Adam steps on draws seeded by ``seed``; the losses."""
     rng = np.random.default_rng(seed)
@@ -226,10 +243,16 @@ def load_records(out):
 
 
 def run_sweep(images, out, engine, conditions=CONDITIONS, ratios=RATIOS, *, seeds, arms=ARMS, log=print, **options):
-    """Run every missing (arm, condition, ratio, seed); returns how many runs were executed. An existing record of
-    other settings or another engine tree is refused, not skipped."""
+    """Run every missing (arm, condition, ratio, seed) but the engine arm's where the engine refuses its setup
+    (`refusals`); returns how many runs were executed. An existing record of other settings or another engine tree is
+    refused, not skipped."""
     settings, done = settings_of(ratios=ratios, **options), 0
+    refused = refusals(engine, conditions, ratios) if "engine" in arms else {}
+    for condition, why in refused.items():
+        log(f"engine   {name_of(condition)}: refused, not run ({why})")
     for condition, ratio, seed, arm in itertools.product(conditions, ratios, range(seeds), arms):
+        if arm == "engine" and condition in refused:
+            continue
         path = record_path(out, arm, condition, ratio, seed)
         if path.exists():
             check_same(read_record(path), settings, path)
@@ -564,8 +587,20 @@ def analysis_text(records, engine):
              f"trace check={TRACE_CHECK}" + ("" if TRACE_CHECK else ": the graph-equals-model check did not run, "
                                               "a mistrace is not excluded")]
     groups = group(records, ratios)
-    order = sorted(groups, key=lambda key: (ARMS.index(key[0]), CONDITIONS.index(key[1])))
+    conditions = sorted({condition for _, condition in groups}, key=CONDITIONS.index)
+    refused = refusals(engine, conditions, ratios)
+    for condition in conditions:
+        ran = ("engine", condition) in groups
+        if ran and condition in refused:
+            raise ValueError(f"{name_of(condition)}: engine runs where the engine refuses ({refused[condition]})")
+        if not ran and condition not in refused:
+            raise ValueError(f"{name_of(condition)}: no engine runs, and the engine does not refuse it")
+    order = sorted([*groups, *(("engine", c) for c in refused)],
+                   key=lambda key: (ARMS.index(key[0]), CONDITIONS.index(key[1])))
     for arm, condition in order:
+        if (arm, condition) not in groups:
+            lines.append(f"engine   {name_of(condition)}  refused, not run: {refused[condition]}")
+            continue
         prediction = predict(derivation, tensors, expected, condition)
         lines += condition_lines(arm, condition, groups[arm, condition], prediction,
                                  groups.get(("standard", condition)))

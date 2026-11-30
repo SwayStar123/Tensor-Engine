@@ -27,6 +27,7 @@ from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRa
                                        bounded_input_range, nonpositive_input, positive_input_floor,
                                        subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.solve import position_reads
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -3716,10 +3717,23 @@ class ClsViT(TableViT):
         return self.head(self.ln_f(x)[:, 0])
 
 
+def unread_params(graph) -> set[str]:
+    """The parameters the loss reads at no position through no stream branch (`solve.position_reads`)."""
+    edges = position_reads(graph)[1]
+    return {op.param.name for op in graph.ops if op.param is not None
+            and any(edges[(id(op), i)].unread for i in range(len(op.inputs)))}
+
+
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
-    _, reference = vit_rules(TableViT)
+    """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
+    position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
+    reference_trace, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
-    same_rules(r, reference, [k for k in reference if k != "shift"])
+    unread = unread_params(t.graph)
+    assert unread == {"patch_embed.weight", "patch_embed.bias"} and not unread_params(reference_trace.graph)
+    same_rules(r, reference, [k for k in reference if k != "shift" and k not in unread])
+    for k in unread:
+        assert (r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) and r[k].eps != reference[k].eps, k
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]
@@ -5260,6 +5274,16 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         assert d.unresolved == [], fn
         exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
         assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
+
+
+def test_a_literal_one_multiplied_or_divided_traces_as_no_op():
+    """x * 1 and x / 1 are exact no-ops (`_Builder.multiply`), as x + 0 (`add_constant`): no scale op is traced."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    for fn in (lambda x: x * 1, lambda x: 1.0 * x, lambda x: x / 1, lambda x: x + 0):
+        t = trace(lambda w: Hidden(w, fn), example, (32, 64), {"x": "BF"})
+        assert [op.kind for op in t.graph.ops if op.kind in ("scale", "offset", "mul")] == []
+    doubled = trace(lambda w: Hidden(w, lambda x: x * 2), example, (32, 64), {"x": "BF"})
+    assert [op.kind for op in doubled.graph.ops if op.kind in ("scale", "offset", "mul")] == ["scale"]
 
 
 class Bounded(nn.Module):
