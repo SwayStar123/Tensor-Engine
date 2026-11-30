@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize,
+from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
@@ -160,7 +160,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
 @cache
 def _tied_gpt_setup():
     traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -248,7 +248,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
 
 def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8,
                   factors=d.factors, derivation=d, premises=coefficient_premises(d))
@@ -266,7 +266,7 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
     """Gauge multipliers are executable, including all parameter uses, rather than merely reported in Rule (a unit
     gauge's with its base gains and op constants)."""
     traced = trace(build, example, (32, 64), layouts)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM, gauge=gauge)
     unit = {"derivation": derivation, "seq_len": seq_len} if gauge.unit else {}
     inputs = example(build(width))
@@ -382,7 +382,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
 @pytest.mark.parametrize("generated", [False, True])
 def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     for order in itertools.permutations(("init", "groups", "apply")):
         model = MLP(128)
@@ -420,7 +420,7 @@ class FrozenHidden(torch.nn.Module):
 @pytest.mark.parametrize("generated", [False, True])
 def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = FrozenHidden(64)
     with pytest.raises(FrontendError, match="pretrained checkpoint parameters require a unit multiplier"):
@@ -447,7 +447,7 @@ class FrozenZeroBias(torch.nn.Module):
 def test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier():
     traced = trace(FrozenZeroBias, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     assert "a.bias" not in traced.graph.params
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
     code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3, 1e-8,
                     premises=coefficient_premises(derivation),
@@ -471,7 +471,7 @@ class TiedHidden(torch.nn.Module):
 def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
     traced = trace(TiedHidden, lambda m: (torch.randn(2, m.a.in_features),), (32, 64), {"x": "BF"},
                    objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = TiedHidden(128)
     expected = traced.parameter_multipliers(model, rules, traced.ratios({"width": 128}), d, 1)
@@ -487,7 +487,7 @@ def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
 
 def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names():
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = MLP(128)
     traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1)
@@ -516,7 +516,7 @@ class MappedGain(torch.nn.Module):
 
 def mapped_setup():
     traced = trace(MappedGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -538,7 +538,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
             return self.head(torch.relu(self.fc(x)) * torch.exp(self.gain.g))
 
     traced = trace(LateGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     if bad_kind == "pretrained":
         traced.graph.params["gain.g"] = replace(traced.graph.params["gain.g"], pretrained=True)

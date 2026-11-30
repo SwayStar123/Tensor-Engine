@@ -193,11 +193,6 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
                                           "EngineOptimizer")
-    if (why := stock_mismatch(rule.contract, rule.stock)) is not None:
-        raise ValueError(f"{name}: {why}")
-    if (rule.eps is None) != (rule.stock == "SGD"):     # as `rules_data._load_stock` requires of a loaded rule
-        raise ValueError(f"{name}: torch.optim.{rule.stock} {'adds no' if rule.stock == 'SGD' else 'adds an'} eps, "
-                         f"where its rule's eps is {rule.eps}: render the rules again")
     if rule.update is None and rule.update_identity is None and optimizer is None:
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} with no update identity or descriptor to "
                          "check it against: pass optimizer=")
@@ -205,6 +200,11 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock}, which executes the "
                          f"{STOCK_UPDATES[rule.stock]} update on no manifold, where its update is "
                          f"{rule.update_identity}: render the rules again")
+    if (why := stock_mismatch(rule.contract, rule.stock)) is not None:
+        raise ValueError(f"{name}: {why}")
+    if (rule.eps is None) != (rule.stock == "SGD"):     # as `rules_data._load_stock` requires of a loaded rule
+        raise ValueError(f"{name}: torch.optim.{rule.stock} {'adds no' if rule.stock == 'SGD' else 'adds an'} eps, "
+                         f"where its rule's eps is {rule.eps}: render the rules again")
     if rule.gradient_coupled_l2:
         raise ValueError(f"{name}: its rule adds L2 to the gradient, which torch.optim.{rule.stock} does not: render "
                          "the rules again")
