@@ -106,6 +106,7 @@ from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, quali
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
+from .primitives.route import Run
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
@@ -1018,7 +1019,7 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                     base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset()) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and

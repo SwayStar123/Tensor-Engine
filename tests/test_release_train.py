@@ -35,6 +35,7 @@ from experiments.release.arms import (
     initialize,
 )
 from experiments.release.config import RunConfig
+from tensor_engine.primitives.route import Run
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
@@ -1641,7 +1642,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     assert len(routed) == 8
     mhc = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
            "dec.0.attn.body.kv_norm.weight"}
-    steps = arms.reference_steps(cfg)
+    steps = arms.reference_run(cfg)
     assert all({p.tensor for p in rule.past_crossover if p.excludes(at, reference=tuned, steps=steps)} == mhc
                for rule in routed.values())
     params = {name: torch.zeros(1, requires_grad=True) for name in routed}
@@ -1665,7 +1666,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         reference, target = {"batch": batch, "experts": 2}, {"batch": batch, "experts": 1}
         assert tail.selected[0] * math.prod(Fraction(reference.get(axis, 1)) ** order
                                             for axis, order in tail.selected[1]) == 32768, tail
-        assert tail.refusal(reference, target, Fraction(proxy["tokens"], positions)) is None
+        assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
 def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):

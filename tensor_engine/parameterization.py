@@ -31,7 +31,7 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .primitives.route import SelectionTail, eps_selections
+from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -105,7 +105,7 @@ class PastCrossover:
     tail: SelectionTail | None = None
 
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
-                 reference: Mapping[str, float] | None = None, steps: float | None = None) -> bool:
+                 reference: Mapping[str, float] | None = None, steps: Steps = None) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
         ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
         exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise. A
@@ -206,7 +206,7 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
-                   steps: float | None = None) -> None:
+                   steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
     `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing

@@ -144,6 +144,14 @@ def _infinite(value):
     return "inf" if value == math.inf else value    # JSON has no infinity
 
 
+def _count_data(value):
+    return _rational_data(value) if isinstance(value, Fraction) else _infinite(value)
+
+
+def _load_count(value, field: str) -> float | Fraction | None:
+    return _load_rational_data(value, field) if isinstance(value, Mapping) else _load_infinite(value, field)
+
+
 def _rational_data(q: Fraction) -> dict:
     return {"numerator": q.numerator, "denominator": q.denominator}
 
@@ -360,7 +368,7 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
-            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _infinite(b.base),
+            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _count_data(b.base),
                       "bound": b.bound} for b in c.base],
             "crossover": _infinite(c.crossover),
             "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
@@ -379,7 +387,7 @@ def _load_crossover(c) -> Crossover:
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                       _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+                       _load_count(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
         _load_infinite(c["crossover"], "crossovers.crossover"), c["power"],
         None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],

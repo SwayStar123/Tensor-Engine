@@ -452,8 +452,7 @@ class MatrixUse(Primitive):
                   # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
                   # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
                   BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms,
-                            None if expected is None else float(expected), bound=True),
+                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)

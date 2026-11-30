@@ -39,7 +39,7 @@ import dataclasses
 import functools
 import math
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
@@ -912,7 +912,25 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
 Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
 Terms = list[tuple[Fraction, Fraction]]     # a product's factors x^g (`certified`)
 RUN_STEPS = SDE_STEPS.terms[0]      # the run's steps T = D / B along each axis
-Steps = Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
+
+
+@dataclasses.dataclass(frozen=True)
+class Run:
+    """A run whose trainer executes ``executed`` (math.floor: a partial batch dropped; math.ceil: run) of its D / B,
+    ``quotient`` at the reference build (`claims.SDE_STEPS`)."""
+    quotient: Fraction
+    executed: Callable[[Fraction], int]
+
+    def __post_init__(self):
+        if self.executed not in (math.floor, math.ceil):
+            raise ValueError(f"a run's executed steps are math.floor or math.ceil of D / B, not {self.executed}")
+
+    def steps(self, ratio: Fraction = Fraction(1)) -> int:
+        """The steps it executes at a build whose D / B is ``ratio`` times the reference's."""
+        return self.executed(self.quotient * ratio)
+
+
+Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
@@ -986,7 +1004,7 @@ class SelectionTail:
             return True
 
     def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's run steps from ``steps`` (`refusal`), or why they are not known."""
+        """Each build's executed steps from ``steps`` (`refusal`), or why they are not known."""
         if steps is None:
             return "the run's steps are not declared (base_steps)"
         if isinstance(steps, tuple):
@@ -995,12 +1013,19 @@ class SelectionTail:
                         and _moves(reference, target, ((axis, Fraction(1)),))]:
             return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
                     f"{per_step}, not the batch (declare each build's steps)")
-        return Fraction(steps), Fraction(steps) * certified.exact_product(_moved(reference, target, RUN_STEPS))
+        if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
+            if _moves(reference, target, RUN_STEPS):
+                return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
+                        "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
+            return Fraction(steps), Fraction(steps)
+        moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
+        runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
+        return "a build's run executes no step" if 0 in runs else runs
 
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
-        None: it does). ``steps``: the run's steps T at ``reference``, the target's from it by T = D / B
-        (`claims.SDE_STEPS`), or each build's own (T_reference, T_target); None: undeclared. Refused: a move along a
+        None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
+        (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
         `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
         whose steps are not known, or a build outside the region."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:

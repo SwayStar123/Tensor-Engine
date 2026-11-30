@@ -39,6 +39,7 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
+from .primitives.route import Run
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
@@ -600,7 +601,7 @@ class GraphModel(torch.nn.Module):
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                 base_steps: float | None = None, confirmed: frozenset[str] = frozenset()) -> list[dict]:
+                 base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset()) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
     engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Every coefficient is
@@ -614,7 +615,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                             base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                            base_steps: float | None = None) -> list[dict]:
+                            base_steps: float | Run | None = None) -> list[dict]:
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}

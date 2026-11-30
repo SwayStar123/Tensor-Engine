@@ -69,9 +69,9 @@ from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, eps_selections,
-                                            row_keeping_use, moe_block, rebase_routes, route, router_use_splits,
-                                            selection_crossovers, support_stated)
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
+                                            eps_selections, row_keeping_use, moe_block, rebase_routes, route,
+                                            router_use_splits, selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -857,7 +857,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         assert "router" not in selections and tail.under == (BALANCED_EXPOSURE, LIMITING_MEMBER_TAIL)
         assert (tail.positions[0], tail.selected[0], tail.members[0]) == (8, top, 8)
 
-        def admits(reference, target, held=tail, run=steps):
+        def admits(reference, target, held=tail, run=Run(Fraction(steps), math.floor)):
             return held.refusal(reference, target, run) is None
 
         def at(b):      # a batch ratio b at T = steps
@@ -866,7 +866,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         least = math.ceil(2 / TAIL_SHORTFALL ** 2 * math.log(8 * steps / TAIL_CHANCE) / top)
         assert admits({}, {"width": 4}) and not admits({}, {"experts": 2}) and not admits({}, {"experts": 0.5})
         assert admits(at(2 * least), at(least)) and not admits(at(2 * least), at(least - 1))
-        assert not admits(at(2 * least), at(least), run=10 ** 6 * steps)
+        assert not admits(at(2 * least), at(least), run=Run(Fraction(10 ** 6 * steps), math.floor))
         assert admits(at(4 * least), {**at(4 * least), "experts": 2})
         assert not admits(at(4 * least), {**at(4 * least), "experts": 64})
         assert "not declared" in tail.refusal(at(2 * least), at(least), None)
@@ -906,8 +906,8 @@ def test_a_route_selecting_every_member_carries_no_selection():
 
 def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
     """A trace at 2 sequences of 16 with an effective batch of 8 (`trace`'s ``scale_bases``): the routed members'
-    positions per step are 8 x 16 (`Graph.step_batch`), and a batch-only move crosses the tail bound: from batch 8
-    (c = P k / N = 64, in the region) to 16 its eps transfers, to 1 (c = 8) it is refused."""
+    positions per step are 8 x 16 (`Graph.step_batch`), and a batch-only move crosses the tail bound: each build run
+    one step, from batch 8 (c = P k / N = 64, in the region) to 16 its eps transfers, to 1 (c = 8) it is refused."""
     t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
               {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
     assert t.graph.step_batch == 4
@@ -915,8 +915,8 @@ def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
     (past,) = (p for p in rules_["w_gate"].past_crossover if p.tail is not None)
     assert (past.tail.positions[0], past.tail.selected[0]) == (8 * 16, 8 * 16 * 2 / 4)
     reference = t.ratios({"batch": 8}, set())
-    assert not past.excludes(t.ratios({"batch": 16}, set()), reference=reference, steps=1)
-    assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference, steps=1)
+    assert not past.excludes(t.ratios({"batch": 16}, set()), reference=reference, steps=(1, 1))
+    assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference, steps=(1, 1))
 
 
 @pytest.mark.parametrize("sequences, bases", [(2, {"batch": 3}), (3, None)], ids=["effective batch", "traced"])
@@ -942,9 +942,26 @@ def test_a_longer_run_at_the_same_counts_is_refused():
     assert tail.selected[0] == 64
     longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
     assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
-    assert tail.refusal({}, longer, 1) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
+    run = Run(Fraction(1), math.floor)
+    assert tail.refusal({}, longer, run) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
     assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
-    assert tail.refusal({}, {"tokens": 2}, 1) is None
+    assert "rule for them is not declared" in tail.refusal({}, longer, 1)
+    assert tail.refusal({}, {"tokens": 2}, run) is None
+
+
+@pytest.mark.parametrize("executed, refused", [(math.floor, False), (math.ceil, True)], ids=["floor", "ceil"])
+def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
+    """c = 52, N = 4, a target budget of 1.25 batches: its D / B (cutoff 8 ln(4 x 1.25 / 0.01) = 49.7) is no step count.
+    A trainer that drops the partial batch runs 1 step (cutoff 47.9, in the region); one that runs it, 2 (53.5, out of
+    it): the region reads the executed steps of the declared rule, and a bare T is refused there."""
+    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()))
+    target = {"tokens": Fraction(5, 4)}
+    assert (tail.refusal({}, target, Run(Fraction(1), executed)) == "the target build lies outside it") == refused
+    assert "rule for them is not declared" in tail.refusal({}, target, Fraction(1))
+    half = {"tokens": Fraction(1, 2)}
+    assert tail.refusal({}, half, Run(Fraction(1), math.floor)) == "a build's run executes no step"
+    with pytest.raises(ValueError, match="math.floor or math.ceil"):
+        Run(Fraction(1), round)
 
 
 def test_a_traced_seq_move_takes_each_builds_steps():
@@ -959,7 +976,8 @@ def test_a_traced_seq_move_takes_each_builds_steps():
               axes={"width": (32, 64), "experts": (4, 8), "batch": (4, 8), "seq": (32, 64)}, objective=CROSS_ENTROPY)
     (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
     reference, target = t.ratios({"batch": 4, "seq": 64}, set()), t.ratios({"batch": 4, "seq": 32}, set())
-    assert "tokens per optimizer step move along ['seq']" in tail.refusal(reference, target, 4)
+    per_step = tail.refusal(reference, target, Run(Fraction(4), math.floor))
+    assert "tokens per optimizer step move along ['seq']" in per_step
     assert tail.refusal(reference, target, (4, 8)) == "the target build lies outside it"
     assert tail.refusal(reference, target, (4, 4)) is None
 

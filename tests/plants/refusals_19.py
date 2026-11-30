@@ -159,12 +159,11 @@ def _maxima(running: bool):
         return solve.maxima_alone(*args, **kwargs)
 
 
-def _tail_refusal(steps=1, why=None, blind=()):
+def _tail_refusal(steps=(1, 1), why=None, blind=()):
     """A tail of c = 1024 at the base build, its eps moved to twice the batch: inside for a short declared run."""
     tail = SelectionTail("w", (Fraction(1024), (("batch", Fraction(1)),)), (Fraction(4096), (("batch", Fraction(1)),)),
                          (Fraction(4), ()), why, blind)
-    run = None if steps is None else (Fraction(steps),) * 2
-    return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, run)
+    return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
 
 
 PLANTS = {
@@ -201,7 +200,8 @@ PLANTS = {
     "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
         Plant(lambda f=fault: _tail_refusal(**f), _tail_refusal, fired=lambda r: r is not None,
               silent=lambda r: r is None)
-        for fault in ({"steps": 10 ** 60}, {"steps": None}, {"why": "coupled"}, {"blind": ("seq",)})),
+        for fault in ({"steps": (10 ** 60,) * 2}, {"steps": None}, {"steps": Fraction(1)}, {"why": "coupled"},
+                      {"blind": ("seq",)})),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
