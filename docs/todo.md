@@ -310,7 +310,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Adam outside the proven class. `DepthRead` declares no rescaling, so AttnRes states the gauge #351 measured exact.
     Executed (GPT, ρ read at k = 0): misses at 1000 steps; inside the interval in every trained cell (D6g); at L = 64 /
     9000 not separated from the Complete(d)P (ρ = 0) end by tests 11 and 12 (underpowered: per-seed vertex SD ≈ 1.7
-    bits); rejected at 27000 (test 13, 32 deep seeds; the shift grows with T, against d6's sign); CompleteP (ρ = 1) rejected everywhere. Open: what sets the deep optimum's
+    bits); rejected at 27000 (test 13; the curve near-tied past the ρ = 0 end, CompleteP ~0.013 nats worse);
+    CompleteP's (ρ = 1) shift rejected in every cell (in loss the cheapest at 1000 steps). D6h: equal-makeup bounds −1 ≤ Δk ≤ ½ log2(L/4) + 1, no law from k = 0
+    statistics alone; the 1000-step violation awaits test 14 (base lr tuned, prereg). Open: what sets the optimum's
     horizon drift, before any onset premise is stated.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived

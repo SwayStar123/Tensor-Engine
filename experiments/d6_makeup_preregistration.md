@@ -729,3 +729,41 @@ boxes (EPYC 7702, 7452, 2× 7K62), each gate `state_sha` 6e2c42745d21cdf8, so al
   1.2420; k = 1: 1.2457, k = 0: 1.2558); d6's k*(64) ≈ 1.4 sits on its lower shoulder, ~0.003–0.004 nats above it.
 - **Horizon trend:** Δ = +3.71 − 1.60 (test 11, 9000) = **+2.10 [0.36, 3.84], positive**; d6's predicted trend
   1.12 − 1.61 = −0.49: **the wrong sign**.
+
+**Test 13, post-hoc note (D6h referee; no rule changed):** the deep 27000 curve is near-tied and non-convex past k = 2,
+so the registered horizon-trend reading (+2.10) is not claimed as a size; the vertex-free contrast F(4) − F(2) at L = 64
+is +0.0127 [0.0056, 0.0199] at 9000 (test 11) and −0.0009 [−0.0032, 0.0016] at 27000: the optimum moved right. The
+registered verdict stands.
+
+## Test 14: the 1000-step violation with the base lr tuned (pre-registered 2026-11-30, before any of its rows)
+
+**Question (D6h, refereed):** every nonnegative-coherence equal-makeup law has −1 ≤ Δk ≤ ½ log2(L/4) + 1; the one
+interval-level refutation is D6g's L = 64 / 1000 cell, Δk = −1.52 [−2.06, −1.12], measured at the fixed base lr 2^-7
+while k*(4) = 2.43. Was k compensating for a mistuned base lr? No existing T = 1000 row has another base lr (only
+2^-7 ± ¼ and ± 1/16 at k = 0; the pilots that chose 2^-7 were never pushed), so this needs runs.
+
+**Phase 1, the joint vertex at L = 4, T = 1000:** log2 lr ∈ {−7, −6, −5, −4} × k ∈ {−2…4}, seeds 5200–5223 (24; fresh),
+`experiments/d6_test14_runs_phase1.txt` (672 lines). `lrtune`: per lr the seed-mean k vertex and its loss, then the
+vertex in log2 lr of those losses: lr*, and k*(4) at lr* (linear between the lrs' vertices). lr* is rounded to the
+nearest ¼. If lr*'s vertex is at the lr grid's edge, one extension at the next lr out (−8 or −3), same seeds and k grid;
+still at the edge: that edge lr is used and reported as such.
+
+**Phase 2, the shift at lr*:** L = 4 and L = 64, T = 1000, base log2 lr = lr* at both (the engine transfers it along
+depth, `param_groups`' reference depth L0), seeds 5300–5347 (48 at each depth, resampled unpaired), k grids K + {−3…3}
+at L = 4 and K + {−3…4} at L = 64 (room for the ρ = 0 end and the +3 bound), K = round(k*(4) at lr*), k = 0 added if
+absent (ρ_W is read there). Its run list follows mechanically from phase 1.
+
+**Statistic:** `separation PHASE2 --rho-k 0` (2000 draws). Decision on the shift's 95 % interval, in this order:
+- an edge vertex at either depth: "undetermined (edge vertex)";
+- lower end above +3 (= ½ log2(64/4) + 1): "above the equal-makeup bound";
+- lower end above −1: **"the violation was lr misfit"**;
+- upper end below −1: **"equal makeup refuted at short horizon, base lr tuned"**;
+- otherwise "unresolved". A half-width above 0.5 bit adds "imprecise" to the verdict without changing it.
+- Reported, no rule: d6 at the phase-2 ρ_W(k = 0) (D6g's ρ gives +1.13) and its residual, the ρ = 1 / ρ = 0 ends, dF.
+
+**Precision:** D6g's T = 1000 per-seed vertex SDs 0.68 (L = 4) and 0.27 (L = 64), 8 seeds each; planned at 1.5× (1.0 /
+0.4): with 48 seeds the half-width is 1.96 √((1.0² + 0.4²)/48) = 0.30 bit (0.21 at the measured SDs), under the 0.5
+required.
+
+**Cost per line** (uncontended EPYC 7B12, the cloud-VM medians × 1.4 as batch 2 measured): L = 4 ≈ 60 s, L = 64 ≈ 750 s;
+peak PSS 1.0 / 1.3 GB. Phase 1 ≈ 11 core-hours; phase 2 ≈ 336 × 60 s + 384 × 750 s ≈ 86 core-hours.

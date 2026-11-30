@@ -693,6 +693,15 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
     return float(np.polyval(np.polyfit(ks[i - 1:i + 2], losses[i - 1:i + 2], 2), k))
 
 
+def uniform(rows: list[dict], keys: tuple[str, ...]) -> None:
+    """Refuses rows that mix any of ``keys`` or are not at the pinned corpus."""
+    for key in keys:
+        if len({r.get(key) for r in rows}) != 1:
+            raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
+    if rows[0].get("corpus") != PINNED:
+        raise ValueError(f"rows are at corpus {rows[0].get('corpus')}, not {PINNED}")
+
+
 def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int], float] | None = None,
                rho_k: float | None = None, alpha: float = 0.05, n_final: int | None = None,
                z_final: float | None = None) -> dict:
@@ -706,11 +715,7 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
     over the shift SE projected to ``n_final`` below ``z_final``."""
     if (n_final is None) != (z_final is None):
         raise ValueError("n_final and z_final go together (stage 1's futility)")
-    for key in ("corpus", "width", "log2_lr"):
-        if len({r.get(key) for r in rows}) != 1:
-            raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
-    if rows[0]["corpus"] != PINNED:
-        raise ValueError(f"rows are at corpus {rows[0]['corpus']}, not {PINNED}")
+    uniform(rows, ("corpus", "width", "log2_lr"))
     deep = {(r["steps"], r["depth"]) for r in rows if r["depth"] != L0}
     if se_plan is not None and deep - se_plan.keys():
         raise ValueError(f"no planned SE for (steps, depth) {sorted(deep - se_plan.keys())}")
@@ -852,6 +857,76 @@ def local_slope(rows: list[dict], p4: float, p_d6: float, p_rho0: float, z: floa
     return out
 
 
+def regret(rows: list[dict], draws: int = 2000) -> dict:
+    """Per horizon and depth L > L0, the loss each candidate factor transfers to, over L's best grid point: the
+    candidate k = k*(L0) + shift (shift: the rho = 1 end, d6 at the seeds' rho at k = 0, the rho = 0 end), F_L read off
+    the seed-mean curve by linear interpolation; depths resampled on their own. Validates; sets no rule."""
+    uniform(rows, ("corpus", "width", "log2_lr"))
+    rng = np.random.default_rng(0)
+    out = {}
+    for steps in sorted({r["steps"] for r in rows}):
+        curves = {}
+        for d in sorted({r["depth"] for r in rows if r["steps"] == steps}):
+            seeds, c = cells([r for r in rows if (r["steps"], r["depth"]) == (steps, d)])
+            ks = np.array(sorted(k for _, k in c))
+            if 0 not in ks:
+                raise ValueError(f"T={steps} L={d}: no k = 0 rows for rho")
+            curves[d] = ks, np.stack([c[d, k]["val"] for k in ks]), c[d, 0.0]["rho"]
+        if L0 not in curves:
+            raise ValueError(f"no L0 = {L0} rows at {steps} steps")
+        ks0, f0, rho0 = curves[L0]
+        for d, (ks, f, rho) in curves.items():
+            if d == L0:
+                continue
+
+            def at(i0, i):
+                k4 = vertex(ks0, f0[:, i0].mean(1))[0]
+                curve = f[:, i].mean(1)
+                ends = predicted_shift(d, float(np.nanmean(rho[i])), float(np.nanmean(rho0[i0])))
+                return {name: (float(np.interp(k4 + shift, ks, curve) - curve.min()), ks[0] <= k4 + shift <= ks[-1])
+                        for name, shift in (("rho=1 end", ends["rho=1 end"]), ("d6 at k=0", ends["d6"]),
+                                            ("rho=0 end", ends["rho=0 end"]))}
+            n0, n = f0.shape[1], f.shape[1]
+            point = at(np.arange(n0), np.arange(n))
+            drawn = [at(rng.integers(0, n0, n0), rng.integers(0, n, n)) for _ in range(draws)]
+            out[f"T={steps} L={d}"] = {"seeds (L0, L)": [n0, n], "grid": [float(ks[0]), float(ks[-1])], **{
+                name: {"regret": v, "ci95": [float(np.quantile([x[name][0] for x in drawn], q)) for q in (0.025, 0.975)],
+                       "inside grid": inside} for name, (v, inside) in point.items()}}
+    return out
+
+
+def lr_tune(rows: list[dict], draws: int = 2000) -> dict:
+    """Test 14's joint vertex at L0: per base log2 lr the seed-mean curve's k vertex and its loss (`vertex_loss`), then
+    the vertex in log2 lr of those losses (`vertex`), and k* there (linear between the lrs' vertices). Seeds common to
+    every (lr, k) cell, resampled whole."""
+    uniform(rows, ("corpus", "width"))
+    lrs = np.array(sorted({r["log2_lr"] for r in rows}))
+    if len({r["depth"] for r in rows} | {L0}) != 1 or len({r["steps"] for r in rows}) != 1 or len(lrs) < 3:
+        raise ValueError("lr_tune reads one horizon's L0 rows at three or more base lrs")
+    per = {lr: cells([r for r in rows if r["log2_lr"] == lr]) for lr in lrs}
+    seeds = sorted(set.intersection(*(set(s) for s, _ in per.values())))
+    vals = {lr: (np.array(sorted(k for _, k in c)), [s.index(x) for x in seeds], c) for lr, (s, c) in per.items()}
+
+    def at(idx):
+        ks_v, fs_v, hows = [], [], []
+        for lr in lrs:
+            ks, pos, c = vals[lr]
+            curve = np.array([c[L0, k]["val"][pos][idx].mean() for k in ks])
+            k, how = vertex(ks, curve)
+            ks_v.append(k)
+            fs_v.append(vertex_loss(ks, curve, k))
+            hows.append(how)
+        lr_star, how = vertex(lrs, np.array(fs_v))
+        return lr_star, how, float(np.interp(lr_star, lrs, ks_v)), ks_v, fs_v, hows
+    rng = np.random.default_rng(0)
+    point = at(np.arange(len(seeds)))
+    drawn = [at(rng.integers(0, len(seeds), len(seeds))) for _ in range(draws)]
+    ci = lambda i: [float(np.quantile([d[i] for d in drawn], q)) for q in (0.025, 0.975)]
+    return {"seeds": len(seeds), "log2 lr": lrs.tolist(), "k* per lr": point[3], "k* how per lr": point[5],
+            "F* per lr": point[4],
+            "lr*": point[0], "lr* how": point[1], "lr* ci95": ci(0), "k*(L0) at lr*": point[2], "k* ci95": ci(2)}
+
+
 def full(tri: np.ndarray) -> np.ndarray:
     """The symmetric matrices whose upper triangles (np.triu_indices) are the rows of ``tri``."""
     L = round((math.sqrt(8 * tri.shape[-1] + 1) - 1) / 2)
@@ -974,7 +1049,7 @@ def gate(rows: list[dict]) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "interim", "corpus",
-                                    "corpus-build", "d6g", "gate", "slope"))
+                                    "corpus-build", "d6g", "gate", "slope", "regret", "lrtune"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -1031,6 +1106,14 @@ def main():
                 for name in ("tan", "fdlr", "fd")}
         out = d6g(pick["grid"], keep["tan"], keep["fd"], keep["fdlr"], npz)
         print(json.dumps({"dropped (L, T, seed)": sorted(dropped), **out}, indent=1, default=lambda x: x.tolist()))
+        return
+    if a.cmd == "lrtune":
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+        print(json.dumps(lr_tune(rows), indent=1))
+        return
+    if a.cmd == "regret":
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+        print(json.dumps(regret(rows), indent=1))
         return
     if a.cmd == "slope":
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]

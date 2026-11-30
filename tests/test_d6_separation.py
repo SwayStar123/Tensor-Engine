@@ -73,3 +73,32 @@ def test_futility_projects_the_shift_se_to_the_final_seed_count(tight):
     assert d6.separation(noisy, draws=400, rho_k=0.0, n_final=6, z_final=1.976)["T=9000 L=64"]["futility"]["futile"]
     with pytest.raises(ValueError, match="go together"):
         d6.separation(tight, draws=10, rho_k=0.0, n_final=24)
+
+
+def test_regret_reads_each_candidate_off_the_deep_curve():
+    rho = lambda L: (lambda k: 0.2 if L == 4 else 0.05)
+    data = rows(4, 0.0, rho(4), range(6), 1e-9) + rows(64, 2.0, rho(64), range(6), 1e-9)
+    out = d6.regret(data, draws=20)["T=9000 L=64"]
+    shifts = d6.predicted_shift(64, 0.05 + 2.5e-3, 0.2 + 2.5e-3)       # rows add 1e-3 per seed index to rho
+    curve = lambda k: 0.01 * (k - 2.0) ** 2
+    floor = min(curve(k) for k in (-1, 0, 1, 2, 3))
+    for name, key in (("rho=1 end", "rho=1 end"), ("rho=0 end", "rho=0 end"), ("d6 at k=0", "d6")):
+        k = shifts[key]
+        lo = max(x for x in (-1, 0, 1, 2, 3) if x <= k)
+        hi = lo + 1
+        expected = curve(lo) + (k - lo) * (curve(hi) - curve(lo)) - floor     # linear interpolation on the grid
+        assert out[name]["regret"] == pytest.approx(expected, abs=1e-6) and out[name]["inside grid"]
+
+
+def test_lr_tune_finds_the_joint_vertex():
+    def bowl(lr, k, s):        # optimum at log2 lr = -5.4, where k* = 1 - 0.5 (lr + 5.4); seed noise tiny
+        return 1.3 + 0.02 * (lr + 5.4) ** 2 + 0.01 * (k - 1 + 0.5 * (lr + 5.4)) ** 2 + 1e-7 * s
+    data = [{"depth": 4, "k": float(k), "seed": s, "steps": 1000, "log2_lr": float(lr), "width": 64,
+             "corpus": d6.PINNED, "status": "complete", "val": bowl(lr, k, s), "rho": 0.1}
+            for lr in (-7, -6, -5, -4) for k in range(-2, 5) for s in range(6)]
+    out = d6.lr_tune(data, draws=20)
+    assert out["lr*"] == pytest.approx(-5.4, abs=1e-6) and out["lr* how"] == "interior"
+    assert out["k* per lr"] == pytest.approx([1 - 0.5 * (lr + 5.4) for lr in (-7, -6, -5, -4)], abs=1e-6)
+    assert out["k*(L0) at lr*"] == pytest.approx(1.0, abs=1e-6)
+    with pytest.raises(ValueError, match="three or more base lrs"):
+        d6.lr_tune([r for r in data if r["log2_lr"] in (-7, -6)], draws=5)

@@ -2327,7 +2327,9 @@ class Assumptions:
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
         per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
         bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
-        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
+        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT). The default (CompleteP, L^-1) is the write-size
+        guarantee under arbitrary alignment (the triangle inequality: Theta(1/L) per block), not a claim about the
+        finite-horizon validation optimum; INDEPENDENT (L^-1/2) is the stated assumption of orthogonal writes.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself

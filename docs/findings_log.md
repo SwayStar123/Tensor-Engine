@@ -3,6 +3,44 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-30 — D6h (refereed): equal-makeup bounds, the identification limit, and the 27000 cell in loss units
+
+Theory round D6h (refereed), read against the executed d6 rows; no coefficient changes, no horizon switch.
+- **Bounds:** every nonnegative-coherence equal-makeup law has −1 ≤ Δk ≤ ½ log2(L/4) + 1. D6g's L = 64 / 1000 cell
+  (−1.52 [−2.06, −1.12]) refutes all of them at interval level, pending the base-lr confound (test 14, prereg).
+- **Identification limit:** no law gives the optimum from k = 0 statistics alone.
+- **Confounds:** the schedule scales with T; the knob scales init, lr and eps together.
+- **27000, vertex-free:** B_T = F(4) − F(2) at L = 64 (paired seeds): B_9000 = +0.0127 [0.0056, 0.0199] (test 11),
+  B_27000 = −0.0009 [−0.0032, 0.0016] (test 13). The deep optimum moved right, but the curve is near-tied and
+  non-convex past k = 2 (F(2) = 1.2414, F(3) = 1.2420, F(4) = 1.2405): test 13's +2.10 trend and a crossing of +2 are
+  not claimed. Affine right-shoulder flattening predicted B_27000 = +0.0098 against −0.0009 observed (exploratory).
+- **In loss units:** at L = 64 / 27000 CompleteP's transfer (ρ = 1 end) costs ~0.013 nats against the best grid point;
+  the ρ = 0 end and every point past it lie within 0.001–0.004 nats of each other.
+- **Regret** (`regret`: the loss each candidate transfers to, over the deep curve's best grid point, linear between
+  grid points, k*(4) from the same family; depths resampled; validates, sets no rule). Nats, [95 %]:
+
+| rows | T | L | ρ = 1 end | d6 at k = 0 | ρ = 0 end |
+|---|---|---|---|---|---|
+| D6g | 1000 | 32 | 0.037 [0.016, 0.066] | 0.055 [0.039, 0.073] | 0.050 [0.041, 0.065] |
+| D6g | 1000 | 64 | 0.034 [0.018, 0.057] | 0.062 [0.044, 0.082] | 0.080 [0.063, 0.101] |
+| D6g | 3000 | 32 | 0.013 [0.003, 0.039] | 0.000 [0.000, 0.017] | 0.000 [0.000, 0.013] |
+| D6g | 3000 | 64 | 0.040 [0.018, 0.064] | 0.008 [0.001, 0.016] | 0.018 [0.005, 0.026] |
+| tests 4 / 4b | 3000 | 32 | 0.010 [0.000, 0.035] | 0.000 [0.000, 0.008] | 0.002 [0.000, 0.010] |
+| tests 5–7 | 3000 | 64 | 0.031 [0.019, 0.051] | 0.002 [0.000, 0.006] | 0.004 [0.000, 0.011] |
+| tests 5–7 | 3000 | 128 | 0.016 [0.006, 0.035] | 0.005 [0.001, 0.011] | 0.007 [0.002, 0.014] |
+| D6g | 9000 | 32 | 0.018 [0.009, 0.036] | 0.000 [0.000, 0.006] | 0.001 [0.000, 0.004] |
+| tests 5–7 | 9000 | 32 | 0.007 [0.004, 0.011] | 0.001 [0.000, 0.003] | 0.003 [0.000, 0.007] |
+| test 9 | 9000 | 32 | 0.011 [0.008, 0.014] | 0.000 [0.000, 0.001] | 0.001 [0.000, 0.003] |
+| D6g | 9000 | 64 | 0.079 [0.031, 0.179] | 0.003 [0.000, 0.010] | 0.001 [0.000, 0.006] |
+| test 9 | 9000 | 64 | 0.059 [0.042, 0.079] | 0.002 [0.000, 0.004] | 0.000 [0.000, 0.002] |
+| test 11 | 9000 | 64 | ≥ 0.019 (below the grid) | 0.000 [0.000, 0.004] | 0.000 [0.000, 0.006] |
+| test 11 | 27000 | 64 | 0.019 [0.005, 0.040] | 0.004 [0.001, 0.009] | 0.001 [0.000, 0.006] |
+| test 13 | 27000 | 64 | 0.012 [0.007, 0.028] | 0.003 [0.001, 0.008] | 0.001 [0.000, 0.004] |
+
+  Past undertraining (T ≥ 3000) d6 and the ρ = 0 end both cost ≤ 0.02 nats, mostly ≤ 0.005, and CompleteP 0.007–0.08;
+  at 1000 steps the order reverses (CompleteP cheapest). Test 1's stage A/B rows predate the pinned corpus and are left
+  out; test 12's slope rows have no grid.
+
 ## 2026-11-30 — Test 13: d6 rejected at L = 64 / 27000, the ρ = 0 end held; the shift grows with the horizon, against d6's sign
 
 `experiments/d6_makeup.py separation --rho-k 0 --alpha 0.00727` (prereg `d6_makeup_preregistration.md`, test 13, before

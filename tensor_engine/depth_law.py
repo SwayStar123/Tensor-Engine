@@ -35,8 +35,9 @@ RUN_DEPTH_COHERENCE = Stated(
     "On the target run, at its tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole write, "
     "init writes included, in the stream metric before the final norm) have the Gram ratio rho_T: Q_T = "
     "sum_l ||U_l||^2 (1 + (L - 1) rho_T), with sum_l ||U_l||^2 proportional to L: each unit's write norm per unit "
-    "factor, over the trained embedding norm, depth-free, read at the tuned factor (the factor is exactly "
-    "c* = s* ||E_T|| / (d~ Q_T^1/2), d~ the raw per-unit-factor write RMS). rho_T is that ratio, not a mean pair cosine and not a per-step "
+    "factor, over the trained embedding norm, depth-free, read at the transferred untuned factor (k = 0): read at the "
+    "tuned factor, rho_T and the write norm return that factor itself, c* = s* ||E_T|| / (d~ Q_T^1/2) (d~ the raw "
+    "per-unit-factor write RMS), so they cannot predict it. rho_T is that ratio, not a mean pair cosine and not a per-step "
     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
     "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); for rho_0 > 0 and g >= 0 the sum's "
     "asymptotic exponent is max(1/2, 1 - g/2) (1/2 at rho_0 = 0), and a g < 0 (rho rising with depth) holds only "
@@ -49,7 +50,9 @@ CONSTANT_MAKEUP_RATIO = Stated(
     "constant optimum makeup ratio",
     "G1 (P150): at the tuned branch factor and the tuning horizon, m* = s* / d* is the same at every compared depth, s "
     "the trained stream's branch-to-embedding norm ratio before the final norm and d the per-unit-factor write RMS "
-    "over the trained embedding norm. m = c H^1/2 identically, so the factor is H^-1/2 exactly iff this holds. "
+    "over the trained embedding norm. m = c H^1/2 identically (H = L (1 + (L - 1) rho_T) per unit write), so given "
+    "rho_T at the tuned factor this premise is the law itself, not an independent one: m* depth-free iff c* is "
+    "H^-1/2; the law reads rho_T at k = 0 instead, which agrees only where rho_T does not move with the factor. "
     "Sufficient: an optimizer-compatible reduction of the depths' runs onto one another (P150), which the graph "
     "cannot certify: a final-only loss with exchangeable blocks is not sufficient, and at one Gram the task can set "
     "the factor to L^-1/2 or L^0 (P142). A regular joint width-depth limit gives it to a relative O(1/L) in "
@@ -59,8 +62,8 @@ CONSTANT_MAKEUP_RATIO = Stated(
     "beyond it (two nonzero Gaussian matrices, T >= 2, attention). A property of the trained run: supplied, never "
     "derived. "
     "A user can check it by m-collapse (each depth's loss profile over m, m monotone in c, collapsing), a loss scan "
-    "the engine does not ship. Executed on a pre-norm Adam GPT (findings 2026-11-28, test 9): rejected at L = 64, "
-    "9000 steps, the tuned factor at the rho = 0 end.")
+    "the engine does not ship. Executed on a pre-norm Adam GPT, rho_T read at k = 0 (findings 2026-11-29, -30): "
+    "not separated from the rho = 0 end at L = 64, 9000 steps; rejected at 27000, the tuned factor at or past it.")
 
 DENOMINATOR_FLOOR = Stated(
     "d6 denominator floor",
