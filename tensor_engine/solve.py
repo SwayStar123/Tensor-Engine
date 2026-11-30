@@ -2130,15 +2130,20 @@ def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
 def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction], bound: frozenset[Var]
                          ) -> list[tuple[str, frozenset[Var]]]:
     """Of the rule variables the non-lazy rows bind (``bound``), those the solve ``probe(desiderata)`` moves off
-    ``solution`` (all, if it has no point) with the rows read through an upper-only change (`Build.through`) narrowed to
-    their witnessed terms and the splits rebuilt; grouped by the row whose narrowing alone moves them, with why."""
+    ``solution`` with the rows read through an upper-only change (`Build.through`) narrowed to their witnessed terms
+    (dropped, where narrowed they leave no point: what rests on them; all, if that has none either), the splits rebuilt;
+    grouped by the row whose narrowing alone moves them, with why."""
     if not bound:
         return []
 
-    def moved(narrow) -> frozenset[Var]:
+    def solved(narrow, replace) -> dict[Var, Fraction] | None:
         rows = _pruned([row for item in build.pruning.before for row in (
-            build.through[item.why][1] if item.family == "non_lazy" and item.why in narrow else (item,))]).after
-        point = probe(rows + _term_splits(rows, build.terms, build.frozen_terms, build.pieces, build.held))
+            replace(item.why) if item.family == "non_lazy" and item.why in narrow else (item,))]).after
+        return probe(rows + _term_splits(rows, build.terms, build.frozen_terms, build.pieces, build.held))
+
+    def moved(narrow) -> frozenset[Var]:
+        point = solved(narrow, lambda why: build.through[why][1])
+        point = solved(narrow, lambda why: ()) if point is None else point
         return bound if point is None else _moved_rules(solution, point) & bound
 
     every = moved(build.through)
