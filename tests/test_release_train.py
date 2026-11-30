@@ -98,7 +98,7 @@ def _tiny_config(root, name, arch="llama", arm="engine", **changes):
         sp_init_std=0.02, mup_base_width=64,
         trace_axes={"width": [64, 128], "depth": [1, 2], **({"experts": [4, 8]} if arch == "deepseek" else {})},
         reference={"width": 64, "depth": 1, **({"experts": 4} if arch == "deepseek" else {}), "batch_seqs": 4,
-                   "tokens": 256},
+                   "tokens": 512},
         eval_every=1,
         eval_tokens=128, final_eval_tokens=128, data_dir="data",
         compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
@@ -532,7 +532,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
-        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 256},
+        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512},
         engine_hold_betas=True, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
@@ -1634,7 +1634,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     from tensor_engine.exponents import joint
     from tensor_engine.torch_bridge import param_groups
     cfg, _ = _tiny_config(tmp_path, "deepseek-experts", "deepseek", width=128,
-                          reference={"width": 64, "depth": 1, "experts": 8, "batch_seqs": 4, "tokens": 256})
+                          reference={"width": 64, "depth": 1, "experts": 8, "batch_seqs": 4, "tokens": 512})
     traced, _, rules = arms.engine(cfg)
     tuned, at = (traced.ratios(scale, set()) for scale in (arms.tuned_scale(cfg), arms.target_scale(cfg)))
     assert (tuned["experts"], at["experts"]) == (2, 1)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import math
 from fractions import Fraction
 
 import torch
@@ -16,7 +17,7 @@ from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.rules_data import _load_refused
-from tensor_engine.primitives.route import SelectionTail, executed_bias
+from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
 from tests.frontend_cases_split import Unpatchify, image_example
@@ -197,6 +198,8 @@ PLANTS = {
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
+    "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
+        (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
     "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
         Plant(lambda f=fault: _tail_refusal(**f), _tail_refusal, fired=lambda r: r is not None,
               silent=lambda r: r is None)
