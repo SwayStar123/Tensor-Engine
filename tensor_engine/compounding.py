@@ -334,7 +334,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         gain = schedules[name].gain if name in schedules else Mono()
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training
-            b, read, error = step_root_moment(scale, rule.exposure)
+            b, read, error = step_root_moment(scale, rule.exposure, schedules[name].unit)
             gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
             assumes.extend(read)
         moments = (None, None, None, None)

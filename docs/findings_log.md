@@ -15,8 +15,16 @@ routed w_gate / w_up / w_down / router along experts (engine 0, measured -0.48 t
 - Fix: `schedule` returns lr, eps, decay and gradient-coupled L2 in the rule's units (`exposure_unit`, stated
   `EXPOSURE_UNITS`). `precision.range` and `compounding` read the step moment the same way (`step_root_moment`).
 - The only E dependence left is a duration exponent off the matched horizon, read at D E.
-- Open: the premise is stated, not derived. Where training sums the share coherently (P_eff below uses k/N), the
-  rule's gradient carries E^1 and the conversion is wrong.
+- The conversion is gated on the trained weight gradient (`exposure_units`). Where a routed use sums its selected
+  terms coherently (a declared P_eff below uses k/N: E[g^2] ~ sigma^2 (E + P E^2) / B), the schedule's lr, eps and
+  decay are undetermined, by name. DeepSeek-V4.1's 8 routed uses read the routed P_eff (uses = positions), the
+  independent branch at every count.
+- Open mismatch (measured, MoE toy, 10 seeds): late in a 2000-step run sqrt(v) falls faster than N^-1/2
+  (w_up -0.92, w_down -0.74; step 1 -0.52), so eps / sqrt(v) still grows as about N^0.42 and N^0.24.
+  - Not learned imbalance: a frozen router gives the same slopes.
+  - Not coherence: the gate reads independent, and the late mean / RMS (0.09) is flat in N.
+  - Likely an N-dependent trajectory: the unrouted embedding's sqrt(v) also falls late, N^-0.29 (frozen: -0.33).
+  - The schedule states sigma fixed along the scaled axes.
 - Supersedes the 2026-10-22 reading "only the moments and hence lr, eps and weight decay move".
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it

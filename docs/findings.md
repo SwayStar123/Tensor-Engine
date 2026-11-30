@@ -465,7 +465,9 @@ before they are relied on.
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
     its exact reference constant in numeric certificates; the schedule's gradient-unit exponents are returned in the
-    rule's units, where an expert on its matched family moves like a dense parameter (findings_log 2026-11-30). A metric-weighted B_noise for Adam is an unproved extension.
+    rule's units, where an expert on its matched family moves like a dense parameter, and refused where its trained
+    gradient sums the selected terms coherently. Open: late-run sqrt(v) of experts falls faster than N^-1/2, likely an
+    N-dependent trajectory (findings_log 2026-11-30). A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
     duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
     share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box

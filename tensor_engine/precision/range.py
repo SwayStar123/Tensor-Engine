@@ -228,7 +228,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
-            b, read, error = step_root_moment(group, s.exposure)
+            b, read, error = step_root_moment(group, s.exposure, s.unit)
             batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
             step, axes = s.update, s.axes
             moments, schedule = (*loss, *read), s.assumes

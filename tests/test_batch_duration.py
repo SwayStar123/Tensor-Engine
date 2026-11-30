@@ -12,7 +12,7 @@ import torch
 
 from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
-                           derive_for, parameterize)
+                           Graph, derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
@@ -27,6 +27,7 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                EXPOSURE_UNITS, FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS,
@@ -34,9 +35,10 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               eps_premise, parameter_schedules, schedule, step_root_moment)
+                               eps_premise, exposure_unit, exposure_units, parameter_schedules, schedule,
+                               step_root_moment)
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
@@ -69,7 +71,7 @@ def test_schedule_uses_parameter_exposure_scaling():
 
 EXPOSED_TRANSFORMS = [Identity(), Identity(memory_class="fixed"), Elementwise(), Elementwise(memory_class="hybrid"),
                       Elementwise(memory_class="fixed"), Elementwise(power=2), Elementwise(moment="block"),
-                      LION.transform, MUON.transform]
+                      LION.transform, MUON.transform, ADAFACTOR.transform, Clipped(Identity(memory_class="fixed"))]
 
 
 @pytest.mark.parametrize("transform", EXPOSED_TRANSFORMS, ids=str)
@@ -90,9 +92,53 @@ def test_the_step_gradient_precision_and_compounding_read_is_in_the_rules_units(
     """`step_root_moment` (read by `precision.range` and `compounding` on top of r.grad): sqrt(v) per selected token
     ~ (B E)^-1/2 becomes the dense B^-1/2 in the rule's units, stating the conversion."""
     weak = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
-    (exposed, read, error), (dense, plain, _) = (step_root_moment(weak, e) for e in (EXPERT_EXPOSURE, Exposure()))
+    exposed, read, error = step_root_moment(weak, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE))
+    dense, plain, _ = step_root_moment(weak, Exposure(), Mono())
     assert error is None and exposed == dense == Mono.of(batch="-1/2")
     assert EXPOSURE_UNITS in read and EXPOSURE_UNITS not in plain
+
+
+def test_the_step_moment_reads_the_mean_at_the_parameters_tokens_as_the_schedule_does():
+    """Mean-dominated, with no range stated along experts: A read at D E (`_at_exposure`) leaves A / sigma free of
+    experts, so the step moment is determined and in the rule's units equals the dense one; read at D it would compare
+    across experts (no range) and come out experts^-1/2 off."""
+    mean = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                         mean_noise_ratio=100)
+    exposed, _, error = step_root_moment(mean, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE))
+    dense, _, _ = step_root_moment(mean, Exposure(), Mono())
+    assert error is None and exposed == dense == Mono.of(tokens="-1/2")
+    assert schedule(Elementwise(), mean, exposure=EXPERT_EXPOSURE).eps == schedule(Elementwise(), mean).eps
+
+
+def _routed(**sizes) -> Graph:
+    g = Graph(**sizes)
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(routed, d, "readout"), CROSS_ENTROPY)
+    return g
+
+
+SEQ = Mono.of(seq=1)
+
+
+@pytest.mark.parametrize("positions, coherent", [(SEQ, False), (Mono(), True)], ids=["routed P_eff", "P_eff 1"])
+def test_the_unit_is_read_off_the_trained_weight_gradient_and_refused_where_it_sums_coherently(positions, coherent):
+    """Each sequence's P positions select independently: the routed P_eff (P k / N) keeps the B P k / N selected terms
+    independent, E^1/2; a declared P_eff of 1 sums a sequence's selected terms coherently once P k / N > 1, where
+    E[g^2] ~ sigma^2 (E + P E^2) / B is no per-selected-token law: every gradient-read coefficient refuses, naming
+    it."""
+    d = derive_for(_routed(seq=SEQ, positions=positions, uses=SEQ), ADAM)
+    units = exposure_units(d)
+    rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated("experts", duration_exponent=MATCHED))
+    for name in ("router", "expert"):
+        if coherent:
+            assert isinstance(units[name], Undetermined) and "coherently along experts" in units[name].reason
+            assert all(getattr(rules[name], f) == units[name] for f in ("lr", "eps", "weight_decay")), name
+        else:
+            assert units[name] == exposure_unit(rules[name].exposure) and isinstance(rules[name].eps, Mono)
+            assert EXPOSURE_UNITS in rules[name].assumes
 
 
 def test_exposure_leaves_sgd_lr_decay_and_the_betas_in_the_rules_units():

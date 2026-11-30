@@ -46,19 +46,52 @@ class Exposure:
 
 
 def exposure_unit(exposure: Exposure) -> Mono:
-    """The rule's gradient unit over `schedule`'s, along ``exposure``: `schedule` reads a parameter per selected token
-    (the mean of its B E terms, sigma (B E)^-1/2), the rule's gradient sums them over B (sigma E^1/2 B^-1/2,
-    `primitives.base.weight_gradient`, `EXPOSURE_UNITS`). A quantity of gradient degree k moves into the rule's units by
-    k times this."""
+    """The rule's gradient unit over `schedule`'s, along ``exposure``, where the rule sums the selected terms
+    independently: `schedule` reads a parameter per selected token (the mean of its B E terms, sigma (B E)^-1/2), the
+    rule's gradient sums them over B (sigma E^1/2 B^-1/2, `EXPOSURE_UNITS`). A quantity of gradient degree k moves into
+    the rule's units by k times this."""
     return exposure.scale + SDE_MOMENT_CANDIDATE.exponent(source=Mono(), axis=exposure.scale)[0]
 
 
-def step_root_moment(scale: TrainingScale, exposure: Exposure) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
-    """The step gradient's root second moment along batch and duration in the rule's units at ``exposure``
-    (`TrainingScale.moments` at B E, D E, then `exposure_unit`), what it rests on, and why it is not determined."""
-    _, b, dominance, error = scale.moments(batch=B + exposure.scale, tokens=D + exposure.scale, require_first=False)
-    units = (EXPOSURE_UNITS,) if exposure.scale != Mono() else ()
-    return None if b is None else b + exposure_unit(exposure), (dominance, *units), error
+def exposure_units(d: Derivation) -> dict[str, Mono | Undetermined]:
+    """Each trained parameter's `exposure_unit`, read off its routed uses' trained weight gradients: undetermined
+    where one sums its selected terms coherently along the exposure (the gain's excess over the independent count's,
+    `primitives.base.weight_gradient`, moves with the exposure's axes), where per selected token the step noise is not
+    sigma (B E)^-1/2."""
+    from .primitives import of       # the primitives import this module
+    exposures = parameter_exposures(d.graph, d.trained_uses)
+    units: dict[str, Mono | Undetermined] = {name: exposure_unit(e) for name, e in exposures.items()}
+    for op in d.graph.ops:
+        if op.output.name not in d.trained_uses or "support_over" not in op.attrs:
+            continue
+        axes = exposures[op.param.name].scale.axes
+        for sum_ in of(op).accumulations(op, d):
+            if sum_.what == "weight gradient" and (sum_.gain - sum_.length * Fraction(1, 2)).axes & axes:
+                units[op.param.name] = Undetermined(
+                    f"{op.output.name}: its trained weight gradient sums its selected terms coherently along "
+                    f"{', '.join(sorted(axes))} (gain {sum_.gain} over {sum_.length} terms), so the schedule's "
+                    "per-selected-token noise sigma (B E)^-1/2 does not hold")
+    return units
+
+
+def _at_exposure(scale: TrainingScale, exposure: Exposure) -> tuple[TrainingScale, Mono, Mono]:
+    """``scale`` with its stated mean gradient and displacement read at the parameter's own batch B E and tokens D E,
+    and those two."""
+    moved = {name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
+             for name, value in (("mean_gradient", scale.mean_gradient), ("displacement", scale.displacement))}
+    return replace(scale, **moved), B + exposure.scale, D + exposure.scale
+
+
+def step_root_moment(scale: TrainingScale, exposure: Exposure,
+                     unit: Mono | Undetermined) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
+    """The step gradient's root second moment along batch and duration in the rule's units (`schedule`'s at
+    ``exposure``, moved by ``unit``, `exposure_units`), what it rests on, and why it is not determined."""
+    at, batch, tokens = _at_exposure(scale, exposure)
+    _, b, dominance, error = at.moments(batch=batch, tokens=tokens, require_first=False)
+    if isinstance(unit, Undetermined):
+        return None, (dominance,), unit.reason
+    units = (EXPOSURE_UNITS,) if unit != Mono() else ()
+    return None if b is None else b + unit, (dominance, *units), error
 
 
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
@@ -96,6 +129,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    units = exposure_units(d)
     summed = _objective_batch(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
@@ -113,7 +147,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, exposure=exposures[name], unit=units[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
@@ -239,11 +273,9 @@ DISPLACEMENT_READING = Stated(
 )
 EXPOSURE_UNITS = Stated(
     "exposed gradient in the rule's units",
-    "The rule's gradient counts a routed parameter's B E selected terms per step independently "
-    "(`primitives.base.weight_gradient`: its effective positions hold the k / N share), so it is sigma E^1/2 B^-1/2, "
-    "E^1/2 times the per-selected-token gradient the schedule is derived on (`exposure_unit`). Where the share is "
-    "summed coherently instead (effective positions below uses k / N in training), the rule's gradient and this "
-    "conversion disagree.",
+    "A routed parameter's B E selected terms per step are independent, so its gradient is sigma E^1/2 B^-1/2, E^1/2 "
+    "times the per-selected-token gradient the schedule is derived on (`exposure_unit`); `parameter_schedules` checks "
+    "that its trained weight gradient sums them so (`exposure_units`) and refuses where it does not.",
 )
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
@@ -556,6 +588,7 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     exposure: Exposure
+    unit: Mono | Undetermined      # the rule's gradient unit over the per-selected-token one (`exposure_units`)
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
     assumes: tuple[Stated, ...] = field(repr=False)
     decided: tuple[Decided, ...] = field(default=(), repr=False)    # obligations decided at this use, under a guard
@@ -1064,7 +1097,8 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
-             parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
+             unit: Mono | Undetermined | None = None, parameter_scale: Mono | None = None,
+             zero_init: bool | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
@@ -1082,7 +1116,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). ``exposure``: read per selected token at batch B E and tokens D E; lr, eps, decay and
-    gradient-coupled L2 are returned in the rule's gradient units (`exposure_unit`).
+    gradient-coupled L2 are returned in the rule's gradient units, moved by ``unit`` (`exposure_units`; None: the
+    independent reading, `exposure_unit`; undetermined: every gradient-read exponent undetermined).
     Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
@@ -1109,16 +1144,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
-    batch = B + exposure.scale
-    tokens = D + exposure.scale
-    horizon = batch - tokens
-    unit = exposure_unit(exposure)      # the exponents below are per selected token until the return converts them
+    unit = exposure_unit(exposure) if unit is None else unit    # the exponents below are per selected token
     # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
-    scale = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
-                              for name, value in (("mean_gradient", scale.mean_gradient),
-                                                  ("displacement", scale.displacement))})
+    scale, batch, tokens = _at_exposure(scale, exposure)
+    horizon = batch - tokens
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -1128,6 +1159,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon)
     if moment_error and off_family:
         moment_error = NO_ISO_HORIZON_FAMILY
+    if isinstance(unit, Undetermined):
+        moment_error = unit.reason
     decided: list[Decided] = []
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
@@ -1217,7 +1250,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  eps=unknown if damping is not None else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
-                                 one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
+                                 one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure, unit=unit,
                                  step_diffusion=unknown, assumes=tuple(assumptions), decided=tuple(decided),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
@@ -1411,6 +1444,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
+    # lr, decay and gradient-coupled L2 (gradient degrees -k, k and 1, k the step's) into the rule's units, where the
+    # clip reads the step before lr
+    lr, decay, coupled_l2 = (value + unit * degree if isinstance(value, Mono) else value
+                             for value, degree in ((lr, -grade.gradient), (decay, grade.gradient), (coupled_l2, 1)))
     if (cap := data.transform.clip_premise) is not None and is_mono(lr):
         if (binds := clip_binds(data.transform, update - lr if is_mono(update) else update)) is not None:
             unknown = Undetermined(binds)
@@ -1428,16 +1465,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
-    # lr, decay and gradient-coupled L2 (gradient degrees -k, k and 1, k the step's) into the rule's units
-    lr, decay, coupled_l2 = (value + unit * degree if isinstance(value, Mono) else value
-                             for value, degree in ((lr, -grade.gradient), (decay, grade.gradient), (coupled_l2, 1)))
     if unit != Mono() and any(isinstance(value, Mono) for value in (lr, eps, decay, coupled_l2)):
         assumptions.append(EXPOSURE_UNITS)
     return ScheduleExponents(steps=steps, lr=lr, update=update,
                              gain=lr if isinstance(lr, Undetermined) and not unasserted else gain,
                              eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
-                             one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
+                             one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure, unit=unit,
                              step_diffusion=step_diffusion,
                              assumes=tuple(assumptions), decided=tuple(decided), response_source=response_source,
                              corrector_status=scale.corrector_status,
