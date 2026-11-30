@@ -421,8 +421,9 @@ def _starved(graph, rules, training) -> list[Finding]:
         if follows:
             found.append(Finding(
                 "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",
-                f"the batch and duration clocks already follow it (`sde.schedule` reads B*E and D*E: lr, eps, weight "
-                f"decay and betas), vanishing on the ray {ray_label(ray)}",
+                f"the batch and duration rules already follow it (`sde.schedule` reads B*E and D*E, in the rule's "
+                f"gradient units: past the gradient sizes only a duration power off the matched horizon moves lr), "
+                f"vanishing on the ray {ray_label(ray)}",
                 "none needed; more total tokens (D*E per member) may be needed if per-member sample efficiency matters",
                 stated))
             continue

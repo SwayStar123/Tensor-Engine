@@ -45,6 +45,22 @@ class Exposure:
             raise ValueError("exposure constant must be positive")
 
 
+def exposure_unit(exposure: Exposure) -> Mono:
+    """The rule's gradient unit over `schedule`'s, along ``exposure``: `schedule` reads a parameter per selected token
+    (the mean of its B E terms, sigma (B E)^-1/2), the rule's gradient sums them over B (sigma E^1/2 B^-1/2,
+    `primitives.base.weight_gradient`, `EXPOSURE_UNITS`). A quantity of gradient degree k moves into the rule's units by
+    k times this."""
+    return exposure.scale + SDE_MOMENT_CANDIDATE.exponent(source=Mono(), axis=exposure.scale)[0]
+
+
+def step_root_moment(scale: TrainingScale, exposure: Exposure) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
+    """The step gradient's root second moment along batch and duration in the rule's units at ``exposure``
+    (`TrainingScale.moments` at B E, D E, then `exposure_unit`), what it rests on, and why it is not determined."""
+    _, b, dominance, error = scale.moments(batch=B + exposure.scale, tokens=D + exposure.scale, require_first=False)
+    units = (EXPOSURE_UNITS,) if exposure.scale != Mono() else ()
+    return None if b is None else b + exposure_unit(exposure), (dominance, *units), error
+
+
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
     """Per-parameter data factors read by batch/duration clocks from routed supports, over the given parameter
     ``uses`` (op output names): the caller passes those the gradients come from (`Derivation.trained_uses`)."""
@@ -220,6 +236,14 @@ DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
     "not fixed by the loss's geometry.",
+)
+EXPOSURE_UNITS = Stated(
+    "exposed gradient in the rule's units",
+    "The rule's gradient counts a routed parameter's B E selected terms per step independently "
+    "(`primitives.base.weight_gradient`: its effective positions hold the k / N share), so it is sigma E^1/2 B^-1/2, "
+    "E^1/2 times the per-selected-token gradient the schedule is derived on (`exposure_unit`). Where the share is "
+    "summed coherently instead (effective positions below uses k / N in training), the rule's gradient and this "
+    "conversion disagree.",
 )
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
@@ -1057,7 +1081,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
 
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
-    (`_trained_scale`). Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
+    (`_trained_scale`). ``exposure``: read per selected token at batch B E and tokens D E; lr, eps, decay and
+    gradient-coupled L2 are returned in the rule's gradient units (`exposure_unit`).
+    Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
     """
@@ -1086,6 +1112,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
+    unit = exposure_unit(exposure)      # the exponents below are per selected token until the return converts them
     # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
@@ -1230,9 +1257,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if damping is None:
         eps = None
     elif eps_response is EpsilonResponse.FIXED_DOMINANT:
-        eps = Mono()
-    else:
-        eps, shared = _shared_damping(name, damped, filter_a, filter_b)
+        eps = Mono()        # the output without it carries the units (lr's conversion below)
+    else:       # in the rule's units: a quantity of grade (p, q) moves by (p + q) unit
+        eps, shared = _shared_damping(name, damped, filter_a + unit, filter_b + unit)
 
     # a readout of a filter faster than the run needs a response certificate: a nonlinear one in every class, a linear
     # one (Gamma its DC gain) outside the hybrid limit, which states its joint limit
@@ -1347,7 +1374,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if joint_match:
             effective = lr + gain - scale.displacement
             if scale.duration_exponent is None:
-                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+                lr = unasserted = Undetermined(_unasserted_duration(effective - unit * grade.gradient, tokens))
             else:
                 shift = tokens * (scale.duration_exponent - effective.get("tokens"))
                 lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
@@ -1401,6 +1428,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
+    # lr, decay and gradient-coupled L2 (gradient degrees -k, k and 1, k the step's) into the rule's units
+    lr, decay, coupled_l2 = (value + unit * degree if isinstance(value, Mono) else value
+                             for value, degree in ((lr, -grade.gradient), (decay, grade.gradient), (coupled_l2, 1)))
+    if unit != Mono() and any(isinstance(value, Mono) for value in (lr, eps, decay, coupled_l2)):
+        assumptions.append(EXPOSURE_UNITS)
     return ScheduleExponents(steps=steps, lr=lr, update=update,
                              gain=lr if isinstance(lr, Undetermined) and not unasserted else gain,
                              eps=eps, weight_decay=decay,

@@ -29,12 +29,12 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
-                               HYBRID_LIMIT, ISO_HORIZON,
+                               EXPOSURE_UNITS, FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS,
+                               FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               eps_premise, parameter_schedules, schedule)
+                               eps_premise, parameter_schedules, schedule, step_root_moment)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -62,21 +62,51 @@ def test_schedule_uses_parameter_exposure_scaling():
                           mean_noise_ratio=1)
     result = schedule(Elementwise(), scale, exposure=exposure)
     assert result.exposure == exposure
-    assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+    # per selected token sqrt(v) ~ (B e)^-1/2; the rule's gradient holds the expert's e^1/2 (`exposure_unit`)
+    assert result.eps == schedule(Elementwise(), scale).eps
+    assert EXPOSURE_UNITS in result.assumes and EXPOSURE_UNITS not in schedule(Elementwise(), scale).assumes
 
 
-def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
-    # the first moment a ~ (D e)^-1/2 (A read at the expert's tokens) is not degree 0 under (B, D) -> (B + e, D + e),
-    # e = experts^-1: lr and decay shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the
-    # beta clocks stay put
+EXPOSED_TRANSFORMS = [Identity(), Identity(memory_class="fixed"), Elementwise(), Elementwise(memory_class="hybrid"),
+                      Elementwise(memory_class="fixed"), Elementwise(power=2), Elementwise(moment="block"),
+                      LION.transform, MUON.transform]
+
+
+@pytest.mark.parametrize("transform", EXPOSED_TRANSFORMS, ids=str)
+@pytest.mark.parametrize("response", [None, EpsilonResponse.FIXED_DOMINANT])
+def test_on_the_matched_family_an_exposure_moves_no_coefficient_in_the_rules_units(transform, response):
+    """An expert sees B E tokens a step and D E in the run, its own family A ~ (D E)^-1/2: per its rule's gradient
+    (sigma E^1/2, `exposure_unit`) it is a dense parameter at B and D, so every field matches the unexposed schedule's
+    (the matched gamma_D: its duration shift, read at D E, vanishes)."""
+    weak = replace(TrainingScale.noise_dominated("experts", duration_exponent=MATCHED), epsilon_response=response)
+    exposed = schedule(transform, weak, betas=(0.9, 0.95), eps=1e-8, exposure=EXPERT_EXPOSURE, parameter_scale=Mono())
+    dense = schedule(transform, weak, betas=(0.9, 0.95), eps=1e-8, parameter_scale=Mono())
+    assert any(isinstance(getattr(dense, field), Mono) for field in EXPONENTS[1:])     # something is determined
+    for field in (*EXPONENTS, "update", "step_diffusion", "gain"):
+        assert getattr(exposed, field) == getattr(dense, field), field
+
+
+def test_the_step_gradient_precision_and_compounding_read_is_in_the_rules_units():
+    """`step_root_moment` (read by `precision.range` and `compounding` on top of r.grad): sqrt(v) per selected token
+    ~ (B E)^-1/2 becomes the dense B^-1/2 in the rule's units, stating the conversion."""
+    weak = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
+    (exposed, read, error), (dense, plain, _) = (step_root_moment(weak, e) for e in (EXPERT_EXPOSURE, Exposure()))
+    assert error is None and exposed == dense == Mono.of(batch="-1/2")
+    assert EXPOSURE_UNITS in read and EXPOSURE_UNITS not in plain
+
+
+def test_exposure_leaves_sgd_lr_decay_and_the_betas_in_the_rules_units():
+    # per selected token the first moment a ~ (D e)^-1/2 (A read at the expert's tokens) moves lr by e^(1/2) and decay
+    # by e^(-1/2), e = experts^-1; in the rule's units (degrees -1 and 1, `exposure_unit` e^1/2) both cancel on this
+    # family, and the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
     scale = TrainingScale(Mono.of(tokens="-1/2"),
                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
                           mean_noise_ratio=1, duration_exponent=MATCHED)
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
     unit = schedule(Identity(), scale, exposure=Exposure())
     result = schedule(Identity(), scale, exposure=exposure)
-    assert result.lr == unit.lr + Mono.of(experts="-1/2")
-    assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
+    assert result.lr == unit.lr
+    assert result.weight_decay == unit.weight_decay
     assert result.weight_decay_decoupled == unit.weight_decay_decoupled
     assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
         unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)

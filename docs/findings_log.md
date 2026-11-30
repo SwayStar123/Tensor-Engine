@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-30 — A routed parameter's schedule double-counted its exposure in gradient units
+
+`sde.schedule` derives a routed parameter per selected token (batch B E, tokens D E: per-step RMS sigma (B E)^-1/2), but
+the static rule's gradient already sums its B E terms over B, independently (`weight_gradient`: sigma E^1/2 B^-1/2).
+Composing the two counted E^-1/2 twice: the emitted Adam eps came out flat in N (E = k/N) while sqrt(v) falls as
+N^-1/2, and SGD lr and decay were off by the dual E^1/2. Release check (#513): 16 eps / damped misses on DeepSeek-V4.1's
+routed w_gate / w_up / w_down / router along experts (engine 0, measured -0.48 to -0.61).
+- Theory: step 1 and steady noise-dominated training both give sqrt(v) ~ E^1/2 B^-1/2, as does the iso-horizon mean
+  E A(D E). So in the rule's units an expert on its matched family is a dense parameter at (B, D).
+- Fix: `schedule` returns lr, eps, decay and gradient-coupled L2 in the rule's units (`exposure_unit`, stated
+  `EXPOSURE_UNITS`). `precision.range` and `compounding` read the step moment the same way (`step_root_moment`).
+- The only E dependence left is a duration exponent off the matched horizon, read at D E.
+- Open: the premise is stated, not derived. Where training sums the share coherently (P_eff below uses k/N), the
+  rule's gradient carries E^1 and the conversion is wrong.
+- Supersedes the 2026-10-22 reading "only the moments and hence lr, eps and weight decay move".
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
