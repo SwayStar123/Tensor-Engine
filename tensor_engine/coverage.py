@@ -220,7 +220,7 @@ def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, opened: frozenset, 
             found.append((k, mine, shifts))
         if theirs is not None and _outcome(theirs, level) is Outcome.FAILED:
             found.append((k, theirs, beyond))
-        elif theirs is not None and theirs.unresolved is not None:
+        elif theirs is not None and theirs.unresolved:
             lost.append(theirs)
     return found, moved, lost
 
@@ -276,8 +276,8 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                 else:
                     found, moved, beside = _merged_rows(keys, base[axis], shifts[axis], past.get(axis),
                                                         result.opened[axis], result.level)
-                    lost = tuple((c.unresolved, str(c)) for c in (*(c for _, c, _ in found), *beside)
-                                 if c.unresolved is not None)
+                    lost = tuple((kind, str(c)) for c in (*(c for _, c, _ in found), *beside)
+                                 for kind in sorted(c.unresolved, key=lambda k: k.name))
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
                     cell = _cell(name, coefficient, keys, found, result.level, why)

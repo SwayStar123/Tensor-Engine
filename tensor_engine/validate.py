@@ -254,7 +254,7 @@ class Check:
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
-    unresolved: Unresolved | None = None    # an undetermined row's coverage lost (measured, not read)
+    unresolved: frozenset[Unresolved] = frozenset()     # an undetermined row's coverage lost (measured, not read)
     refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
     incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
@@ -413,7 +413,8 @@ class Finding:
     evidence: str
     failed: str | None = None
     unexpected_zero: bool = False
-    floor = expected = bound = undetermined = unresolved = refuted = uncalibrated = side = unmeasured = None
+    floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
+    unresolved = frozenset()
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
@@ -2363,7 +2364,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
                     f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings))),
-                unresolved=Unresolved.CROSSOVER))
+                unresolved=frozenset({Unresolved.CROSSOVER})))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
@@ -2393,7 +2394,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                             unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
-                     unresolved=executed.lost.get(key)) for key, why in executed.unread.items()]
+                     unresolved=frozenset(filter(None, (executed.lost.get(key),))))
+               for key, why in executed.unread.items()]
     checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
@@ -3422,7 +3424,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
-        unresolved = None       # its coverage lost (`Check.unresolved`), kept where it is the sole reason
+        unresolved = set()      # its coverage lost (`Check.unresolved`): kept whatever other reasons stand beside it
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
         if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
@@ -3445,7 +3447,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                 if c is None or c.undetermined is not None:
                     why.append("its step reads its gradient, which has no exponent here: "
                                + ("unmeasured" if c is None else c.undetermined))
-                    unresolved = None if c is None else c.unresolved
+                    unresolved |= set() if c is None else c.unresolved
                 else:
                     gradient = [data[ratio][("param", name)] for ratio in ratios]
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
@@ -3453,7 +3455,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     stated = c.stated
         if crossed := first_step_crossings(d, name, optimizer, axis, ratios):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
-            unresolved = Unresolved.FIRST_STEP_CROSSOVER
+            unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
@@ -3487,7 +3489,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
             out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why),
-                             unresolved=unresolved if len(why) == 1 else None))
+                             unresolved=frozenset(unresolved)))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))

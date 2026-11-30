@@ -96,7 +96,7 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     # a decided base damped row, the past sweep's mixed at roundoff: the cell judges the base row and carries the past
     decided = Check("damped", unlisted, -1.0, -1.0, 0.01, 8)
     mixed = Check("damped", unlisted, math.nan, math.nan, math.nan, 8, undetermined=Unresolved.MIXED_ROUNDOFF.value,
-                  unresolved=Unresolved.MIXED_ROUNDOFF)
+                  unresolved=frozenset({Unresolved.MIXED_ROUNDOFF}))
     uses = [op.output.name for op in param_uses(derivation.graph, unlisted)]
     unread = {(q, y): "not measured here" for qs in READS.values() for q in qs for y in (*uses, unlisted)}
     result, beyond = ModuleConformance(), ModuleConformance()
@@ -114,6 +114,32 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         f"listed miss {listed_name} {listed_coefficient} does not fail (ONSET): "]
     passing = {"one_minus_beta1": Outcome.UNCHECKED, "lr": Outcome.UNDERPOWERED, "eps": Outcome.REFUSED}
     assert _gate(unlisted, {unlisted: {c: {"width": Cell(status, "why")} for c, status in passing.items()}}, run) == []
+
+
+class _Crossing:
+    """A first-step crossing as `validate` renders one."""
+    under = ()
+
+    def __str__(self):
+        return "a patched first-step crossing"
+
+
+def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monkeypatch):
+    """An update row with a reason a wider run would not resolve (its first step undetermined) beside a coverage loss
+    (a first-step crossover) keeps the loss's kind, and the gate reports its coverage lost."""
+    from tensor_engine import validate
+    from tensor_engine.sde import Undetermined
+    from tests import test_conformance_coverage as dense
+    example, traced, _, rules, _, declared_d = dense._dense(2, 8)
+    monkeypatch.setattr(validate, "first_update", lambda *args, **kwargs: Undetermined("a patched first step"))
+    monkeypatch.setattr(validate, "first_step_crossings", lambda *args, **kwargs: [_Crossing()])
+    result = validate.module_conformance(dense._Dense, example, traced, declared_d, rules, ADAM, seeds=2,
+                                         allow_unobservable=True, axes=("width",))
+    (update,) = (c for c in result["width"] if isinstance(c, Check) and (c.quantity, c.name) == ("update", "w.weight"))
+    assert "a patched first step" in update.undetermined and "a patched first-step crossing" in update.undetermined
+    assert validate.Unresolved.FIRST_STEP_CROSSOVER in update.unresolved
+    cells = coverage(declared_d, {"w.weight": rules["w.weight"]}, result, ("width",))
+    assert any(p.startswith("coverage lost: update") for p in _gate("w.weight", cells, result))
 
 
 def test_the_tests_cover_every_parameter_and_every_listed_cell():

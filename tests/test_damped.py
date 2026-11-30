@@ -408,7 +408,7 @@ def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read,
     for c in rows:
         if dropped:
             assert f"its units unread at roundoff differ across the ratios or seeds ({dropped})" in c.undetermined
-            assert c.unresolved is validate.Unresolved.MIXED_ROUNDOFF, c
+            assert validate.Unresolved.MIXED_ROUNDOFF in c.unresolved, c
             assert validate.gate([c], ALLOWANCE, ERROR_RATE) == ([], [str(c)]) and not validate.fired([c], ALLOWANCE)
         else:
             assert c.undetermined is None and c.unmeasured and c.failure(ALLOWANCE, ERROR_RATE) is None, c

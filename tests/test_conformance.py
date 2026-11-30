@@ -430,10 +430,10 @@ def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     for c in checks:
         if c.quantity == "update" and c.undetermined is not None:
             assert ("own", c.name) in crossed and "its first step's crossover: " in c.undetermined
-            assert "rank reading" in c.undetermined and c.unresolved is validate.Unresolved.FIRST_STEP_CROSSOVER
+            assert "rank reading" in c.undetermined and validate.Unresolved.FIRST_STEP_CROSSOVER in c.unresolved
         elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
-            assert c.unresolved is validate.Unresolved.CROSSOVER, c
+            assert validate.Unresolved.CROSSOVER in c.unresolved, c
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
         else:
             assert c.undetermined is None and math.isfinite(c.engine)
