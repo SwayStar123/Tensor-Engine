@@ -147,6 +147,8 @@
  "tests/test_constants.py": 4.0,
  "tests/test_constraints.py": 3.2,
  "tests/test_consumers.py": 1.4,
+ "tests/test_contract.py": 1.0,
+ "tests/test_contract_execution.py": 1.7,
  "tests/test_coord_check_axes.py": 6.4,
  "tests/test_copies.py": 2.3,
  "tests/test_copy_sum.py": 3.1,

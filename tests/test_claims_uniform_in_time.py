@@ -17,6 +17,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, EPS0, ETA, groups
+from tensor_engine import ADAM
 
 D = torch.float64
 X = torch.tensor([1.0, 0.0], dtype=D)
@@ -70,7 +71,7 @@ def test_engine_sgd_rules_are_the_theorems_network():
     assert abs(float(ref[-1] - ref[0])) > 1e-2   # training moves the output
     params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
               (v / n).reshape(1, n).requires_grad_(True)]
-    opt = EngineOptimizer([dict(params=[p], lr=eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
+    opt = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
                            for p, k in zip(params, ("W_in", "W_h1", "W_out"))])
     for t in range(steps + 1):
         h1 = torch_ops.linear(X, params[0], 1, 1)
@@ -107,7 +108,7 @@ def test_adam_claim_network_is_the_shipped_adam():
     params = [torch.randn(n, 2, generator=gen, dtype=D).requires_grad_(True),
               torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
               torch.randn(n, generator=gen, dtype=D).requires_grad_(True)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups(n), params)])
+    opt = EngineOptimizer([dict(g, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups(n), params)])
     hz, hc, hpx, fs = [], [], [], []
     for _ in range(steps):
         U, W, v = (p.detach().clone() for p in params)

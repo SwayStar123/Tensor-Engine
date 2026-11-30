@@ -104,6 +104,7 @@ class GradientScale(Choice):
 
 
 class JointLaw(Choice):
+    """`Assumptions.capture_joint_law`: whether data-dependent selections and products are jointly independent."""
     UNKNOWN = "unknown"
     INDEPENDENT = "independent"
 
@@ -1791,7 +1792,7 @@ GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
     "shared input, and score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian upper "
     "comparison E[o_j^2] <= C sigma_v^2 (m + lambda P) additionally requires head_dim > 32 s_0 eventually "
-    "(p36 (50), results/pro_checks/p36_check.md section 3). This is a stated assumption, not checked from "
+    "(p36 (50), the P36 check section 3). This is a stated assumption, not checked from "
     "exponents or base constants. Growing head_dim or vanishing lambda can satisfy it eventually; fixed small "
     "head_dim at nonvanishing lambda need not. Without it the overlap read is conditional and can be false: "
     "rare concentrated rows can dominate the mean square. The bounded-score Lean theorem supplies no Gaussian "

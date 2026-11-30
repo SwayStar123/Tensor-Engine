@@ -13,6 +13,7 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
+from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
@@ -27,7 +28,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -505,6 +506,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
+    if uncontracted := sorted(name for name, rule in rules.items()
+                              if _update(rule.contract) != _update(rendered[name].contract)):
+        raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
+                         "update, compared apart from the rule's value)")
     if gauge.unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
@@ -547,6 +552,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                                                           rule.update_identity)),
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
+            # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
+            "contract": None if (contract := rendered[name].contract) is None else {
+                "optimizer": contract.optimizer, "update": list(contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
@@ -662,6 +670,24 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
     return tuple(value)
+
+
+def _update(contract: Contract | None) -> tuple[str, ...] | None:
+    """What a contract compares by (`contract.mismatch`): its update items; its optimizer name is a label."""
+    return None if contract is None else contract.update
+
+
+def _load_contract(value, name: str) -> Contract | None:
+    """A rule's optimizer contract (`Rule.contract`): null (`param_groups` then refuses to execute it) or its descriptor
+    name and update items."""
+    if value is None:
+        return None
+    if (not isinstance(value, Mapping) or set(value) != {"optimizer", "update"}
+            or not isinstance(value["optimizer"], str) or not value["optimizer"] or not isinstance(value["update"], list)
+            or not value["update"] or not all(isinstance(item, str) and item for item in value["update"])):
+        raise ValueError(f"{name}.contract: expected null, or an optimizer name and a nonempty list of nonempty update "
+                         f"items, got {value!r}")
+    return Contract(value["optimizer"], tuple(value["update"]))
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
@@ -839,6 +865,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
+                            contract=_load_contract(parameter["contract"], name),
                             capture=_load_capture(parameter["capture"], name),
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],

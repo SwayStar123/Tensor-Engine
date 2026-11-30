@@ -53,7 +53,7 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, MutableMapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -119,7 +119,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, RowBlocks, counted_rank, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
+from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
@@ -352,6 +353,8 @@ class RayBinding(NamedTuple):
 
 @dataclass
 class Derivation(DesiderataReport):
+    """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
+    (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it."""
     graph: Graph
     assumptions: Assumptions
     params: dict[str, ParamResult]
@@ -462,6 +465,10 @@ class Derivation(DesiderataReport):
     # the keys do not read every field a copy may change
     orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
+    # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
+    # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
+    # derived without an optimizer's update reads
+    contract: Mapping[str, Contract] | None = field(default=None, repr=False, compare=False)
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
@@ -3387,6 +3394,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
     """
+    if not isinstance(graph, Graph):
+        raise TypeError(f"derive_for takes a Graph (a trace's: traced.graph), not {type(graph).__name__}")
+    if not isinstance(optimizer, Optimizer):
+        raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
+                        f"{optimizer!r}")
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
@@ -3699,6 +3711,29 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     return out
 
 
+OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # what `_for` sets per parameter
+
+
+def structure_mismatch(d: Derivation, optimizer) -> str | None:
+    """Why ``optimizer`` reads the trained parameters' updates (`_for`: `OPTIMIZER_READS`) otherwise than the one ``d``
+    was derived for (`Derivation.eps_sized`; a frozen one's pretraining copy is its pretraining optimizer's); None
+    where ``d`` records none (`derive` without an optimizer) or the reads agree. Both read fresh, so assumptions
+    overridden on ``d`` (an ablation) are not a mismatch."""
+    if d.eps_sized is None:
+        return None
+    trained = {name for name, p in d.graph.params.items() if p.trainable}
+
+    def reads(assumptions: Assumptions, field: str) -> frozenset:
+        return frozenset(item for item in getattr(assumptions, field) or ()
+                         if (item[0] if isinstance(item, tuple) else item) in trained)
+    asked, recorded = (_for(d.graph, read, d.assumptions) for read in (optimizer, d.eps_sized))
+    changed = [field for field in OPTIMIZER_READS if reads(asked, field) != reads(recorded, field)]
+    if not changed:
+        return None
+    return (f"the derivation was derived for {d.eps_sized.name}, which reads its {', '.join(changed)} otherwise than "
+            f"{optimizer.name}")
+
+
 def eps_mismatch(d: Derivation, optimizer) -> str | None:
     """Why ``d``'s eps, sized for another optimizer (`Derivation.eps_sized`), are not ``optimizer``'s: they differ from
     its sizing of the same gradients (`eps_sized_for`). None where none is sized: `parameterize` sizes them."""
@@ -3921,6 +3956,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)
+    d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
+                  if r.mu is not None}
     return d
 
 

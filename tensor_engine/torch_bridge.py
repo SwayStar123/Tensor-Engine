@@ -6,6 +6,7 @@ with ratios such as ``{"width": width / base_width}``.
 """
 from __future__ import annotations
 
+import copy
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
@@ -13,6 +14,7 @@ import torch
 
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
+from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -37,11 +39,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
-    ``optimizer`` descriptor, how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
-    `torch_optim.EngineOptimizer`; with ``stock``, a `torch.optim` class's groups: each names the class (``stock``)
-    executing its update and carries that class's own settings (SGD: ``momentum``, ``dampening``, ``nesterov``; AdamW:
-    ``betas``). The class is the descriptor's (`calculus.stock_class`) where one is given, which `Rule.stock` must
-    match (a loaded rule's otherwise); an update no class executes exactly, or groups needing two, are refused.
+    ``optimizer`` descriptor, for `torch_optim.EngineOptimizer`, a copy of it taken here (key "optimizer"), the rule's
+    contract as plain data (key "contract", `Contract.update`) and how the parameter is updated
+    (`torch_optim.update_config`, plus ``out_ndim``); with ``stock``, a `torch.optim` class's groups: each names the
+    class (``stock``) executing its update and carries that class's own settings (SGD: ``momentum``, ``dampening``,
+    ``nesterov``; AdamW: ``betas``). The class is the descriptor's (`calculus.stock_class`) where one is given, which
+    `Rule.stock` must match (a loaded rule's otherwise); an update no class executes exactly, or groups needing two,
+    are refused. A descriptor given is checked against each rule's optimizer contract (`contract.mismatch`).
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -75,6 +79,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
     run_steps = base_steps.steps() if isinstance(base_steps, Run) else base_steps
+    executed = copy.deepcopy(optimizer)     # what the groups run: a later change to ``optimizer`` reaches none of them
     groups = []
     for key, p in params.items():
         if not p.requires_grad:
@@ -83,6 +88,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
+        if executed is not None and (why := mismatch(rule.contract, executed, graph.params[name],
+                                                     geometry[name])) is not None:
+            raise ValueError(f"{name}: {why}")
 
         def read(coefficient: str) -> Scale:
             value = getattr(rule, coefficient)
@@ -149,12 +157,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
-        if optimizer is not None and not stock:
-            declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
+        if executed is not None and not stock:
+            group["optimizer"] = executed
+            group["contract"] = rule.contract.update
+            declared = executed.coupled_l2_decay(graph.params[name], geometry[name])
             if declared is not None and declared != (base_weight_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
                                  f"base_weight_decay {base_weight_decay}")
-            group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
+            group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
             # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
@@ -163,6 +173,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
+            from .torch_optim import layout_item     # (imports the claims package)
+            group["contract"] += (layout_item(group),)     # checked on execution
         groups.append(group)
     if len(stocks := {group["stock"] for group in groups if "stock" in group}) > 1:
         raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
@@ -172,8 +184,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
     """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does, where
-    the descriptor's (``optimizer``), the rendered update's or the update identity's is another, or where nothing
-    is there to check it against."""
+    the descriptor's (``optimizer``), the rendered update's, the update identity's or the optimizer contract's is
+    another (or the rule records no contract), where the rule's eps is not the class's, or where nothing is there to
+    check it against."""
     if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
@@ -194,6 +207,11 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock}, which executes the "
                          f"{STOCK_UPDATES[rule.stock]} update on no manifold, where its update is "
                          f"{rule.update_identity}: render the rules again")
+    if (why := stock_mismatch(rule.contract, rule.stock)) is not None:
+        raise ValueError(f"{name}: {why}")
+    if (rule.eps is None) != (rule.stock == "SGD"):     # as `rules_data._load_stock` requires of a loaded rule
+        raise ValueError(f"{name}: torch.optim.{rule.stock} {'adds no' if rule.stock == 'SGD' else 'adds an'} eps, "
+                         f"where its rule's eps is {rule.eps}: render the rules again")
     if rule.gradient_coupled_l2:
         raise ValueError(f"{name}: its rule adds L2 to the gradient, which torch.optim.{rule.stock} does not: render "
                          "the rules again")

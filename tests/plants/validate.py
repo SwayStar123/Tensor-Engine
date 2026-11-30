@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive, derive_for, parameterize, validate, verification
+from tensor_engine import ADAM, SGD, derive_for, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
@@ -168,7 +168,7 @@ def _bare_loss() -> Graph:
 def _sdpa_run(perturbed: bool):
     """One seed of `SharedHeadsAttention`'s module run, its SDPA reference's value off by 1e-5 with ``perturbed``."""
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
 
     def wrong(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)

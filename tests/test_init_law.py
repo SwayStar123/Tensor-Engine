@@ -224,7 +224,7 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
         return (torch.randn(2, 8),)
 
     traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
     stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init") for name in d.params

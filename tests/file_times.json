@@ -2328,6 +2328,12 @@
  "tests/test_consumers.py": {
   "fast": 0.9
  },
+ "tests/test_contract.py": {
+  "fast": 5.5
+ },
+ "tests/test_contract_execution.py": {
+  "fast": 9.3
+ },
  "tests/test_coord_check_axes.py": {
   "fast": 3.8,
   "slow": 52.1
@@ -9626,6 +9632,9 @@
  "tests/test_provenance.py": {
   "fast": 85.0,
   "slow": 2.9
+ },
+ "tests/test_quickstart_errors.py": {
+  "fast": 2.6
  },
  "tests/test_qwen_flash_next.py": {
   "fast": 9.9,

@@ -3,6 +3,45 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
+
+Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
+JSON (no descriptor) and a quintic-derived Muon rendered for exact-polar Muon (same four structure reads, different
+orthogonaliser proof and spectrum). Now `derive_for` records, per stepped parameter, a text of everything the rules read
+of the descriptor (`calculus.update_contract`; Adam's implicit clocks normalised to `MemoryClocks.default`);
+`parameterize` refuses a requested optimizer with another contract, `param_groups` compares each rule's recorded
+contract with the target's and refuses rules without one, `export_rules` / `load_rules` keep it, and groups run a copy
+of the descriptor. New-user trip-up: rules from `derive(graph)` (no optimizer read) render for display but no longer
+execute; the refusal names `derive_for`. Limits: a stock `torch.optim` class still cannot check the descriptor; the
+contract records where each descriptor, transform and manifold attribute is defined, what a user function reads
+(code digest, closures, defaults, globals, bound objects) and each group's stored layout; state it cannot describe is
+refused (`Unrecordable`). Codegen's target class is checked by running it against `EngineOptimizer` (10 steps).
+Moving the frontend tests to `derive_for` showed a weight read through a layout view (`w.t()`, stored transposed)
+does not state Adam's dense gradient support (`DENSE_GRADIENT_SUPPORT` and `DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`)
+while the same weight stored (out, in) does; both derive the same coefficients. Open: whether the view's support is derived or the statement dropped.
+A use that reaches no loss is pruned from the derivation's stepped copy (`Derivation.graph`) but stays in the model's
+geometry, so a step reading its uses' norms (`Dual`) is derived without it and executed with it: the contract (recorded
+on what the derivation read) refuses that execution.
+
+## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
+
+A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
+Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_groups.py`): `widths` not a pair, equal,
+or given with `axes`; a non-base build failing on the example (possibly a builder whose first parameter is not the
+width); an objective passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced`
+or a torch optimizer where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module;
+an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for; `param_groups` requires
+`optimizer=`, refuses rules whose descriptor updates a parameter otherwise than it (equal update data under another
+name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
+derived for different optimizers. `parameterize(d, X)` refuses a derivation made for an optimizer that reads the
+update structures, ranks, rescaled steps or weight reads otherwise than X (`solve.structure_mismatch`, beside the eps
+and row-block checks; assumptions overridden on the derivation, as in an ablation, are not a mismatch):
+an Adam derivation rendered for Muon or SOAP changed 24 of a transformer's coefficients silently and kept Adam's
+premises. An optimizer reading the same (another name, Lion) still renders, with certificates restated. Limits:
+- **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
+- **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
+  an optimizer records none and `parameterize` sizes it for its own (by design).
+- **A builder that ignores its first argument** (the same model at every width) is not detected.
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

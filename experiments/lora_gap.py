@@ -139,7 +139,7 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
     for g in groups:
         g["name"] = names[id(g["params"][0])]
     if spec.get("free_A"):
-        traced, rules, _ = xc.engine(task.name, "mup")
+        traced, rules, geometry = xc.engine(task.name, "mup")
         mup = {g["name"]: g for g in xc.trainable(traced.param_groups(
             model, rules, xc.scale_of(task, width, depth), 1.0, xc.ADAM_EPS, base_betas=(0.9, 0.99),
             reference=xc.scale_of(task, *xc.trace_base(task)), stock=True))}
@@ -147,6 +147,7 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
         for g in groups:
             if is_A(g["name"]):
                 g["sphere"], g["step"] = False, "raw"
+                del g["contract"]       # a control: A runs off the sphere its rules were derived for
                 g["lr"] = base_lr * mup[g["name"]]["lr"]
                 g["eps"] = mup[g["name"]]["eps"]
             elif spec.get("eps_mup"):
@@ -359,7 +360,7 @@ def describe(names, width, depth, seed, allow_random_base):
     data = xc.dataset(task.data)
     for spec in resolve(names):
         arm = build_arm(spec, width, depth, seed, allow_random_base)
-        print(f"{spec["name"]}  {spec}")
+        print(f"{spec['name']}  {spec}")
         # one training step: the sphere radius is recorded at the first step
         gen = torch.Generator().manual_seed(1000 + seed)
         inputs, target = data.batch(gen, task.batch_size)

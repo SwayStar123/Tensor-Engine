@@ -665,7 +665,9 @@ def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> flo
         return group["lr"]
     replay = torch.nn.Parameter(before.clone())
     replay.grad = p.grad
-    EngineOptimizer([{**group, "params": [replay], "sphere": False, "constraint": None}]).step()
+    # off the sphere its contract records: the replay measures the raw step, so it carries no contract
+    off = {key: value for key, value in group.items() if key != "contract"}
+    EngineOptimizer([{**off, "params": [replay], "sphere": False, "constraint": None}]).step()
     members, rows = EngineOptimizer._members(group, before)
 
     def norms(t) -> list[torch.Tensor]:
@@ -2499,7 +2501,7 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     found = bounds(e, e, axis, first_step)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
-    if None in leading:         # a two-sided use attains the lead
+    if None in leading:         # a two-sided use attains the leading term
         return m, None, crossings
     if undetermined := [b.why for b in leading if b.side == UNDETERMINED]:
         raise DerivationError(f"{name}: its leading use's bound is undetermined: {undetermined}")

@@ -2222,6 +2222,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   2026-11-26). Measured past its meeting at ratios conformance derives (`ModuleConformance.past`); a row across a read
   whose P_eff is undeclared names it (`finite_width.unlocated`); every sign read's P_eff is derived from its counts
   (`finite_width.counted`), so the replica declares them all.
+- **Release readiness R4 (task 135, 2026-11-26).** The export's blockers in code, tests, Lean comments and stable docs
+  removed (only known misses and the working logs remain); arXiv licences re-read (75 of 75 match); quickstart
+  refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.
+- **Release readiness R4, round 2 (2026-11-27).** `param_groups` requires `optimizer=` and groups carry it
+  (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
+  cut by 32 names; public `CONTRIBUTING.md`; each `Rule` records its optimizer; `param_groups` refuses rules
+  whose update data differ, `parameterize` a derivation that read other update structures.
+- **Release readiness R4, round 3 (2026-11-28).** Coefficients carry an immutable optimizer contract
+  (`calculus.update_contract`), recorded by `derive_for`, persisted by `export_rules`, required by `parameterize` and
+  `param_groups`; `derive()` rules no longer execute. The export is default-deny (`ALLOW`).
+- **Release readiness R4, round 4 (2026-11-28).** The contract records what a user function reads (code, closures,
+  globals, bound objects) and each group's stored layout; `EngineOptimizer` executes only a group's recorded transform,
+  constraint and layout, and resume compares contracts; codegen runs the stock class against the engine step; the
+  export admits a reviewed manifest (`tools/release_files.txt`).
 - **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
   draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
   (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a

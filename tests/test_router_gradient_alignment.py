@@ -1,7 +1,7 @@
 import pytest
 
-from experiments.router_gradient_alignment import calibrate_null_contrast, derivation, derived_alignment_gap, run, slope
-from tensor_engine import ADAM, MUON
+from experiments.router_gradient_alignment import (OPTIMIZERS, calibrate_null_contrast, derivation, derived_alignment_gap,
+                                                   run, slope)
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -17,7 +17,7 @@ def test_trained_router_score_sum_against_its_derived_readings():
     members' value differences are pre-asymptotic at these widths (findings 2026-11-04), and the contrast cancels them.
     """
     results = run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4)
-    for optimizer in (ADAM, MUON):
+    for optimizer in OPTIMIZERS:
         measured = results[optimizer.name]
         assert COEFFICIENT_GRADIENT_INDEPENDENCE in derivation(optimizer).stated
         gap = float(derived_alignment_gap(optimizer))

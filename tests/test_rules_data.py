@@ -19,7 +19,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations, _load_stated, _stated
+from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -479,7 +479,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 32
+    assert data["schema_version"] == SCHEMA_VERSION
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1011,6 +1011,23 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     name = next(iter(rules))
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
+        export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+@pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, update=c.update[1:])])
+def test_export_refuses_a_rule_whose_contract_is_not_the_rendered_one(contract):
+    """`Rule.contract` is no part of a rule's equality, so the export compares its update items on their own; the
+    descriptor's name is a label for messages (`contract.mismatch` compares the same way), exported as the
+    exported optimizer's."""
+    d = derive_for(_hand_graph(), ADAM)
+    rules = parameterize(d, ADAM)
+    name = next(iter(rules))
+    assert rules[name].contract is not None
+    relabelled = {**rules, name: replace(rules[name], contract=replace(rules[name].contract, optimizer="LION"))}
+    exported = export_rules(d, relabelled, optimizer=ADAM, base_sizes={"width": 32})["parameters"][name]["contract"]
+    assert exported == {"optimizer": ADAM.name, "update": list(rules[name].contract.update)}
+    rules = {**rules, name: replace(rules[name], contract=contract(rules[name].contract))}
+    with pytest.raises(ValueError, match=rf"rules \['{name}'\]: their optimizer contract is not the rendered one"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
 
 

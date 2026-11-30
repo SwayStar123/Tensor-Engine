@@ -350,6 +350,9 @@ HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's dro
                      "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
 SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selection_refusal`)
 RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
+# library losses: the module returns its prediction and the trace declares the loss (`objectives.Objective`)
+LOSS_FUNCTIONS = {F.cross_entropy: "CROSS_ENTROPY", F.mse_loss: "MSE"}
+MASK_HINT = "if this masks attention scores, mask them through F.scaled_dot_product_attention's attn_mask or is_causal"
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -685,6 +688,8 @@ def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int],
 
 @dataclass
 class Traced:
+    """What `trace` returns: the engine graph of a torch model, its traced bases and the bridge that applies rules to
+    a model built at a target scale (`init_`, `apply_multipliers`, `param_groups`, checked by `check_forward`)."""
     graph: Graph
     bases: dict[str, float]                  # base value of each width-like axis
     # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
@@ -779,6 +784,8 @@ class Traced:
     def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, Fraction]:
         """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases (a float read as the
         rational it is, as `Mono.value` reads it)."""
+        if not isinstance(scale, Mapping):
+            raise TypeError(f"a scale maps each traced axis to its size, e.g. {{'width': 64}}, not {scale!r}")
         invalid = next((axis for axis, value in scale.items()
                         if isinstance(value, bool) or not isinstance(value, numbers.Real)
                         or not math.isfinite(value) or value <= 0), None)
@@ -1085,6 +1092,10 @@ class Traced:
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
         reference, reference_confirmed = spec.reference, spec.reference_confirmed
         built, at = self._check_built_at(model, scale, frozenset())
+        absent = sorted(set(scale) - set(reference))
+        if absent:
+            raise ValueError(f"missing scaling axis {absent[0]!r} in reference: add it (the value the base values were "
+                             f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
             require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
@@ -1415,7 +1426,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
-    """Trace ``build(width)`` at three widths per axis into an engine graph.
+    """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph. A builder that ignores its
+    width argument (the same model at every width) is not detected.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
@@ -1471,6 +1483,17 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         only along the declared axes; unsupported or inconsistent operations raise
         :class:`FrontendError` rather than being skipped.
     """
+    if (widths is None) == (axes is None):
+        raise TypeError("pass widths=(low, high) for one width axis, or widths=None and axes={axis: (low, high)}")
+    pairs = {"width": widths} if axes is None else axes
+    bad = next((a for a, v in pairs.items() if isinstance(v, str) or not hasattr(v, "__len__") or len(v) != 2), None)
+    if bad is not None:
+        raise ValueError(f"axis {bad!r}: pass two sizes (low, high), e.g. (32, 64), not {pairs[bad]!r}; the third "
+                         "build is derived")
+    if axes is None and widths[0] == widths[1]:
+        raise FrontendError(f"axis 'width': two distinct widths needed, got {tuple(widths)}")
+    if objective is not None and not isinstance(objective, Objective):
+        raise TypeError(f"objective must be an Objective, e.g. tensor_engine.MSE or CROSS_ENTROPY, not {objective!r}")
     if axes is None:
         axes = {"width": tuple(widths)}
         call = lambda config: build(config["width"])  # noqa: E731
@@ -1538,8 +1561,19 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     namespace = gms[0].graph._graph_namespace
     traced_names = (frozenset(namespace._used_names), dict(namespace._base_count))
-    records = [_canonical(gm, m, inputs) for gm, m, inputs in zip(gms, models, examples)]
-    exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+    labels = ["the base build", *(f"the {a}={v[1]} build" for a, v in axes.items()), *thirds]
+    records, exact_records = [], []
+    for label, gm, m, inputs in zip(labels, gms, models, examples):
+        try:
+            records.append(_canonical(gm, m, inputs))
+            exact_records.append(_exact_record(gm, inputs))
+        except FrontendError as error:
+            if not records:
+                raise
+            raise FrontendError(f"{label}, not the base build, was refused: {error}\nOne possible cause: `trace` calls "
+                                "build(width) positionally (build(**axes) with keywords when `axes=` is given), so a "
+                                "builder whose first parameter is not the scaled width, or an example that fits only the "
+                                "base build, fails here") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links, numeric_depths = {}, {}, {}, {}
@@ -5451,7 +5485,8 @@ class _Builder:
             values = [value for _, value in returned]
             if not all(isinstance(value, Value) and value.kind in ("float", "objective") for value in values) or any(
                     value.kind == "objective" for value in values[1:]):
-                raise FrontendError("module outputs must be tensors, a traced objective only the first")
+                raise FrontendError("module outputs must be tensors, and only the first may be a traced loss: "
+                                    "return the loss first, or only the prediction with trace(..., objective=...)")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
                 # a node returned more than once, a tuple value or a batch mean gets no roles: module conformance raises
@@ -5487,6 +5522,9 @@ class _Builder:
         tensor_args = [self.val(node) for node in operand_nodes]
         values = [v for v in tensor_args if isinstance(v, Value)]
         target = getattr(n1.target, "__name__", n1.target)
+        if n1.target in LOSS_FUNCTIONS:
+            raise FrontendError(f"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass "
+                                f"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops")
         if any(v.kind == "gathered" for v in values):
             if all(v.kind in ("gathered", "const") for v in values):
                 return self.gathered_view(n1, operand_nodes)
@@ -7280,7 +7318,8 @@ class _Builder:
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
-        raise FrontendError(f"unsupported op {_unsupported(t, n1)}")
+        hint = f"; {MASK_HINT}" if t in (torch.where, "masked_fill") else ""
+        raise FrontendError(f"unsupported op {_unsupported(t, n1)}{hint}")
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
@@ -8356,7 +8395,8 @@ class _Builder:
             raise FrontendError(f"{n.name}: a fixed table broadcast to more axes than the tensor it is added to")
         source = self.table_source(table_node)
         if not all(torch.isfinite(r[source.name]).all() for r in self.records):
-            raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
+            raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask); "
+                                f"{MASK_HINT}")
         if all(not torch.any(r[source.name] != 0) for r in self.records):
             return x
         traced_tables = [record[table_node.name] for record in self.records]

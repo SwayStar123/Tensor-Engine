@@ -690,7 +690,7 @@ before they are relied on.
   CPU) without excluding ½; neither p23's cap nor its spectrum law is excluded (batch-256 q 0.55 [0.28, 0.82]);
   the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
-- **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
+- **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 
@@ -709,10 +709,12 @@ before they are relied on.
 - [A routed member's eps transfers inside its limiting member's tail bound; a tied use's base value is its draw's](findings_log.md#2026-11-28--a-routed-members-eps-transfers-inside-its-limiting-members-tail-bound-a-tied-uses-base-value-is-its-draws)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
 - [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)
+- [Coefficients execute only under their recorded optimizer contract](findings_log.md#2026-11-28--coefficients-execute-only-under-their-recorded-optimizer-contract)
 - [A feature softmax's joint growth is a growing sum computing its logits, not a present dim](findings_log.md#2026-11-27--a-feature-softmaxs-joint-growth-is-a-growing-sum-computing-its-logits-not-a-present-dim)
 - [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)
 - [The replica's routed W_down lr is open along width until P_eff is declared](findings_log.md#2026-11-26--the-replicas-routed-w_down-lr-is-open-along-width-until-p_eff-is-declared)
+- [Quickstart trip-ups: groups and rules carry their optimizer; two limits stay](findings_log.md#2026-11-26--quickstart-trip-ups-groups-and-rules-carry-their-optimizer-two-limits-stay)
 - [Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution](findings_log.md#2026-11-26--primitive-constant-defaults-classified-sinkhorns-undeclared-epsilon-refuted-by-execution)
 - [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
 - [GPT's residual-branch biases start at their own step, L^-1, in both written forms](findings_log.md#2026-11-26--gpts-residual-branch-biases-start-at-their-own-step-l-1-in-both-written-forms)

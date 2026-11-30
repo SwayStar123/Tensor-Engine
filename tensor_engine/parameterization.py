@@ -26,6 +26,7 @@ from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
 from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -34,7 +35,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
-                    steps_grow_with_gradient)
+                    steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -43,6 +44,7 @@ from .verification import Verification, statuses
 # ----- gauges ----------------------------------------------------------------------------------
 
 class Gauge:
+    """Where scale sits between a stored weight and its forward multiplier (`MultiplierFree`, `UnitInit`)."""
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
 
@@ -240,6 +242,8 @@ class Status(Enum):
 
 @dataclass
 class Rule:
+    """One parameter's rendered coefficients (`parameterize`): exponents of its multiplier, init std, lr, eps, weight
+    decay and 1 - beta clocks over the scaling axes, and what they rest on (``assumes``, ``verification``)."""
     param: str
     shape: str
     multiplier: Mono | Envelope
@@ -273,6 +277,9 @@ class Rule:
     update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
+    # the optimizer contract its coefficients were derived under (`Derivation.contract`), which `param_groups` executes
+    # against; None: no contract (rendered from a derivation without one, built by hand, or loaded without one)
+    contract: Contract | None = field(default=None, kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
@@ -344,8 +351,13 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                           "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                           "them at their init")
-    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
-        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
+            or structure_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
+    for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
+        r = d.params[name]
+        if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+            return ValueError(f"{name}: the derivation was {why}")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -394,12 +406,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
+    if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
+        raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
+                        "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
+        rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:
@@ -487,9 +503,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
-        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
-        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
-                          for c in d.exchange_certificates if name in c.params)
+        # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
         stated = (d.param_stated.get(name, ()) + exchanges
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
@@ -561,7 +576,10 @@ def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
     `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer."""
+    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
+    each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
+    if not isinstance(rules, Mapping):
+        raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
