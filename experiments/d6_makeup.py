@@ -120,7 +120,7 @@ def model_and_optimizer(depth: int, k: float, seed: int, log2_lr: float, width: 
     torch.manual_seed(seed)
     model = build(width, depth)
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 2.0 ** log2_lr, EPS, base_betas=BETAS,
+    groups = traced.param_groups(model, rules, scale, 2.0 ** log2_lr, EPS, base_betas=BETAS, stock=True,
                                  reference={"width": WIDTH, "depth": L0})
     names = {id(p): n for n, p in model.named_parameters()}
     with torch.no_grad():
