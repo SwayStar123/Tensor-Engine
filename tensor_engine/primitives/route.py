@@ -42,7 +42,7 @@ import sys
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 
-from .. import certified, provenance, rulelang, rules
+from .. import certified, claims as claim_set, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
@@ -51,7 +51,6 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NotDerived, Stated, Structure)
 from ..capture import Law, averaged
-from ..claims import SDE_STEPS
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
@@ -428,7 +427,7 @@ class Route(Primitive):
         delta=DELTA,
         backward=(D_SCORES, D_VALUES),
         ranks=0)
-    claims = (*rule_set.claims(), "SDE_STEPS")     # a selection tail's run steps (`Run`, `SelectionTail`)
+    claims = rule_set.claims()
 
     builders = ("route",)
 
@@ -918,7 +917,8 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
 
 Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
 Terms = list[tuple[Fraction, Fraction]]     # a product's factors x^g (`certified`)
-RUN_STEPS = SDE_STEPS.terms[0]      # the run's steps T = D / B along each axis
+# the run's steps T = D / B along each axis: a constant of the selection tail (`Run`), read by no rule of route's
+RUN_STEPS = claim_set.SDE_STEPS.terms[0]
 
 
 @dataclasses.dataclass(frozen=True)
