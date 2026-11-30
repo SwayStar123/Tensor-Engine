@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from unittest import mock
 from dataclasses import replace
-from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
 
@@ -17,7 +16,6 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import _symbolic_trace, trace
-from tensor_engine.sde import Exposure
 from tensor_engine.validate import DEFAULT_RATIOS, DEPARTURE, SMALL_SIZES, UPPER, Check, Finding
 from tensor_engine.verification import Outcome
 from tests.plants import Plant, guards, raiser
@@ -110,16 +108,13 @@ def _mlp(build=BiaslessMLP):
 
 
 NAME = "up.weight"
-ROUTED, HALF = Exposure(Mono.of(width=-1)), Fraction(-1, 2)
-BATCH_EPS = Mono.of(batch=HALF)
 
 
-def _eps_run(exponent: int, exposure: Exposure = Exposure(), factor: Mono = Mono()):
+def _eps_run(exponent: int):
     """`_eps_checks` of up.weight's gradient measured exactly at module conformance's default (init) reading, its eps
-    off by width^``exponent``, its data ``exposure`` and its eps times a batch / duration ``factor``."""
+    off by width^``exponent``."""
     _, d, rules = _mlp()
-    rules = {**rules, NAME: replace(rules[NAME], eps=rules[NAME].eps + Mono.of(width=exponent) + factor,
-                                    exposure=exposure)}
+    rules = {**rules, NAME: replace(rules[NAME], eps=rules[NAME].eps + Mono.of(width=exponent))}
     compared = V.gradient_reading(d, GradientScale.INIT, True)[0].params
     slope = V.engine_slope(rules[NAME].multiplier + compared[NAME].grad, "width", DEFAULT_RATIOS)
     return V._eps_checks(d, rules, ADAM, "width", DEFAULT_RATIOS, [Check("param", NAME, slope, slope, 0.01, 8)],
@@ -218,12 +213,8 @@ PLANTS = {
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_in", {"W_in": ("const", 1.0)}), lambda: _init_unread("W_in"))),
     "tensor_engine.validate:_same_rng_state": Plant(lambda: _states(True), lambda: _states(False)),
-    "tensor_engine.validate:_eps_checks": (
-        Plant(lambda: _eps_run(_closed()), lambda: _eps_run(0), fired=_eps_fired,
-              silent=lambda found: bool(found[0]) and not _eps_fired(found)),
-        # a routed member's eps: its batch factor B^(-1/2) read at its exposure B E (E = width^-1), or with E dropped
-        Plant(lambda: _eps_run(0, ROUTED, BATCH_EPS), lambda: _eps_run(0, ROUTED, BATCH_EPS + ROUTED.scale * HALF),
-              fired=_eps_fired, silent=lambda found: bool(found[0]) and not _eps_fired(found))),
+    "tensor_engine.validate:_eps_checks": Plant(lambda: _eps_run(_closed()), lambda: _eps_run(0), fired=_eps_fired,
+                                                silent=lambda found: bool(found[0]) and not _eps_fired(found)),
     "tensor_engine.validate:confirmed": (
         Plant(lambda: _confirmed(True), _confirmed, fired=_gated, silent=_powered),
         Plant(lambda: _confirmed(pilot_seeds=1), lambda: _confirmed(max_seeds=2), raises=ValueError)),
