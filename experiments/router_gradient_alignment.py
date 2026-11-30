@@ -167,8 +167,9 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
+    steps = backward_steps - 1      # the optimizer steps before the measured backward, at every width
     groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
-                                 reference=traced.bases)
+                                 reference=traced.bases, base_steps=(steps, steps))
     engine = EngineOptimizer(groups)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)

@@ -412,6 +412,8 @@ def traced_section() -> list[str]:
 def model_section(frozen) -> list[str]:
     import torch
 
+    from tensor_engine.contract import update_contract
+    from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
@@ -426,6 +428,9 @@ def model_section(frozen) -> list[str]:
                 entry = frozen[key]
                 out.append(f"--- {key}")
                 d, rules = entry
+                geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
+                rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
+                         for n, r in rules.items()}
                 shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)

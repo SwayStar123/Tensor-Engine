@@ -242,6 +242,15 @@ ASSUMPTION_DISPOSITIONS = {
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
                               "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
                               "them unbounded in the worst case at b1^2 >= b2",
+    "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
+                                    "independent of its inputs at the first step, as the Gaussian sign response "
+                                    "(`effective_positions.SIGN_LAW`) reads them",
+    "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
+                           "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
+                           "mean or mixing across positions break it",
+    "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
+                        "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
+                        "are undetermined",
     "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
                                      "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "

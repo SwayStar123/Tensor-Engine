@@ -428,7 +428,7 @@ class Route(Primitive):
         delta=DELTA,
         backward=(D_SCORES, D_VALUES),
         ranks=0)
-    claims = rule_set.claims()
+    claims = (*rule_set.claims(), "SDE_STEPS")     # a selection tail's run steps (`Run`, `SelectionTail`)
 
     builders = ("route",)
 

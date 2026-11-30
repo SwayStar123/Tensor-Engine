@@ -121,7 +121,8 @@ EXECUTABLE = {
 REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementError)
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
-           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings"},
+           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
+           "lr_crossovers"},    # a hint on which build decides the lr's branch (#501), not a claim the step reads
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",

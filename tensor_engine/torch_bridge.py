@@ -31,7 +31,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
-                 base_steps: float | Run | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 base_steps: float | Run | tuple[float, float] | None = None,
+                 member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
@@ -60,7 +61,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     executed steps, or its trainer's rule for them (`route.Run`), required with a rule whose decay reading a declared
     run chose (`decay_reading.DecayRun`): base lr, weight decay and steps must be that run's, and the sizes within the
     reading's range; and to transfer an eps resting on a located selection tail across moving counts
-    (`route.SelectionTail`: a `route.Run` gives each build's executed steps).
+    (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
+    this build's) gives them as run).
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
@@ -78,7 +80,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
-    run_steps = base_steps.steps() if isinstance(base_steps, Run) else base_steps
+    run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)
+                 else base_steps)
     executed = copy.deepcopy(optimizer)     # what the groups run: a later change to ``optimizer`` reaches none of them
     groups = []
     for key, p in params.items():

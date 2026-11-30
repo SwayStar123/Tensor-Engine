@@ -3742,8 +3742,13 @@ def test_granularity_conformance_muon_with_every_member_selected():
     assert unverified       # the rows this control measures: none would let the gate below pass vacuously
     d, _, checks = _measured(every, MUON, "granularity", seeds=MUON_GRANULARITY_SEEDS, **kwargs)
     assert not first_step_unverified(d, MUON, every)
-    assert {key for key, c in checks.items() if c.undetermined is not None} == first_step_crossed(
-        d, MUON, "granularity", kwargs["ratios"])
+    assert {key for key, c in checks.items() if c.undetermined is not None and key[0] != "damped"} == \
+        first_step_crossed(d, MUON, "granularity", kwargs["ratios"])
+    # a damped row is open where it crosses (`damped_crossed`) or an upper-only gradient sizes its eps (`_checks`)
+    damped = damped_crossed(d, MUON, "granularity", kwargs["ratios"])
+    open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+                                                for key, why in open_damped.items())
     rows = [c for key, c in checks.items() if key in unverified]
     assert {(c.quantity, c.name) for c in rows} == unverified
     assert gate(_crossover_bounded(rows, d, "granularity"), SMALL_SIZES) == ([], [])

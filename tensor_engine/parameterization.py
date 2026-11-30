@@ -28,7 +28,7 @@ from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -557,7 +557,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
     """The claim of the step-one crossover ``lr``'s branches meet at where it is structurally the min of that
     crossover's two branches (`finite_width.sign_branches`: a declared P_eff decides its branch), else none."""
-    matched = isinstance(lr, Envelope) and finite_width.sign_branches(d, name, lr) is not None
+    matched = is_envelope(lr) and finite_width.sign_branches(d, name, lr) is not None
     return (SIGN_UPDATE_COHERENCE.name,) if matched else ()
 
 
@@ -604,5 +604,5 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
-              "input decides" for r in rules.values() if isinstance(r.lr, Envelope)]
+              "input decides" for r in rules.values() if is_envelope(r.lr)]
     return "\n".join(lines)

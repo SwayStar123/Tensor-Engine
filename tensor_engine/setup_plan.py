@@ -42,7 +42,7 @@ class Groups:
     base_eps: float | None = None
     optimizer: Optimizer | None = None
     base_weight_decay: float | None = None
-    base_steps: float | Run | None = None
+    base_steps: float | Run | tuple[float, float] | None = None
     reference_confirmed: frozenset[str] = frozenset()
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
     moving: Callable = joint    # how each coefficient is rendered at the ratios (`torch_bridge.param_groups`)
