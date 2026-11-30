@@ -110,9 +110,10 @@ def test_a_fixed_point_exact_only_on_the_axes_is_stated():
 def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     """Real-graph control: attn_plain with independent activations enforces the desiderata on seq: its non-lazy lower
     bound reads the saturated change of ln_f, which grows as the held residual read falls, so rows at reads 1 need not
-    hold every self-consistent point (the formal build's desiderata fail `_monotone`): stated. The failure is
-    conservative here: re-solved with res at seq^-1 or n^-1 the point is the same; with embed, W_o and ln_f frozen it
-    is not (`test_negative_control_a_refused_desideratum_is_met_from_a_lower_read`)."""
+    hold every self-consistent point (the formal build's desiderata fail `_monotone`): stated, and a refusal resting on
+    them would not stay refused as the read falls (`stays_refused`). The failure is conservative here: re-solved with
+    res at seq^-1 or n^-1 the point is the same; with embed, W_o and ln_f frozen it is not
+    (`test_negative_control_a_refused_desideratum_is_met_from_a_lower_read`)."""
     a = Assumptions(activation_alignment="independent", value_independence="1/2")
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, attention_block(), ADAM, a)
     inputs, resolve = _final_solve(monkeypatch, attention_block(), ADAM, a)
@@ -127,6 +128,11 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
     splits = frozen_reads.splits(formal)
     assert frozen_reads._monotone(formal.rows, splits, frozenset(axes.values()), touched)
     assert not frozen_reads._monotone(formal.rows, splits + formal.desiderata, frozenset(axes.values()), touched)
+    desiderata = solve._built(graph, assumptions, known, zero, grown, True).desiderata
+    refused = {"seq=1": solve.DesiderataConflict("", solve.Conflict((), desiderata))}
+    assert not frozen_reads.stays_refused(graph, assumptions, known, zero, grown, built, refused, frozenset())
+    clean = {"seq=1": solve.DesiderataConflict("", solve.Conflict((), ()))}     # the control: no desideratum to loosen
+    assert frozen_reads.stays_refused(graph, assumptions, known, zero, grown, built, clean, frozenset())
 
 
 INDEPENDENT = Assumptions(activation_alignment="independent", value_independence="1/2")
@@ -237,9 +243,11 @@ PURE = Assumptions(desiderata=())      # the pure upstream-first order: no desid
 
 
 def _pinned_conflicts(d) -> set:
-    """The rays of ``d``'s refused desiderata whose conflict pins a variable other than a given init."""
+    """The rays of ``d``'s refused desiderata (conflicts, unresolved) whose refusal pins a variable other than a given
+    init."""
     given = {f"sigma[{name}]" for name in d.given_inits}
-    return {ray for ray, c in d.desiderata_conflicts.items() if c.conflict is None or set(c.conflict.pins) - given}
+    return {ray for ray, c in {**d.desiderata_conflicts, **d.desiderata_unresolved}.items()
+            if c.conflict is None or set(c.conflict.pins) - given}
 
 
 def test_a_binding_held_read_is_certified(monkeypatch):
@@ -280,7 +288,8 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     assert _attained_minimums(system) and frozen_reads.holds(system, built)
     assert not _stated(d)
     refused = derive_for(moe_block(fixed_top=True), ADAM)
-    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) and _rules(refused) == _rules(d)
+    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) | set(refused.desiderata_unresolved)
+    assert _rules(refused) == _rules(d)
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
     for uncertified in (derive_for(moe_block(fixed_top=True), ADAM, PURE), refused):
         assert _rules(uncertified) == _rules(d)

@@ -1580,14 +1580,22 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="read through its witnessed terms only, the second tanh's desideratum conflicts with "
-                          "stability; silu's upper-only change may meet it (docs/todo.md: A desideratum read through "
-                          "its witnessed terms only)")
+def test_an_evaluation_states_the_readings_its_attained_rows_rest_on():
+    """`solve.evaluate` at a derivation's scales states the readings its conditional rows rest on, as the derivation
+    does (the routers' gradients: `bounded slot-mean share`)."""
+    d = derive_for(_stacked_moe(), ADAM)
+    e = evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert BOUNDED_SLOT_MEAN_SHARE in d.stated and BOUNDED_SLOT_MEAN_SHARE in e.stated
+
+
 def test_a_read_past_an_upper_only_change_conflicts_with_nothing():
-    """The squashed second route's tanh read is met only past its experts' silu change, a Lipschitz bound: no proof of
-    a conflict, so none is reported."""
-    assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
+    """The squashed second route's tanh read is infeasible through its witnessed terms only: its experts' silu change
+    (a Lipschitz bound) may meet it once admitted (`solve._admitted`). No conflict is proved: the ray's desiderata are
+    unresolved, naming that read."""
+    d = derive_for(_stacked_moe(squashed=True), ADAM)
+    assert not d.desiderata_conflicts and set(d.desiderata_unresolved) == {"width=1"}
+    assert "routed1 is Theta(1) in training (read by squash1)" in {
+        item.why for item in d.desiderata_unresolved["width=1"].conflict.desiderata}
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():

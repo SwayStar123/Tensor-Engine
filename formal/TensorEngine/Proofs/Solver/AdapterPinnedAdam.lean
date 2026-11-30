@@ -4,16 +4,17 @@ import TensorEngine.Proofs.Solver.AdapterPinnedAdam.Unique0
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam.Unique1
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam.Unique2
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam.Search3
+import TensorEngine.Proofs.Solver.AdapterPinnedAdam.Search4
 
 namespace TensorEngine.Solver.AdapterPinnedAdam
 
 open TensorEngine.Solver
 
-def searches : List SearchCertificate := [search3]
+def searches : List SearchCertificate := [search3, search4]
 
 /-- Kernel evaluation of every retained exhaustive union search. -/
 theorem search_checks : searches.all searchCheck = true := by
-  simp [searches, search3_check]
+  simp [searches, search3_check, search4_check]
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 

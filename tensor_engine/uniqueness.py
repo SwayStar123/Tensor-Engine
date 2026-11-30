@@ -621,7 +621,8 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     except (solve.DerivationError, KeyError):
         return None
     worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
-    worse["attained"] = set(moved.unattained_non_lazy()) - set(base.unattained_non_lazy())
+    if "non_lazy" in moved.assumptions.desiderata:
+        worse["attained"] = set(moved.unattained_non_lazy()) - set(base.unattained_non_lazy())
     return not moved.issues and not any(worse.values())
 
 

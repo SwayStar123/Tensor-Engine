@@ -101,7 +101,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run, unmarked
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -207,14 +207,19 @@ def _infeasible_reason(message: str, conflict: Conflict | None, unnamed: str | N
 @dataclass(frozen=True)
 class DesiderataConflict:
     """A ray where stability proves the stated desiderata infeasible: the infeasibility's message, its `Conflict` (or
-    why none is named, ``unnamed``) and the note on `Frozen` splits (`_frozen_note`)."""
+    why none is named, ``unnamed``) and the note on `Frozen` splits (`_frozen_note`). ``admitted``: why it is unresolved
+    where the solve with their upper-only terms admitted (`_admitted`) refutes nothing (empty: a proved conflict)."""
     message: str
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
+    admitted: str = ""
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
+        if self.admitted:
+            return (f"the stated desiderata are infeasible through their witnessed terms ({reason}){self.frozen}; "
+                    f"{self.admitted}")
         return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
@@ -477,6 +482,8 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
+    # rays where only their witnessed terms are infeasible (`DesiderataConflict.admitted`): the desiderata left open
+    desiderata_unresolved: dict[str, DesiderataConflict] = field(default_factory=dict)
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
@@ -1854,8 +1861,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                    desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=Below(Affine(-gain))))
+                    desiderata.append(_witnessed_row("nondegenerate", witness, Below(Affine(-gain)), why,
+                                                     forward_scale + change_scale))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -1871,8 +1878,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                whole_change = [] if absorbed.get(t.name) else [x for x in change[t].values() if x is not None]
+                desiderata.append(_witnessed_row("nondegenerate", witness, Below(Affine(-gain)), why,
+                                                 forward_scale + whole_change))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -1939,9 +1947,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
+            whole_own = (at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                         or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN] + start_terms)
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
+                desiderata.append(_witnessed_row("non_lazy", own, Below(Affine(ONE) + f - budget), why, whole_own))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -2077,6 +2086,40 @@ def _binding_reads(ctx: _LPContext) -> list[Var]:
     return [v for v in ctx.held
             if any(dict(expr.coeffs).get(v, 0) < 0 and owner != v and not (row and ctx._proved(expr, v, owner))
                    for expr, owner, row in reading)]
+
+
+def _witnessed_row(family: str, witness, form: Below, why: str, whole: list) -> Desideratum:
+    """A desideratum on ``witness``'s terms, with ``whole``'s (each term its upper-only ones included) as its admitted
+    alternatives where they differ (`Desideratum.upper`)."""
+    alternatives = tuple(a for term in witness.terms for a in form(term))
+    upper = tuple(dict.fromkeys(a for term in whole for a in form(unmarked(term))))
+    return Desideratum(family, alternatives, why, witness=witness, form=form,
+                       upper=upper if set(upper) != set(alternatives) else ())
+
+
+def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
+    """``build``'s desiderata before pruning (a row another implies through its witnessed terms need not be implied
+    through its upper-only ones), each with its upper-only alternatives admitted beside its own (`Desideratum.upper`,
+    read as a stability split), and the splits holding what they read at its terms; None where none leaves one out
+    (its conflict is proved as is)."""
+    if not any(item.upper for item in build.pruning.before):
+        return None
+    admitted = _pruned([Desideratum("stability", tuple(dict.fromkeys(item.alternatives + item.upper)),
+                                    f"{item.why} (its upper-only terms admitted)", item.frozen)
+                        if item.upper else item for item in build.pruning.before]).after
+    return admitted + _term_splits(admitted, build.terms, build.frozen_terms, build.pieces, build.held)
+
+
+def _unrefuted(solve: Callable) -> str:
+    """Why ``solve`` (a desiderata solve with the upper-only alternatives admitted, `_admitted`) proves no conflict;
+    empty where it is infeasible, which alone proves one."""
+    try:
+        solve()
+    except Infeasible:
+        return ""
+    except (CaseSplitLimitError, Unbounded) as error:
+        return f"the solve with their upper-only terms admitted concluded nothing ({_reason(error)})"
+    return "terms read as upper bounds may meet them"
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
@@ -4020,6 +4063,10 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
 
 
 def _post_solve_premises(d: Derivation) -> None:
+    """What a solved or evaluated derivation's rows rest on at its scales: the readings its attained entries take
+    (`InitStructure.readings`) and its primitives' post-solve premises."""
+    zero = {name for name, s in d.scales.items() if s.sigma is None}
+    d.stated += tuple(s for s in _init_structure(d.graph, zero).readings() if s not in d.stated)
     readers = defaultdict(list)
     for op in d.graph.ops:
         for t in dict.fromkeys(op.inputs):
@@ -4999,7 +5046,8 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
     system = (not off and not d.enforced and not d.coupled_unmet
-              and frozen_reads.greatest(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
+              and frozen_reads.greatest(graph, assumptions, known, zero, grown, built,
+                                        {**d.desiderata_conflicts, **d.desiderata_unresolved},
                                         frozenset(d.given_inits)))
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                for kind in ("F", "T")), off)
@@ -5616,6 +5664,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def desiderata() -> tuple[Desideratum, ...]:
         return desiderata_build().desiderata
 
+    admitted_once = cache(lambda: _admitted(desiderata_build()))
+
     def enforced() -> tuple[Desideratum, ...]:
         """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
         rows and stability): what a desiderata solve asks."""
@@ -5627,6 +5677,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
+    unresolved: dict[str, DesiderataConflict] = {}
     # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
     order_points: dict[str, tuple[dict, tuple, dict]] = {}
     # axis -> by desideratum, the rule variables an order-choice probe on it moved by meeting it (`probe`)
@@ -5650,6 +5701,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             mode[axis] = "rejected"
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
+            elif (admitted := admitted_once()) is not None and (why := _unrefuted(lambda: _solve_axis(
+                    rows, variables, order, axis, pins(axis), stability + mandatory(axis) + admitted))):
+                unresolved[axis] = replace(conflict(error, axis), admitted=why)
             else:
                 conflicts[axis] = conflict(error, axis)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
@@ -5758,6 +5812,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         mode.update(dict.fromkeys(axes, "order"))
         abandoned.clear()
         conflicts.clear()
+        unresolved.clear()
         order_points.clear()
         probe_bound.clear()
         try:
@@ -5812,13 +5867,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
+    derivation.desiderata_unresolved.update({ray_label({axis: Fraction(1)}): why for axis, why in unresolved.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
     derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
@@ -5849,7 +5904,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     envelopes, sampled, unchecked, floated = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
-        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding)
+        conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding,
+        admitted=admitted_once, unresolved=derivation.desiderata_unresolved)
     derivation.floated_inits = tuple(floated)
     if len(axes) > 1:
         free = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
@@ -6085,7 +6141,8 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
 
 
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None):
+               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
+               admitted=None, unresolved=None):
     """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
@@ -6133,7 +6190,11 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
-                    if conflicts is not None:
+                    extra = admitted() if admitted is not None else None
+                    if extra is not None and (why := _unrefuted(lambda: _solve_axis(
+                            rows, variables, order, w, pins(w, hold), stability + mandatory(w) + extra))):
+                        unresolved[ray] = replace(describe(error, w), admitted=why)
+                    elif conflicts is not None:
                         conflicts[ray] = describe(error, w)
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"

@@ -9,9 +9,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   desideratum, though its own update's action is attained: a plain pre-norm stack's write init went L^-1 n^-1/2 →
   L^-1/2 n^-1/2 (lazy). Restored by witnessing such ops through their attained terms. attn_plain under
   `indep_act_beta_half`: W_v's init seq^-1/4 → seq^-1/2 (attn's non-lazy row reads its attained change, seq^-1/2).
-- A desideratum read through witnessed terms only is infeasible where an upper-only term may meet it, and lint calls
-  that a stability conflict: MoE routers (fixed by the softmax derivative's lower bound), DeepSeek's mHC compressor gate
-  and a squashed toy MoE (open: todo).
+- A desideratum read through witnessed terms only is infeasible where an upper-only term may meet it. A witness is a
+  sufficient condition, so a conflict is now reported only if it survives with the upper-only alternatives admitted
+  (`solve._admitted`); otherwise the ray is `unresolved` (lint kind). DeepSeek's mHC compressor gate, the squashed toy
+  MoE, an attention scores read whose mean terms are typed upper_only, and a frozen fixed multiplier move from conflict
+  to unresolved; half-depth normalised attention's tradeoff survives.
+- Non-lazy rows read at their operands' attained parts only (SHARED / LOCAL too) move no golden exponent, but
+  DeepSeek's enforced point stops settling (todo "A row's own change terms"); not landed.
 
 ## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
 

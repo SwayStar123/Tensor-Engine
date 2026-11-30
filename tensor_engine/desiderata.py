@@ -112,6 +112,9 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    # the alternatives its whole terms give, upper-only ones included, where they differ from the witnessed ones
+    # (empty: they do not): what a conflict must survive beside them (`solve._admitted`)
+    upper: tuple[Affine, ...] = field(default=(), compare=False)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -125,12 +128,14 @@ class Desideratum:
     def mapped(self, fn: Callable, **changes) -> Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
         form = None if self.form is None else _Mapped(self.form, fn)
-        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
+        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form,
+                       upper=tuple(map(fn, self.upper)), **changes)
 
 
 class DesiderataReport:
-    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
-    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`,
+    `desiderata_unresolved`, `desiderata_builder`, `desiderata_built`, `uniqueness_report` are declared there): what the
+    derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
@@ -211,7 +216,8 @@ class DesiderataReport:
         (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
-        desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
+        desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason. ``"unresolved"``: the rays
+        where their witnessed terms are infeasible but upper-only terms may meet them (`desiderata_unresolved`)."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
@@ -220,6 +226,8 @@ class DesiderataReport:
             result["coupled"] = dict(self.coupled_unmet)
         if self.desiderata_conflicts:
             result["conflict"] = {ray: str(conflict) for ray, conflict in self.desiderata_conflicts.items()}
+        if self.desiderata_unresolved:
+            result["unresolved"] = {ray: str(found) for ray, found in self.desiderata_unresolved.items()}
         return result
 
 

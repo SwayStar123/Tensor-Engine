@@ -374,7 +374,8 @@ per stream update, blocks whose summed writes vanish from the trained stream; te
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` unless a `training=` schedule
 resolves their lr, eps and weight decay, then the informational `exposure`, ranked last); sign-like reads before
 their finite-width coherence crossover at the target (`scale=`, `finite_width`); coefficients read from a gradient that is only an upper bound (`one_sided`:
-no attained backward path, e.g. behind a zero-init readout); gauge directions,
+no attained backward path, e.g. behind a zero-init readout); desiderata infeasible only through their witnessed terms,
+which an upper-only term may meet (`unresolved`: no conflict proved); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`

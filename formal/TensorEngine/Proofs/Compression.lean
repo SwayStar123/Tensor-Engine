@@ -141,7 +141,7 @@ theorem block_softmax_weights_scaling_holds : block_softmax_weights_scaling := b
 /-! ### block_softmax_derivative -/
 
 theorem block_softmax_derivative_identity_holds : block_softmax_derivative_identity := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro n z v k
     have h := wsum_hasDerivAt z v 0 le_rfl k
     simp only [add_zero] at h
@@ -224,6 +224,54 @@ theorem block_softmax_derivative_identity_holds : block_softmax_derivative_ident
       _ ≤ ∑ k, (Real.exp (z k) / S * (v k - D)) ^ 2 := Finset.sum_le_sum fun k _ => by
           rw [mul_pow]
           exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ h0 (hmin k) 2) (sq_nonneg _)
+  · intro n z v c pmin hc h0 hmin hsink
+    set S := ∑ i, Real.exp (z i) + c with hSdef
+    set D := ∑ j, Real.exp (z j) / S * v j with hDdef
+    set m := (∑ j, v j) / ((n : ℝ) + 1) with hm
+    have hS0 : 0 ≤ S := add_nonneg (sum_exp_nonneg z) hc
+    rcases hS0.eq_or_lt with hS | hS
+    · -- no slot carries weight: pmin ≤ c / 0 = 0
+      have hp : pmin = 0 := le_antisymm (by simpa [← hS] using hsink) h0
+      rw [hp, zero_mul, zero_pow two_ne_zero]
+      exact mul_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+    have hsum : ∑ k, Real.exp (z k) / S + c / S = 1 := by
+      rw [← Finset.sum_div, ← add_div, div_self hS.ne']
+    -- v^T J v, the sink slot's value 0: the weighted variance over all n + 1 slots
+    set Q := ∑ k, v k * (Real.exp (z k) / S * (v k - D)) with hQdef
+    have hQ : Q = ∑ k, Real.exp (z k) / S * (v k - D) ^ 2 + c / S * D ^ 2 := by
+      have e1 : ∀ k, v k * (Real.exp (z k) / S * (v k - D))
+          = Real.exp (z k) / S * v k ^ 2 - D * (Real.exp (z k) / S * v k) := fun k => by ring
+      have e2 : ∀ k, Real.exp (z k) / S * (v k - D) ^ 2
+          = Real.exp (z k) / S * v k ^ 2 - 2 * D * (Real.exp (z k) / S * v k) + D ^ 2 * (Real.exp (z k) / S) :=
+        fun k => by ring
+      rw [hQdef, Finset.sum_congr rfl fun k _ => e1 k, Finset.sum_congr rfl fun k _ => e2 k,
+        Finset.sum_sub_distrib, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum,
+        ← Finset.mul_sum, ← hDdef]
+      linear_combination (-(D ^ 2)) * hsum
+    -- (v, 0)'s squared deviation from D is at least that from its own mean m over the n + 1 slots
+    have hT : ∑ k, (v k - m) ^ 2 + m ^ 2 ≤ ∑ k, (v k - D) ^ 2 + D ^ 2 := by
+      have hn : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+      have hsv : ∑ j, v j = ((n : ℝ) + 1) * m := by rw [hm]; field_simp
+      have hcentre : ∑ k, (v k - m) = m := by
+        rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, hsv]
+        ring
+      have e : ∀ k, (v k - D) ^ 2 = (v k - m) ^ 2 + 2 * (m - D) * (v k - m) + (m - D) ^ 2 := fun k => by ring
+      rw [Finset.sum_congr rfl fun k _ => e k, Finset.sum_add_distrib, Finset.sum_add_distrib, ← Finset.mul_sum,
+        hcentre, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+      nlinarith [sq_nonneg (m - D), mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) (sq_nonneg (m - D))]
+    have hlow : pmin * (∑ k, (v k - m) ^ 2 + m ^ 2) ≤ Q := by
+      calc pmin * (∑ k, (v k - m) ^ 2 + m ^ 2)
+          ≤ pmin * (∑ k, (v k - D) ^ 2 + D ^ 2) := mul_le_mul_of_nonneg_left hT h0
+        _ = ∑ k, pmin * (v k - D) ^ 2 + pmin * D ^ 2 := by rw [mul_add, Finset.mul_sum]
+        _ ≤ ∑ k, Real.exp (z k) / S * (v k - D) ^ 2 + c / S * D ^ 2 :=
+            add_le_add (Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_right (hmin k) (sq_nonneg _))
+              (mul_le_mul_of_nonneg_right hsink (sq_nonneg _))
+        _ = Q := hQ.symm
+    calc (pmin * (∑ k, (v k - m) ^ 2 + m ^ 2)) ^ 2
+        ≤ Q ^ 2 := pow_le_pow_left₀
+          (mul_nonneg h0 (add_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg _))) hlow 2
+      _ ≤ (∑ k, v k ^ 2) * ∑ k, (Real.exp (z k) / S * (v k - D)) ^ 2 :=
+          Finset.sum_mul_sq_le_sq_mul_sq _ _ _
 
 theorem block_softmax_derivative_scaling_holds : block_softmax_derivative_scaling := by
   intro N γ t hN

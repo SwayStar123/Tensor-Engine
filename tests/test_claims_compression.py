@@ -113,6 +113,25 @@ def test_block_softmax_derivative_by_finite_differences():
     assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
 
 
+def test_a_sinks_visible_coordinates_keep_the_squared_share_bound():
+    """With a sink slot (value 0, its derivative discarded) the visible coordinates keep (pmin T)^2 <= |v|^2 |dz|^2,
+    T the squared deviation of (v, 0) from its mean, not pmin^2 T: one visible key at uniform weights and v = (1)
+    gives a full squared norm 1/8 and a visible one 1/16 = (1/2 * 1/2)^2 / 1."""
+    g = torch.Generator().manual_seed(3)
+    cases = [(torch.zeros(1, dtype=DT), torch.zeros((), dtype=DT), torch.ones(1, dtype=DT))]
+    cases += [(torch.randn(n, generator=g, dtype=DT), torch.randn((), generator=g, dtype=DT),
+               torch.randn(n, generator=g, dtype=DT)) for n in (2, 5, 9)]
+    for z, b, v in cases:
+        p = _softmax(torch.cat([z, b[None]]))
+        full = torch.cat([v, torch.zeros(1, dtype=DT)])
+        dz = p * (full - (p * full).sum())
+        visible = float((dz[:-1] ** 2).sum())
+        t = float(((full - full.mean()) ** 2).sum())
+        assert (float(p.min()) * t) ** 2 <= float((v ** 2).sum()) * visible + 1e-15
+        if len(v) == 1:
+            assert (float((dz ** 2).sum()), visible) == (1 / 8, 1 / 16)
+
+
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():
     """Rademacher noise (pairwise independent, mean 0, second moment s^2) over all sign patterns, exact rationals."""
     w = [F(1, 2), F(1, 3), F(1, 6)]

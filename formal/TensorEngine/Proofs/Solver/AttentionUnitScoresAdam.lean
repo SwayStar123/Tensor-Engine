@@ -3,16 +3,17 @@ import TensorEngine.Proofs.Solver.Pruning
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Unique0
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Search0
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Search1
+import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Search2
 
 namespace TensorEngine.Solver.AttentionUnitScoresAdam
 
 open TensorEngine.Solver
 
-def searches : List SearchCertificate := [search0, search1]
+def searches : List SearchCertificate := [search0, search1, search2]
 
 /-- Kernel evaluation of every retained exhaustive union search. -/
 theorem search_checks : searches.all searchCheck = true := by
-  simp [searches, search0_check, search1_check]
+  simp [searches, search0_check, search1_check, search2_check]
 
 def certificates : List Certificate := [lp0]
 

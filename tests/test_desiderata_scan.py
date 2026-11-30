@@ -39,6 +39,16 @@ STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
 CONFLICT_ROWS = {
     "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
+    # alpha 1/2: W's own update witnesses its non-lazy row (an attained term beside its upper-only W da), which the
+    # stream's L^-1/2 write budget refuses, as for the other alpha-half stacks
+    "prenorm_tanh_stack": {
+        "depth=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op 'res' "
+            "has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
+        "depth=1, width=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's own change is "
+            "not below its init scale, under the pinned values of sigma[W]"),
+    },
     "deep_transformer_alpha_half": {
         "depth=1": (
             f"{STREAM}; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of F[probs]; term of Dlocal[attn]; "
@@ -66,10 +76,11 @@ CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) fo
 
 @pytest.mark.slow
 def test_shipped_derivation_desiderata_outcomes_are_stable():
-    """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
+    """Freeze the manifest, enforced axes, coupled rays, fallback reasons, stability conflicts and unresolved rays."""
     outcomes = scan(jobs=3)
     assert set(outcomes) == EXPECTED_LABELS
-    expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
+    expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}, "unresolved": {}}
+                for label in EXPECTED_LABELS}
     for label, rays in CONFLICTS.items():
         expected[label]["conflicts"] = rays
     assert outcomes == expected

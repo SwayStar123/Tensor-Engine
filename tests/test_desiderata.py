@@ -767,8 +767,9 @@ def test_a_forced_laziness_is_derived_and_reported():
 def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(optimizer, monkeypatch):
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
-    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
-    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
+    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read's
+    witness is its vanishing init alone, infeasible against stability, but its upper-only change meets it once admitted
+    (`solve._admitted`): unresolved, not a conflict; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
@@ -781,7 +782,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
+    assert set(unmet) == {"unresolved", "nondegenerate"}
     assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
@@ -1785,8 +1786,8 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
-                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
+                   reason="a non-lazy row's own change terms still witness while reading an input's upper-only change "
+                          "(docs/todo.md: A row's own change terms)")
 def test_plain_attention_under_independent_activations_leaves_attn_open():
     """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
     scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The

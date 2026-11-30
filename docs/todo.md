@@ -645,15 +645,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
-  - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
-    change has an unattained part (the PROP terms are filtered), so an upper bound serves as a lower-bound witness.
-    attn_plain's `indep_act_beta_half` coefficients rest on it (`tests/golden/derivation/attn_plain.txt`, every
-    optimizer): since attn's non-lazy row reads its attained change (seq^-1/2), W_v's init is seq^-1/2 (seq^-1/4
-    before, from W_v's upper-only change); the strict xfail
-    `test_plain_attention_under_independent_activations_leaves_attn_open` expects muP along seq; a kernel-1 conv1d and a
-    linear differ likewise (`test_archfuzz_fixtures`, strict xfail). Filtering them like PROP (b2f200f) drops those
-    powers and leaves attn / merge lazy, but moved 12 fast-tier tests (certified-solve pivots, `NoAlternatives` at the
-    engine's point, frozen reads, tp references) and took DeepSeek's derivation past 300 s.
+  - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness
+    while reading an input whose change has an unattained part (the PROP terms are filtered): `merge` can take attn's
+    upper-only change as its witness. Reading every non-lazy row's terms at its operands' attained parts
+    (`attained_terms_of`, tried in #518) keeps W_v at seq^-1/2 in attn_plain (attn witnessed by P dV's independent part)
+    and moves no golden exponent, but the enforced point it gives DeepSeek's engine arm does not settle (its experts'
+    copy deviations sweep to `MAX_STREAM_ITERATIONS` per evaluation: past an hour, against 6.6 min), and gauges along
+    NgptAdam's depth and the embedding / readout exchange become order choices. Needed first: why that point's
+    deviations do not settle; then `test_plain_attention_under_independent_activations_leaves_attn_open` (strict
+    xfail, its expectation to re-derive).
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
@@ -681,13 +681,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`weighted_sum_coherent`) and coefficient mean terms (`coefficient_gradient`, though `coefficient-gradient
     independence` names multi-stream entries), `sinkhorn_step_derivative` and `act_softplus_backward` are upper_only,
     so every gradient upstream of an mHC is one-sided. DeepSeek's compressor gate (`wgate_c`, output-like, read by a
-    pool) then has only its init to witness its Theta(1) read: lint reports a desiderata conflict
-    (`test_engine_arm_executes_every_lint_fix[deepseek]`, the last of #484's slow fallout); with those five rows
-    attained it is gone. Derive each row's lower bound or premise.
-  - **A desideratum read through its witnessed terms only** reports a stability conflict where an upper-only term may
-    meet it (the mHC gate above; `_stacked_moe(squashed=True)`'s second tanh past silu's Lipschitz change,
-    `test_routing`). Dropping such desiderata from the proof loses real conflicts (half-depth attention's tradeoff);
-    a proof needs their upper-only alternatives read as attained.
+    pool) then has only its init to witness its Theta(1) read: its ray's desiderata are unresolved, met only through
+    those rows (lint `unresolved`). Derive each row's lower bound or premise.
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
     scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
   - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a

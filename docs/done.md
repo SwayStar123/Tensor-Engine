@@ -2240,4 +2240,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   pmin^2 times the centred part (Lean), its pool / sink / feature-softmax rows conditional on `bounded slot-mean share`
   (MoE routers' gradients attained: no lint conflict); an op reading an upper-only claim keeps the non-lazy desideratum
   through its attained terms (a plain depth stack's write init L^-1 n^-1/2 again); a fully deviating tensor's own-change
-  `Vt` rows are definitions; Qwen3-MoE's per-head q / k norm gains one-sided. Left: DeepSeek's mHC gate (todo).
+  `Vt` rows are definitions; Qwen3-MoE's per-head q / k norm gains one-sided. Review: a sink's visible coordinates
+  proved separately (squared constant (1 - c)^2); the weight floor stated, not read off a logit RMS rate; a conflict
+  must survive the upper-only alternatives admitted, else `unresolved` (DeepSeek's mHC gate now unresolved, its rows
+  still todo); evaluations state their readings.

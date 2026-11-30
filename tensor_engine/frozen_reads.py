@@ -25,9 +25,9 @@ def mismatched(names, known: dict, returned: dict) -> dict:
 def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build, refused: dict | None = None,
              given=frozenset()) -> Formal | None:
     """The formal system certifying that ``built``, the final solve's build at ``known``, holds every self-consistent
-    point (None: not certified). ``refused``: the final solve's desiderata conflicts
-    (`Derivation.desiderata_conflicts`), which must stay refused at every lower read (`stays_refused`; ``given``: the
-    given inits), else another start can meet them."""
+    point (None: not certified). ``refused``: the final solve's refused desiderata (`Derivation.desiderata_conflicts`,
+    `desiderata_unresolved`), which must stay refused at every lower read (`stays_refused`; ``given``: the given
+    inits), else another start can meet them."""
     system = formal_system(graph, assumptions, known, zero, grown, built)
     if system is None or not holds(system, built):
         return None

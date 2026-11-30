@@ -7,16 +7,17 @@ import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd.Search0
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd.Search1
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd.Search2
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd.Search3
+import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd.Search4
 
 namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-def searches : List SearchCertificate := [search0, search1, search2, search3]
+def searches : List SearchCertificate := [search0, search1, search2, search3, search4]
 
 /-- Kernel evaluation of every retained exhaustive union search. -/
 theorem search_checks : searches.all searchCheck = true := by
-  simp [searches, search0_check, search1_check, search2_check, search3_check]
+  simp [searches, search0_check, search1_check, search2_check, search3_check, search4_check]
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 

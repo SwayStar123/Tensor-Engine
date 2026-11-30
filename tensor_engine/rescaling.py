@@ -368,8 +368,8 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
 
 def _regime(derivation) -> dict[str, set]:
     """What the derivation reports beyond its scales: the reads vanishing on some ray (`Derivation.regimes`), its
-    issues, eps crossovers (`Derivation.eps_crossovers`) and own-row notes, the tensors that do not learn and the
-    desiderata conflicts' rays."""
+    issues, eps crossovers (`Derivation.eps_crossovers`) and own-row notes, the tensors that do not learn and the rays
+    of the refused desiderata (conflicts and unresolved)."""
     return {"vanishing reads": {(read.op, read.tensor, read.what, read.ratio)
                                 for read, ray in derivation.regimes().items() if ray not in (None, "unknown")},
             # a typed issue by its type and parameters (its text carries exponents a rescaling moves); others by text
@@ -377,7 +377,8 @@ def _regime(derivation) -> dict[str, set]:
             "eps crossovers": derivation.eps_crossovers(),
             "own-row notes": set(derivation.assumed),
             "lazy tensors": set(derivation.lazy()),
-            "desiderata conflicts": set(derivation.desiderata_conflicts)}
+            "desiderata conflicts": set(derivation.desiderata_conflicts),
+            "desiderata unresolved": set(derivation.desiderata_unresolved)}
 
 
 FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)

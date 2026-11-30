@@ -8,7 +8,8 @@ the graph holds at their base value (`Traced.unscaled`), reads that vanish along
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
-is only an upper bound (`one_sided`: `Derivation.unattained_grads`), the saturated Gaussian bases of a given limit run
+is only an upper bound (`one_sided`: `Derivation.unattained_grads`), desiderata infeasible only through their witnessed
+terms (`unresolved`: `Derivation.desiderata_unresolved`), the saturated Gaussian bases of a given limit run
 (`rank_saturation`), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
 fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
@@ -231,10 +232,16 @@ def _conflicts(derivation) -> list[Finding]:
     rays: dict[str, list[str]] = {}
     for ray, conflict in derivation.desiderata_conflicts.items():
         rays.setdefault(str(conflict), []).append(ray)
-    return [Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
-                    "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
-                    "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
-            for reason, found in rays.items()]
+    left: dict[str, list[str]] = {}
+    for ray, found in derivation.desiderata_unresolved.items():
+        left.setdefault(str(found), []).append(ray)
+    return [*(Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
+                      "change the structure (a multiplier, a norm or the depth scaling) so that stability and the "
+                      "stated desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
+              for reason, found in rays.items()),
+            *(Finding("unresolved", (), reason, f"on the rays {'; '.join(found)}",
+                      "derive a lower bound for the upper-only terms it rests on (their ATTAINS rows)")
+              for reason, found in left.items())]
 
 
 def _vanishing(graph, derivation) -> list[Finding]:

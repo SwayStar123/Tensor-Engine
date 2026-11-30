@@ -35,6 +35,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
 _P = "Real.exp (z k) / (∑ i, Real.exp (z i))"
 _D = "(v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)"
+_PC = "Real.exp (z k) / (∑ i, Real.exp (z i) + c)"     # with a sink slot of weight c / (∑ i, Real.exp (z i) + c)
 
 BLOCK_SOFTMAX_WEIGHTS = Claim(
     name="block_softmax_weights",
@@ -74,11 +75,15 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
                "weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output "
                "gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; if "
                "every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted "
-               "variance <= weighted second moment); and if every weight is at least pmin >= 0, it is at least "
-               "pmin^2 sum_k (v_k - mean v)^2 (the arithmetic mean minimises the squared deviation). Exponent "
-               "reading with n = N^size slots, v = N^v and spread weights (e^{-2M}/n <= p_k <= e^{2M}/n, "
-               "`block_softmax_weights`): v - size, an upper bound, attained where v's share on its mean stays "
-               "below a constant (stated: `bounded slot-mean share`)."),
+               "variance <= weighted second moment); if every weight is at least pmin >= 0, it is at least "
+               "pmin^2 sum_k (v_k - mean v)^2 (the arithmetic mean minimises the squared deviation). With one more "
+               "slot of weight c / (sum_j e^{z_j} + c) >= pmin whose value is 0 and whose derivative is discarded (a "
+               "sink), the n visible coordinates keep (pmin T)^2 <= sum_k v_k^2 sum_k (p_k (v_k - D))^2, T the "
+               "squared deviation of (v, 0) from its mean over the n + 1 slots: v^T J v is the weighted variance "
+               "over all slots, at least pmin T, and Cauchy-Schwarz on the visible coordinates. Exponent reading with "
+               "n = N^size slots, v = N^v and every weight in [e^{-2M}/n, e^{2M}/n]: v - size, an upper bound (pmax), "
+               "attained (pmin) where v's share on the slot mean stays below a constant (stated: `bounded slot-mean "
+               "share`)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     lean_identity=f"""
 (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
@@ -94,8 +99,12 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
       = (v k - (∑ j, v j) / n) / n) ∧
   (∀ (n : ℕ) (z v : Fin n → ℝ) (pmax : ℝ), (∀ k, {_P} ≤ pmax) →
     ∑ k, ({_P} * {_D}) ^ 2 ≤ pmax ^ 2 * ∑ k, v k ^ 2) ∧
-  ∀ (n : ℕ) (z v : Fin n → ℝ) (pmin : ℝ), 0 ≤ pmin → (∀ k, pmin ≤ {_P}) →
-    pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, ({_P} * {_D}) ^ 2
+  (∀ (n : ℕ) (z v : Fin n → ℝ) (pmin : ℝ), 0 ≤ pmin → (∀ k, pmin ≤ {_P}) →
+    pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, ({_P} * {_D}) ^ 2) ∧
+  ∀ (n : ℕ) (z v : Fin n → ℝ) (c pmin : ℝ), 0 ≤ c → 0 ≤ pmin → (∀ k, pmin ≤ {_PC}) →
+    pmin ≤ c / (∑ i, Real.exp (z i) + c) →
+    (pmin * (∑ k, (v k - (∑ j, v j) / (n + 1)) ^ 2 + ((∑ j, v j) / (n + 1)) ^ 2)) ^ 2
+      ≤ (∑ k, v k ^ 2) * ∑ k, ({_PC} * (v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i) + c) * v j)) ^ 2
 """,
     lean_scaling="""
 ∀ (N γ t : ℝ), 0 < N →

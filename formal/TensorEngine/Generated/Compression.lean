@@ -22,7 +22,7 @@ def block_softmax_weights_scaling : Prop :=
   ∀ (N t : ℝ), 0 < N →
     (N ^ t)⁻¹ = N ^ ((-1 : ℝ) * t)
 
-/-- For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; if every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted variance <= weighted second moment); and if every weight is at least pmin >= 0, it is at least pmin^2 sum_k (v_k - mean v)^2 (the arithmetic mean minimises the squared deviation). Exponent reading with n = N^size slots, v = N^v and spread weights (e^{-2M}/n <= p_k <= e^{2M}/n, `block_softmax_weights`): v - size, an upper bound, attained where v's share on its mean stays below a constant (stated: `bounded slot-mean share`).
+/-- For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; if every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted variance <= weighted second moment); if every weight is at least pmin >= 0, it is at least pmin^2 sum_k (v_k - mean v)^2 (the arithmetic mean minimises the squared deviation). With one more slot of weight c / (sum_j e^{z_j} + c) >= pmin whose value is 0 and whose derivative is discarded (a sink), the n visible coordinates keep (pmin T)^2 <= sum_k v_k^2 sum_k (p_k (v_k - D))^2, T the squared deviation of (v, 0) from its mean over the n + 1 slots: v^T J v is the weighted variance over all slots, at least pmin T, and Cauchy-Schwarz on the visible coordinates. Exponent reading with n = N^size slots, v = N^v and every weight in [e^{-2M}/n, e^{2M}/n]: v - size, an upper bound (pmax), attained (pmin) where v's share on the slot mean stays below a constant (stated: `bounded slot-mean share`).
     Used by: the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same map over its dim).
     Read by (generated): primitives.pool.Pool.rule_set.delta, primitives.pool.Pool.rule_set.backward, primitives.pool.Pool.rule_set.param_activation, primitives.sink_softmax.SinkSoftmax.rule_set.delta, primitives.sink_softmax.SinkSoftmax.rule_set.backward, primitives.feature_softmax.FeatureSoftmax.rule_set.delta, primitives.feature_softmax.FeatureSoftmax.rule_set.backward. -/
 def block_softmax_derivative_identity : Prop :=
@@ -39,8 +39,12 @@ def block_softmax_derivative_identity : Prop :=
         = (v k - (∑ j, v j) / n) / n) ∧
     (∀ (n : ℕ) (z v : Fin n → ℝ) (pmax : ℝ), (∀ k, Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ pmax) →
       ∑ k, (Real.exp (z k) / (∑ i, Real.exp (z i)) * (v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)) ^ 2 ≤ pmax ^ 2 * ∑ k, v k ^ 2) ∧
-    ∀ (n : ℕ) (z v : Fin n → ℝ) (pmin : ℝ), 0 ≤ pmin → (∀ k, pmin ≤ Real.exp (z k) / (∑ i, Real.exp (z i))) →
-      pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, (Real.exp (z k) / (∑ i, Real.exp (z i)) * (v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)) ^ 2
+    (∀ (n : ℕ) (z v : Fin n → ℝ) (pmin : ℝ), 0 ≤ pmin → (∀ k, pmin ≤ Real.exp (z k) / (∑ i, Real.exp (z i))) →
+      pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, (Real.exp (z k) / (∑ i, Real.exp (z i)) * (v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)) ^ 2) ∧
+    ∀ (n : ℕ) (z v : Fin n → ℝ) (c pmin : ℝ), 0 ≤ c → 0 ≤ pmin → (∀ k, pmin ≤ Real.exp (z k) / (∑ i, Real.exp (z i) + c)) →
+      pmin ≤ c / (∑ i, Real.exp (z i) + c) →
+      (pmin * (∑ k, (v k - (∑ j, v j) / (n + 1)) ^ 2 + ((∑ j, v j) / (n + 1)) ^ 2)) ^ 2
+        ≤ (∑ k, v k ^ 2) * ∑ k, (Real.exp (z k) / (∑ i, Real.exp (z i) + c) * (v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i) + c) * v j)) ^ 2
 
 /-- Exponent reading of `block_softmax_derivative_identity` (coefficients generated from the engine). -/
 def block_softmax_derivative_scaling : Prop :=

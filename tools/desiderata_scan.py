@@ -88,6 +88,7 @@ def _outcome(derivation) -> dict:
         "enforced": dict(derivation.enforced),
         "coupled_unmet": dict(derivation.coupled_unmet),
         "conflicts": {ray: str(conflict) for ray, conflict in derivation.desiderata_conflicts.items()},
+        "unresolved": {ray: str(found) for ray, found in derivation.desiderata_unresolved.items()},
     }
 
 
@@ -154,7 +155,7 @@ def main():
     statuses = scan(not args.no_frontend, args.jobs)
     for label, outcome in statuses.items():
         print(f"{label}: enforced={outcome['enforced']}; coupled_unmet={outcome['coupled_unmet']}; "
-              f"conflicts={outcome['conflicts']}")
+              f"conflicts={outcome['conflicts']}; unresolved={outcome['unresolved']}")
     print(f"total: {len(statuses)}")
 
 

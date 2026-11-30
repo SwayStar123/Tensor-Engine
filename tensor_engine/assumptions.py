@@ -1705,7 +1705,7 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
-                 "sink_softmax_normalisation"),
+                 "sink_softmax_normalisation", "block_softmax_derivative"),
     special_cases=("softmax_uniform_init",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
@@ -2099,12 +2099,13 @@ BOUNDED_CENTRED_SHARE = Stated(
 
 BOUNDED_SLOT_MEAN_SHARE = Stated(
     "bounded slot-mean share",
-    "a softmax's cotangent over its slots (its weights' gradient, or its logits' change) keeps its share on the "
-    "constant over the slots below a constant c < 1 (the softmax derivative annihilates the constant exactly), so the "
-    "logits' gradient (the weights' change) is at least the smallest weight times its centred part: with every weight "
-    "at least e^{-2M} / n (the op's spread weights) exact in exponent, squared constant (1 - c) e^{-4M} "
-    "(claims.BLOCK_SOFTMAX_DERIVATIVE; a sink's discarded slot, of zero cotangent, holds a 1/n share of it); slots "
-    "whose values agree (identical experts, a consumer summing the weights) break this: over-estimate, stable",
+    "a softmax's cotangent over its n slots, a sink's included at value 0 (its weights' gradient, or its logits' "
+    "change), keeps its share on the slot mean below a constant c < 1, and every weight stays at least e^{-2M} / n "
+    "with M fixed along the scaling axes (a score range of at most 2M; a logit RMS rate does not give it: "
+    "logits (2 log n, 0, ..., 0) leave the others ~ n^-2). Then the logits' gradient (the weights' change) is exact in "
+    "exponent (claims.BLOCK_SOFTMAX_DERIVATIVE), squared constant (1 - c) e^{-4M} over all slots, (1 - c)^2 e^{-4M} "
+    "over a sink's visible ones; slots whose values agree (identical experts, a consumer summing the weights) break "
+    "the share: over-estimate, stable",
     consequence=("block_softmax_derivative",))
 
 SHARED_BATCH_MEAN = Stated(
