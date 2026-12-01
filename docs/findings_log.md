@@ -3,6 +3,44 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained
+
+Todo O21, alpha_post. General: u = alpha m, m = W x a readout from width n (W init n^-1 so m_0 ~ n^-1/2, lr n^-1 so
+W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the trajectory, not step one.
+- **Derivation.** In training m_t = W_0 x_t + (W_t - W_0) x_t, both Theta(1) (W_0 dx: the hidden change returns
+  through the readout aligned with it; dW x: W's maximal step). Under coherent Adam steps alpha_t - alpha_0 ~ t lr, so
+  u_t = alpha_t m_t stays Theta(1) only for lr <= n^0: n^0 is alpha's largest stable lr, and at m's trained scale its
+  step moves u by Theta(1) (maximal). At step one m is at its init n^-1/2, so alpha's own step moves u by n^-1/2: a
+  first-step reading, as muP's zero-init readout's. lr n^1/2 is no abc image: alpha ~ n^1/2 after a step makes
+  alpha W_0 an SP readout (alpha_t W_0 dx ~ n^1/2); the image raises alpha's init and lowers W's init and lr together.
+- **Discriminating measurement** (`experiments/mhc_gate_terms.py --steps 30`, one batch (learnable), 4 seeds, widths
+  x1..8, the 8 post gates): regime check |dalpha| / lr = 0.99 .. 1.21 (coherent steps); m grown to RMS 1.0 .. 1.3,
+  slopes -0.04 .. -0.20 (init: 0.6, -0.5). Shipped: cumulative alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T)
+  -0.18 .. 0.00. Planted alpha lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
+- **The first-step check misreads.** Its alpha_post cells (-0.36 .. -0.43 against 0) compare the use's step-one
+  change with the trained-scale exponent: m_0 dalpha is -1/2 there (measured -0.51), and the total crosses with
+  alpha0 dm at a ratio alpha0 = 0.01 sets. The plant lr x width^1/2 improves step one, so it is the multi-step
+  check's fault; a step-one term-wise check's is lr x width^-1/2. Earlier evidence: a 200-step memorised batch
+  (dalpha 2e-5 .. 2e-4 of lr 1e-3: no longer coherent) and fresh random batches (no signal: m stays at init)
+  discriminate nothing.
+
+## 2026-12-01 — PR #501's eps-dominated mHC steps: a Sinkhorn logit's gradient is the product of two copy spreads, each n^-1/2
+
+PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_collapse.fn.weight eps), todo O21.
+`experiments/mhc_mixing_gradient.py` (engine init and rules, one backward, 3 seeds, widths x1..8):
+- The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k fall like
+  n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55), at alpha0 = 0.01 and 1 alike (alpha0 sets
+  their size, x100, not their slope): the gates' logits spread as fn's rows read n^-1/2 at init (fn init n^-1).
+- A Sinkhorn's output ignores constant shifts of its logits' rows and columns, so the logit gradient keeps only the
+  doubly centred part of G_jk = <g_k, X_j>, which is <dg_k, D_j>: measured n^-1.35 .. n^-1.65, against the whole
+  G's n^-0.4 .. n^-1.2 and the engine's L^-1 (width-flat) gradient reading for base_res. Its Adam step is then
+  eps-dominated (grad / eps 4e-4 .. 4e-3 at the base) and inherits the gradient's slope (dec.0.attn update -1.04).
+  enc_collapse's read gate sees <g_y, D_k> alone (the normalised read's gradient is orthogonal to the mean): -1.05.
+- The engine reads the mixing's gradient over one spread (the sources', `HyperResidual.copy_backward`) and the
+  stream's spread at the generic size; the doubly centred reading and the spreads' n^-1/2 are not derived (todo O21).
+- dec.0.moe.hc.base_res: its own parameter measures -0.49 ± 0.07 (8 seeds, x1..4), #501's -0.44; pooled with
+  dec.1's (-0.85, 5x the amplitude) -0.82 ± 0.09, #501's -0.83: #501's row merges the two decoder blocks.
+
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 
 Todo O26a. DeepSeek-V4.1's kv / c / global-kv norms stay unlocated: the derivation below needs a mixing no executed

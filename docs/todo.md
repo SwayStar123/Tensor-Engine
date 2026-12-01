@@ -255,12 +255,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-12-01).** alpha_post: m dalpha leads alpha0 dm at
-    alpha0 = 0.01, and alpha lr x width^1/2 brings the cells to -0.04 .. -0.12: derive whether alpha's lr is n^0
-    (stability against fn's maximal step) or n^1/2 (its own maximal update) first. enc.0.attn alpha_pre: derive a
-    parameter's rows null in the first block (`onset.first_block_null` per fused projection's rows). The other
-    alpha_pre cells, the router (not reproduced: -0.29 against -0.43) and PR #501's eps-dominated mixing / collapse
-    steps (their gradients fall ~n^-1 faster than read) are open.
+  - **O21 The replica's lr misses along width (findings 2026-12-01).** No coefficient is wrong: alpha's lr n^0 is
+    the largest stable one (a 30-step run: shipped cumulative alpha and u width-flat, lr x width^1/2 +1/2). Open:
+    (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
+    term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
+    multi-step check (fault lr x width^1/2); (b) the mixing's and collapse read's gradients: read the Sinkhorn logits'
+    doubly centred part and the streams' copy spread (n^-1/2, the gates' logits' init spread), which retires PR #501's
+    three eps-dominated rows; (c) the router: -0.34 re-measured against the listed -0.43, the routed W_down branch
+    ruled out.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

@@ -51,8 +51,8 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA_POST = ("m dalpha (n^-1/2) leads alpha0 dm at alpha0 = 0.01; alpha's lr x width^1/2 lands near 0: its lr "
-               "(n^0 or n^1/2) is open (findings 2026-12-01)")
+_ALPHA_POST = ("the first step reads m at init (n^-1/2): m dalpha leads alpha0 dm at alpha0 = 0.01; alpha's lr n^0 is "
+               "derived and confirmed over 30 steps, the step-one check compares trained-scale exponents (todo O21)")
 _ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is the input's n^-1/2 change; the others "
               "not separated (findings 2026-12-01)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"

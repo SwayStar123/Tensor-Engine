@@ -701,6 +701,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained](findings_log.md#2026-12-01--a-scalar-gate-on-a-width-readout-steps-at-n0-the-first-step-reads-the-readout-at-init-not-trained)
+- [PR #501's eps-dominated mHC steps: a Sinkhorn logit's gradient is the product of two copy spreads, each n^-1/2](findings_log.md#2026-12-01--pr-501s-eps-dominated-mhc-steps-a-sinkhorn-logits-gradient-is-the-product-of-two-copy-spreads-each-n-12)
 - [An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values](findings_log.md#2026-12-01--an-mhc-stream-keeps-its-means-moment-only-under-an-exactly-doubly-stochastic-mixing-gated-reads-get-base-values)
 - [The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open](findings_log.md#2026-12-01--the-replicas-mhc-gate-misses-split-alpha0-sets-alpha_posts-crossover-alphas-own-lr-is-open)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
