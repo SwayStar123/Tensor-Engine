@@ -15,14 +15,14 @@ Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which th
   K = n (n - 1) for every mixing so blocks compose. The invariant needs exact copies at the start and every update of
   the stream a premised share (a per-copy residual write or a tanh write under exact mixing breaks it).
 - **Premise.** H* = the largest H with prod rho^L >= 1/2 over the base blocks, at most the edge of the invariant's
-  condition (0.52 at n = 4, eps 1e-6, 20 iterations, L <= ~100; 0.26 at L = 1000); the stream's base is sqrt(1/2) its
+  condition (0.545 at n = 4, eps 1e-6, 20 iterations, L <= 100; 0.32 at L = 1000); the stream's base is sqrt(1/2) its
   start's, `PREMISED` (`Base.premises`), placing crossovers only. It is about the base build's base value, so
   `validate.sinkhorn_logit_range` confirms it on the base build only. Premised readings propagate through any base
   rule (`premised_base`); the derivation goldens are unchanged.
 - **DeepSeek-V4.1.** The encoder's kv norm is located (2^22 x width, under the Sinkhorn and floor-rows premises). The
   global-kv norm's own location (2^22) is cut to unknown by c_norm's (its compressor pool has no base rule); the
   decoder's stream starts from the encoder's output, not exact copies, so its norms get no base. Executed |Z|
-  0.004-0.024 against H* 0.52.
+  0.004-0.024 against H* 0.545.
 
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 

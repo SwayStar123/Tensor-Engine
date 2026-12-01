@@ -3800,9 +3800,10 @@ class ShippedModel:
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
-    def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the base build the checks execute."""
-        return self._base_build()[0][d.name]
+    def dim_size(self, d) -> int | None:
+        """Dim ``d``'s size at the base build the checks execute (None: there is no base build)."""
+        found = self._base_build()
+        return None if isinstance(found, str) else found[0][d.name]
 
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
@@ -4293,9 +4294,11 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
               if p.check == SINKHORN_RANGE_CHECK}
     moving = [d for d in graph.dims.values() if d.size.powers]
-    off = [d.name for d in moving if d.base_size is None or model.dim_size(d) != d.base_size]
-    unmeasured = {op.output.name: f"not the base build: {', '.join(off)} off a declared base size" for op in bounds
-                  if off}
+    sizes = {d.name: model.dim_size(d) for d in moving}
+    off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]
+    why = ("no base build: a dim without a base size" if None in sizes.values() else
+           f"not the base build: {', '.join(off)} off a declared base size")
+    unmeasured = {op.output.name: why for op in bounds if off}
     unmeasured |= {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
     ops = [op for op in bounds if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}

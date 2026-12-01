@@ -2132,18 +2132,20 @@ def test_negative_control_an_mhc_stream_without_a_nonnegative_write_or_a_copy_st
     assert all(premised_base(d.graph.tensors[name], d.graph) is None for name in ("stream", "res", "read"))
 
 
-@pytest.mark.parametrize("build", ["twice the width", "twice the blocks"])
+@pytest.mark.parametrize("build", ["twice the width", "twice the blocks", "no base build"])
 def test_the_sinkhorn_premise_is_confirmed_only_on_the_base_build(build):
     """H* is the base build's (its blocks), and the base value the location reads is the base build's: logits read at
-    another width or block count are no evidence for it (unmeasured), whatever their range."""
+    another width or block count are no evidence for it (unmeasured), whatever their range; a model that sizes no
+    base build (a dim without a base size) reads none either."""
     from tensor_engine.validate import sinkhorn_logit_range
     d = _premised_mhc(logit_scale=0.05)
-    wide = build == "twice the width"
-    model = (ShippedModel(d, ADAM, _base_sizes(d, 2), batch=4, seq=4, inputs_are_data=True) if wide
-             else ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": 2 * BLOCKS}, batch=4, seq=4,
-                               inputs_are_data=True))
+    sizes = {"twice the width": _base_sizes(d, 2), "twice the blocks": _base_sizes(d, 1),
+             "no base build": {k: v for k, v in _base_sizes(d, 1).items() if k != "vocab"}}[build]
+    blocks = {"stream": 2 * BLOCKS} if build == "twice the blocks" else None
+    model = ShippedModel(d, ADAM, sizes, blocks, batch=4, seq=4, inputs_are_data=True)
     found = sinkhorn_logit_range(model, seeds=1)
-    assert not found.margins and list(found.unmeasured) == ["B"] and "not the base build" in found.unmeasured["B"]
+    expected = "no base build" if build == "no base build" else "not the base build"
+    assert not found.margins and list(found.unmeasured) == ["B"] and expected in found.unmeasured["B"]
 
 
 def _replayed_logits(d, value: float):
