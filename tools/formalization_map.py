@@ -1280,9 +1280,10 @@ def _table_terms() -> dict[str, tuple[set[int], set[int]]]:
 
 
 def _sides_proved(claim) -> bool:
-    """Whether an UPPER claim declaring `exact_terms` has Lean prove each term on the side the solver reads it: the
-    tables list a term, and every term some entry reads attained (exact, lower or conditional) is declared exact (the
-    others read upper_only). A LOWER claim's attainment has no per-term upper reading, so it stays one-sided."""
+    """Whether an UPPER claim declaring `exact_terms` has Lean prove each term on the side the attainment tables read
+    it: they list a term, and every term some entry reads attained (exact, lower or conditional) is declared exact (the
+    others read upper_only). Only those reads are checked (`crossover` compares the terms' exponents, attaining none).
+    A LOWER claim's attainment has no per-term upper reading, so it stays one-sided."""
     if claim.exact_terms is None:
         return False
     listed, attained = _table_terms().get(claim.name, (set(), set()))
@@ -1387,9 +1388,24 @@ def demoted_roots(total: frozenset[str]) -> dict[str, str]:
 
 
 def inexact_terms(statements) -> list[str]:
-    """The claims some declared exact term's fact (`Claim.exact_terms`) of which concludes other than `EXACT_HEADS`."""
-    return [c.name for c in CLAIMS.values() for i in c.exact_terms or ()
-            if set(statements[f"TensorEngine.{c.name}_exact_term_{i}_holds"][1]) - set(EXACT_HEADS)]
+    """The claims some declared exact term's fact (`Claim.exact_terms`) of which concludes other than `EXACT_HEADS`; a
+    fact the dump lacks is a stale dump."""
+    out = []
+    for c in CLAIMS.values():
+        for i in c.exact_terms or ():
+            if (shape := statements.get(theorem := f"TensorEngine.{c.name}_exact_term_{i}_holds")) is None:
+                raise ValueError(f"{theorem}: not in the dump (a stale dump)")
+            if set(shape[1]) - set(EXACT_HEADS):
+                out.append(c.name)
+    return list(dict.fromkeys(out))
+
+
+def check_sides(deps_file: Path) -> None:
+    """Exit where Lean's statements contradict a claim's declared sides (`sidedness_mismatches`, `inexact_terms`)."""
+    if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
+        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
+    if inexact := inexact_terms(read_statements(deps_file)):
+        raise SystemExit(f"these claims' exact_terms facts conclude no equation or equivalence: {inexact}")
 
 
 def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
@@ -1683,10 +1699,7 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     root_list = roots(by_statement)
     deps = read_deps(deps_file)
     model_roots = read_model_roots(deps_file)
-    if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
-        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
-    if inexact := inexact_terms(statements):
-        raise SystemExit(f"these claims' exact_terms facts conclude no equation or equivalence: {inexact}")
+    check_sides(deps_file)
     lines = line_categories(deps)
     areas = file_areas()
     readers, mentions = claim_readers.readers(), claim_readers.mentions()

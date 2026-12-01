@@ -384,10 +384,9 @@ class Claim:
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
-    read as exact on one side only); ``exact_terms``: a reviewed declaration opting an UPPER claim into per-term
-    sidedness, the terms its Lean proves two-sided, each by a fact ``exact_term_<i>`` (None: per claim; a credit is a
-    soundness claim, so it is declared, then checked against ATTAINS by `formalization_map._sides_proved`);
-    ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    read as exact on one side only); ``exact_terms``: an UPPER claim's declared two-sided terms, each proved by a fact
+    ``exact_term_<i>`` (trusted like ``bounds``: only its conclusion's head is checked), opting it into per-term credit
+    against the attainment tables (`formalization_map._sides_proved`; None: per claim); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -445,13 +444,20 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
-        if self.exact_terms is not None and self.bounds is not Bounds.UPPER:
-            raise ValueError(f"claim {self.name}: exact_terms needs bounds=UPPER")
-        if unproved := [i for i in self.exact_terms or ()
-                        if not 0 <= i < len(self.terms) or f"exact_term_{i}" not in self.facts]:
-            raise ValueError(f"claim {self.name}: exact terms {unproved} are no terms or have no fact exact_term_<i>")
+        if self.exact_terms is not None:
+            self._check_exact_terms()
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
+
+    def _check_exact_terms(self) -> None:
+        if self.bounds is not Bounds.UPPER:
+            raise ValueError(f"claim {self.name}: exact_terms needs bounds=UPPER")
+        if len(set(self.exact_terms)) != len(self.exact_terms):
+            raise ValueError(f"claim {self.name}: exact_terms {self.exact_terms} repeats a term")
+        if absent := [i for i in self.exact_terms if not 0 <= i < len(self.terms)]:
+            raise ValueError(f"claim {self.name}: exact_terms {absent} are no terms")
+        if unproved := [i for i in self.exact_terms if f"exact_term_{i}" not in self.facts]:
+            raise ValueError(f"claim {self.name}: exact_terms {unproved} have no fact exact_term_<i>")
 
     @property
     def premises(self) -> frozenset[str]:
