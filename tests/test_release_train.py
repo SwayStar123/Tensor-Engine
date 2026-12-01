@@ -1682,15 +1682,15 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
-    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
-    updates' moments (`keeps_stream_moment`, todo O26): their eps-free ends are underived, so a width target past the
-    base build refuses rather than apply a coefficient whose branch is not established there."""
+def test_deepseek_refuses_its_width_targets_until_its_compressed_kv_pools_base_value_is_derived(tmp_path):
+    """DeepSeek-V4.1's compressed-KV norm reads a Pool, which has no base-value rule, and the decoder's kv and the
+    global kv norms read past it, where no upstream branch region is derived: their eps-free ends are underived, so a
+    width target past the base build refuses rather than apply a coefficient whose branch is not established there.
+    The encoder's kv norm, behind its pre-norm's upper bound (`Norm.base_value`), is located."""
     cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
     _, _, rules = arms.engine(cfg)
     norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.tail is None}
     assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
-    assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
-                     "dec.0.attn.body.kv_norm.weight"}
+    assert norms == {"enc.0.attn.body.c_norm.weight", "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
         build(cfg)

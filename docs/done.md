@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **A pre-norm's base value without an input bound (2026-12-01).** `Norm.base_value` bounds a floored norm's output
+  by its gain whatever its input (premised lower c / sqrt 2): Kimi K3's MLA KV norm and V4.1's encoder kv norm are
+  located, so K3's width targets no longer refuse (findings 2026-12-01).

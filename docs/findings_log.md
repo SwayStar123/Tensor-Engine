@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A pre-norm's base value is its gain's upper bound whatever its input: MLA's KV norm is located
+
+Kimi K3's width targets all refused: the Gated-MLA layer's KV-latent norm (RMS over a fixed rank 16 behind the
+layer's pre-norm and `wkv_a`) had an eps crossover along width (its input moment falls as n^-1) with no location.
+Cause: `Norm.base_value` gave nothing for a floored norm whose input is bounded from below only (a residual or AttnRes
+stream), though m / (m + eps) <= 1 bounds its output by its gain c for any input, and its rows above eps
+(`upstream floored rows above eps`) give c / sqrt 2 below, as on an input bounded above. Now it gives (c, at most,
+lower c / sqrt 2): the KV norm's crossover sits at ~4.2e6x the base width under the pre-norm's rows above eps
+(refused, as before, where a build does not confirm them). Measured on the reduced K3 replica at the engine's init
+(8 seeds): the KV input's mean square 0.324, 0.159, 0.0778, 0.0393, 0.0202 at widths 64 .. 1024 (slope -1.00, the
+derived order), the pre-norm's smallest input row moment 0.18 .. 0.31 against eps 1.2e-7. The location is per unit of
+the open init constants (`declared_base`): the module's kaiming-uniform base init (variance 1 / (3 fan_in)) puts the
+executed moment at 0.32, inside [c^2 / 6, c^2 / 3], so at the module's own init the crossover sits at ~2.7e6x, before
+the located 4.2e6x (todo O26 (c)); the engine's unit-gain build (`_latent_after_stream`) sits above its premised
+c^2 / 2. DeepSeek-V4.1's encoder kv norm is located the same way; its compressed-KV norm (behind a Pool,
+which has no base-value rule) and the decoder kv and global kv norms past it stay underived and refuse.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

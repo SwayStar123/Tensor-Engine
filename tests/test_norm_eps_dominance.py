@@ -1410,15 +1410,17 @@ def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
 
 
-@pytest.mark.parametrize("side, bounded", [(EXACT, True), (AT_MOST, True), (AT_LEAST, False), (UNIT, False)])
-def test_a_floored_norms_base_value_is_an_upper_bound_only_from_an_input_bounded_above(side, bounded):
-    """Its output's moment rises with its input's: an input value exact or an upper bound gives an upper bound; one
-    bounded from below only, or on no side, gives none."""
+@pytest.mark.parametrize("side", [EXACT, AT_MOST, AT_LEAST, UNIT])
+def test_a_floored_norms_base_value_is_an_upper_bound_tightened_only_by_an_input_bounded_above(side):
+    """Its output's moment rises with its input's and m / (m + eps) <= 1: an input value exact or an upper bound gives
+    the upper bound at it; one bounded from below only, or on no side, gives the gain's (here 1). Under its rows above
+    eps the lower side is the gain's / sqrt 2 on every side."""
     from tensor_engine.primitives.base import Base
     d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
     op = _norm(d, "norm")
-    found = of(op).base_value(op, [Base(1.0, side)], d.graph)
-    assert (found is not None and found.side == AT_MOST) is bounded and (found is None) is not bounded
+    found = of(op).base_value(op, [Base(1e-2, side)], d.graph)
+    tight = 1 / math.sqrt(1 + P402_EPS / 1e-4) if side in (EXACT, AT_MOST) else 1.0
+    assert found[:3] == (pytest.approx(tight), AT_MOST, pytest.approx(0.5 ** 0.5))
 
 
 def _onset_l2(base_size):
@@ -2069,6 +2071,45 @@ def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(w
         base = declared_base(d.graph.tensors[name], d.graph)
         assert (None if base is None else base.side) == side
         assert base is None or base.value == pytest.approx(1.0)
+
+
+def _latent_after_stream() -> Graph:
+    """tokens -> embed -> a stream with a fresh write -> RMS norm h over the width -> W_kv to a fixed latent of 16 ->
+    RMS norm kv over the latent (eps 1e-6; its moment falls with the width) -> U: MLA's KV latent behind a pre-norm."""
+    g = Graph()
+    vocab, n, r = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1), g.dim("latent", base_size=16)
+    s = g.stream(g.linear(g.input("tokens", vocab), n, "embed"), "s", depth=ONE)
+    h = g.residual(s, g.linear(g.act(s, "gelu", name="act"), n, "W"), "res", scale=ONE)
+    kv = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), r, "W_kv")
+    g.loss(g.linear(g.norm(kv, "kv", eps=P402_EPS, gain=False), vocab, "U"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_norm_after_a_stream_places_the_next_divisors_location_under_its_rows_premise():
+    """A stream is bounded below only, so h's base value is the gain's upper bound with its premised lower 1/sqrt 2:
+    kv's eps-free branch ends at a located width (not an underived ratio, which refused every width target), resting on
+    h's rows above eps. The executed kv input at the base build is at least the premised lower side (the seeds' mean
+    within 3 standard errors), and a build at 2x confirms the premise and applies every field."""
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    from tensor_engine.validate import _backward_pass, upstream_floor_rows
+    d = derive_for(_latent_after_stream(), ADAM, init_independent_of=("depth",))
+    assert declared_base(d.graph.tensors["res"], d.graph).side == AT_LEAST
+    assert declared_base(d.graph.tensors["h"], d.graph)[:3] == (1.0, AT_MOST, pytest.approx(0.5 ** 0.5))
+    lower = declared_base(d.graph.tensors["W_kv"], d.graph).premised()
+    rules = parameterize(d, ADAM)
+    (past,) = {p for rule in rules.values() for p in rule.past_crossover}
+    assert (past.tensor, past.axis, past.side, past.premise) == ("kv", "width", "past", ("h",)) and past.at is not None
+    squares = []
+    for seed in range(4 * SEEDS):
+        recorded = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
+                                 base_depth={"s": 4}, data=None, derivation=d, init_independent_of=("depth",))[-2]
+        squares.append(_rows(recorded["W_kv"]).detach().pow(2).mean().item())
+    assert np.mean(squares) + 3 * np.std(squares, ddof=1) / np.sqrt(len(squares)) >= lower.value ** 2, squares
+    reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 2), {"s": 4}, batch=4, seq=4,
+                                               inputs_are_data=True), seeds=SEEDS)
+    assert "h" in reading.held
+    for rule in rules.values():
+        require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
 
 
 def test_the_derived_lower_sides_hold_on_the_shipped_executor():
