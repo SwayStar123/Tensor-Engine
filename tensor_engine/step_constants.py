@@ -1575,14 +1575,14 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     data = data or DataLaw()
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
-    reads: list[list] = []                  # per instance, those of what its rules read (`rules.read_inputs`)
+    read_ids: list[list] = []               # per instance, those of what its rules read (`rules.read_inputs`)
     for t in graph.tensors.values():
         if t.producer is None:
             state[t] = None
 
     def record(op, layer):
         instances.append((op, layer, [state.get(t) for t in op.inputs]))
-        reads.append([state.get(t) for t in rules.read_inputs(op)])
+        read_ids.append([state.get(t) for t in rules.read_inputs(op)])
         state[op.output] = len(instances) - 1
     model._walk(record, state)
     input_stats = input_stats or {}
@@ -1615,7 +1615,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
                          token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
-        return _compose(model, instances, reads, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
+        return _compose(model, instances, read_ids, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
         laws, errors = {key: entry.law for key, entry in composed.entries.items()}, {}
@@ -1682,11 +1682,11 @@ class _Composition:
     classes: int
 
 
-def _compose(model, instances, reads, logits, sc: StepContext, input_stats, data: DataLaw, probe, groups,
+def _compose(model, instances, read_ids, logits, sc: StepContext, input_stats, data: DataLaw, probe, groups,
              base_lr: float, latent) -> _Composition:
     """The forward statistics, the backward sweep and every parameter use's gradient law (`step_constants`), the per-use
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none).
-    Each op reads the statistics of its `rules.read_inputs` (``reads``: their instances)."""
+    Each op reads the statistics of its `rules.read_inputs` (``read_ids``: their instances)."""
     from .latent import row_origin
     from .primitives import of
     graph, ctx = model.graph, sc.ctx
@@ -1699,7 +1699,7 @@ def _compose(model, instances, reads, logits, sc: StepContext, input_stats, data
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
-        xs = [inputs[t] if i is None else stats[i] for t, i in zip(rules.read_inputs(op), reads[iid])]
+        xs = [inputs[t] if i is None else stats[i] for t, i in zip(rules.read_inputs(op), read_ids[iid])]
         row = model.own_rows.get(op.output.name)
         if row is not None:
             p = op.param.name

@@ -147,7 +147,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         for c in d.crossovers.get(key, ()):
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    from .primitives import of
     from .primitives.base import floored_sources, input_moment
     ops = {op.output.name: op for op in d.graph.ops}
 
