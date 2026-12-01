@@ -48,8 +48,9 @@ class Expand(BaseValue, Gather, Primitive):
         mean is the input itself."""
         if bases[0] is None:
             return None
-        new = {d for d, i in zip(op.output.dims, op.attrs["sources"]) if i is None}
-        kept = {d for d in bases[0].mean_over if d in op.output.dims}
+        x, pairs = op.inputs[0].dims, list(zip(op.output.dims, op.attrs["sources"]))
+        new = {d for d, i in pairs if i is None and d not in x}
+        kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def index_map(self, op):
