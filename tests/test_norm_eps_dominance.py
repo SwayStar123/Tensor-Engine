@@ -2142,6 +2142,66 @@ def test_a_divisors_own_rows_keep_only_its_own_eps_free_branch():
     assert bound.excludes({"width": 2}, held) and free.excludes({"width": 4}, held)
 
 
+def test_a_derived_location_is_not_overridden_by_the_builds_rows():
+    """The build's own rows place it on the branch only where no location is derived: a crossover located at 4x (init
+    rows above eps there say nothing of a later forward, `assumptions.DIVISOR_ROWS_AT_BUILD`) still excludes 8x."""
+    from tensor_engine.parameterization import PastCrossover, at_build
+    orders = (("width", Fraction(-1)),)
+    located = PastCrossover(("lr",), "n", "width", "past", 4.0, "eps-dominated", Fraction(-1, 2), orders)
+    assert located.excludes({"width": 8}, frozenset({at_build("n", {"width": 8})}))
+    assert not located.excludes({"width": 2}, frozenset())
+
+
+class _WidthEps(_LatentModule):
+    """`_LatentModule` whose latent norm's explicit eps is 1 from 8x its base width (past the trace's probe builds,
+    which read the default)."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None if width < 256 else 1.0)
+
+
+def test_a_targets_own_epsilon_is_read_or_its_rows_are_unmeasured():
+    """At 8x the latent norm's explicit eps (1) is above its rows (~0.04) where the traced default eps is far below
+    them: its rows are not read against the traced eps but left unmeasured, naming both, and the build stays refused;
+    at 2x, where the eps is the traced one, they are held."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, at_build, require_branch
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(_WidthEps, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    wide = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 256}))
+    named = at_build("latent.weight", {"width": 8})
+    assert named not in wide.held and "is not read equal to the traced one" in wide.unmeasured[named]
+    with pytest.raises(DerivationError):
+        require_branch(rules["u.weight"], {"width": 8}, COEFFICIENTS, wide.held)
+    near = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 64}))
+    assert set(near.held) == {at_build("latent.weight", {"width": 2})}
+
+
+def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():
+    """`UserModule`'s builds (its base layout, sizes and seeded runs) draw inside a kept RNG: two readings from
+    different caller states agree, and the caller's state is as it was."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    build, example, traced, d, rules = _latent_traced(None)
+    readings = []
+    for state in (0, 1):
+        torch.manual_seed(state)
+        before = torch.get_rng_state()
+        target = UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 128})
+        readings.append(dict(divisor_rows(target).margins))
+        assert torch.equal(torch.get_rng_state(), before)
+    assert readings[0] == readings[1]
+
+
+def test_floor_branch_refuses_a_module_built_off_its_base():
+    from tensor_engine.validate import UserModule, floor_branch
+    build, example, traced, d, rules = _latent_traced(None)
+    with pytest.raises(ValueError, match="base build's premise"):
+        floor_branch(UserModule(build, example, traced, d, rules, scale={"width": 64}))
+
+
 def test_a_users_module_reads_gradients_at_its_base_build_only():
     """Its objective is seeded at the base build: there a gradient pass stores the parameter's copies, off it the pass
     names why none is read; a scale on an axis the builder does not take is refused."""
