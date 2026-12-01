@@ -579,16 +579,18 @@ def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(o
 def test_headline_reads_the_engine_zero_shot_from_its_own_proxy_against_the_tuned_baseline(one_variant):
     """Engine at its proxy optimum minus SP tuned at each width above the proxy, Δ ≈ κh²/8 = 1/64: SP 0.01 worse is
     "superior"; 0.005 better "non-inferior"; with the Engine's optimum drifting half an octave per doubling, its proxy
-    optimum costs (k/2)²/4 more k doublings up, "not shown"."""
+    optimum costs (k/2)²/4 more k doublings up, "not shown". The losses' noise (1e-6) leaves each interval at the true
+    excess to round-off."""
     for slope, shift, verdict in ((0.0, 0.01, "superior"), (0.0, -0.005, "non-inferior"), (0.5, -0.005, "not shown")):
-        rows = _curves("dense", "engine", _drifting(slope)) + _curves("dense", "sp", _fixed(-9.0), shift=shift)
+        rows = (_curves("dense", "engine", _drifting(slope), noise=1e-6)
+                + _curves("dense", "sp", _fixed(-9.0), noise=1e-6, shift=shift))
         found = analyze.headline(rows)
         assert found.keys() == {("dense", "sp", w) for w in plan.WIDTHS[1:]}
         for (_, _, width), record in found.items():
             assert record["verdict"] == verdict and record["diverged"] == []
-            assert record["margin"] == analyze.margin(rows, "dense") == pytest.approx(1 / 64, rel=0.01)
+            assert record["margin"] == analyze.margin(rows, "dense") == pytest.approx(1 / 64, abs=1e-4)
             excess = (slope * math.log2(width / plan.PROXY)) ** 2 / 4 - shift
-            assert record["interval"] == pytest.approx([excess, excess], abs=1e-3)
+            assert record["interval"] == pytest.approx([excess, excess], abs=1e-4)
 
 
 def test_headline_without_a_margin_has_no_verdict(one_variant, monkeypatch):
