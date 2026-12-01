@@ -3611,10 +3611,11 @@ def _crossings_read(d: Derivation, rules: Mapping, optimizer, executed: "Execute
     stepped parameter's first-step and damped ones (`first_step_crossings`, `damped_crossings`; not a selection's
     tail, which no wider sweep passes)."""
     found = [c for cs in _evidenced(d, executed).crossovers.values() for c in cs]
-    for name, rule in rules.items():
-        if rule.lr is not None and name not in d.unstepped:
-            found += first_step_crossings(d, name, optimizer, axis, ratios)
-            found += [c for c in damped_crossings(d, name, optimizer, axis, ratios, steps) if isinstance(c, Crossover)]
+    if steps == 1:      # update rows: the first step's
+        found += [c for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped
+                  for c in first_step_crossings(d, name, optimizer, axis, ratios)]
+    found += [c for name in eps_params(d, optimizer) for c in damped_crossings(d, name, optimizer, axis, ratios, steps)
+              if isinstance(c, Crossover)]
     return found
 
 
@@ -3724,8 +3725,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
     default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's sweep crosses a located
     meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried past every one (not a
-    stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's level (its rows read
-    instead of the first sweep's add tests that share is not split over): `ModuleConformance.past`, its choice in
+    stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's level (the rows read
+    from it add tests outside that share): `ModuleConformance.past`, its choice in
     `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
     their span, so its checks are sound for slopes, not absolute lr sizes.
     """

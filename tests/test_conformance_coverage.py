@@ -858,7 +858,8 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     beyond = result.past["width"]
     assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
     sweep = result.sweeps["width"]      # its only located meeting is the open lr's: today's sweep, reported
-    assert sweep.ratios == beyond.ratios["width"] and max(end for *_, end in sweep.meetings) == pytest.approx(at)
+    assert sweep.ratios == beyond.ratios["width"] and sweep.unplaced is None
+    assert max(end for *_, end in sweep.meetings) == pytest.approx(at)
     assert beyond.ratios["width"][0] >= at > beyond.ratios["width"][0] / 2
     assert ("update", "down.weight") in result.opened["width"]
     straddled = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "down.weight"]
@@ -958,29 +959,29 @@ def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
 
 
 def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_stays():
-    """`coverage._merged_rows`: a row only open lrs reach, undetermined or unread in the base sweep and decided past
-    their meetings, is read from the past sweep; a base failure stays even on such a row, and so does a past failure
-    on a row the base sweep decided: the cell fails on both. A past row measured but not read (`Check.unresolved`)
-    beside a decided base row is returned beside it, the base row judged."""
+    """`coverage._merged_rows`: a row undetermined or unread in the base sweep and decided in the past sweep is read
+    from it, whatever reaches it (an open lr's row or not); a base failure stays, and so does a past failure on a row
+    the base sweep decided: the cell fails on both. A past row measured but not read (`Check.unresolved`) beside a
+    decided base row is returned beside it, the base row judged."""
     def check(quantity, measured, undetermined=None, unresolved=frozenset()):
         return Check(quantity, "w", -1.0, measured, 0.01, 8, undetermined=undetermined, unresolved=unresolved)
-    keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w")]
+    keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w"), ("decay", "w")]
     base = {keys[0]: check("update", 0.0, "w's lr is open"), keys[1]: check("delta", 0.0), keys[2]: check("own", -1.0),
-            keys[4]: check("damped", -1.0)}
+            keys[4]: check("damped", -1.0), keys[5]: check("decay", 0.0, "measured across a crossover")}
     later = {keys[0]: check("update", -1.0), keys[1]: check("delta", -1.0), keys[2]: check("own", 0.0),
              keys[3]: check("step", 0.0, "w's lr is open"),
-             keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF}))}
+             keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF})),
+             keys[5]: check("decay", -1.0)}
     here, there = object(), object()        # each row's `_Shifts`, at its sweep's ratios
-    found, moved, lost = _merged_rows(keys, base, here, (later, there), frozenset({keys[0], keys[1], keys[3]}),
-                                      ERROR_RATE)
-    assert moved == [keys[0]] and lost == [later[keys[4]]]
+    found, moved, lost = _merged_rows(keys, base, here, (later, there), ERROR_RATE)
+    assert moved == [keys[0], keys[5]] and lost == [later[keys[4]]]      # decay: no open lr reaches it
     assert [(k, c, s) for k, c, s in found] == [(keys[0], later[keys[0]], there), (keys[1], base[keys[1]], here),
                                                 (keys[2], base[keys[2]], here), (keys[2], later[keys[2]], there),
-                                                (keys[4], base[keys[4]], here)]
+                                                (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there)]
     cell = _cell("w", "lr", keys[:4], found[:4], ERROR_RATE, {keys[3]: "its step is unread"})
     assert cell.status is Outcome.FAILED and str(base[keys[1]]) in cell.reason and str(later[keys[2]]) in cell.reason
-    assert _merged_rows(keys, base, here, None, frozenset(keys), ERROR_RATE) == (
-        [(k, base[k], here) for k in (*keys[:3], keys[4])], [], [])
+    assert _merged_rows(keys, base, here, None, ERROR_RATE) == (
+        [(k, base[k], here) for k in (*keys[:3], keys[4], keys[5])], [], [])
 
 
 def test_a_row_refuting_its_premise_fails_its_cell():
