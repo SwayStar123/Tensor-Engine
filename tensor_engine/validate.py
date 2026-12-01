@@ -4268,18 +4268,18 @@ class UserModule:
         values = {name: at[name] for name in self.traced.build_axes}
         return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
 
-    def _graph_at(self, at: Mapping[str, float]):
+    def _graph_at(self, at: Mapping[str, float]) -> "torch.fx.GraphModule":
         """The canonical graph of the module built at ``at`` on its example (the callers' RNG and multipliers kept)."""
         with _rng_kept(), _held_multipliers():
             model = self._build(at)
             return canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0]
 
     @cached_property
-    def _base_graph(self):
+    def _base_graph(self) -> "torch.fx.GraphModule":
         return self._graph_at(self.traced.bases)
 
     @cached_property
-    def _build_graph(self):
+    def _build_graph(self) -> "torch.fx.GraphModule":
         return self._graph_at(self._at)
 
     @cached_property
