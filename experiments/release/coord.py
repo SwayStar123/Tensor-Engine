@@ -277,10 +277,9 @@ def draw_tokens(cfg, device) -> torch.Tensor:
 def run_sample(args, cfg, traced, positions) -> dict:
     """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
-    tokens = draw_tokens(cfg, args.device)
-    model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek", data=tokens[:, :-1].cpu())
+    model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
-    return measure(model, groups, tokens, args.steps, traced, positions)
+    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced, positions)
 
 
 REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap

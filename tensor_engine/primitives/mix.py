@@ -329,8 +329,7 @@ class Mix(BaseValue, Primitive):
                 or any(d.base_size is None for d in over)):
             return None
         c = conditional_mean(w, x)
-        return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST,
-                                       stated=base.stated)
+        return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST)
 
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions

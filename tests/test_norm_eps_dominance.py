@@ -1296,10 +1296,10 @@ def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
 
 
-@pytest.mark.parametrize("side, bounded", [(EXACT, True), (AT_MOST, True), (AT_LEAST, False), (UNIT, False)])
-def test_a_floored_norms_base_value_is_an_upper_bound_only_from_an_input_bounded_above(side, bounded):
-    """Its output's moment rises with its input's: an input value exact or an upper bound gives an upper bound; one
-    bounded from below only, or on no side, gives none."""
+@pytest.mark.parametrize("side, bounded", [(EXACT, True), (AT_MOST, True), (AT_LEAST, True), (UNIT, False)])
+def test_a_floored_norms_base_value_is_an_upper_bound_from_an_input_on_a_known_side(side, bounded):
+    """Its output's moment rises with its input's: an input value exact or an upper bound gives an upper bound, one
+    bounded from below only the gain itself (m / (m + eps) <= 1); one on no side gives none."""
     from tensor_engine.primitives.base import Base
     d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
     op = _norm(d, "norm")
@@ -1536,7 +1536,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         return
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.initialize(cfg, model)
-    info = {"traced": traced, "derivation": derivation, "rules": edited, "confirmed": frozenset()}
+    info = {"traced": traced, "derivation": derivation, "rules": edited}
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.make_groups(cfg, arms.construct(cfg), info)
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
@@ -1987,19 +1987,33 @@ def _mhc(**options) -> Graph:
     return conformance_graph(streams=4, **options)
 
 
-def test_an_mhc_streams_mean_keeps_its_starts_moment_and_a_symmetric_read_reads_it():
-    """Copies of one embedding mixed by a Sinkhorn matrix and written through a fresh map: the streams' mean keeps the
-    start's moment (`MEAN_PRESERVING_MIXING`), and a read whose sigmoid gates are symmetric given the streams has
-    E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of both is at least that."""
-    from tensor_engine.primitives.hyper_residual import MEAN_PRESERVING_MIXING
+@pytest.fixture
+def exact_mixing(monkeypatch):
+    """The Sinkhorn's bound declared exactly doubly stochastic (no producer declares it: its eps and truncation shrink
+    the stream's mean by a factor per block no structure bounds)."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives.sinkhorn import Sinkhorn
+    real = Sinkhorn.mixing_bound
+    monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, *args: (
+        None if (found := real(self, *args)) is None else replace(found, doubly_stochastic=True)))
+
+
+def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubly_stochastic_mixing(request):
+    """Copies of one embedding, written through a fresh map: under an exactly doubly stochastic mixing the streams'
+    mean keeps the start's moment, and a read whose sigmoid gates are symmetric given the streams has
+    E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of each is at least that (the
+    executed Sinkhorn is doubly stochastic to roundoff at init). The executed Sinkhorn's bound declares no exactness:
+    neither is derived."""
     from tensor_engine.validate import _backward_pass
+    assert declared_base(derive_for(_mhc(), ADAM).graph.tensors["read"]) is None
+    request.getfixturevalue("exact_mixing")
     d = derive_for(_mhc(), ADAM)
     stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
     start = declared_base(stream.producer.inputs[0], d.graph)
     for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
         base = declared_base(t, d.graph)
         assert base.side == AT_LEAST and base.value == pytest.approx(factor * start.value)
-    assert declared_base(res, d.graph).stated == (MEAN_PRESERVING_MIXING,)
     squares = {name: [] for name in ("stream", "read", "res")}
     for seed in range(BAND_SEEDS):
         found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
@@ -2012,12 +2026,44 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_and_a_symmetric_read_reads_
 
 
 @pytest.mark.parametrize("plant", ["streams not copies", "random static biases"])
-def test_negative_control_an_mhc_read_without_a_copy_start_or_a_symmetric_gate_has_no_base_value(plant):
+def test_negative_control_an_mhc_read_without_a_copy_start_or_a_symmetric_gate_has_no_base_value(plant, exact_mixing):
     """Streams that start as independent inputs give their mean no lower bound; a read gate with a random static bias
     has no known conditional mean: the read is not derived (the stream still is, its write being centred)."""
     d = derive_for(_mhc(copied=False) if plant == "streams not copies" else _mhc(random_biases=True), ADAM)
     assert declared_base(d.graph.tensors["read"], d.graph) is None
     assert (declared_base(d.graph.tensors["stream"], d.graph) is None) is (plant == "streams not copies")
+
+
+def test_a_fresh_map_or_a_drawn_gain_over_a_copy_axis_keeps_no_mean_over_it():
+    """Copies keep the mean over their axis; a map whose own rows run along it (independent draws) or a gain drawn
+    along it makes the copies' mean average independent entries: no mean bound is kept there. A constant gain keeps it."""
+    from dataclasses import replace
+    g = Graph()
+    vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
+    copies = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    rows = g.linear(copies, (n, d), "rows")
+    constant, drawn = g.gain(copies, "constant", (n, d)), g.gain(copies, "drawn", (n, d))
+    drawn.producer.param = replace(drawn.producer.param, init_law="normal")
+    assert n in declared_base(copies).mean_over and n in declared_base(constant).mean_over
+    assert n not in declared_base(rows).mean_over and n not in declared_base(drawn).mean_over
+
+
+def test_a_gain_read_through_a_value_changing_map_is_no_zero_write():
+    """x * exp(w) with w zero-initialised is x, not zero: no zero write, no odd pass-through, and not linear in w."""
+    from dataclasses import replace
+
+    import torch
+
+    from tensor_engine.frontend import ParameterMap
+    from tensor_engine.primitives.base import PARAM, _passes_at_init, zero_write
+    g = Graph()
+    d = g.dim("d", base_size=32, width=1)
+    y = g.gain(g.input("x", d), "w", (d,))
+    op = y.producer
+    op.param = replace(op.param, zero_init=True)
+    assert zero_write(y)
+    op.attrs["parameter_map"] = ParameterMap(1.0, 1.0, torch.exp, value_changing=True)
+    assert not zero_write(y) and not _passes_at_init(op) and PARAM not in of(op).linear_inputs(op)
 
 
 def test_negative_control_a_branch_computed_from_the_mixings_draw_does_not_keep_the_streams_mean():
@@ -2057,14 +2103,3 @@ def test_a_sum_is_centred_where_every_term_is_given_the_others():
     assert centred_write(plain, x) is not None and centred_write(mixed, x) is None
 
 
-def test_a_pools_base_value_is_its_convex_bounds():
-    """Convex weights over n entries: at most sqrt(n) times the values' (exact), at least n^-1/2 their lower one, under
-    `POOLED_UNCORRELATED_VALUES`; the executed RMS lies between."""
-    from tensor_engine.primitives.pool import POOLED_UNCORRELATED_VALUES
-    g = Graph()
-    d_in, d, block = g.dim("in", base_size=16), g.dim("d", base_size=32, width=1), g.dim("block", base_size=4)
-    x = g.input("x", d_in)
-    pooled = g.pool(g.linear(x, d, "Wv"), g.linear(x, d, "Wz"), block, "pool", bias=False)
-    base = declared_base(pooled, g)
-    assert base.side == AT_MOST and base.value == pytest.approx(2.0) and base.lower == pytest.approx(0.5)
-    assert POOLED_UNCORRELATED_VALUES in base.stated

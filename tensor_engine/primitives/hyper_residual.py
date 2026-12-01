@@ -33,13 +33,6 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
     "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
-MEAN_PRESERVING_MIXING = Stated(
-    "mean-preserving mixing",
-    "the stream's mean over its copy axis is kept by the mixing, mean(sum_j M_jk X_j) = mean X, which needs every "
-    "source's weights to sum to one over the targets (M 1 = 1): a doubly stochastic M; the executed Sinkhorn ends in "
-    "the other normalisation (each target a convex combination, up to its eps), so these sums are one only up to its "
-    "truncation's residual, which this reads as zero (the forward rule bounds the eps-defect over depth)")
-
 STREAM_CONSENSUS = Stated(
     "stream consensus",
     "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
@@ -205,21 +198,21 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated)
+                         mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
 
     def keeps_stream_moment(self, op, base):
-        """The stream's mean over its copy axis: mean(Y) = mean(X) + s c_bar b under `MEAN_PRESERVING_MIXING`, and at
-        init the branch is odd in a fresh draw the stream, the mixing and the write are not computed from
-        (`centred_write`), so E ms(mean Y) = E ms(mean X) + s^2 E[c_bar^2 ms(b)]; the stream's mean square is at least
-        its mean's (Jensen over the copies). Kept where the input's base bounds that mean (``mean_over``); centred
-        nowhere (the mixing reads the entries' signs through the coefficients)."""
+        """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
+        `MixingBound.doubly_stochastic`): mean(Y) = mean(X) + s c_bar b, and at init the branch is odd in a fresh draw
+        the stream, the mixing and the write are not computed from (`centred_write`), so E ms(mean Y) = E ms(mean X) +
+        s^2 E[c_bar^2 ms(b)]; the stream's mean square is at least its mean's (Jensen over the copies). Kept where the
+        input's base bounds that mean (``mean_over``); centred nowhere. An executed Sinkhorn's eps and truncation
+        shrink the mean by a factor per block no structure bounds: not derived."""
         stream, mixing, write, branch = op.inputs
         axis = op.attrs["copy_axis"]
-        if (base.side not in (EXACT, AT_LEAST) or axis not in base.mean_over
+        if (not op.attrs["doubly_stochastic"] or base.side not in (EXACT, AT_LEAST) or axis not in base.mean_over
                 or centred_write(branch, stream, mixing, write) is None):
             return None
-        return Base(base.value, AT_LEAST, mean_over=frozenset({axis}),
-                    stated=tuple(dict.fromkeys((*base.stated, MEAN_PRESERVING_MIXING))))
+        return Base(base.value, AT_LEAST, mean_over=frozenset({axis}))
 
     def base_value(self, op, bases, graph):
         """Its stream input's, kept (`keeps_stream_moment`)."""

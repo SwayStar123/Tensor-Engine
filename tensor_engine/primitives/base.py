@@ -377,9 +377,11 @@ class Sums(Enum):
 class MixingBound:
     """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
     executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
-    depth)."""
+    depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
+    `HyperResidual.keeps_stream_moment`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
+    doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
 
 
 @dataclass(frozen=True)
@@ -1669,14 +1671,12 @@ class Base(NamedTuple):
     places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
     and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
     entry's share of the moment. ``mean_over``: dims over which the entries' mean has an RMS bounded like the value too
-    (exact copies along them, and stream updates that keep that mean's moment, `KeepsStreamMoment`). ``stated``: the
-    premises the value rests on (`Stated`), which a crossover it locates states."""
+    (exact copies along them, and stream updates that keep that mean's moment, `KeepsStreamMoment`)."""
     value: float
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
     mean_over: frozenset = frozenset()
-    stated: tuple = ()
 
     def scaled(self, factor: float) -> "Base":
         return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
@@ -1685,7 +1685,7 @@ class Base(NamedTuple):
         """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
         if self.side != AT_MOST:
             return self
-        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred, stated=self.stated)
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
 
 
 def bounding(*sides: str) -> str:
@@ -2027,6 +2027,8 @@ def _passes_at_init(op: Op) -> bool:
         return False
     if op.param is None:
         return 0 in rule.odd_slots(op)
+    if op.value_mapped or op.param.pretrained is not None:
+        return False                    # its parameter's value at init is not the one its draw or zero init gives
     if ((PARAM in rule.odd_slots(op) and sign_symmetric_draw(op))
             or (op.param.zero_init and PARAM in rule.linear_inputs(op))):
         return False                    # odd in its own draw, or zero in its own parameter: the source
@@ -2050,7 +2052,8 @@ def zero_write(b: Tensor) -> bool:
     """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
     from . import of
     op, _ = _write_source(b)
-    return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+    return (op is not None and op.param.zero_init and op.param.pretrained is None and not op.value_mapped
+            and PARAM in of(op).linear_inputs(op))
 
 
 def _upstream_params(t: Tensor) -> set[str]:
@@ -2079,7 +2082,8 @@ def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
     if op is None:
         return None
     rule = of(op)
-    if op.param is not None and PARAM in rule.odd_slots(op) and sign_symmetric_draw(op) and not op.param.tied:
+    if (op.param is not None and PARAM in rule.odd_slots(op) and sign_symmetric_draw(op) and not op.param.tied
+            and not op.value_mapped):
         if any(op.param.name in _upstream_params(x) for x in (*given, *op.inputs)):
             return None
         return frozenset(op.param.out_dims) & frozenset(b.dims)

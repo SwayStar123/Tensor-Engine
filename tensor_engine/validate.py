@@ -2747,14 +2747,6 @@ def _built_size(traced, model, scale) -> Callable:
     return lambda dim: built.get(dim.name, dim.size.count(ratios, dim.base_size))
 
 
-def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
-    """``d`` and ``rules`` run at any size: measured sizes may lie past a crossover, and running them there is the check
-    (`_evidenced`), not an application: the coefficients are the same, their refusal and derived factors' dropped."""
-    return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
-                                   for key, cs in d.crossovers.items()}),
-            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
-
-
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
@@ -2797,7 +2789,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
-    run, rules = _past_crossovers(d, rules)
+    # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
+    rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
+    run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
+                                 for key, cs in d.crossovers.items()})     # its derived factors, likewise
     stepped = {name for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped}
     # stream starts whose literal input no stepped parameter computes: unmoved at every step
     fixed = {stream for stream, start in _literal_starts(d.graph).items()
@@ -3917,16 +3912,7 @@ class UserModule:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
-    scale: Mapping[str, float] | None = None    # the build the checks execute (None: the trace's base build)
     inputs_read = "the module's example inputs"
-
-    @cached_property
-    def _scale(self) -> dict:
-        return {**self.traced.bases, **(self.scale or {})}
-
-    @cached_property
-    def _size(self) -> Callable:
-        return _built_size(self.traced, self._build(), self._scale)
 
     undeclared = ShippedModel.undeclared
 
@@ -3940,12 +3926,11 @@ class UserModule:
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
 
     def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the build the checks execute."""
-        return self._size(d)
+        """Dim ``d``'s size at the trace's base build the checks execute."""
+        return self.traced.base_sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` of the traced graph at the trace's base build whatever ``scale``
-        (`Traced.engine_model`); for a
+        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
         model = self.traced._engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
@@ -3957,13 +3942,13 @@ class UserModule:
                 found[name] = f"{read[0]}: {kept[read[0]]}"
         return found
 
-    def _build(self, sizes: Mapping[str, float] | None = None) -> torch.nn.Module:
-        values = {name: round((sizes or self._scale)[name]) for name in self.traced.build_axes}
-        return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
+    def _build(self) -> torch.nn.Module:
+        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
+        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
 
     @cached_property
     def _base_positions(self) -> dict:
-        model = self._build(self.traced.bases)
+        model = self._build()
         return _node_positions(canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0],
                                self.traced.stack_outside)
 
@@ -3996,9 +3981,8 @@ class UserModule:
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
         with _held_multipliers():
             torch.manual_seed(seed)
-            run, rules = _past_crossovers(self.derivation, self.rules)
-            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, run, rules,
-                                         self._scale, self.device, self.init_law)
+            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
             if dtype is not None:
                 model = model.to(dtype)
                 inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
@@ -4050,7 +4034,7 @@ class UserModule:
         if layout is not None:
             return _executed(recorder.values[node], layout)
         from .torch_ops import ENCODINGS
-        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.dim_size(t.dims[0]))
+        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.traced.base_sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
         """As `ShippedModel.executions`."""
@@ -4094,8 +4078,6 @@ class UserModule:
         """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
         normal) at the executed shapes the module's example gives them (a position axis the trace does not record
         included; an input no FX node records at the executor's own), or why there is none."""
-        if self.scale is not None:
-            return "liveness is read at the trace's base build only"
         graph = self.derivation.graph
         reading = {op: found for op in graph.ops
                    if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}

@@ -707,8 +707,10 @@ class Linear(BaseValue, InitRows, MatrixUse):
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
         if not fresh or found is None:
             return None
-        # a copy axis it keeps: the mean's rows map alike (mean_k W x_k = W mean_k x_k)
-        return found._replace(centred=frozenset(op.param.out_dims), mean_over=found.mean_over & set(op.output.dims))
+        # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
+        # rows are independent draws
+        kept = found.mean_over & set(op.output.dims) - {*op.param.out_dims, *op.param.in_dims}
+        return found._replace(centred=frozenset(op.param.out_dims), mean_over=kept)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

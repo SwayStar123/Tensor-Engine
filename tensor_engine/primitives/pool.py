@@ -45,9 +45,8 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, AT_LEAST, AT_MOST, EXACT, Accumulation, Base, BaseValue, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_coherence, rescaled, stored_std, weight_gradient, weight_std,
-                   use_positions, unmasked)
+from .base import (PARAM, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, backward_coherence,
+                   rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -59,12 +58,6 @@ SPREAD_POOLING = Stated(
     "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
     "not concentrated on their weighted mean (their centred part at their own scale)",
     consequence=("convex_mean_plus_noise", "block_softmax_weights"))
-POOLED_UNCORRELATED_VALUES = Stated(
-    "pooled values uncorrelated across positions",
-    "a pool's base value's lower side takes the values at a block's positions uncorrelated given the weights and the "
-    "weights independent of the values' size (E[w_j w_k v_j v_k] = 0 for j != k, E[w_j^2 v_j^2] = E w_j^2 E v^2), "
-    "so E out^2 >= E v^2 / n for convex weights over n entries")
-
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
     "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "
@@ -94,7 +87,7 @@ def _moved(change: Expr) -> Expr:
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
-class Pool(BaseValue, Primitive):
+class Pool(Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
@@ -137,21 +130,6 @@ class Pool(BaseValue, Primitive):
         if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
             return None
         return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
-
-    def base_value(self, op, bases, graph):
-        """Per channel a convex combination of n block entries: out^2 <= sum_j w_j v_j^2 <= sum_j v_j^2, so at most
-        sqrt(n) times the values' (exact); at least n^-1/2 times their lower one (`POOLED_UNCORRELATED_VALUES`)."""
-        v, block = bases[0], op.attrs["block"]
-        if v is None or block.base_size is None:
-            return None
-        n = block.base_size * (2 if op.attrs["overlap"] else 1)
-        stated = (*v.stated, POOLED_UNCORRELATED_VALUES)
-        if v.side == AT_LEAST:
-            return Base(v.value / math.sqrt(n), AT_LEAST, stated=stated)
-        if v.side not in (EXACT, AT_MOST):
-            return None
-        lower = v.value if v.side == EXACT else v.lower
-        return Base(math.sqrt(n) * v.value, AT_MOST, None if lower is None else lower / math.sqrt(n), stated=stated)
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (

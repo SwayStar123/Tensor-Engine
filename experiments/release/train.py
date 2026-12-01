@@ -460,8 +460,7 @@ def main(path):
         fast=not cfg.dense_moe_benchmark,
         indexer_loss=cfg.arch == "deepseek",
     )
-    first, _ = _batch(train, order, order.global_batch(0, cfg.batch_seqs)[:cfg.micro_seqs], cfg.seq, "cpu")
-    info = arms.initialize(cfg, model, first)     # its premises checked on the run's first batch
+    info = arms.initialize(cfg, model)
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
