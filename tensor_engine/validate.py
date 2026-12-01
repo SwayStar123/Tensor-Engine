@@ -54,9 +54,8 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
-                     UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, Crossover
+from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
+from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -242,6 +241,7 @@ class Unresolved(Enum):
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
     STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
+    UNPLACED = "an open coefficient reaching it has no meeting a run could pass"
 
 
 @dataclass(frozen=True)
@@ -267,6 +267,7 @@ class Check:
     # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
+    crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
 
     @property
     def error(self) -> float:
@@ -1087,19 +1088,17 @@ def first_step_reads_counts(optimizer, r) -> bool:
 
 
 def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[tuple[str, str], float],
-                  d: Derivation, axis: str, straddled: set[tuple[str, str]]) -> Callable:
+                  d: Derivation, axis: str) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread (in ``straddled`` too where its builds straddle its located crossover, `StraddledCrossover`), and an open
-    lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key (`finite_width.past`)."""
+    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key
+    (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
             return decided(value, ratios, what)
         except OpenBranchConstants as error:
             key = tuple(what.rsplit(".", 1))
             opened.setdefault(key, f"{key[0]}'s {key[1]} is open: {error}")
-            if isinstance(error, StraddledCrossover):
-                straddled.add(key)
             if key not in pasts and (at := finite_width.past(d, key[0], value, ratios, axis, what)) is not None:
                 pasts[key] = at
             return ONE
@@ -1859,6 +1858,8 @@ class Executed:
     # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
     pasts: Mapping[tuple[str, str], float] = field(default_factory=lambda: MappingProxyType({}))
+    # the stack axes the builds held off their base (axis -> ratio, `_module_measure`'s ``stack_sizes``)
+    held: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
     lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -1933,10 +1934,13 @@ def _floored(graph) -> frozenset[str]:
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     """``d`` with the measured runs' evidence (`Executed`): a premised location whose floored sources had a row at or
     below eps is unknown; an underived one whose divisor stayed on its branch at every run is read as outside the
-    measured sizes."""
+    measured sizes; one whose op and claim also move along an axis the builds held off its base (``held``) is unknown
+    on the others: its base-count location does not transfer to the held build."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
-    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
+    moved = {(c.tensor, c.claim) for cs in d.crossovers.values() for c in cs if executed.held.get(c.axis, 1) != 1}
+    crossovers = {key: tuple(c.unlocated() if (c.tensor in refuted and c.premised) or (
+        c.axis not in executed.held and (c.tensor, c.claim) in moved) else c for c in cs)
                   for key, cs in d.crossovers.items()}
     return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
@@ -2333,9 +2337,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
 
-        def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset()) -> Check:
+        def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset(),
+                         crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
-                         unmeasured=unmeasured, unresolved=unresolved)
+                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2417,7 +2422,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
                     f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)),
-                unresolved=frozenset({Unresolved.CROSSOVER})))
+                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings)))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(undetermined(change_unread))
@@ -2954,7 +2959,6 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
-    straddled: set[tuple[str, str]] = set()     # of those, the ones whose builds straddle its located crossover
     branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
@@ -3023,7 +3027,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis, straddled) if steps == 1 else joint)
+                                            pasts, d, axis) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -3199,10 +3203,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     for key in opened:
         for row in _opened_rows(d, {key: ""}):
             blockers.setdefault(row, set()).add(key)
-    # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves
-    resolvable = straddled & pasts.keys()
-    lost = {**{row: Unresolved.STRADDLED for row in unread if row not in uncounted and blockers.get(row)
-               and blockers[row] <= resolvable},
+    # lost (measured, unread to an open coefficient): straddled where a run past every blocker's meeting could read it
+    lost = {**{row: Unresolved.STRADDLED if blockers[row] <= pasts.keys() else Unresolved.UNPLACED
+               for row in unread if row not in uncounted and blockers.get(row)},
             **dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -3228,7 +3231,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           branches=MappingProxyType(branched), premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
-                          pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
+                          pasts=MappingProxyType(pasts), lost=MappingProxyType(lost),
+                          held=MappingProxyType({name: size / traced.bases[name] for name, size in stack_sizes.items()
+                                                 if name != axis})),
             unchecked, signal, unverified), residues
 
 
@@ -3534,6 +3539,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
         unresolved = set()      # its coverage lost (`Check.unresolved`): kept whatever other reasons stand beside it
+        crossings = []          # the crossovers it was measured across (`Check.crossings`)
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
         if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
@@ -3565,6 +3571,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         if crossed := first_step_crossings(d, name, optimizer, axis, ratios):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
+            crossings += crossed
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
@@ -3598,33 +3605,19 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
             out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why),
-                             unresolved=frozenset(unresolved)))
+                             unresolved=frozenset(unresolved), crossings=tuple(crossings)))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
     return out
 
 
-def _crossings_read(d: Derivation, rules: Mapping, optimizer, executed: "Executed", axis: str, ratios,
-                    steps: int) -> list:
-    """The crossovers the rows read along ``axis``: the derivation's under the runs' evidence (`_evidenced`) and each
-    stepped parameter's first-step and damped ones (`first_step_crossings`, `damped_crossings`; not a selection's
-    tail, which no wider sweep passes)."""
-    found = [c for cs in _evidenced(d, executed).crossovers.values() for c in cs]
-    if steps == 1:      # update rows: the first step's
-        found += [c for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped
-                  for c in first_step_crossings(d, name, optimizer, axis, ratios)]
-    found += [c for name in eps_params(d, optimizer) for c in damped_crossings(d, name, optimizer, axis, ratios, steps)
-              if isinstance(c, Crossover)]
-    return found
-
-
 @dataclass(frozen=True)
 class PastSweep:
-    """An axis's second sweep (`module_conformance` ``past``): the meetings its first sweep crosses, each (op, claim,
-    the ratio from which it is no longer crossed: `Crossover.past_ratio`, an open lr's `finite_width.past`; None or
-    inf: not placeable); its ``ratios``, carried past every placeable one (None: refused, saying why); and the meetings
-    those ratios still cross (`_unplaced`)."""
+    """An axis's second sweep (`module_conformance` ``past``): the meetings its first sweep's rows were measured across
+    (`Check.crossings`), each (op, claim, the ratio from which it is no longer crossed: `Crossover.past_ratio`, an open
+    lr's `finite_width.past`; None or inf: not placeable); its ``ratios``, carried past every placeable one (None:
+    refused, saying why); and the crossings its own rows still carry (`_unplaced`, set once it has run)."""
     meetings: tuple[tuple[str, str, float | None], ...]
     ratios: tuple[float, ...] | None
     refused: str | None = None
@@ -3633,39 +3626,31 @@ class PastSweep:
     def __str__(self) -> str:
         if self.ratios is None:
             return f"refused: {self.refused}"
-        unplaced = f"; still crossing {self.unplaced}" if self.unplaced else ""
+        unplaced = f"; its rows still cross {self.unplaced}" if self.unplaced else ""
         return f"ratios {self.ratios} past {len(self.meetings)} meetings{unplaced}"
 
 
-def _meetings(crossovers, axis: str, ratios: Sequence[float], steps: int) -> dict[tuple[str, str], float | None]:
-    """The ``crossovers`` along ``axis`` that hold above their location, bound step 1 or ``steps`` and that ``ratios``
-    cross (`Crossover.crossed_by` at `SMALL_SIZES`, as the rows read them), by (op, claim): the ratio from which each
-    is no longer crossed (`Crossover.past_ratio`; None: unknown), the largest of a pair's. At the derivation's base
-    counts: a count moving along a held axis would move its meeting, which is not read."""
-    ends: dict[tuple[str, str], list] = {}
-    for c in set(crossovers):
-        if (c.axis == axis and c.holds == "above" and (c.applies(1) or c.applies(steps))
-                and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)):
-            ends.setdefault((c.tensor, c.claim), []).append(c.past_ratio(SMALL_SIZES))
-    return {key: None if None in found else max(found) for key, found in ends.items()}
-
-
-def _unplaced(crossovers, axis: str, ratios: Sequence[float], steps: int) -> str | None:
-    """Which meetings a sweep at ``ratios`` still crosses (`_meetings`), each with where it ends; None: none."""
-    found = _meetings(crossovers, axis, ratios, steps)
+def _unplaced(checks) -> str | None:
+    """The crossings a sweep's rows were still measured across (`Check.crossings`), each with where it ends; None:
+    none."""
+    found = {(c.tensor, c.claim, c.axis, c.past_ratio(SMALL_SIZES) if c.holds == "above" else None): None
+             for check in checks if isinstance(check, Check) for c in check.crossings}
     return None if not found else "; ".join(
-        f"{claim} of {op} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
-        for (op, claim), end in sorted(found.items()))
+        f"{claim} of {op} along {axis} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
+        for op, claim, axis, end in sorted(found, key=str))
 
 
-def _past_sweep(crossovers, axis: str, ratios: Sequence[float], base: float, pasts: Mapping[tuple[str, str], float],
-                steps: int, widest: float | None) -> PastSweep | None:
-    """The second sweep past every placeable meeting the first (``ratios``) crosses: the ``crossovers`` the rows read
-    (`_meetings`) and the open lrs' (``pasts``). Refused where its ratios are no integral builds (`_past_ratios`) or
-    its widest exceeds ``widest`` (the caller's largest buildable ratio); a meeting with no finite location is not
-    placeable, reported in `PastSweep.unplaced`. None: no placeable meeting, no second sweep."""
-    found = {**_meetings(crossovers, axis, ratios, steps), **{(name, "open lr"): at for (name, _), at in pasts.items()}}
-    meetings = tuple((op, claim, end) for (op, claim), end in sorted(found.items()))
+def _past_sweep(checks, axis: str, ratios: Sequence[float], base: float, pasts: Mapping[tuple[str, str], float],
+                widest: float | None) -> PastSweep | None:
+    """The second sweep past every placeable meeting the first sweep's rows (``checks``) were measured across along
+    ``axis`` (`Check.crossings`; each crossover's end its own) and the open lrs' (``pasts``). Refused where its ratios
+    are no integral builds (`_past_ratios`) or its widest exceeds ``widest`` (the caller's largest buildable ratio). A
+    crossing holding below, along another axis or with no finite end is not placeable: its rows stay unread. None: no
+    placeable meeting, no second sweep."""
+    found = {(c.tensor, c.claim, c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == axis else None)
+             for check in checks if isinstance(check, Check) for c in check.crossings}
+    found |= {(name, "open lr", at) for (name, _), at in pasts.items()}
+    meetings = tuple(sorted(found, key=str))
     ends = [end for *_, end in meetings if end is not None and math.isfinite(end)]
     if not ends:
         return None
@@ -3675,7 +3660,7 @@ def _past_sweep(crossovers, axis: str, ratios: Sequence[float], base: float, pas
                                          "integral builds")
     if widest is not None and beyond[-1] > widest:
         return PastSweep(meetings, None, f"its widest build, {beyond[-1]:g}x, exceeds the {widest:g}x allowed")
-    return PastSweep(meetings, beyond, unplaced=_unplaced(crossovers, axis, beyond, steps))
+    return PastSweep(meetings, beyond)
 
 
 def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float, ...] | None:
@@ -3780,11 +3765,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
-        if past and axis not in traced.stacks.values() and (sweep := _past_sweep(
-                _crossings_read(derivation, rules, optimizer, executed, axis, executed_ratios, steps), axis,
-                executed_ratios, base_size, executed.pasts, steps, past_widest)) is not None:
-            result.sweeps[axis] = sweep
-            beyond[axis] = sweep.ratios
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
@@ -3807,6 +3787,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
+        if past and axis not in traced.stacks.values() and (sweep := _past_sweep(
+                result[axis], axis, executed_ratios, base_size, executed.pasts, past_widest)) is not None:
+            result.sweeps[axis] = sweep         # planned from the crossings its rows were read across
+            beyond[axis] = sweep.ratios
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
@@ -3838,6 +3822,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                 base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
                 device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
                 init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level)
+            result.sweeps[axis] = replace(result.sweeps[axis], unplaced=_unplaced(result.past[axis][axis]))
     return result
 
 

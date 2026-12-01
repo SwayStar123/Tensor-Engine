@@ -8,7 +8,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
@@ -108,6 +108,12 @@ class Crossover:
     def exact(self) -> bool:
         """Whether a finite law places it at one value (`span` a point)."""
         return self.span is not None and self.span[0] == self.span[1]
+
+    def unlocated(self) -> "Crossover":
+        """It with its location unknown (a law's: undetermined, `span` (0, inf))."""
+        if self.span is None:
+            return replace(self, crossover=None)
+        return replace(self, crossover=None, constant=None, span=(0.0, math.inf), conservative=True)
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step

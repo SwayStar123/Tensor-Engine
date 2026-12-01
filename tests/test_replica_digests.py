@@ -51,3 +51,21 @@ def test_a_replica_test_records_the_digest_it_read(monkeypatch):
     monkeypatch.setattr(replica, "digest", lambda model: f"d {model}")
     replica.test_a_parameter_fails_along_width_only_its_listed_cells("m", 0, None, lambda *a: recorded.append(a))
     assert recorded == [(f"{DIGEST} m", "d m")]
+
+
+@pytest.mark.parametrize("declared, widest", [(None, 16.0), ("16", 16.0), ("63", 16.0), ("64", None), ("256", None)])
+def test_the_runners_declared_memory_caps_the_second_sweep(monkeypatch, declared, widest):
+    """The train VM (16 GB, the default) builds ratios to 16, where both replicas peaked at 12.7 GB; 64 GB any."""
+    from tests import coverage_replica
+    if declared is None:
+        monkeypatch.delenv(coverage_replica.MEMORY_GB, raising=False)
+    else:
+        monkeypatch.setenv(coverage_replica.MEMORY_GB, declared)
+    assert coverage_replica.past_widest() == widest
+
+
+def test_a_runner_below_every_size_is_refused(monkeypatch):
+    from tests import coverage_replica
+    monkeypatch.setenv(coverage_replica.MEMORY_GB, "8")
+    with pytest.raises(ValueError, match="below every runner"):
+        coverage_replica.past_widest()

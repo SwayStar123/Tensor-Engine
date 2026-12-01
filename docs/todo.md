@@ -132,7 +132,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   write-back in `hyper_residual`.
 - **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
   coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
-  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed.
+  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. Closes only on
+  a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
