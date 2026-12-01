@@ -307,6 +307,68 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     over="count",
 )
 
+CONTRACT_BACKWARD_KEYS_ALIGNED = Claim(
+    name="contract_backward_keys_aligned",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (contract: gradient to the first input, its sum over the keys read aligned or fixed)",
+    statement=("The queries' gradient as executed (`Ops.contractBackA`: da_qc = sum_k (dS_qk * factor) b_kc) for any "
+               "score gradient and any keys, no law assumed. With V the keys query q sees (dS_qk = 0 off V): "
+               "da_qc^2 <= factor^2 (sum_{k in V} dS_qk^2)(sum_{k in V} b_kc^2) (Cauchy-Schwarz), with equality for "
+               "keys aligned with the row (b_kc = dS_qk on V). Entrywise: |V| <= K, dS_qk^2 <= G^2 and b_kc^2 <= B^2 "
+               "on V give da_qc^2 <= factor^2 (K G^2)(K B^2): exponent grad + factor + count + operand, K = N^count "
+               "the visible keys. V is all keys without a mask; under the executed causal mask it is k <= q "
+               "(`Ops.causalSoftmaxBack` vanishes on k > q, the last conjunct). The rule reads this where it reads "
+               "the sum aligned (training, or an effective count that does not grow); "
+               "`contract_backward_keys` is the smaller incoherent reading, under gradient independence."),
+    terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("operand", F(1))),),
+    counts=("count",),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (b : Fin Tk → Fin d → ℝ) (q : Fin Tq) (c : Fin d)
+    (V : Finset (Fin Tk)), (∀ k, k ∉ V → dS q k = 0) →
+    (Ops.contractBackA factor dS b q c) ^ 2 ≤ factor ^ 2 * ((∑ k ∈ V, dS q k ^ 2) * ∑ k ∈ V, b k c ^ 2) ∧
+    ((∀ k ∈ V, b k c = dS q k) →
+      (Ops.contractBackA factor dS b q c) ^ 2 = factor ^ 2 * ((∑ k ∈ V, dS q k ^ 2) * ∑ k ∈ V, b k c ^ 2)) ∧
+    ∀ (K : ℕ) (G B : ℝ), V.card ≤ K → (∀ k ∈ V, dS q k ^ 2 ≤ G ^ 2) → (∀ k ∈ V, b k c ^ 2 ≤ B ^ 2) →
+      (Ops.contractBackA factor dS b q c) ^ 2 ≤ factor ^ 2 * ((K * G ^ 2) * (K * B ^ 2))) ∧
+  ∀ (T : ℕ) (s dP : Fin T → Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxBack s dP q k = 0
+""",
+    lean_scaling="""
+∀ (N t γ κ μ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2))
+    = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_operand} * μ)) ^ 2
+""",
+)
+
+CONTRACT_BACKWARD_QUERIES_ALIGNED = Claim(
+    name="contract_backward_queries_aligned",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (contract: gradient to the second input, its sum over the queries read aligned or fixed)",
+    statement=("The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc) for any "
+               "score gradient and any queries, no law assumed. With V the queries that see key k (dS_qk = 0 off V; "
+               "causal: q >= k, `contract_backward_keys_aligned`'s last conjunct): db_kc^2 <= factor^2 "
+               "(sum_{q in V} dS_qk^2)(sum_{q in V} a_qc^2), with equality for queries aligned with the column "
+               "(a_qc = dS_qk on V). Entrywise as `contract_backward_keys_aligned`: exponent grad + factor + count + "
+               "operand, count the queries that see the key. `contract_backward_queries` is the incoherent reading."),
+    terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("operand", F(1))),),
+    counts=("count",),
+    terms_kind="bound",
+    lean_identity="""
+∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (a : Fin Tq → Fin d → ℝ) (k : Fin Tk) (c : Fin d)
+  (V : Finset (Fin Tq)), (∀ q, q ∉ V → dS q k = 0) →
+  (Ops.contractBackB factor dS a k c) ^ 2 ≤ factor ^ 2 * ((∑ q ∈ V, dS q k ^ 2) * ∑ q ∈ V, a q c ^ 2) ∧
+  ((∀ q ∈ V, a q c = dS q k) →
+    (Ops.contractBackB factor dS a k c) ^ 2 = factor ^ 2 * ((∑ q ∈ V, dS q k ^ 2) * ∑ q ∈ V, a q c ^ 2)) ∧
+  ∀ (K : ℕ) (G B : ℝ), V.card ≤ K → (∀ q ∈ V, dS q k ^ 2 ≤ G ^ 2) → (∀ q ∈ V, a q c ^ 2 ≤ B ^ 2) →
+    (Ops.contractBackB factor dS a k c) ^ 2 ≤ factor ^ 2 * ((K * G ^ 2) * (K * B ^ 2))
+""",
+    lean_scaling="""
+∀ (N t γ κ μ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2))
+    = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_operand} * μ)) ^ 2
+""",
+)
+
 # ----- causal softmax ------------------------------------------------------------------------------------------
 
 SOFTMAX_UNIFORM_INIT = Claim(
@@ -536,9 +598,69 @@ ATTEND_BACKWARD_PROBS = Claim(
 """,
 )
 
+ATTEND_BACKWARD_VALUES_ALIGNED = Claim(
+    name="attend_backward_values_aligned",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (attend: gradient to the values, its sum over the queries read aligned or fixed)",
+    statement=("The values' gradient as executed (`Ops.attendBackV`: dv_kc = sum_q g_qc p_qk) for any weights and any "
+               "output gradient, no law assumed. With V the queries that see key k (p_qk = 0 off V): dv_kc^2 <= "
+               "(sum_{q in V} p_qk^2)(sum_{q in V} g_qc^2) (Cauchy-Schwarz), with equality for gradients aligned with "
+               "the weights (g_qc = p_qk on V). Entrywise: |V| <= K, p_qk^2 <= W^2 and g_qc^2 <= G^2 on V give "
+               "dv_kc^2 <= (K W^2)(K G^2): exponent weight + count + grad, K = N^count. Under the executed causal "
+               "mask V is q >= k (`Ops.causalSoftmaxRow` vanishes on k > q, the last conjunct). The rule reads this "
+               "where it reads the sum aligned; `attend_backward_values` is the incoherent reading."),
+    terms=((("weight", F(1)), ("count", F(1)), ("grad", F(1))),),
+    counts=("count",),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (Tq Tk d : ℕ) (p : Fin Tq → Fin Tk → ℝ) (g : Fin Tq → Fin d → ℝ) (k : Fin Tk) (c : Fin d)
+    (V : Finset (Fin Tq)), (∀ q, q ∉ V → p q k = 0) →
+    (Ops.attendBackV p g k c) ^ 2 ≤ (∑ q ∈ V, p q k ^ 2) * ∑ q ∈ V, g q c ^ 2 ∧
+    ((∀ q ∈ V, g q c = p q k) →
+      (Ops.attendBackV p g k c) ^ 2 = (∑ q ∈ V, p q k ^ 2) * ∑ q ∈ V, g q c ^ 2) ∧
+    ∀ (K : ℕ) (W G : ℝ), V.card ≤ K → (∀ q ∈ V, p q k ^ 2 ≤ W ^ 2) → (∀ q ∈ V, g q c ^ 2 ≤ G ^ 2) →
+      (Ops.attendBackV p g k c) ^ 2 ≤ (K * W ^ 2) * (K * G ^ 2)) ∧
+  ∀ (T : ℕ) (s : Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxRow q s k = 0
+""",
+    lean_scaling="""
+∀ (N t w γ : ℝ), 0 < N →
+  (N ^ t * (N ^ w) ^ 2) * (N ^ t * (N ^ γ) ^ 2)
+    = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_grad} * γ)) ^ 2
+""",
+)
+
+ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
+    name="attend_backward_probs_aligned",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (attend: gradient to the weights, its sum over the value dims read aligned or fixed)",
+    statement=("The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc, over the D value dims) "
+               "for any output gradient and any values, no law assumed: dp_qk^2 <= (sum_c g_qc^2)(sum_c v_kc^2) "
+               "(Cauchy-Schwarz), with equality for values aligned with the gradient (v_kc = g_qc). Entrywise: "
+               "g_qc^2 <= G^2 and v_kc^2 <= B^2 give dp_qk^2 <= (D G^2)(D B^2): exponent grad + count + values, "
+               "D = N^count. The rule reads this where it reads the sum aligned; `attend_backward_probs` is the "
+               "incoherent reading."),
+    terms=((("grad", F(1)), ("count", F(1)), ("values", F(1))),),
+    counts=("count",),
+    terms_kind="bound",
+    lean_identity="""
+∀ (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (v : Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
+  (Ops.attendBackP g v q k) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2 ∧
+  ((∀ c, v k c = g q c) → (Ops.attendBackP g v q k) ^ 2 = (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2) ∧
+  ∀ (G B : ℝ), (∀ c, g q c ^ 2 ≤ G ^ 2) → (∀ c, v k c ^ 2 ≤ B ^ 2) →
+    (Ops.attendBackP g v q k) ^ 2 ≤ ((d : ℝ) * G ^ 2) * ((d : ℝ) * B ^ 2)
+""",
+    lean_scaling="""
+∀ (N t γ μ : ℝ), 0 < N →
+  (N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2)
+    = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_values} * μ)) ^ 2
+""",
+)
+
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
-          CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
-          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
+          CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
+          CONTRACT_BACKWARD_QUERIES_ALIGNED, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
+          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES_ALIGNED,
+          ATTEND_BACKWARD_PROBS_ALIGNED)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps
 # are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)

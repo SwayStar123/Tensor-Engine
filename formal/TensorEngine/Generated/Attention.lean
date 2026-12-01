@@ -154,6 +154,41 @@ def contract_backward_queries_scaling : Prop :=
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
+/-- The queries' gradient as executed (`Ops.contractBackA`: da_qc = sum_k (dS_qk * factor) b_kc) for any score gradient and any keys, no law assumed. With V the keys query q sees (dS_qk = 0 off V): da_qc^2 <= factor^2 (sum_{k in V} dS_qk^2)(sum_{k in V} b_kc^2) (Cauchy-Schwarz), with equality for keys aligned with the row (b_kc = dS_qk on V). Entrywise: |V| <= K, dS_qk^2 <= G^2 and b_kc^2 <= B^2 on V give da_qc^2 <= factor^2 (K G^2)(K B^2): exponent grad + factor + count + operand, K = N^count the visible keys. V is all keys without a mask; under the executed causal mask it is k <= q (`Ops.causalSoftmaxBack` vanishes on k > q, the last conjunct). The rule reads this where it reads the sum aligned (training, or an effective count that does not grow); `contract_backward_keys` is the smaller incoherent reading, under gradient independence.
+    Used by: rules.backward (contract: gradient to the first input, its sum over the keys read aligned or fixed). -/
+def contract_backward_keys_aligned_identity : Prop :=
+  (∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (b : Fin Tk → Fin d → ℝ) (q : Fin Tq) (c : Fin d)
+      (V : Finset (Fin Tk)), (∀ k, k ∉ V → dS q k = 0) →
+      (Ops.contractBackA factor dS b q c) ^ 2 ≤ factor ^ 2 * ((∑ k ∈ V, dS q k ^ 2) * ∑ k ∈ V, b k c ^ 2) ∧
+      ((∀ k ∈ V, b k c = dS q k) →
+        (Ops.contractBackA factor dS b q c) ^ 2 = factor ^ 2 * ((∑ k ∈ V, dS q k ^ 2) * ∑ k ∈ V, b k c ^ 2)) ∧
+      ∀ (K : ℕ) (G B : ℝ), V.card ≤ K → (∀ k ∈ V, dS q k ^ 2 ≤ G ^ 2) → (∀ k ∈ V, b k c ^ 2 ≤ B ^ 2) →
+        (Ops.contractBackA factor dS b q c) ^ 2 ≤ factor ^ 2 * ((K * G ^ 2) * (K * B ^ 2))) ∧
+    ∀ (T : ℕ) (s dP : Fin T → Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxBack s dP q k = 0
+
+/-- Exponent reading of `contract_backward_keys_aligned_identity` (coefficients generated from the engine). -/
+def contract_backward_keys_aligned_scaling : Prop :=
+  ∀ (N t γ κ μ : ℝ), 0 < N →
+    (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2))
+      = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
+
+/-- The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc) for any score gradient and any queries, no law assumed. With V the queries that see key k (dS_qk = 0 off V; causal: q >= k, `contract_backward_keys_aligned`'s last conjunct): db_kc^2 <= factor^2 (sum_{q in V} dS_qk^2)(sum_{q in V} a_qc^2), with equality for queries aligned with the column (a_qc = dS_qk on V). Entrywise as `contract_backward_keys_aligned`: exponent grad + factor + count + operand, count the queries that see the key. `contract_backward_queries` is the incoherent reading.
+    Used by: rules.backward (contract: gradient to the second input, its sum over the queries read aligned or fixed). -/
+def contract_backward_queries_aligned_identity : Prop :=
+  ∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (a : Fin Tq → Fin d → ℝ) (k : Fin Tk) (c : Fin d)
+    (V : Finset (Fin Tq)), (∀ q, q ∉ V → dS q k = 0) →
+    (Ops.contractBackB factor dS a k c) ^ 2 ≤ factor ^ 2 * ((∑ q ∈ V, dS q k ^ 2) * ∑ q ∈ V, a q c ^ 2) ∧
+    ((∀ q ∈ V, a q c = dS q k) →
+      (Ops.contractBackB factor dS a k c) ^ 2 = factor ^ 2 * ((∑ q ∈ V, dS q k ^ 2) * ∑ q ∈ V, a q c ^ 2)) ∧
+    ∀ (K : ℕ) (G B : ℝ), V.card ≤ K → (∀ q ∈ V, dS q k ^ 2 ≤ G ^ 2) → (∀ q ∈ V, a q c ^ 2 ≤ B ^ 2) →
+      (Ops.contractBackB factor dS a k c) ^ 2 ≤ factor ^ 2 * ((K * G ^ 2) * (K * B ^ 2))
+
+/-- Exponent reading of `contract_backward_queries_aligned_identity` (coefficients generated from the engine). -/
+def contract_backward_queries_aligned_scaling : Prop :=
+  ∀ (N t γ κ μ : ℝ), 0 < N →
+    (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2))
+      = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
+
 /-- The causal softmax as executed (`Ops.causalSoftmaxRow`, max-shifted, masked keys k > q) at constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on its q+1 unmasked keys and 0 on the masked ones; for any scores every weight is in [0, 1] (and each row sums to 1: `Ops.causalSoftmaxRow_sum`). Exponent: -keys, reading K = q+1 = N^keys for a typical row (q ~ T/2, so K = Theta(T)). The rule uses this exponent for every input (only the input's boundedness is required); for non-uniform weights it is the weights' mean 1/K, while their RMS lies between 1/K and 1/sqrt(K) (a weight concentrated on O(1) keys). Spread attention: scores whose range on the unmasked keys is at most 2M (s_j - s_k <= 2M for all j, k <= q) give every unmasked weight in [e^{-2M}/K, e^{2M}/K], so the exponent -keys holds for every weight, two-sided with constants e^{+-2M}, when M is bounded independently of the scaling axes (the rule's assumption; see `softmax_derivative` for sharp attention).
     Used by: rules.forward (softmax).
     Read by (generated): primitives.softmax.Softmax.rule_set.forward. -/
@@ -271,5 +306,38 @@ def attend_backward_probs_scaling : Prop :=
     (N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
+
+/-- The values' gradient as executed (`Ops.attendBackV`: dv_kc = sum_q g_qc p_qk) for any weights and any output gradient, no law assumed. With V the queries that see key k (p_qk = 0 off V): dv_kc^2 <= (sum_{q in V} p_qk^2)(sum_{q in V} g_qc^2) (Cauchy-Schwarz), with equality for gradients aligned with the weights (g_qc = p_qk on V). Entrywise: |V| <= K, p_qk^2 <= W^2 and g_qc^2 <= G^2 on V give dv_kc^2 <= (K W^2)(K G^2): exponent weight + count + grad, K = N^count. Under the executed causal mask V is q >= k (`Ops.causalSoftmaxRow` vanishes on k > q, the last conjunct). The rule reads this where it reads the sum aligned; `attend_backward_values` is the incoherent reading.
+    Used by: rules.backward (attend: gradient to the values, its sum over the queries read aligned or fixed). -/
+def attend_backward_values_aligned_identity : Prop :=
+  (∀ (Tq Tk d : ℕ) (p : Fin Tq → Fin Tk → ℝ) (g : Fin Tq → Fin d → ℝ) (k : Fin Tk) (c : Fin d)
+      (V : Finset (Fin Tq)), (∀ q, q ∉ V → p q k = 0) →
+      (Ops.attendBackV p g k c) ^ 2 ≤ (∑ q ∈ V, p q k ^ 2) * ∑ q ∈ V, g q c ^ 2 ∧
+      ((∀ q ∈ V, g q c = p q k) →
+        (Ops.attendBackV p g k c) ^ 2 = (∑ q ∈ V, p q k ^ 2) * ∑ q ∈ V, g q c ^ 2) ∧
+      ∀ (K : ℕ) (W G : ℝ), V.card ≤ K → (∀ q ∈ V, p q k ^ 2 ≤ W ^ 2) → (∀ q ∈ V, g q c ^ 2 ≤ G ^ 2) →
+        (Ops.attendBackV p g k c) ^ 2 ≤ (K * W ^ 2) * (K * G ^ 2)) ∧
+    ∀ (T : ℕ) (s : Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxRow q s k = 0
+
+/-- Exponent reading of `attend_backward_values_aligned_identity` (coefficients generated from the engine). -/
+def attend_backward_values_aligned_scaling : Prop :=
+  ∀ (N t w γ : ℝ), 0 < N →
+    (N ^ t * (N ^ w) ^ 2) * (N ^ t * (N ^ γ) ^ 2)
+      = (N ^ ((1 : ℝ) * w + (1 : ℝ) * t + (1 : ℝ) * γ)) ^ 2
+
+/-- The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc, over the D value dims) for any output gradient and any values, no law assumed: dp_qk^2 <= (sum_c g_qc^2)(sum_c v_kc^2) (Cauchy-Schwarz), with equality for values aligned with the gradient (v_kc = g_qc). Entrywise: g_qc^2 <= G^2 and v_kc^2 <= B^2 give dp_qk^2 <= (D G^2)(D B^2): exponent grad + count + values, D = N^count. The rule reads this where it reads the sum aligned; `attend_backward_probs` is the incoherent reading.
+    Used by: rules.backward (attend: gradient to the weights, its sum over the value dims read aligned or fixed). -/
+def attend_backward_probs_aligned_identity : Prop :=
+  ∀ (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (v : Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
+    (Ops.attendBackP g v q k) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2 ∧
+    ((∀ c, v k c = g q c) → (Ops.attendBackP g v q k) ^ 2 = (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2) ∧
+    ∀ (G B : ℝ), (∀ c, g q c ^ 2 ≤ G ^ 2) → (∀ c, v k c ^ 2 ≤ B ^ 2) →
+      (Ops.attendBackP g v q k) ^ 2 ≤ ((d : ℝ) * G ^ 2) * ((d : ℝ) * B ^ 2)
+
+/-- Exponent reading of `attend_backward_probs_aligned_identity` (coefficients generated from the engine). -/
+def attend_backward_probs_aligned_scaling : Prop :=
+  ∀ (N t γ μ : ℝ), 0 < N →
+    (N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2)
+      = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
 
 end TensorEngine

@@ -18,6 +18,10 @@ namespace TensorEngine
 #print axioms contract_backward_keys_scaling_holds
 #print axioms contract_backward_queries_identity_holds
 #print axioms contract_backward_queries_scaling_holds
+#print axioms contract_backward_keys_aligned_identity_holds
+#print axioms contract_backward_keys_aligned_scaling_holds
+#print axioms contract_backward_queries_aligned_identity_holds
+#print axioms contract_backward_queries_aligned_scaling_holds
 #print axioms softmax_uniform_init_identity_holds
 #print axioms softmax_uniform_init_scaling_holds
 #print axioms softmax_derivative_identity_holds
@@ -26,6 +30,10 @@ namespace TensorEngine
 #print axioms attend_backward_values_scaling_holds
 #print axioms attend_backward_probs_identity_holds
 #print axioms attend_backward_probs_scaling_holds
+#print axioms attend_backward_values_aligned_identity_holds
+#print axioms attend_backward_values_aligned_scaling_holds
+#print axioms attend_backward_probs_aligned_identity_holds
+#print axioms attend_backward_probs_aligned_scaling_holds
 #print axioms Ops.causalSoftmaxRow_eq
 #print axioms Ops.causalSoftmaxRow_sum
 #print axioms contract_vjp
