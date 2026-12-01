@@ -384,7 +384,8 @@ class Claim:
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
-    read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    read as exact on one side only); ``exact_terms``: an UPPER claim's terms its Lean proves two-sided, each by a fact
+    ``exact_term_<i>`` (`formalization_map._sides_proved`); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -414,6 +415,7 @@ class Claim:
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
     bounds: Bounds | None = None
+    exact_terms: tuple[int, ...] = ()
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
     discharges: tuple[str, ...] = ()
@@ -441,6 +443,10 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
+        if self.exact_terms and self.bounds is not Bounds.UPPER:
+            raise ValueError(f"claim {self.name}: exact_terms needs bounds=UPPER")
+        if unproved := [i for i in self.exact_terms if not 0 <= i < len(self.terms) or f"exact_term_{i}" not in self.facts]:
+            raise ValueError(f"claim {self.name}: exact terms {unproved} are no terms or have no fact exact_term_<i>")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
