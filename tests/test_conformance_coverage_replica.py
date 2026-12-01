@@ -27,8 +27,14 @@ from tests.known_misses import listed, replica_group
 pytestmark = pytest.mark.release
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: one test each
 CASES = [(model, index) for model in MODELS for index in range(PARAMETERS[model])]
-# the measured cost of the widest run (todo O21): DeepSeek-V4.1's ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
-MEMORY_CAP = "the 16 GB VM's memory (DeepSeek-V4.1's ratios 4 .. 16 peak at 12.2 GB; todo O21)"
+# the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB (DeepSeek-V4.1), 12.7 GB (Kimi K3)
+MEMORY_CAP = "the 16 GB VM's memory (todo O21)"
+
+
+def _branched(result) -> set:
+    """The parameters whose lr the run's past sweep executed on a branch its declared P_eff decides."""
+    past = result.past.get("width")
+    return set() if past is None else {name for name, coefficient in past.branches["width"] if coefficient == "lr"}
 
 
 def _listed(model: str) -> set:
@@ -43,8 +49,8 @@ def _held(model: str) -> dict:
 
 @functools.cache
 def open_lrs(model: str) -> tuple[str, ...]:
-    """The parameters whose lr's branches move apart along width at the first measured build (`exponents.joint`): their
-    rows are read past the meeting their declared P_eff places."""
+    """The parameters whose lr's branches move apart along width at the first measured build (`exponents.joint`), for
+    the tests with no run; the run's own record (its past sweep's `ModuleConformance.branches`) is checked equal."""
     _, _, rules = derived(model)
     ratios = {"width": 2, **_held(model)}
     found = []
@@ -99,19 +105,22 @@ def _gate(model: str, name: str, cells, result) -> list[str]:
     return problems
 
 
-def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
-    """The gate fails a listed cell absent or not failing, an unlisted failure, and an unlisted cell losing a row of
-    either sweep (`Cell.lost`, by kind, not by text); theory-open, unchecked, underpowered and refused cells pass."""
+def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover(monkeypatch):
+    """The gate fails a listed cell (planted) absent or not failing, an unlisted failure, and an unlisted cell losing a
+    row of either sweep (`Cell.lost`, by kind, not by text); theory-open, unchecked, underpowered and refused cells
+    pass."""
+    import sys
     from types import SimpleNamespace
     from tensor_engine.coverage import READS, Cell
     from tensor_engine.sde import Undetermined
     from tensor_engine.validate import ModuleConformance, param_uses
     run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={})
-    model = next(model for model in MODELS if _listed(model))     # the gate's logic, on a model with a listed miss
-    gate = functools.partial(_gate, model)
-    (listed_name, listed_coefficient), *_ = sorted(_listed(model))
-    assert f"listed cell {listed_name} {listed_coefficient} is not covered" in gate(listed_name, {listed_name: {}}, run)
+    model = MODELS[0]
     _, derivation, rules = derived(model)
+    listed_name, listed_coefficient = next(iter(rules)), "lr"
+    monkeypatch.setattr(sys.modules[__name__], "_listed", lambda m: {(listed_name, listed_coefficient)})
+    gate = functools.partial(_gate, model)
+    assert f"listed cell {listed_name} {listed_coefficient} is not covered" in gate(listed_name, {listed_name: {}}, run)
     unlisted = next(name for name, rule in rules.items() if name not in {n for n, _ in _listed(model)}
                     and rule.eps is not None and not isinstance(rule.eps, Undetermined))
     for kind in Unresolved:     # the straddled meeting's included (`finite_width.branch`'s `StraddledCrossover`)
@@ -192,7 +201,7 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(model, index, repli
     cells = coverage(declared(model), {name: rules[name]}, result, ("width",))
     problems = _gate(model, name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in open_lrs(model):     # measured past its meeting, on the asymptotic branch its derived P_eff decides
+    if name in _branched(result):     # measured past its meeting, on the branch its declared P_eff decides
         reason = cells[name]["lr"]["width"].reason
         assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
         (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
@@ -221,7 +230,9 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
 def test_width_targets_apply_on_their_builds_evidence(model):
     """At 2x and 4x the base width (every other axis at its base) every rule applies every coefficient
     (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the premises its
-    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`)."""
+    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`); without it a rule
+    refuses."""
+    from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import COEFFICIENTS, require_branch
     from tensor_engine.validate import UserModule, divisor_rows, upstream_floor_rows
     from tests.coverage_replica import _example_of, _replicas
@@ -231,13 +242,25 @@ def test_width_targets_apply_on_their_builds_evidence(model):
         target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
                             inputs_are_data=True, scale=scale)
         held = upstream_floor_rows(target).held | divisor_rows(target).held
+        ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+        refused = 0
         for rule in rules.values():
-            require_branch(rule, {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}, COEFFICIENTS,
-                           held)
+            require_branch(rule, ratios, COEFFICIENTS, held)
+            try:
+                require_branch(rule, ratios, COEFFICIENTS)
+            except DerivationError:
+                refused += 1
+        assert refused, f"{model} at {ratio}x: no rule needs the build's evidence"
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_open_lrs_are_the_runs_branched_lrs(model, replica_conformance):
+    branched = _branched(conformance(model))
+    assert set(open_lrs(model)) == branched and branched
 
 
 def _open(model: str) -> tuple[str, ...]:
-    """``model``'s open lrs, skipping a model without one (visibly: its run has no past sweep to check)."""
+    """``model``'s open lrs (`open_lrs`), skipping a model without one (visibly: no lr branch to check)."""
     if not (found := open_lrs(model)):
         pytest.skip(f"{model} has no lr whose branches move apart along width")
     return found

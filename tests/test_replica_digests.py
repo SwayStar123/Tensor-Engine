@@ -1,9 +1,12 @@
 """`tools/replica_digests.py`: a split release tier passes only on one measurement of every replica recorded by each of
 its machines; the replica tests record the digest they read, per model."""
+from types import SimpleNamespace
+
 import pytest
 
 from tests import test_conformance_coverage_replica as replica
 from tests.coverage_replica import DIGEST
+from tools import replica_digests
 from tools.replica_digests import main
 
 
@@ -19,17 +22,16 @@ def _junit(tmp_path, name, *values):
 
 
 @pytest.mark.parametrize("machines,expected,code", [
-    ([("a",), ("a",), ("a",)], 3, 0),
-    ([("a",), ("b",)], 2, 1),           # two VMs measured differently
-    ([("a",), ()], 2, 1),               # a VM recorded none
-    ([("a", "b")], 1, 1),               # one VM's tests read two measurements
-    ([("a",), ("a",)], 3, 1),           # a VM's JUnit left out
-    ([(None,), (None,)], 2, 1),         # no value recorded
-    ([("a", ("k", "b")), ("a", ("k", "b"))], 2, 0),     # two models, each measured once alike
-    ([("a", ("k", "b")), ("a", ("k", "c"))], 2, 1),     # the second model measured differently
-    ([("a", ("k", "b")), ("a",)], 2, 1),                # a VM recorded one model only
-], ids=["one", "differ", "missing", "within", "omitted", "valueless", "models", "model_differs", "model_missing"])
-def test_one_measurement_on_every_machine(tmp_path, machines, expected, code):
+    ([("a", ("k", "b")), ("a", ("k", "b"))], 2, 0),     # both models, each measured alike on every VM reading it
+    ([("a", ("k", "b")), ("a",)], 2, 0),                # a VM's shard held no reader of k
+    ([("a",), ("b", ("k", "c"))], 2, 1),                # m measured differently
+    ([("a", "b", ("k", "c"))], 1, 1),                   # one VM's tests read two measurements of m
+    ([("a", ("k", "b"))], 2, 1),                        # a VM's JUnit left out
+    ([(None, ("k", "b"))], 1, 1),                       # no value recorded
+    ([("a",), ("a",)], 2, 1),                           # k read nowhere
+], ids=["alike", "shard_without_k", "differ", "within", "omitted", "valueless", "model_unread"])
+def test_one_measurement_per_model_on_every_machine(tmp_path, monkeypatch, machines, expected, code):
+    monkeypatch.setattr(replica_digests, "MODELS", ("m", "k"))
     files = [_junit(tmp_path, f"vm{i}", *values) for i, values in enumerate(machines)]
     assert main(["--machines", str(expected), *files]) == code
 
@@ -41,11 +43,10 @@ def test_a_junit_passed_twice_counts_once(tmp_path):
 
 def test_a_replica_test_records_the_digest_it_read(monkeypatch):
     recorded = []
-    monkeypatch.setattr(replica, "conformance", lambda model: "result")
+    monkeypatch.setattr(replica, "conformance", lambda model: SimpleNamespace(past={}))
     monkeypatch.setattr(replica, "derived", lambda model: (None, "derivation", {"p": "rule"}))
     monkeypatch.setattr(replica, "declared", lambda model: "declared")
     monkeypatch.setattr(replica, "coverage", lambda d, rules, result, axes: {name: {} for name in rules})
-    monkeypatch.setattr(replica, "open_lrs", lambda model: ())
     monkeypatch.setattr(replica, "digest", lambda model: f"d {model}")
     replica.test_a_parameter_fails_along_width_only_its_listed_cells("m", 0, None, lambda *a: recorded.append(a))
     assert recorded == [(f"{DIGEST} m", "d m")]

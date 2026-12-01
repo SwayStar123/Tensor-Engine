@@ -74,6 +74,10 @@ def build_conformance(capability: str, model: str) -> bytes:
 
 
 def _payload(model: str):
+    """``model``'s entry, after every earlier model's in `MODELS` (one measurement at a time on a machine: two would
+    not fit its memory together)."""
+    for earlier in MODELS[:MODELS.index(model)]:
+        _payload(earlier)
     sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
     inherited = {name: None for name in os.environ if name.startswith(THREADING) and name not in NUMERICS}
     return payload("replica-conformance", "tests.coverage_replica:build_conformance",
@@ -81,16 +85,16 @@ def _payload(model: str):
 
 
 def prebuild() -> None:
-    """Build (or read) every model's shared conformance, one at a time: the run's background build (`tests.prebuild`)."""
-    for model in MODELS:
-        _payload(model)
+    """Build (or read) every model's shared conformance, one at a time (`_payload`): the run's background build
+    (`tests.prebuild`)."""
+    _payload(MODELS[-1])
 
 
 def conformance(model: str):
     return pickle.loads(_payload(model))
 
 
-DIGEST = "replica_conformance_sha256"   # its JUnit properties, one per model: equal on every machine (`tools/replica_digests.py`)
+DIGEST = "replica_conformance_sha256"   # its JUnit property per model, equal on every machine (`tools/replica_digests`)
 
 
 def digest(model: str) -> str:

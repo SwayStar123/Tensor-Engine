@@ -12,7 +12,8 @@ from fractions import Fraction
 
 from tests.slope_null import Mean
 
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")  # `formalization_map.release_rules`
+# `tools.formalization_map.release_rules`
+RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")
 
 
 def replica_group(model: str) -> str:
