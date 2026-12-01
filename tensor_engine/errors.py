@@ -10,6 +10,11 @@ class CertificateValidationError(DerivationError):
     """A solver result failed its exact certificate check and must never be used as a fallback."""
 
 
+class QuadratureRefused(DerivationError):
+    """A certified quadrature whose error bound exceeds its tolerance, or that it cannot bound: refused, never used
+    approximately."""
+
+
 class CaseSplitLimitError(DerivationError):
     """The explicitly bounded desiderata search exhausted its case budget."""
 

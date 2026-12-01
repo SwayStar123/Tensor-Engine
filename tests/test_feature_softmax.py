@@ -20,7 +20,6 @@ from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS
                                                      joint_growth, joint_ray, sharpness_bracket,
                                                      sharpness_deviation, sharpness_factors)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
@@ -701,20 +700,18 @@ def test_sharpness_bracket_holds_any_share_under_its_model():
 
 @pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0)])
 def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
-    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn under each reading's law (ds i.i.d., ds = p u) on its
-    own quadrature's weights: the contrast N^2 |dp|^2 - F^2 |ds|^2 has mean 0, gated by the band of its per-row
-    residuals about each row's expectation given the weights (only the drawn ds varies)."""
-    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    p = softmax_draws(n, rms)
-    u = np.random.default_rng(7).standard_normal(p.shape)
-    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
-    given = ((n * n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), np.full(len(p), float(n))),
-             (n * n * (p4 - 2 * (p ** 5).sum(1) + p2 * p4), p2))       # E[N^2 |dp|^2 | p], E[|ds|^2 | p]
-    for ds, factor, (num, den) in zip((u, p * u), sharpness_factors(n, rms), given):
+    """`sharpness_factors` (exact over the logits' law) against dp = p (ds - <p, ds>) drawn under each reading's law (ds
+    i.i.d., ds = p u) on 400000 independent rows of logits: the contrast N^2 |dp|^2 - F^2 |ds|^2 has mean 0, gated by
+    its own band."""
+    rng = np.random.default_rng(7)
+    s = rng.standard_normal((400_000, n)) * rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    u = rng.standard_normal(p.shape)
+    for ds, factor in zip((u, p * u), sharpness_factors(n, rms)):
         dp = p * (ds - (p * ds).sum(1, keepdims=True))
-        residual = (n * n * (dp ** 2).sum(1) - num) - factor ** 2 * ((ds ** 2).sum(1) - den)
         contrast = n * n * (dp ** 2).sum(1) - factor ** 2 * (ds ** 2).sum(1)
-        assert abs(contrast.mean()) <= bands.mean(residual, tests=2), (contrast.mean(), residual.std())
+        assert abs(contrast.mean()) <= bands.mean(contrast, tests=2), (contrast.mean(), contrast.std())
 
 
 def test_sharpness_factors_tend_to_one_slot_each_as_the_logits_vanish():

@@ -675,8 +675,6 @@ DEFECTS: tuple[Site, ...] = (
          MISPLACED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.tangential_fraction', 'import torch', 1,
          MISPLACED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/softmax.py', 'softmax_draws', 'np.random.default_rng', 1,
-         REACHED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.F` imported but unused', 1, UNUSED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.PROBABILITY` imported but unused', 1,
          UNUSED),

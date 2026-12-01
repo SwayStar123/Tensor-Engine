@@ -66,10 +66,10 @@ def test_query_value_source_is_dropped_with_its_key_covariance():
     assert replace(rows, values=_total([g, g]).key_uses).value_source is None
 
 
-def test_rounded_zero_score_rms_does_not_select_the_uniform_law():
+def test_a_tiny_score_rms_does_not_select_the_uniform_law():
     visible = Visibility("causal").mask(2, 2)
     rows = softmax.build_score_rows(visible, [0.0, 1e-4], SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    assert rows.law.score_rms == (0.0, 0.0) and not rows.uniform
+    assert rows.law.score_rms == (0.0, 1e-4) and not rows.uniform
 
 
 @pytest.mark.parametrize("options,reason", [

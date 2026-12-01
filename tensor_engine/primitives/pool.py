@@ -42,6 +42,7 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, T
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
+from ..softmax_moments import Row, expect, power_sum
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
@@ -416,7 +417,7 @@ class Pool(Primitive):
         bias = 0.0 if op.param is None else weight_std(op, ctx)
         # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
+        share = (1 - rho) * mean_sum_p2(n, math.hypot(z_rms, bias)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):
@@ -577,28 +578,38 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over ``law``'s keys, for values independent
     across keys of kurtosis ``kappa`` and the keys' relative ``variances`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed
     weights, the variances in the coefficients; claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per
-    slot at unit variances), averaged over each row's fixed-seed weight draws (`softmax.softmax_draws`). The gradients'
-    are over every key: one no row reads has an exactly zero gradient."""
-    from ..claims import WEIGHTED_SUM_FOURTH_MOMENT
-    from .softmax import softmax_draws
-    fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula
-    moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
+    slot at unit variances), each moment exact over the row law (`_slot_moments`). The gradients' are over every key: one
+    no row reads has an exactly zero gradient."""
     if law.constant.any():
         raise ValueError("constant keys are not exchangeable with the Gaussian ones: the slots' variances cannot be "
                          "sorted")
     rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
-    for ((gaussian, constant, rms), row_variances), count in rows.items():
-        p = softmax_draws(gaussian, rms, constant)
-        a = p ** 2 * np.array(row_variances)                    # c^2 for the output's c = p sigma
-        a2 = a ** 2
-        s2, s4 = a.sum(axis=1), a2.sum(axis=1)
-        energy = a * (1 - 2 * p) + p ** 2 * s2[:, None]         # Sum_k c_k^2 for slot s: c = p_s (e_s - p) sigma
-        quartic = a2 * ((1 - p) ** 4 - p ** 4) + p ** 4 * s4[:, None]
-        moments += count * np.array([[s2.mean(), fourth(s2, s4, kappa).mean()],
-                                     [(p ** 2).sum(axis=1).mean(), (p ** 4).sum(axis=1).mean()],
-                                     [energy.sum(axis=1).mean(), fourth(energy, quartic, kappa).sum(axis=1).mean()]])
+    moments = sum(count * _slot_moments(Row(gaussian, constant, rms), row_variances, kappa)
+                  for ((gaussian, constant, rms), row_variances), count in rows.items())
     keys = law.visible.shape[1]
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
+
+
+def slot_polynomials(variances: tuple, kappa: float) -> tuple:
+    """(output, weight, logit factor) x (second, fourth moment) of one row as polynomials in its weights' power sums
+    P_k(w) = Sum_s w_s p_s^k: for the output c = p sigma, s2 = P_2(v), s4 = P_4(v^2) and fourth 3 s2^2 + (kappa - 3) s4;
+    for slot s's logit factor c_k = p_s (delta_sk - p_k) sigma_k, Sum_k c_k^2 = p_s^2 (v_s (1 - 2 p_s) + s2) and Sum_k c_k^4
+    = v_s^2 p_s^4 ((1 - p_s)^4 - p_s^4) + p_s^4 s4, summed over the slots."""
+    v, squared = variances, tuple(x * x for x in variances)
+    s2, s4 = power_sum(2, v), power_sum(4, squared)
+    p2, p4 = power_sum(2), power_sum(4)
+    energy_squared = (power_sum(4, squared) - 4 * power_sum(5, squared) + 4 * power_sum(6, squared)
+                      + 2 * s2 * (power_sum(4, v) - 2 * power_sum(5, v)) + p4 * s2 * s2)
+    quartic = (power_sum(4, squared) - 4 * power_sum(5, squared) + 6 * power_sum(6, squared)
+               - 4 * power_sum(7, squared) + p4 * s4)
+    return ((s2, 3 * s2 * s2 + (kappa - 3) * s4), (p2, p4),
+            (s2 - 2 * power_sum(3, v) + p2 * s2, 3 * energy_squared + (kappa - 3) * quartic))
+
+
+def _slot_moments(row: Row, variances: tuple, kappa: float) -> np.ndarray:
+    """`slot_polynomials`' expectations over ``row``'s law."""
+    return np.array([[expect(row, poly).checked(f"pool slot moment of {row}") for poly in pair]
+                     for pair in slot_polynomials(variances, kappa)])
 
 
 def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
@@ -616,20 +627,13 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
-        compositions = collections.Counter(rows.law.compositions)
-        shared, shared_se, baseline_se = _shared_gram_energy(
-            tuple(layouts.items()), widths, logit_rms, tuple(compositions.items()))
-        if baseline_se > GRAM_MAX_RELATIVE_SE:
-            detail = (f"relative SE {baseline_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%}"
-                      if math.isfinite(baseline_se) else f"no resolved relative SE at mean {rows.unit_energy:.3g}")
-            refuse(f"Monte Carlo i.i.d. score-row baseline energy is unresolved ({detail})")
-        relative_se = math.hypot(shared_se, baseline_se)
-        if not math.isfinite(shared_se):
+        shared, relative_se = _shared_gram_energy(tuple(layouts.items()), widths, logit_rms)
+        if not math.isfinite(relative_se):
             refuse(f"Monte Carlo conditional Gram energy has no resolved relative SE at mean {shared:.3g}")
         if relative_se > GRAM_MAX_RELATIVE_SE:
             refuse(f"Monte Carlo logit-map energy factor is unresolved "
                    f"(relative SE {relative_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%})")
-        factor = shared / rows.unit_energy
+        factor = shared / rows.unit_energy      # the exact i.i.d. score-row baseline (`softmax.build_score_rows`)
         return Coupling(h, factor, factor * relative_se)
 
     a, b = covariance_moments(widths)
@@ -660,25 +664,15 @@ def _gram_factor(rng, draws, slots, widths):
 
 
 @functools.cache
-def _shared_gram_energy(layouts, widths, logit_rms, compositions) -> tuple[float, float, float]:
-    """Mean conditional energy and relative SEs of the two independent streams in its ratio."""
-    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from .softmax import softmax_draws
-
-    def moments(weighted_draws):
-        mean = math.fsum(count * float(draws.mean()) for count, draws in weighted_draws)
-        if not math.isfinite(mean) or mean <= 0.0:
-            return mean, math.inf
-        # Layouts reuse seeds with different draw shapes, so bound their joint SE by the sum of their SEs.
-        se = sum(count * float((draws / mean).std(ddof=1)) / math.sqrt(len(draws))
-                 for count, draws in weighted_draws if len(draws) > 1)
-        return mean, se
-
-    shared, shared_se = moments([(count, np.concatenate(list(_gram_energy_draws(layout, widths, logit_rms))))
-                                 for layout, count in layouts])
-    _, baseline_se = moments([(count, SOFTMAX_BACKWARD_SECOND_MOMENT.formula(softmax_draws(gaussian, rms, constant)))
-                              for (gaussian, constant, rms), count in compositions])
-    return shared / sum(count for _, count in layouts), shared_se, baseline_se
+def _shared_gram_energy(layouts, widths, logit_rms) -> tuple[float, float]:
+    """Mean conditional energy per row and its relative SE (sampled layouts reuse seeds with different draw shapes, so
+    their joint SE is bounded by the sum of their SEs)."""
+    draws = [(count, np.concatenate(list(_gram_energy_draws(layout, widths, logit_rms)))) for layout, count in layouts]
+    mean = math.fsum(count * float(d.mean()) for count, d in draws)
+    if not math.isfinite(mean) or mean <= 0.0:
+        return mean / sum(count for _, count in layouts), math.inf
+    se = sum(count * float((d / mean).std(ddof=1)) / math.sqrt(len(d)) for count, d in draws if len(d) > 1)
+    return mean / sum(count for _, count in layouts), se
 
 
 def _gram_energy_draws(layout, widths, logit_rms):

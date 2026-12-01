@@ -32,37 +32,6 @@ def test_attention_math_is_owned_by_its_primitives():
         assert not any("attend" in name or "softmax" in name for name in vars(module))
 
 
-def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
-    import weakref
-
-    from tensor_engine.primitives import softmax
-    from tensor_engine.primitives.attend import attend_moments
-
-    draws = softmax.softmax_draws
-    retained = []
-
-    def track_draws(*args):
-        weights = draws(*args)
-        retained.append(weakref.ref(weights))
-        return weights
-
-    softmax.row_moments.cache_clear()
-    attend_moments.cache_clear()
-    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
-    try:
-        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        assert len(retained) == 16                          # one row composition per visible-key count
-        assert all(weights() is None for weights in retained)
-        assert softmax.row_moments.cache_info().currsize == 16
-        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_energy, energy)
-        np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 16
-    finally:
-        softmax.row_moments.cache_clear()
-        attend_moments.cache_clear()
-
-
 def test_activation_constants_match_closed_forms():
     assert abs(act_rms("relu") - 1 / math.sqrt(2)) < 1e-6
     assert abs(act_rms("identity", 3.0) - 3.0) < 1e-9
@@ -476,19 +445,18 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     assert not misses()
 
 
-@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
-def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
-    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
-    constants.cross_entropy_gradient_ms.cache_clear()
-    classes, samples, rms = 7, 500, 1.3
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
-    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)
+def test_cross_entropy_gradient_ms_reads_the_exact_mean_square_weight():
+    """(E |p|^2 - 2 / V + 1) / V, E |p|^2 exact: (V - 1) / V^2 at zero logits (claim `cross_entropy_uniform_gradient`), 0
+    for one class, and the mean square of p - onehot(y) over 2 * 10^6 independent rows at V = 7, logit RMS 1.3."""
+    assert constants.cross_entropy_gradient_ms(7, 0.0) == pytest.approx(6 / 49, rel=1e-15)
+    assert constants.cross_entropy_gradient_ms(1, 1.3) == 0.0
+    rng = np.random.default_rng(3)
+    drawn = []
+    for _ in range(10):
+        s = rng.standard_normal((200_000, 7)) * 1.3
+        p = np.exp(s - s.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        p[np.arange(len(p)), rng.integers(0, 7, len(p))] -= 1.0
+        drawn.append((p ** 2).mean(axis=1))
+    drawn = np.concatenate(drawn)
+    assert abs(constants.cross_entropy_gradient_ms(7, 1.3) - drawn.mean()) <= bands.mean(drawn)

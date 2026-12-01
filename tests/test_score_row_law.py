@@ -1,7 +1,6 @@
 """The two-class score-row law (`softmax.RowLaw`: Gaussian keys and constant keys, one score RMS per row) under `ScoreRows`
 and `attend`'s transports, against Monte Carlo of the shipped softmax and its backward under the stated law."""
 import dataclasses
-import math
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_seque
                                              attend_output_correlation, attend_value_covariance, weight_moments)
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
-from tensor_engine.primitives.softmax import SAMPLES as TABLE_SAMPLES
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests import bands
 from tests.cached import cache
@@ -21,9 +19,6 @@ from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
-# the row law's moment tables are themselves fixed-seed Monte Carlo of TABLE_SAMPLES draws (`row_moments`): the predicted
-# moments carry an independent spread of the same per-draw law, so the executed mean's band widens by this factor
-TABLE_SPREAD = math.sqrt(1 + SAMPLES / TABLE_SAMPLES)
 # (visible keys, constant keys): a zero slot appended to causal rows (add_zero_attn), two constant keys among unmasked
 # ones (zero-initialised bias_k), a sliding window with a zero slot
 CASES = {
@@ -81,10 +76,10 @@ def _within(predicted, measured, rtol):
 
 def _energy_rtol(weights, tests):
     """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2, against
-    the row law's tables (`TABLE_SPREAD`)."""
+    the row law's exact moments."""
     rows = (weights ** 2).sum(-1)
     spread = [bands.mean_rel(column, column.mean(), tests) for column in rows.T]
-    return TABLE_SPREAD * np.array(spread) + _rounding(*weights.shape[::2])
+    return np.array(spread) + _rounding(*weights.shape[::2])
 
 
 def _overlap_rtol(weights, tests):
@@ -96,7 +91,7 @@ def _overlap_rtol(weights, tests):
     queries = weights.shape[1]
     rtol = np.zeros((queries, queries))
     for t, u in zip(*np.nonzero(~np.eye(queries, dtype=bool))):
-        rtol[t, u] = TABLE_SPREAD * 2 * bands.mean_rel(linear[:, t, u], linear[:, t, u].mean(), tests)
+        rtol[t, u] = 2 * bands.mean_rel(linear[:, t, u], linear[:, t, u].mean(), tests)
     return rtol + _rounding(*weights.shape[::2])
 
 
@@ -142,7 +137,7 @@ def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     valued = dataclasses.replace(rows, values=values)
     # the score gradient's row energy at the values' covariance, per unit readout variance
     energies = ((gradient ** 2).sum(-1).numpy() / np.diag(lam)).mean(-1)         # per sample, over the queries
-    assert valued.energy == pytest.approx(energies.mean(), rel=TABLE_SPREAD * bands.mean_rel(energies, energies.mean()))
+    assert valued.energy == pytest.approx(energies.mean(), rel=bands.mean_rel(energies, energies.mean()))
     predicted = valued.source(lam * query_cov)
     assert np.abs(predicted[np.flatnonzero(constant)]).sum() > 0
     _assert_close(predicted, _gram(dk))
@@ -343,19 +338,19 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 # value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
 SINK_ATTEND_MISSES = listed("score row law sink attend")
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
+SINK_BATCHES = 10
 
 
 @cache
 def _measured_sink_outputs(mask):
-    """Measure RMS and correlation for each value law on the same scores and Gaussian draws."""
-    from tensor_engine.primitives import softmax as softmax_module
+    """Measure RMS and correlation for each value law on the same scores and Gaussian draws, with their spread over
+    `SINK_BATCHES` batches."""
     visible = mask.mask(8, 4)
     gen = torch.Generator().manual_seed(4)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=mask.sink)[1]
     common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
     independent = torch.randn(SAMPLES, 4, generator=gen, dtype=torch.float64)
-    batches = SAMPLES // softmax_module.SAMPLES
 
     def statistics(o):
         cov = o.T @ o / len(o)
@@ -367,9 +362,9 @@ def _measured_sink_outputs(mask):
         values = rho ** 0.5 * common + (1 - rho) ** 0.5 * independent
         out = torch.einsum("ntk,nk->nt", p, values).numpy()
         measured = statistics(out)
-        spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
+        spread = np.std([statistics(o) for o in np.split(out, SINK_BATCHES)], axis=0, ddof=1)
         measurements[rho] = measured, spread
-    return batches, measurements
+    return measurements
 
 
 @pytest.mark.parametrize("value_rho", _VALUE_RHOS)
@@ -378,14 +373,13 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
     `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
     off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
-    4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
-    batch)."""
+    4 SE of the measurement (the rule is exact), from the spread of its `SINK_BATCHES` batches."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
-    batches, measurements = _measured_sink_outputs(mask)
+    measurements = _measured_sink_outputs(mask)
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    rms_within, correlation_within = np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)
+    rms_within, correlation_within = np.abs(predicted - measured) < 4 * spread / np.sqrt(SINK_BATCHES)
     assert rms_within, (predicted, measured, spread)
     missed = [] if correlation_within else [(predicted[1], measured[1], spread[1])]
     if value_rho in SINK_ATTEND_MISSES:

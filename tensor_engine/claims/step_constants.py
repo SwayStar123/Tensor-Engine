@@ -47,9 +47,9 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
 
-import numpy as np
 
 from .._scalar import exact_ratio, finite_real, integer_count
+from ..softmax_moments import power_sum
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
@@ -247,15 +247,8 @@ STEP_NORM_MEAN = ConstClaim(
 """,
 )
 
-def softmax_backward_energies(p):  # boundary: float — numeric step constants
-    """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity."""
-    p = np.asarray(p, dtype=float)
-    return p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))
-
-
-def softmax_row_backward_energy(p):
-    """Sum_k E dS_k^2 / sigma^2 along the last axis: the claim's row energy."""
-    return softmax_backward_energies(p).sum(axis=-1)
+# Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2): the claims' row energy, a polynomial in the weights' power sums
+ROW_BACKWARD_ENERGY = power_sum(2) - 2 * power_sum(3) + power_sum(2) * power_sum(2)
 
 
 SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
@@ -271,7 +264,7 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
                "expectation. The identity takes P as fixed (deterministic): the weights' dependence on the "
                "scores, which the engine averages over the assumed score law by quadrature, is not part of it."),
     terms=(),
-    formula=softmax_row_backward_energy,
+    formula=ROW_BACKWARD_ENERGY,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
   (∀ k, MemLp (dP k) 2) →
@@ -296,7 +289,7 @@ SINK_SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
                "(deterministic): the engine averages them over the assumed score law by quadrature. No mean-zero "
                "hypothesis: the identities are second moments of linear maps of the gradients."),
     terms=(),
-    formula=softmax_row_backward_energy,
+    formula=ROW_BACKWARD_ENERGY,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
   (∀ k, MemLp (dP k) 2) →

@@ -7,7 +7,6 @@ map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import functools
-import math
 
 import numpy as np
 import pytest
@@ -19,9 +18,10 @@ from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import FirstStepRefused, QuadratureRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
+from tensor_engine.softmax_moments import PowerSums, Row, expect
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -289,25 +289,21 @@ def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
     widths = (BASE["feats"], BASE["d"])
     r, rows = BASE["block"], SEQ // BASE["block"]
     layouts = (((r,), 1), ((r, r), rows - 1)) if overlap else (((r,), rows),)
-    compositions = tuple(((sum(layout), 0, 0.0), count) for layout, count in layouts)
-    baseline = sum(count * (m - 1) / m ** 2 for (m, _, _), count in compositions) / rows
-    shared, relative_se, baseline_se = pool_module._shared_gram_energy(layouts, widths, 0.0, compositions)
+    baseline = sum(count * (sum(layout) - 1) / sum(layout) ** 2 for layout, count in layouts) / rows
+    shared, relative_se = pool_module._shared_gram_energy(layouts, widths, 0.0)
     sampled = shared / baseline
     closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
-    assert baseline_se == 0.0
     assert abs(sampled - closed) <= sampling_sds(pool_module.GRAM_SAMPLES, 2) * sampled * relative_se
 
 
-def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
+def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
     d, r = BASE["d"], BASE["block"]
     graph = chain_graph((d,), overlap=True, logit_scale=1.23449)
     result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
     score_rms = result.forward["W_z"][-1].rms
-    rounded = round(score_rms, 3)
-    assert score_rms != rounded
     layouts = (((r,), 1), ((r, r), SEQ // r - 1))
-    baseline = sum(count * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(
-        softmax.softmax_draws(sum(layout), rounded)).mean() for layout, count in layouts)
+    baseline = sum(count * expect(Row(sum(layout), 0, score_rms), SOFTMAX_BACKWARD_SECOND_MOMENT.formula).value
+                   for layout, count in layouts)
     widths = BASE["feats"], d
     shared = sum(count * np.concatenate(list(pool_module._gram_energy_draws(layout, widths, score_rms))).mean()
                  for layout, count in layouts)
@@ -387,32 +383,56 @@ def test_coupled_gradients_are_refused_where_not_derived(monkeypatch):
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
 
-def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
-    """`pool._slot_kurtoses` against explicit coefficient matrices per weight draw (output c = p sigma; logit factor of
-    slot s c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value
-    variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts them: the draws are exchangeable) and a fifth
-    key no row reads (its gradients exactly zero). The reference takes 380000 independent draws; the allowance is the
-    rule's 20000-draw tables' error (`softmax.RowLaw`), read from the spread of the reference's 20000-draw blocks."""
+def _slot_weights(draws: int, rng) -> np.ndarray:
+    """Softmax weights of rows of 4 i.i.d. N(0, 1) scores."""
+    s = rng.standard_normal((draws, 4))
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+def _explicit_slot_moments(p, sigma, kappa):
+    """Per weight draw, (output, weight, logit factor) x (E x^2, E x^4) of x = Sum_k c_k v_k from the explicit coefficient
+    matrices (output c = p sigma; slot s's logit factor c_k = p_s (delta_sk - p_k) sigma_k, summed over the slots), read
+    by claims.WEIGHTED_SUM_FOURTH_MOMENT."""
     from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
-    kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
-    predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
-    p = softmax.softmax_draws(4, 1.0, samples=400_000)[20_000:]
-    sigma = np.sqrt(variances[:4])
 
-    def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
+    def moments(c):
         return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
+    logit2, logit4 = moments(p[:, :, None] * (np.eye(p.shape[1]) - p[:, None, :]) * sigma)     # (draw, slot s, k)
+    return np.array([moments(p * sigma), ((p ** 2).sum(-1), (p ** 4).sum(-1)), (logit2.sum(-1), logit4.sum(-1))])
 
-    def kurtoses(draws):
-        out2, out4 = moments(draws * sigma)
-        logit2, logit4 = moments(draws[:, :, None] * (np.eye(4) - draws[:, None, :]) * sigma)      # (draw, slot s, k)
-        keys = 5                                    # every key, the unread one's moments zero
-        return np.array([out4.mean() / out2.mean() ** 2,
-                         keys * (draws ** 4).sum(-1).mean() / (draws ** 2).sum(-1).mean() ** 2,
-                         keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2])
-    blocks = np.split(p, len(p) // softmax.SAMPLES)     # the rule's table is the stream's first block of the same size
-    spread = np.array([kurtoses(block) for block in blocks])
-    for predicted, expected, draws in zip(predicted_kurt, kurtoses(p), spread.T):
-        assert abs(predicted - expected) <= bands.mean(draws, tests=3) * math.sqrt(len(blocks) + 1)
+
+def test_slot_polynomials_are_the_explicit_coefficients_moments():
+    """`pool.slot_polynomials` (the per-row moments `_slot_kurtoses` takes the expectation of) equal the explicit
+    coefficient matrices' moments at every weight draw, at unequal value variances: an identity, up to the roundoff of
+    the polynomial's terms (64 ulps of their absolute sum)."""
+    kappa, variances = 9.0, (1.0, 4.0, 0.25, 1.0)
+    p = _slot_weights(1000, np.random.default_rng(5))
+    explicit = _explicit_slot_moments(p, np.sqrt(variances), kappa)
+    polynomials = pool_module.slot_polynomials(variances, kappa)
+    for row, pair in zip(explicit, polynomials):
+        for value, poly in zip(row, pair):
+            terms = PowerSums(tuple((abs(c), f) for c, f in poly.terms))(p)
+            assert np.all(np.abs(poly(p) - value) <= 64 * np.finfo(float).eps * (terms + np.abs(value)))
+
+
+def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
+    """`pool._slot_kurtoses` (exact over the row law) against the explicit coefficient matrices' moments over 2 * 10^6
+    independent weight draws at kurtosis 9, value variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts
+    them: the draws are exchangeable) and a fifth key no row reads (its gradients exactly zero). The band is the
+    reference's own: the spread of its 20 blocks' kurtoses."""
+    kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
+    predicted = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
+    rng = np.random.default_rng(11)
+    keys = 5                                        # every key, the unread one's moments zero
+    blocks = []
+    for _ in range(20):
+        (out2, out4), (p2, p4), (logit2, logit4) = _explicit_slot_moments(_slot_weights(100_000, rng),
+                                                                          np.sqrt(variances[:4]), kappa)
+        blocks.append([out4.mean() / out2.mean() ** 2, keys * p4.mean() / p2.mean() ** 2,
+                       keys * logit4.mean() / logit2.mean() ** 2])
+    for value, draws in zip(predicted, np.array(blocks).T):
+        assert abs(value - draws.mean()) <= bands.mean(draws, tests=3), (value, draws.mean())
     with pytest.raises(ValueError, match="constant keys"):
         pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
 
@@ -483,10 +503,10 @@ def test_shared_pool_refuses_overridden_gaussian_input_moments(rho, reason):
                        input_stats={"x": Stat(1.0, rho=rho, row=GAUSSIAN_ROWS)})
 
 
-def test_shared_pool_refuses_an_unresolved_iid_baseline():
+def test_a_pool_refuses_score_rows_beyond_the_certified_quadrature():
     graph = chain_graph((BASE["d"],), overlap=False, logit_scale=1e12)
     base = dict(BASE, h0=BASE["d"])
-    with pytest.raises(UnsupportedFirstStepError, match="i.i.d. score-row baseline energy is unresolved"):
+    with pytest.raises(QuadratureRefused, match="beyond the quadrature's reach"):
         predict(graph, SGD, base, {}, BATCH, SEQ)
 
 
@@ -499,21 +519,6 @@ def test_shared_pool_refuses_positive_energy_with_large_sampling_error(monkeypat
     monkeypatch.setattr(pool_module, "_gram_energy_draws", rare_draws)
     monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
     with pytest.raises(UnsupportedFirstStepError, match="logit-map energy factor is unresolved .*relative SE"):
-        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
-
-
-def test_shared_pool_refuses_positive_baseline_with_large_sampling_error(monkeypatch):
-    def rare_weights(gaussian, *args, **kwargs):
-        weights = np.zeros((softmax.SAMPLES, gaussian))
-        weights[:, 0] = 1.0
-        weights[0] = 1.0 / gaussian
-        return weights
-
-    monkeypatch.setattr(softmax, "softmax_draws", rare_weights)
-    for name in ("row_moments", "_mean_row_energy"):
-        monkeypatch.setattr(softmax, name, getattr(softmax, name).__wrapped__)
-    monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
-    with pytest.raises(UnsupportedFirstStepError, match=r"i\.i\.d\. score-row baseline energy is unresolved \(relative SE"):
         predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
 
 

@@ -9,6 +9,7 @@ stated sampling tolerance.
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import copy
+import dataclasses
 import functools
 import math
 from types import SimpleNamespace
@@ -22,7 +23,8 @@ from tensor_engine.claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.softmax import row_law, softmax_draws
+from tensor_engine.primitives.softmax import row_law
+from tensor_engine.softmax_moments import TOLERANCE, PowerSums, Row, expect, power_sum
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import _backward_pass, measure_first_step
 from tests import bands
@@ -114,7 +116,7 @@ def test_an_uncentred_feature_softmax_backward_fails_the_comparison(monkeypatch)
 
     def uncentred(n, rms):
         m = true(n, rms)
-        return feature_softmax.MemberMoments(m.sum_p2, m.sum_p4, m.sum_p2, m.root, m.energy_sq)
+        return feature_softmax.MemberMoments(m.sum_p2, m.sum_p4, m.sum_p2, m.energy_sq)
     monkeypatch.setattr(feature_softmax, "member_moments", uncentred)
     with pytest.raises(AssertionError, match="W_gate"):
         _check("gate", SGD, 8, 4)
@@ -235,9 +237,9 @@ def test_the_score_rows_energy_is_the_executed_one(sink):
 
 @pytest.mark.slow
 def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
-    """Mutant: the rows' energy averaged over draws without the sink slot (17% above the sink rows' here)."""
-    true = softmax._mean_row_energy.__wrapped__
-    monkeypatch.setattr(softmax, "_mean_row_energy", lambda g, c, rms, sink, energy: true(g, c, rms, None, energy))
+    """Mutant: the rows' energy averaged over rows without the sink slot (17% above the sink rows' here)."""
+    true = softmax.expect.__wrapped__
+    monkeypatch.setattr(softmax, "expect", lambda row, energy: true(dataclasses.replace(row, sink=None), energy))
     with pytest.raises(AssertionError):
         _check_score_energy(True)
 
@@ -281,10 +283,12 @@ def test_the_sink_claim_is_the_executed_ops_backward():
 
 
 def test_the_sink_moments_diagonal_is_the_claims_part_two_on_the_row_law():
-    """`sink_moments`' M_tt at independent unit values is E[p_sink^2 Sum p^2] over the same draws (claim part 2)."""
+    """`sink_moments`' M_tt at independent unit values is E[p_sink^2 Sum p^2] (claim part 2), p_sink = 1 - Sum p: the row
+    law's patterns against the polynomial's exact expectation, both certified to `softmax_moments.TOLERANCE`."""
     visible = np.tril(np.ones((5, 5), dtype=bool))
     law = row_law(visible, 1.3, 4, sink=0.0)
     within, _ = sink_softmax.sink_moments(law, np.eye(5))
+    sink_weight = PowerSums(((1.0, ()),)) - power_sum(1)
     for t in range(5):
-        p = softmax_draws(t + 1, 1.3, sink=0.0)
-        assert within[t, t] == pytest.approx(float(((1 - p.sum(1)) ** 2 * (p ** 2).sum(1)).mean()), rel=1e-9)
+        exact = expect(Row(t + 1, 0, 1.3, 0.0), sink_weight * sink_weight * power_sum(2)).value
+        assert within[t, t] == pytest.approx(exact, rel=4 * TOLERANCE)
