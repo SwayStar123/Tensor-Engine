@@ -271,7 +271,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
-    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
+    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
+    gate (reduced replica, 8 seeds) fails no cell but loses coverage on 53 of its 60 parameters the same way: its
+    pseudo-queries' meetings (~6.3x) and the dense ones (6.25x) lie inside its past sweep (4x .. 16x, 12.7 GB);
+    8x .. 32x needs a box of ~40 GB (findings 2026-12-01). Kimi K3's
+    gate (reduced replica, 8 seeds) fails no cell but loses coverage on 53 of its 60 parameters the same way: its
+    pseudo-queries' meetings (~6.3x) and the dense ones (6.25x) lie inside its past sweep (4x .. 16x, 12.7 GB);
+    8x .. 32x needs a box of ~40 GB (findings 2026-12-01).
   - **O30 A depth read's P_eff along depth (2026-12-01).** Its sign read's P_eff is bounded by its gradient terms (uses
     x sources, `DepthRead.base_counts`) and declared there, but its rule reads `DENSE_POSITIONS` (B T, fixed along
     depth): if P_eff grows with the sources the coherent term falls along depth, a crossover the derivation does not
