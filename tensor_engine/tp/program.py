@@ -1171,7 +1171,7 @@ class LimitModel:
         for entry in self.tape.entries:         # recorded in forward order: inputs before their consumers
             if entry.pure and id(entry.out) not in kept and all(x is None or id(x) in unread for x in entry.inputs):
                 unread.add(id(entry.out))
-        self.tape.backward(seeds, False, frozenset(unread))
+        self.tape.backward(seeds, frozenset(unread))
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:

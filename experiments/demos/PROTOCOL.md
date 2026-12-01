@@ -173,14 +173,18 @@ Ranges over the laws:
   "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
 - **Width-transfer headline** (`analyze.headline`; per architecture, baseline and width above the proxy): the Engine
   zero-shot along width (the architecture's engine rules at its own Engine proxy optimum) minus the baseline tuned on
-  that architecture at that width (seed 1's best there, `plan.optimum`), paired over the first look's 8 compared seeds
-  (μP's 3; `plan.fixed_seeds`: fixed before any data, so no gate's stopping selects them). Both lrs are selected on
-  seed 1 alone, which no comparison reads, so given the selection the paired test is exact at its level; the estimand is
-  the baseline at its seed-1-tuned lr, not at its true optimum (a selection by the compared seeds' mean would bound
-  neither). Verdict, one-sided at 0.05 (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown
-  below Δ) or "not shown"; Δ = κ_lcb h²/8, the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from
-  the architecture's Engine on those seeds at the proxy anchor; none without a positive bound). Δ's own bound holds at
-  0.05, so the level is ≤ 0.10 (union bound). No extra runs: seed 1's best lies in its block, where W2 runs the compared
+  that architecture at that width, seed-1 tuned (seed 1's best there, `plan.optimum`), paired over the first look's 8
+  compared seeds (μP's 3; `plan.fixed_seeds`: fixed before any data, so no gate's stopping selects them). Both lrs are
+  selected on seed 1 alone, which no comparison reads: the estimand is the baseline at its seed-1-tuned lr, not at its
+  true optimum, E[L(Engine) − L(baseline) | both finish] on those seeds. A diverged Engine seed fails the verdict; a
+  seed where only the baseline diverged is dropped and counted, reported beside the Engine's divergence bound (none of
+  n seeds diverged: its rate ≤ 1 − 0.05^(1/n) one-sided, 31% at 8, 63% at 3). Verdict, one-sided at 0.05
+  (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below Δ) or "not shown"; Δ = κ_lcb h²/8,
+  the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the architecture's Engine on those seeds
+  at the proxy anchor; none without a positive bound). Per comparison (architecture, baseline, width), if the finished
+  pairs' differences are independent Gaussian and so are the proxy second differences Δ reads, the paired t-test is
+  exact given the selection and Δ's bound holds at 0.05, so the verdict errs with probability ≤ 0.10 (union bound);
+  nothing is corrected across comparisons. No extra runs: seed 1's best lies in its block, where W2 runs the compared
   seeds. SP is gated; μP descriptive.
 - A cell whose seed-1 grid diverged everywhere, or whose proxy optimum lies beyond its extended grid, is undetermined
   (`plan.Diverged`, `plan.BeyondGrid`): no later phase runs it.
@@ -303,3 +307,7 @@ priced.
 - 2026-12-01, before any run (independent reviews of #521): the headline's baseline lr is selected on seed 1 (its best
   at that width), not on the compared seeds' mean, which gave no bound on the following t-test; level ≤ 0.10 for that
   estimand, no extra runs. Δ keeps κ's lower bound only (its upper bound served arm (d)). K3's cost is left unpriced.
+- 2026-12-01, before any run (round-3 review of #521): the headline's ≤ 0.10 is per comparison and assumes Gaussian
+  independent paired differences and proxy second differences; its estimand is conditional on both runs finishing,
+  baseline-only divergences dropped, counted and reported beside the Engine's divergence bound; "seed-1 tuned" named
+  in the table.

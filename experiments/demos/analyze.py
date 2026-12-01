@@ -40,9 +40,11 @@ def margin(rows, variant):
 
 def headline(rows):
     """Per architecture, baseline arm and width above the proxy: the Engine zero-shot along width (its rules at its own
-    Engine proxy optimum) minus the baseline tuned on that architecture at that width (seed 1's best, `plan.optimum`),
-    paired over their common `plan.fixed_seeds` (`verdicts.paired`), which no selection read: its interval (one-sided
-    0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
+    Engine proxy optimum) minus the baseline seed-1 tuned on that architecture at that width (`plan.optimum`), paired
+    over their common `plan.fixed_seeds` (`verdicts.paired`), which no selection read; the estimand is conditional on
+    both runs finishing: its interval (one-sided 0.05 bounds) over the finished pairs, the Engine's diverged seeds
+    (each fails the verdict), the seeds dropped where only the baseline diverged, the Engine's divergence bound (no
+    divergence in n seeds: 1 − 0.05^(1/n), one-sided), Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
     "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive."""
     out = {}
     for variant, arm in plan.cells():
@@ -66,7 +68,9 @@ def headline(rows):
             record = verdicts.paired(ours, theirs)
             verdict = (None if delta is None else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")
-            out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"], "margin": delta,
+            bound = None if record["diverged"] else 1 - verdicts.LEVEL ** (1 / len(seeds))
+            out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"],
+                                        "dropped": record["dropped"], "divergence_bound": bound, "margin": delta,
                                         "verdict": verdict and _gated(arm, verdict)}
     return out
 
@@ -86,7 +90,8 @@ def _width_lines(rows):
 
 def _headline_lines(rows):
     return [f"| {variant} | {arm} | d{width} | {found.get('interval', found.get('why'))} | {found.get('diverged')} | "
-            f"{found.get('margin')} | {found['verdict'] or 'undetermined'} |"
+            f"{found.get('dropped')} | {found.get('divergence_bound')} | {found.get('margin')} | "
+            f"{found['verdict'] or 'undetermined'} |"
             for (variant, arm, width), found in headline(rows).items()]
 
 
@@ -96,7 +101,8 @@ def report(root):
     lines = _section(["| variant | arm | seeds | predicted | verdict | slope | bounds |",
                       "|---|---|---|---|---|---|---|"], lambda: _width_lines(rows))
     lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from its proxy − baseline "
-                              "tuned | diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"],
+                              "seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | "
+                              "Engine divergence bound | Δ | verdict |", "|---|---|---|---|---|---|---|---|---|"],
                      lambda: _headline_lines(rows))
     return "\n".join(lines)
 

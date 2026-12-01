@@ -71,7 +71,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   P0.10.2's DeepSeek misses and the mix law. Then its demos config, predictions and a dated PROTOCOL entry.
 - **R9 Kimi K3 readiness for R1 (owner, 2026-12-01).** Gate as R8. Open: a release-tier width gate for
   `experiments/models/kimi.py` (its conformance along width at release tier), then its width targets; its runner
-  config, micro-batch and a FLOP model (PROTOCOL "Compute" prices its 3:1 layer pattern only). The release Llama's
+  config, micro-batch and a FLOP model (PROTOCOL "Compute" leaves it unpriced). The release Llama's
   delta mixers and `chunked_delta_rule` have no demo run left (K3 traces `torch_ops.delta_rule`): reuse or remove.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.

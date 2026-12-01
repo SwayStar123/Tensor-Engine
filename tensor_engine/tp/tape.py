@@ -588,15 +588,13 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False,
-                 unread: frozenset = frozenset()) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], unread: frozenset = frozenset()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
-        its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
+        its operands' arrays). ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
         are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
         is not refused): every null test runs as unpruned, in the same epochs."""
         self.unread = unread
@@ -604,15 +602,16 @@ class Tape:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
         try:
-            self._propagate(touched, release)
+            self._propagate(touched)
         finally:
             self.unread = frozenset()
         for node, name in touched.values():        # nodes no entry produced (leaves): their cotangents are whole now
             self._settle(node, name)
 
-    def _propagate(self, touched: dict, release: bool) -> None:
+    def _propagate(self, touched: dict, release: bool = False) -> None:
         """Pull back every entry, newest first; ``touched`` (id -> (node, name)) collects the nodes reached and keeps
-        those not yet settled (`_settle`)."""
+        those not yet settled (`_settle`); ``release`` (a checkpoint's replay): each output's gradient arrays are dropped
+        as pulled (`Node.release`)."""
         outer, self.reached = self.reached, touched
         try:
             while self.entries:

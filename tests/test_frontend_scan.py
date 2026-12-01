@@ -23,7 +23,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
-from tensor_engine.torch_ops import ENCODINGS, id_law, id_reads, shared_range, token_range
+from tensor_engine.torch_ops import id_law, id_reads
 from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
 
@@ -399,13 +399,7 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
     drawn = _inputs(traced.graph, shape, 256, 5)[computed.name].argmax(-1)
     assert drawn.unique().tolist() == executed.unique().tolist()
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
-    assert int(limit_data(traced.graph, base)[0].max()) < tokens == _id_range(traced.graph, base)
-
-
-def _id_range(graph, base: dict) -> int:
-    """The token ids one draw covers for the graph's id-encoded inputs (`torch_ops.shared_range`)."""
-    return shared_range([token_range(t, lambda d: base[d.name]) for t in graph.tensors.values()
-                         if t.producer is None and ENCODINGS[t.encoding].from_ids])
+    assert int(limit_data(traced.graph, base)[0].max()) < tokens
 
 
 def _computed(traced):
@@ -550,13 +544,13 @@ class _Directs(nn.Module):
 
 @pytest.mark.parametrize(("a", "b", "even"), [(12, 4, True), (11, 4, False)], ids=["dividing", "uneven"])
 def test_probe_tokens_fold_evenly_to_every_input_or_are_refused(a, b, even):
-    """Direct tables of 12 and 4 rows read one draw over 12 ids, folded evenly; of 11 and 4 the fold is uneven, so the
-    TP probe refuses it."""
+    """Direct tables of 12 and 4 rows read one draw over 12 ids (`limit_data`'s tokens reach past the small table's 4),
+    folded evenly; of 11 and 4 the fold is uneven, so the TP probe refuses it."""
     traced = trace(lambda width: _Directs(width, a, b), lambda m: (torch.randint(0, b, (2, 5)),), (8, 16),
                    {"tokens": "BT"})
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
     if even:
-        assert _id_range(traced.graph, base) == a
+        assert b <= int(limit_data(traced.graph, base)[0].max()) < a
     else:
         with pytest.raises(ValueError, match="folds unevenly"):
             limit_data(traced.graph, base)

@@ -17,7 +17,8 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
-from tensor_engine.primitives.norm import Orders, _degenerate
+from tensor_engine.primitives import norm as norm_module
+from tensor_engine.primitives.norm import Orders, _degenerate, _reach
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series
@@ -235,3 +236,31 @@ def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
     orders = SimpleNamespace(numel=lambda dims: {"dk": 8, "dv": 8}[dims[0].name])
     slots = op.attrs["slots"]
     assert {slots[i] for i in of(op).radial_inputs(op, orders, threshold)} == radial
+
+
+def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
+    """Rows x0 of norms 5 and 2, a change of norm 0.5 on each, eps 1, per row: a clamp's rho = |dx| / (|x0| - eps),
+    0.5 / 4 and 0.5 / 1; an l2 norm's sqrt(s(dx) / (s(x0) + eps)), sqrt(0.25 / 26) and sqrt(0.25 / 5); no change
+    reaches 0."""
+    x0 = Series.of(torch.tensor([[3.0, 4.0], [0.0, 2.0]], dtype=torch.float64))
+    x = Series.of(x0.coef(0) + torch.tensor([[0.3, 0.4], [0.0, 0.5]], dtype=torch.float64))
+    clamp, l2 = (_over_rows({"norm_kind": "l2", "clamp": c}) for c in (True, False))
+    assert torch.allclose(_reach(clamp, x, x0, (2, 2), 1.0, 0, 1.0),
+                          torch.tensor([[0.125] * 2, [0.5] * 2], dtype=torch.float64))
+    assert torch.allclose(_reach(l2, x, x0, (2, 2), 1.0, 0, 1.0),
+                          torch.tensor([[0.25 / 26] * 2, [0.25 / 5] * 2], dtype=torch.float64).sqrt())
+    assert not _reach(clamp, x0, x0, (2, 2), 1.0, 0, 1.0).any()
+
+
+def test_a_uniform_shift_of_a_large_row_is_rounding_not_movement(monkeypatch):
+    """A LayerNorm row of entries ~1e6 across binades, shifted equally by 0.3: the centred change is float64 rounding
+    (~1e-11, within `MOVED_TOL` of the row's largest entry) and reaches 0; with no tolerance the rounding reads as
+    movement; a non-uniform change of 1e-3 is movement."""
+    x0 = Series.of(torch.tensor([[1e6 + 0.1, -1e6 + 0.7, 5e5 + 1.3, 2e6 - 0.37]], dtype=torch.float64))
+    layer = _over_rows({"norm_kind": "layer"})
+    shifted = Series.of(x0.coef(0) + 0.3)
+    assert not _reach(layer, shifted, x0, (1, 4), 1.0, 0, 1e-12).any()
+    moved = Series.of(x0.coef(0) + torch.tensor([[1e-3, 0.0, -1e-3, 0.0]], dtype=torch.float64))
+    assert _reach(layer, moved, x0, (1, 4), 1.0, 0, 1e-12).gt(0).all()
+    monkeypatch.setattr(norm_module, "MOVED_TOL", 0.0)
+    assert _reach(layer, shifted, x0, (1, 4), 1.0, 0, 1e-12).gt(0).any()

@@ -523,9 +523,9 @@ shown as advisory);
 ## Width-transfer demos (pending)
 
 Zero-shot lr transfer along width, per architecture: each architecture tunes its base lr at its own d = 256 proxy and
-reuses it up to d = 2048 on its own engine rules, Engine against SP and μP tuned per width. Dense Llama first;
-DeepSeek-V4.1-Flash and Kimi K3 (reduced) after their readiness gates. The predictions are the engine's, frozen before
-any run. Protocol: `experiments/demos/PROTOCOL.md`; CPU dry run: `tests/test_demos_dryrun.py`; GPU bundle:
+reuses it up to d = 2048 on its own engine rules, Engine against SP and μP seed-1 tuned per width. Dense Llama
+first; DeepSeek-V4.1-Flash and Kimi K3 (reduced) after their readiness gates. The predictions are the engine's, frozen
+before any run. Protocol: `experiments/demos/PROTOCOL.md`; CPU dry run: `tests/test_demos_dryrun.py`; GPU bundle:
 `experiments/demos/vast/`. No results yet.
 
 ## What it covers

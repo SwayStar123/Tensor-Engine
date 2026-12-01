@@ -602,6 +602,26 @@ def test_headline_tunes_the_baseline_on_seed_one_not_on_the_seeds_it_compares(on
         assert record["interval"] == pytest.approx([-1 / 16, -1 / 16], rel=1e-12) and record["verdict"] == "superior"
 
 
+def test_headline_drops_a_seed_only_the_baseline_diverged_at_and_fails_on_an_engine_divergence(one_variant):
+    """Conditional on both finishing: SP diverged at seed 2 is dropped and counted, the interval reads the 7 other
+    pairs and the Engine's divergence bound is 1 − 0.05^(1/8); an Engine divergence at seed 3 fails the verdict, with
+    no interval and no bound."""
+    def diverging(arm_seed, shift=0.0):
+        def loss(width, lr, seed):
+            return math.inf if width > plan.PROXY and seed == arm_seed else (lr + 9) ** 2 / 4 + 3 + shift
+        return loss
+    rows = (_curves("dense", "engine", _fixed(-9.0), noise=0.0)
+            + _curves("dense", "sp", _fixed(-9.0), loss=diverging(2, 0.01)))
+    for record in analyze.headline(rows).values():
+        assert record["dropped"] == [2] and record["diverged"] == [] and record["verdict"] == "superior"
+        assert record["interval"] == pytest.approx([-0.01, -0.01], rel=1e-12)
+        assert record["divergence_bound"] == 1 - 0.05 ** (1 / 8)
+    rows = _curves("dense", "engine", _fixed(-9.0), loss=diverging(3)) + _curves("dense", "sp", _fixed(-9.0), noise=0.0)
+    for record in analyze.headline(rows).values():
+        assert record["diverged"] == [3] and record["interval"] is None and record["divergence_bound"] is None
+        assert record["verdict"] == "not shown"
+
+
 def test_headline_without_a_margin_has_no_verdict(one_variant, monkeypatch):
     rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0), shift=0.01)
     monkeypatch.setattr(analyze, "margin", lambda rows, variant: None)

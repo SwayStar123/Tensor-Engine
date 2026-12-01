@@ -26,3 +26,16 @@ def test_a_pools_logits_and_their_bias_gate_its_values(bias):
                     g.dim("out"), "head"))
     gates = parameter_roles(g)["W_v"].gates
     assert "W_z" in gates and "W_s" not in gates and ("pooled_bias" in gates) == bias
+
+
+@pytest.mark.parametrize("returned", [False, True])
+def test_a_gate_on_the_loss_path_gates_its_value(returned):
+    """A loss input is an output: W h * sigmoid(G h) + b read by the loss directly, returned or not."""
+    g = Graph()
+    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(x, n, "W_in"), "relu")
+    y = g.bias(g.mul(g.linear(h, out, "W"), g.act(g.linear(h, out, "G"), "sigmoid"), "gated"), "b")
+    g.loss(y)
+    if returned:
+        g.return_inputs.append(y)
+    assert parameter_roles(g)["W"].gates == ("G",)
