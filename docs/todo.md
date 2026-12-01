@@ -300,7 +300,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
     HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
     lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived, so its
-    width targets refuse without the target build's own evidence (`validate.divisor_rows`); (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
+    width targets refuse without the target build's own evidence (`validate.divisor_rows`); (b) a norm's lower side from
+    an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
     1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
     1 + 2 / n), which retires `upstream floored rows above eps`; (c) base values read init constants at their CLT or
     unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its own and a unit gauge the CLT gain: make

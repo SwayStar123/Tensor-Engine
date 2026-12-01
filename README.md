@@ -844,8 +844,9 @@ secrets and local paths out of the tree at every commit.
 3. In the exported tree (`git init`, one commit), on Linux:
    - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
    - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
-     replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB): VM I of 8 runs `python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
-     --junitxml=<file>` (`tools/shard_run.py` runs train tiers only);
+     replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB): VM I of 8 runs
+     `python -m pytest --release -m release -n 3 --dist loadfile --shard I/8 --junitxml=<file>`
+     (`tools/shard_run.py` runs train tiers only);
    - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find one digest per replica, the same on
      every VM that read it;
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
