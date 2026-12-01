@@ -399,10 +399,10 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
     drawn = _inputs(traced.graph, shape, 256, 5)[computed.name].argmax(-1)
     assert drawn.unique().tolist() == executed.unique().tolist()
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
-    assert int(limit_data(traced.graph, base)[0].max()) < tokens == _tokens(traced.graph, base)
+    assert int(limit_data(traced.graph, base)[0].max()) < tokens == _id_range(traced.graph, base)
 
 
-def _tokens(graph, base: dict) -> int:
+def _id_range(graph, base: dict) -> int:
     """The token ids one draw covers for the graph's id-encoded inputs (`torch_ops.shared_range`)."""
     return shared_range([token_range(t, lambda d: base[d.name]) for t in graph.tensors.values()
                          if t.producer is None and ENCODINGS[t.encoding].from_ids])
@@ -556,7 +556,7 @@ def test_probe_tokens_fold_evenly_to_every_input_or_are_refused(a, b, even):
                    {"tokens": "BT"})
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
     if even:
-        assert _tokens(traced.graph, base) == a
+        assert _id_range(traced.graph, base) == a
     else:
         with pytest.raises(ValueError, match="folds unevenly"):
             limit_data(traced.graph, base)
