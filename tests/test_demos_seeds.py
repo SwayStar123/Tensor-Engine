@@ -481,14 +481,24 @@ def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, mo
     clean-tree check, or changes meanwhile: the run read the commit's snapshot, so the stamped key records the file at
     its committed content (reading the working tree would omit it or record the edit)."""
     root, data, calls = mini
+    path = root / "experiments/a.py"
+    text = path.read_text(encoding="utf-8")
     committed = seed_design.key(root, ["experiments/a.py"])
     commit = shutil.copytree(root, tmp_path / "commit")
     monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
         commit, destination, dirs_exist_ok=True))
+    captured, edited = [], []
+
+    def head(*_):
+        assert path.read_text(encoding="utf-8") == text      # the tree is clean when the revision is captured
+        captured.append("1" * 40)
+        return captured[-1]
 
     def edits(where, *args):
-        path = root / "experiments/a.py"
-        text = path.read_text(encoding="utf-8")
+        """Read-only before the revision is captured (`rekey`'s generating side); the edit hits the current run."""
+        if not captured:
+            return {"results": data["results"], "files": ["experiments/a.py"]}
+        edited.append(where)
         if edit == "changes":
             path.write_text("A = 2\n", encoding="utf-8")
             files = ["experiments/a.py"]
@@ -498,8 +508,11 @@ def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, mo
             path.write_text(text, encoding="utf-8")
         return {"results": data["results"], "files": files}
 
+    monkeypatch.setattr(provenance, "head", head)
     monkeypatch.setattr(seed_design, "execute", edits)
     assert seed_design.main(command) == 0
+    assert len(edited) == 1     # the current run saw the edit
+    assert (seed_design.key(root, ["experiments/a.py"]) != committed) == (edit == "changes")
     found = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
     assert found["inputs"] == found["generated"]["inputs"] == committed
 
