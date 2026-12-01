@@ -172,7 +172,8 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
-          "first_step_alignment": ("first-step alignment",)}
+          "first_step_alignment": ("first-step alignment",),
+          "uncorrelated_writes": ("normalised-stream writes uncorrelated at init",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
