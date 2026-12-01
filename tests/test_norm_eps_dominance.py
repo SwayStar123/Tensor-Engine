@@ -2071,6 +2071,66 @@ def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(w
         assert base is None or base.value == pytest.approx(1.0)
 
 
+class _LatentModule(torch.nn.Module):
+    """tokens -> embed -> a residual write -> RMS norm h -> a projection to a fixed latent of 16 -> RMS norm ``latent``
+    (eps ``eps``; its input moment falls as n^-1, its base value not derived behind the stream) -> U."""
+
+    def __init__(self, width: int = 32, eps: float | None = None):
+        super().__init__()
+        self.embed, self.w = torch.nn.Embedding(64, width), torch.nn.Linear(width, width, bias=False)
+        self.h, self.kv = torch.nn.RMSNorm(width), torch.nn.Linear(width, 16, bias=False)
+        self.latent, self.u = torch.nn.RMSNorm(16, eps=eps), torch.nn.Linear(16, 64)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+@pytest.mark.parametrize("eps, ratio, applies", [(None, 2, True), (1.0, 4, False)], ids=["above", "below"])
+def test_a_target_build_whose_divisor_rows_sit_above_eps_applies_the_rules_its_crossover_refused(eps, ratio, applies):
+    """The latent norm's width crossover has no location, so a build at ``ratio`` x the base width refuses every
+    field. The user's module built there (`UserModule` ``scale``: executed at the target's sizes) reads the norm's own
+    rows (`divisor_rows`): at the default eps (rows ~0.3 / ratio above 1.2e-7) they confirm its eps-free branch and every
+    field applies; at eps 1 (rows ~0.08 at 4x) they do not, and the build stays refused."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, require_branch
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    build = lambda width: _LatentModule(width, eps)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    (past,) = {(p.tensor, p.at, p.branch) for p in rules["u.weight"].past_crossover}
+    assert past == ("latent.weight", None, "eps-dominated")
+    with pytest.raises(DerivationError):
+        require_branch(rules["u.weight"], {"width": ratio}, COEFFICIENTS)
+    target = UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio})
+    latent = next(op for op in d.graph.ops if op.output.name == "latent.weight")
+    (((x,), *_), *_) = target.executions([latent], 0)[latent]
+    assert x.shape[-1] == 16 and target.dim_size(d.graph.params["h.weight"].out_dims[0]) == 32 * ratio
+    reading = divisor_rows(target)
+    assert set(reading.held if applies else reading.refuted) == {"latent.weight"} and reading.confirmed is applies
+    for rule in rules.values():
+        if applies:
+            require_branch(rule, {"width": ratio}, COEFFICIENTS, reading.held)
+        else:
+            with pytest.raises(DerivationError):
+                require_branch(rule, {"width": ratio}, COEFFICIENTS, reading.held)
+
+
+def test_a_users_module_reads_no_gradient_off_its_base_build():
+    """Its objective is seeded at the base build, so off it a gradient pass names why none is read."""
+    from tensor_engine.validate import UserModule
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(lambda width: _LatentModule(width), example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    target = UserModule(lambda width: _LatentModule(width), example, traced, d, parameterize(d, ADAM),
+                        scale={"width": 64})
+    found = target.gradients([], ["u.weight"], 0)
+    assert found.stored["u.weight"] == "a gradient is read at the base build only: the objective is seeded there"
+
+
 def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     """Over 4 blocks of fresh writes, at the base build, in expectation (the seeds' mean within 3 standard errors): the
     stream's and the update's mean square are at least the embedding's (1), and the LayerNorm's centred moment at

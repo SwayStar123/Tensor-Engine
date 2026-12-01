@@ -4139,10 +4139,13 @@ class ShippedModel:
 
 @dataclass(frozen=True)
 class UserModule:
-    """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
-    example inputs: an op's tensors are read at the FX nodes the trace maps them to (`module_conformance`'s), each
-    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing
-    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    """The user's module at build ``scale`` (None: the trace's base; else the axes it moves, as `Traced.init_` takes
+    them), initialised by ``rules`` (a fresh instance per seed), on its own example inputs: an op's tensors are read at
+    the FX nodes the trace maps them to (`module_conformance`'s), each permuted into the executor's layout
+    (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing example is no data law:
+    ``inputs_are_data`` as `ShippedModel`'s. Off the base, as `module_conformance` runs its sizes, its rules and
+    factors run past every floored divisor's crossover (executing there is the check), its nodes must correspond to
+    the base build's, and no gradient is read (its objective is seeded at the base)."""
     build: Callable
     example: Callable
     traced: object
@@ -4152,6 +4155,7 @@ class UserModule:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
+    scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -4165,14 +4169,45 @@ class UserModule:
         return None if self.traced.graph.objectives[boundary].law is not None else \
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
 
+    @cached_property
+    def _at(self) -> dict:
+        """Every traced axis's size at the build."""
+        at = {**self.traced.bases, **(self.scale or {})}
+        self.traced.ratios(at)      # refuses an axis the trace did not record
+        return at
+
+    @cached_property
+    def _moved(self) -> tuple[str, ...]:
+        """The axes the build moves off the trace's base."""
+        return tuple(axis for axis, ratio in self.traced.ratios(self._at).items() if ratio != 1)
+
+    @cached_property
+    def _run(self) -> tuple:
+        """(the derivation, the rules) the build runs: off the base, past every floored divisor's crossover."""
+        if not self._moved:
+            return self.derivation, self.rules
+        d = self.derivation
+        return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
+                                       for key, cs in d.crossovers.items()}),
+                {name: replace(rule, past_crossover=()) for name, rule in self.rules.items()})
+
+    @cached_property
+    def _sizes(self) -> dict:
+        """Each dim's size at the build (a dim no parameter holds: its law's, `_built_size`)."""
+        if not self._moved:
+            return dict(self.traced.base_sizes)
+        size = _built_size(self.traced, self._build(self._at), self._at)
+        return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
+
     def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the trace's base build the checks execute."""
-        return self.traced.base_sizes[d.name]
+        """Dim ``d``'s size at the build the checks execute."""
+        return self._sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
+        """`GraphModel.predicted_rms` of the traced graph at the build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced._engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
+        d, rules = self._run
+        model = self.traced._engine_model(self._at, rules, d, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
@@ -4182,15 +4217,20 @@ class UserModule:
                 found[name] = f"{read[0]}: {kept[read[0]]}"
         return found
 
-    def _build(self) -> torch.nn.Module:
-        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
-        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
+    def _build(self, at: Mapping[str, float]) -> torch.nn.Module:
+        values = {name: at[name] for name in self.traced.build_axes}
+        return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
 
     @cached_property
+    def _base_layout(self) -> tuple[dict, dict]:
+        """The base build's `_node_layout`: its nodes' structural positions and what makes another build's correspond."""
+        model = self._build(self.traced.bases)
+        return _node_layout(canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0],
+                            self.traced.stack_outside)
+
+    @property
     def _base_positions(self) -> dict:
-        model = self._build()
-        return _node_positions(canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0],
-                               self.traced.stack_outside)
+        return self._base_layout[0]
 
     def _located(self, tensors) -> list | str:
         """Per tensor of ``tensors``: (its structural position, its executed layout), or why one is not located; an id
@@ -4219,10 +4259,13 @@ class UserModule:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
+        if backward and self._moved:
+            return "a gradient is read at the base build only: the objective is seeded there"
         with _held_multipliers():
             torch.manual_seed(seed)
-            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
-                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+            d, rules = self._run
+            model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d, rules,
+                                         self._at, self.device, self.init_law)
             if dtype is not None:
                 model = model.to(dtype)
                 inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
@@ -4230,6 +4273,8 @@ class UserModule:
             multipliers = dict(_MULTIPLIERS)
             self.traced.hold_modes(model.eval())
             graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
+            if self._moved:
+                _corresponds(graph, self.traced.stack_outside, self._base_layout[1], f"the build at {self.scale}")
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -4274,7 +4319,7 @@ class UserModule:
         if layout is not None:
             return _executed(recorder.values[node], layout)
         from .torch_ops import ENCODINGS
-        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.traced.base_sizes[t.dims[0].name])
+        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
         """As `ShippedModel.executions`."""
@@ -4315,13 +4360,13 @@ class UserModule:
         return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
 
     def live(self) -> Liveness | str:
-        """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
+        """`liveness` of the trace's graph on the executor at the build's sizes, its graph inputs generic (standard
         normal) at the executed shapes the module's example gives them (a position axis the trace does not record
         included; an input no FX node records at the executor's own), or why there is none."""
         graph = self.derivation.graph
         reading = {op: found for op in graph.ops
                    if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
-        model, inputs = executed(graph, self.traced.base_sizes)
+        model, inputs = executed(graph, self._sizes)
         shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
         for op, runs in self.executions(list(reading), 0).items():
             if not isinstance(runs, str):
@@ -4510,6 +4555,17 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
+
+
+def divisor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """At the sizes ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
+    smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
+    every row above both): that build's own evidence of the branch (`parameterization.PastCrossover.excludes`)."""
+    d = model.derivation
+    ops = {op.output.name: op for op in d.graph.ops}
+    divisors = {c.tensor for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR}
+    return _row_margins(model, {ops[name]: None for name in sorted(divisors) if not floor_bound(ops[name])}, seeds,
+                        first_seed, machine=True)
 
 
 def param_uses(graph, name: str) -> list:

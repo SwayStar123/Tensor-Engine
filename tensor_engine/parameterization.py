@@ -117,7 +117,8 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where that build ``confirmed`` its premise. A selection's, a transfer to it from ``reference``, the build the
+        where that build ``confirmed`` its premise; never where that build confirmed the divisor's own rows above eps
+        on an eps-free base branch (`validate.divisor_rows`: it lies on that branch). A selection's, a transfer to it from ``reference``, the build the
         base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
         (`SelectionTail.refusal`)."""
         if self.tail is not None:
@@ -127,8 +128,8 @@ class PastCrossover:
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
                              "name every axis of the build")
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
-        if certified.product_is_one(moved):
-            return False        # the base build: the branch's own
+        if certified.product_is_one(moved) or self.branch == "eps-dominated" and self.tensor in confirmed:
+            return False        # the base build (the branch's own), or one whose rows show the eps-free base branch
         at = self.at if set(self.premise) <= confirmed else None
         if at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
@@ -221,8 +222,9 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
                    steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
-    `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
-    here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
+    `validate.upstream_floor_rows` and `validate.divisor_rows` on that build, e.g. `validate.UserModule` at its
+    ``scale``; the caller's obligation: a reading of another build confirms nothing here): they confirm a premised
+    location (`PastCrossover.premise`) and place the build on an eps-free divisor's branch. ``reference``: the build the base values
     hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
     off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover

@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
+  target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
+  Kimi K3's width targets apply (findings 2026-12-01).

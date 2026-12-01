@@ -14,7 +14,8 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
+from tensor_engine.frontend import trace
+from tensor_engine.validate import ShippedModel, UserModule, divisor_rows, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -109,6 +110,16 @@ def _upstream(input_factor: float):
                                seeds=eps.SEEDS)
 
 
+def _divisor_rows(latent_eps: float | None, ratio: int):
+    """`divisor_rows` on `_LatentModule` built at ``ratio`` x its base width (eps 1: its latent rows below eps there)."""
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    build = lambda width: eps._LatentModule(width, latent_eps)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    return divisor_rows(UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
+                                   scale={"width": 32 * ratio}))
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -144,6 +155,7 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(1.0, 4), lambda: _divisor_rows(None, 2)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }
