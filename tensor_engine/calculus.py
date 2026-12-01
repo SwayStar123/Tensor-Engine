@@ -28,6 +28,7 @@ import dataclasses
 import functools
 import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
@@ -57,6 +58,8 @@ from .errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupported
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .intervals import INF, ONE as DECIMAL_ONE, I, power
+from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
@@ -731,13 +734,13 @@ class Transform:
         return None if lifted_by is None else read_rank(geometry, lifted_by)
 
     def lifted_by(self, geometry: ParamGeometry) -> Transform | None:
-        """The transform whose `lag_response` lifts R past step one where its exponents at this geometry rest on a rank
+        """The transform whose `lag_lift` lifts R past step one where its exponents at this geometry rest on a rank
         reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
         return self if self.unresolved_rank else None
 
-    def lag_response(self, t: int, uses: float):
-        """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
-        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
+    @property
+    def lag_lift(self) -> LagLift | None:
+        """Its step's lag lift on a history of fresh lags (`LAG_LIFT`); None: not derived."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -955,7 +958,7 @@ class Wrapper(Transform):
         return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):
-        """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
+        """This wrapper over the inner's (its own `lag_lift`: none unless it declares one)."""
         inner = self.inner.lifted_by(geometry)
         return None if inner is None else dataclasses.replace(self, inner=inner)
 
@@ -1715,9 +1718,10 @@ RANK_READING = Stated(
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
-    "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
-    "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    "(`Transform.lag_lift`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts; each side's crossing is the "
+    "more conservative end's, from certified enclosures of every meeting on the whole ray. Premise: the lags bring "
+    "fresh directions while L R is below the term it meets. Without a lag lift L is undetermined and each crossing R "
+    "could move is unknown.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
@@ -1732,7 +1736,7 @@ INPUT_SET_DRIFT = Stated(
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base (None: unknown), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    base (None: unknown), a safe-side enclosure of a meeting of ``counts`` with a term of exponent ``other``."""
     axis: str
     holds: str
     derived: Fraction
@@ -1746,7 +1750,7 @@ class RankReading:
     """`read_rank`'s or `full_rank_reading`'s result: ``rank`` "full", "one" or an `ExactRank`; ``size``: r's scale;
     ``base``: r at the base build (None: unknown); ``limits``: per axis, the term r is along it alone in the limit;
     ``crossings``: where its exponents start or stop holding at step one; ``premises``: what it rests on (`stated`);
-    ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`; None: R declared); ``terms``:
+    ``lifted_by``: the transform whose `lag_lift` lifts R past step one (`LAG_LIFT`; None: R declared); ``terms``:
     the min's terms (R first, if read); ``derived``: the rank exponent along each axis; ``drifting``: the input-set
     term's inputs depend on trained parameters."""
     rank: str | ExactRank
@@ -1768,20 +1772,19 @@ class RankReading:
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
-        conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
-        undetermined there (R without a lag response along that axis, a drifting input set), unknown ones
+        conservative of those, the lifted ones from `lag_lift` (`_lifted_crossings`) and, for a term undetermined
+        there (R without a lag lift over its range along that axis, a drifting input set), unknown ones
         (`_unknown_lift`); regime "any" where the two coincide. A declared R has no lift: step one's crossings hold
         at every step."""
         read = self.lifted_by is not None
         moved = {"input_set"} if self.drifting and read else set()
-        determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
         out = []
         for axis, derived in self.derived:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
             try:
                 lifted = ([pair for end in (0, 1) for pair in
-                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if determined else None)
-            except _MissingLagResponse:
+                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if read else None)
+            except _NoLagLift:
                 lifted = None
             unknown_terms = moved | {self.terms[0].input} if read and lifted is None else moved
             # each moving term's crossings, the others held: every crossing both cause involves the unknown one's side
@@ -1819,8 +1822,7 @@ class RankReading:
         return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"). A
-        lifted reading's ratios come from a float grid search (`_lifted_crossings`): approximate, not certified."""
+        """The certified `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives")."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
@@ -1829,7 +1831,6 @@ class RankReading:
                      for c, constant, regime in self.bounds)
 
 
-_SETTLED = 2 ** 40          # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
@@ -1849,7 +1850,7 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> f
     return certified.product(terms) if up is None else certified.bound(terms, up)
 
 
-class _MissingLagResponse(Exception):
+class _NoLagLift(Exception):
     """A crossover search reaches a count with no derived lag lift."""
 
 
@@ -1857,68 +1858,66 @@ class _MissingLagResponse(Exception):
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
                       transform: Transform, which: int) -> tuple[tuple[RankCrossing, float], ...]:
     """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
-    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
-    constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
-    crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
-    meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
-    which L is taken settled and the meeting is closed form; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`)."""
-    uses, others = terms[0], terms[1:]
-    e_r = float(uses.size.get(axis))
-    # L settles past R = `_SETTLED` (Muon's: 1 to 1e-4 from R = 2^28); a shrinking R's reading ends at R = 1
-    end = _SETTLED if e_r > 0 else 1.0
-    settled = max(0.0, (math.log(end) - math.log(uses.base)) / e_r) if e_r != 0 else math.inf
+    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_lift`; each with its
+    constant (L at it where R is one of its terms, else 1). Every meeting is enclosed in a ratio box (`meetings`, closed
+    form between fixed terms); a box ends a stretch on its safe side. The first stretch of ``derived`` ends in a "below"
+    crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). Refused where
+    the lift is not derived over R's range."""
+    uses, lift = terms[0], transform.lag_lift
+    exponents = [Fraction(term.size.get(axis)) for term in terms]
+    e_r = exponents[0]
+    if lift is None or lift.single_direction and (e_r > 0 or uses.base != 1):
+        raise _NoLagLift
+    if e_r >= 0 and all(e == derived for e in exponents):
+        return ()
+    r_one = power(I.of(uses.base), -1 / e_r) if e_r < 0 else None         # where R = 1
+    boxes = [box for other, e in zip(terms[1:], exponents[1:])
+             for box in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
+    for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
+        for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):
+            if e_a != e_b and a.base != b.base:
+                box = power(I.of(Fraction(b.base, a.base)), 1 / (e_a - e_b))
+                if box.hi >= 1 and (r_one is None or box.lo <= r_one.hi):
+                    boxes.append(box)
+    top = r_one.lo if r_one is not None else INF
+    points = sorted({DECIMAL_ONE, *(p for box in boxes for p in box if DECIMAL_ONE <= p < top)}
+                    | ({top} if r_one is not None else set()))
 
-    def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        bounds = lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))
-        if bounds is None:
-            raise _MissingLagResponse
-        return bounds[which]
+    def lifted(ratios: I) -> I:        # L over ``ratios``
+        q = power(ratios, -e_r) * I.of(Fraction(1, uses.base))
+        ends = lift.enclose(float_bound(q.lo, False), float_bound(q.hi, True))
+        value = ends.high if which == 1 else ends.low
+        return I(Decimal(value[0]), Decimal(value[1]))
 
-    def log_value(term, s):
-        own = math.log(term.base) + float(term.size.get(axis)) * s
-        return own + math.log(lift(s)) if term is uses else own
+    mins, holds = [], []
+    for lo, hi in zip(points, points[1:] + ([] if r_one is not None else [INF])):
+        uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
+        ratios = I(lo, hi) if uncertain else (I.of((Fraction(lo) + Fraction(hi)) / 2) if hi < INF else I.of(2 * lo))
+        values = [I.of(term.base) * power(ratios, e) * (lifted(ratios) if term is uses else I(DECIMAL_ONE, DECIMAL_ONE))
+                  for term, e in zip(terms, exponents)]
+        ceiling = min(value.hi for value in values)
+        possible = [(term, e) for term, e, value in zip(terms, exponents, values) if value.lo <= ceiling]
+        holds.append(all(e == derived for _, e in possible))
+        mins.append(next((term for term, e in possible if e != derived), possible[0][0]))
+    if r_one is not None:
+        mins.append(_ONE_TERM)
+        holds.append(False)
 
-    meetings = {0.0: 1.0} | ({settled: math.exp(settled)} if e_r < 0 else {})       # log ratio -> ratio
-    for i, a in enumerate(others):
-        for b in others[i + 1:]:
-            if a.size.get(axis) != b.size.get(axis):
-                ratio = _meeting(a, b, axis)
-                meetings[math.log(ratio)] = ratio
-    step = math.log(2) / 8
-    for other in others:
-        slope = e_r - float(other.size.get(axis))
-
-        def gap(s):
-            return log_value(uses, s) - log_value(other, s)
-        if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
-            if slope != 0:
-                meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
-            continue
-        grid = np.append(np.arange(0.0, settled, step), settled)
-        values = [gap(s) for s in grid]
-        if slope != 0 and (beyond := settled - values[-1] / slope) > settled:      # L settled: one closed-form meeting
-            meetings[beyond] = math.exp(beyond)
-        for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
-            if g0 == 0:
-                meetings[float(s0)] = math.exp(s0)
-            elif g0 * g1 < 0:
-                for _ in range(60):
-                    mid = (s0 + s1) / 2
-                    s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
-                meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
-    points = sorted(m for m in meetings if m >= 0)
-    mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
-    mins = [_ONE_TERM if e_r < 0 and s > settled else min(terms, key=lambda term: log_value(term, s)) for s in mids]
-    holds = [term is not _ONE_TERM and Fraction(term.size.get(axis)) == derived for term in mins]
-
-    def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
+    def crossing(i, side):      # at points[i], between the min terms of segments i - 1 and i
         before, after = mins[i - 1], mins[i]
         other = Fraction((after if side == "below" else before).size.get(axis))
-        c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
-        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0  # boundary: float — the crossing's lift constant (R = 1: unlifted)
+        c = RankCrossing(axis, side, derived, other, float_bound(points[i], side == "above"), (before, after))
+        if uses not in c.counts or _ONE_TERM in c.counts:
+            return c, 1.0  # boundary: float — the crossing's lift constant (R = 1: unlifted)
+        value = lifted(I(points[i], points[i]))
+        return c, float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)
+
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
         counts = tuple(dict.fromkeys((mins[0], uses)))
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)  # boundary: float — base crossing's ratio and constant
+        value = lifted(I(DECIMAL_ONE, DECIMAL_ONE))
+        base = 1.0  # boundary: float — the base's crossing ratio
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), base, counts),
+                 float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)),)
     out = []
     first = holds.index(True)
     end = next((i for i in range(first, len(holds)) if not holds[i]), None)
@@ -1934,7 +1933,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
 
 def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) in the limit (`RANK_READING`): R the use count and the distinct-input
-    cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past step one
+    cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_lift` lifts R past step one
     (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans' min there and a fan is r along every
     axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it.
     Along each axis alone it holds above the last meeting with a term of larger exponent smaller at the base
@@ -1948,7 +1947,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
                                                                        for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
-        if lifted_by is None or memoryless(lifted_by, 1):
+        if lifted_by is None or lifted_by.lag_lift is not None and lifted_by.lag_lift.constant:
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
@@ -2078,56 +2077,6 @@ def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | 
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
 
 
-@functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
-def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:  # boundary: float — numeric lag lift
-    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
-    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
-    None where the response is not derived."""
-    stationary = lag_count(transform, uses)
-    if stationary is None:
-        return None
-    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
-    while True:
-        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
-        low, high = min(low, partial), max(high, partial)
-        if abs(partial - stationary) <= 1e-9 * stationary:
-            return low, high
-        t += 1
-
-
-LAG_WINDOW = 64     # the steps whose amplitudes `memoryless` reads
-
-
-def memoryless(transform: Transform, uses: float) -> bool | None:
-    """Whether L_t = 1 (`lag_bounds`) at steps 1 to `LAG_WINDOW`, read as sup_t L_t = 1 (a filter's memory shows in its
-    first lags): L_t is a sum of squares from lag 0 on, so it is 1 iff its amplitudes (exact rationals of the floats)
-    are zero past the first lag and its square is a_0(1)^2; None where the response is not derived or a_0(1) is 0."""
-    first = transform.lag_response(1, uses)
-    if first is None or first[0] == 0:
-        return None
-    unit = Fraction(first[0]) ** 2
-    return all(sum((Fraction(a) ** 2 for a in transform.lag_response(t, uses)), Fraction(0)) == unit
-               for t in range(1, LAG_WINDOW + 1))
-
-
-@functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
-def lag_count(transform: Transform, uses: float) -> float | None:  # boundary: float — numeric lag lift
-    """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
-    per lag (refused where it is not summable); None where the response is not derived."""
-    first = transform.lag_response(1, uses)
-    if first is None:
-        return None
-
-    def at(t):
-        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
-    t, count = 64, at(64)
-    while t < 1 << 20:
-        t *= 2
-        longer = at(t)
-        if abs(longer - count) <= 1e-9 * longer:
-            return longer
-        count = longer
-    raise DerivationError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -2445,13 +2394,15 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_response(self, t, uses):  # boundary: float — numeric lag amplitudes
-        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
-        None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
-        if self.memory_class is not MemoryClass.FIXED:
+    @property
+    def lag_lift(self) -> LagLift | None:
+        """Its orthogonaliser's spectral energy over the filter's lags; None unless the executed filter is fixed (slow
+        memory runs the emitted beta1, not ``momentum``) or, past one lag, without a declared energy."""
+        filt = self.form.filter(self.momentum)
+        lift = LagLift(filt, self.orthogonaliser.rules.lag_energy)
+        if self.memory_class is not MemoryClass.FIXED or lift.energy is None and not lift.constant:
             return None
-        h = self.form.filter(self.momentum)(np.arange(t))
-        return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
+        return lift
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -2774,7 +2725,7 @@ class Rotated(Transform):
     `gradient_spectrum.participation` gives the finite-width value).
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
     collect the rotated side into one coordinate.
-    Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
+    Vectors run Adam. Executed two-sided and unblocked. No `lag_lift`: its second moment stays in the coordinates
     it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
     right: bool = True

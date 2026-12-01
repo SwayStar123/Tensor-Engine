@@ -22,7 +22,7 @@ from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _paramete
 from tensor_engine.along import Along, summand_cosines
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
                                     Rotated, _composed_memory_class, _outer_products, _rank_cap, _rank_terms,
-                                    falling_step_cap, full_rank_reading, gap_order, group_transform, lag_count,
+                                    falling_step_cap, full_rank_reading, gap_order, group_transform,
                                     transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
@@ -231,9 +231,6 @@ CALCULUS = {
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
     "tensor_engine.calculus:group_transform": guards(
         group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
-    "tensor_engine.calculus:lag_count": Plant(lambda: lag_count.__wrapped__(Orthogonal(momentum=1 - 1e-9), 1.0),
-                                              lambda: lag_count.__wrapped__(Orthogonal(), 1.0),
-                                              raises=DerivationError),
     "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
                                                     raises=ValueError),
 }

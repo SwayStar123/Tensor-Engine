@@ -18,7 +18,7 @@ from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lip
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
-                                    _MissingLagResponse)
+                                    _NoLagLift)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
@@ -37,6 +37,7 @@ from tensor_engine.rules import _PureForwardContext
 from tensor_engine.step_constants import Stat
 from tensor_engine.symbolic_betas import _divide
 from tensor_engine.torch_model import MissingBaseDepth, Shape
+from tensor_engine.update_norms import SignOrthogonal
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Families, Origin, Saturated, Series, base_points
 from tensor_engine.use_kernels import Uses
@@ -147,8 +148,8 @@ HELPERS = {
                                                    (RuntimeError, IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
-    "tensor_engine.calculus:_lifted_crossings.<locals>.lift": guards(_lift, (Orthogonal(),), [(Identity(),)],
-                                                                     _MissingLagResponse),
+    "tensor_engine.calculus:_lifted_crossings": guards(_lift, (Orthogonal(),),
+                                                       [(Identity(),), (SignOrthogonal(momentum=0),)], _NoLagLift),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],
