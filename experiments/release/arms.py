@@ -121,11 +121,6 @@ def make_groups(cfg, model, info):
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
                                      reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
     _require_adamw_executes_rules(rules, model, groups)
-    roles = engine_roles(traced)
-    unknown = set(cfg.role_lr) - set(ROLES)
-    if unknown:
-        raise ValueError(f"unknown engine role names: {sorted(unknown)}")
-    apply_role_lr(traced, groups, roles, cfg.role_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)

@@ -129,11 +129,10 @@ tolerance Δ.
 - **Pairing.** Same-seed runs of two arms share the data order exactly; the init pairing is approximate and bf16
   non-determinism may leave little correlation ("Where σ comes from"). Compared arms have the same seeds.
 - **Compared seeds never include seed 1.** Seed 1 chooses a grid point by its own loss (P's anchor and the Engine's
-  lr, tuned SP's best target point, exploratory (c)'s retuned point, the role scans), so its loss there is biased low
-  (winner's curse). T's comparisons (Engine, β control, tuned SP, the retuned Engine) and XT's run use confirmation
-  seeds disjoint from every seed P can run (c₁..c_n = 2 + L..1 + L + n, L = 64 the last κ look's seeds, `sweep.confirmation_seeds`; CTO, 2026-11-25): n is
-  derived from P's runs, so it is a fixed design for them. The exploratory arm's comparisons at P's shape ((a), (b),
-  (c)) use seeds 2..n_ds + 1.
+  lr, tuned SP's best target point), so its loss there is biased low (winner's curse). T's comparisons (Engine, β
+  control, tuned SP, the retuned Engine) use confirmation seeds disjoint from every seed P can run (c₁..c_n =
+  2 + L..1 + L + n, L = 64 the last κ look's seeds, `sweep.confirmation_seeds`; CTO, 2026-11-25): n is derived from P's
+  runs, so it is a fixed design for them.
 - **Tests,** each one-sided at 0.05 given Δ: non-inferiority (paired t: mean difference ≥ Δ rejected) for the one-sided
   uses; TOST (the 90% interval inside (−Δ, Δ)) for "matches". Δ's lower bound holds at 0.05 too, so a test's
   unconditional level is ≤ 0.10. Normal differences are assumed (`paired_power.py` also checks Student-t₃).
@@ -160,8 +159,7 @@ tolerance Δ.
   seeds 2..1 + s of that look.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss, the target verdicts use test loss at T. κ
   carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale);
-  σ does for SP and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per architecture
-  serves the exploratory arm.
+  σ does for SP and shrinks with width for the Engine (σ_init), so n is conservative there.
 - **Undetermined:** no positive κ_lcb in any look walked, no interior minimum, or a diverged Engine seed 2.. at P's
   anchor gives no Δ; a zero or non-finite spread, or a diverged seed 1 or SP seed, gives Δ but no n. The verdicts
   needing them FAIL and the target phase is not generated. While the next look's runs are absent Δ is pending.
@@ -521,8 +519,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
   both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.52 / 0.75 GPU-h per
-  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the exploratory arm's n-dependent DeepSeek P-shape runs are 3n
-  (own, zero-shot and retuned seeds), 3n + 32 in all. From r ≈ 0.25 the budget is
+  Llama / DeepSeek P run (`sweep.run_gpu_hours`). From r ≈ 0.25 the budget is
   far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is
   measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
   target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
@@ -554,69 +551,6 @@ table (`verdicts.run_noise`) and of each W landscape at best ± 1 (4 df). With r
 rerun the Monte Carlo at r̂ (gate 2.1's pass rate: `coupled_optimum.gate_rates` at the W landscapes' law, "Gate 2.1,
 size and power"). Illustration only, not a measurement: σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give
 r = 0.5, SE ≈ 0.17 octaves, Δ ≈ 0.65 octaves resolvable with 3 seeds.
-
-## Exploratory arm: cross-architecture constants (not part of the headline claim)
-
-**Question.** Can base constants tuned on the Llama proxy be used directly on the DeepSeek proxy? Both use the same
-data, tokenizer and tokens per parameter.
-
-**Theory status.** The engine does not imply this. It fixes exponents only.
-- Each group's O(1) constant depends on the model and the data. These generally differ between architectures, and
-  some DeepSeek groups have no Llama counterpart.
-- Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than Δ, and at
-  least one role's optimum shifts by ≥ 1 octave.
-- Not tested: the u-μP intuition that per-role optima are closer across architectures under unit scaling. The
-  engine's `UnitInit` gauge only moves each scale between init and forward multiplier; on this all-AdamW arm it
-  trains the μP gauge's trajectory for the same base constants (`docs/research/cross_arch_constants.md`
-  Proposition 4; change log 2026-11-12), so its optima are μP's by construction.
-
-Each outcome is informative:
-- (b) or (c) non-inferior to (a) within Δ is evidence that this pair of tasks shares its constants.
-- A gap measures how far constants are architecture-specific, and how much of that one scalar absorbs.
-
-**Roles** come from the traced engine graph, never from names. A parameter's role is read from its engine dims and
-its contact with the residual stream (`roles.stream_contacts`):
-- **in**: fan-in fixed, some other dim width-scaled (an embedding);
-- **hidden**: fan-in and fan-out width-scaled, and its output is not carried into the residual stream;
-- **write**: as hidden, but its output is carried into the residual stream (`stream_contacts == {out}`); a weight that
-  both reads and writes the stream is refused as ambiguous;
-- **out**: fan-in width-scaled, fan-out fixed;
-- **vector**: 1-D and width-scaled;
-- **other**: no width-scaled dim.
-
-An expert axis counts as fixed. Llama has no "other" parameters, so DeepSeek's "other" groups (mHC α / bias
-scalars, fixed indexer tables) have no counterpart and keep multiplier 1, the gauge's base default. DeepSeek's mHC
-projections `hc.fn` and `collapse.fn` fall in "out" by their scaling class; this is stated, not adjusted.
-
-**Constants.** Each role r gets an lr multiplier m_r on top of the engine's per-group lr; its default is 1. Every
-other base constant (init, ε, wd, betas) stays as in the Engine arm.
-
-**Procedure.** All runs are at the P shapes, P token counts and P batch, in the μP gauge (MultiplierFree).
-1. Global base lr per architecture: P's grid (already in the plan).
-2. Per-role scans per architecture, at its own global optimum: one coordinate pass over roles in the fixed order in,
-   hidden, write, out, vector. Each pass is m_r ∈ {¼, ½, 1, 2, 4}, seed 1, with the roles already scanned held at
-   their fitted optima (parabola over the best point ± 1, rounded to half-octaves). The resulting vector m*, plus
-   the global optimum, is that architecture's constants. Runs at m* use 3 seeds (DeepSeek's: n_ds, below).
-3. Arms on DeepSeek P:
-   - (a) DeepSeek's own constants.
-   - (b) Llama's global base lr and Llama's m*, applied zero-shot to the matched roles.
-   - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2..n_ds + 1 at its best.
-   - (a), (b) and the best of (c) use seeds 2..n_ds + 1, n_ds DeepSeek's count ("Paired verdicts"; seed 1 chose (c)'s
-     point and the role scans' m*).
-4. Report:
-   - the paired gaps (b − a) and (c − a) in val loss, with their TOST verdicts at DeepSeek's Δ;
-   - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves.
-5. If (b) or (c) is non-inferior to (a) within DeepSeek's Δ in val loss, seeds 2..n_ds + 1, run one
-   DeepSeek target-scale run (T shape, seed c₁, "Paired verdicts") with the transferred constants, next to the Engine
-   DeepSeek target run.
-   This runs in Stage 3 for MEDIUM.
-
-**Cost** (at the 3-seed pilot, n_ds = 3; 0.52 / 0.75 GPU-h per Llama / DeepSeek P run, `sweep.run_gpu_hours`):
-- steps 2–3, arms (a)–(c): 28 Llama runs (25 role scans, 3 at m*) and 3n_ds + 32 = 41 DeepSeek runs (25 role scans,
-  n_ds each for (a) and (b), 7 + n_ds for (c)), about 45 GPU-h.
-
-It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
-DeepSeek T run (33 GPU-h for medium, 6.2 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
 
@@ -670,7 +604,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   (`sweep.phase_configs`), lr and seed included: a W / L / D / P curve's seed-1 grid and, once every grid point is
   terminal, its extension (`sweep.seed_one`); then the seeds phase's points (`sweep.follow_points`, derived only from a
   complete seed-1 curve) and each look reached. Every reader (P's anchor and lr, gate 2.1's blocks and carried
-  divergence, tuned SP's centre, the exploratory comparisons, every gate, the plots, optima and tuning hours) takes a
+  divergence, tuned SP's centre, every gate, the plots, optima and tuning hours) takes a
   run only at those points. `authorize` admits a config only as its own content, on the current data, at a recipe its
   phases register now; a diagnostic stage's run must be one Stage 1 registers (`sweep.DIAGNOSTIC_PHASES`). The parity
   run's eval record and the reference must both name the same test split.
@@ -688,7 +622,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   `gates.launch` refuses (`--dry-run` previews past a refusal); `gates.authorize` runs before any side effect of a
   Stage 2 / 3 run (a standalone `sweep` writing its list, `run.sbatch` before its run directory or srun, `train`
   before its distributed start, on the config it executes, in every rank) and holds the runs that follow the paired
-  seed counts (T, X, XT) to ACCEPT_SEEDS. A run the variants share (P, D, X) may run once one of them may launch. A
+  seed counts (T) to ACCEPT_SEEDS. A run the variants share (P, D) may run once one of them may launch. A
   finished run's checkpoint pruning waits for its authorization too. Every stage's launch needs Stage 1b's calibration,
   and a calibrated stage's run its shape's calibrated micro-batch; every run's recipe must be one the current evidence
   registers ("Recipe identity"). `env.sh` writes nothing, so `run.sbatch` sources it before authorizing, which runs
@@ -708,8 +642,6 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | 2.5 stability | every required curve (`gates._required`: by identity, so the β control is not the Engine's curve, and the retuned Engine's target grid among them), read at its registered coordinates only: a terminal seed-1 run at each registered point, no divergence at the best grid point or its neighbours in any seed, and an interior minimum after at most one 2-point extension (both its seed-1 best and its seed-averaged minimum) | — | widen / shift the grid for MEDIUM (logged) |
 
 Analysis and plots must run end to end on the pilot data.
-
-Stage 2 also runs the exploratory arm's proxy part. It has no gate: it is reported, not used for go / no-go.
 
 ### Stage 3: MEDIUM
 
@@ -733,9 +665,7 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   T the target set at the 3 registered seeds (`sweep.target_runs(2, variant)` = 20 runs per architecture in small and medium, the retuned Engine's seeds counted as if its best moved; 13 in large, which runs no retuned Engine), small adding the
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
-- **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
-  exploratory arm, about 45 GPU-h in Stage 2 for every variant at the 3-seed pilot
-  (its n-dependent DeepSeek P-shape runs are 3n at the chosen n), plus at most one DeepSeek T run in Stage 3.
+- **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power").
 - **W's compared seeds:** each adds 103 / 205 / 410 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
   architectures).
 - **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps at the registered
@@ -1601,3 +1531,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
 - 2026-12-01, before any exploratory run (owner: the cross-architecture claim dropped): arm (d) and its variant d-init
   removed with `cross_arch.architecture_part` (neither had runner code); the exploratory arm 77 → 45 GPU-h. Its arms
   (a)–(c) stay registered pending the owner (todo R1).
+- 2026-12-01, before any stage ran (owner decision 2026-12-01): the exploratory arm "Cross-architecture constants"
+  (Llama's tuned constants used on DeepSeek, arms (a)–(c)) removed with its role scans, phases X / XT and their code,
+  the last carrier of a cross-architecture claim; about 45 GPU-h plus its n-dependent DeepSeek P-shape runs saved.

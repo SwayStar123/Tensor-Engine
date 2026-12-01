@@ -99,7 +99,8 @@ the code key, so a change to anything the simulation loads makes them stale; the
 slow-tier: only trains run it and re-stamp (`rekey`, once per train); task PRs never touch the file. `rekey`
 re-stamps the key only if the generator gives bitwise the same results here at the generating revision and at the current
 code (the generating side is cached in results/, once per train); otherwise (and for new numbers) `generate` on the
-reference machine, which refuses another environment.
+reference machine, which refuses another environment. Both run on a snapshot of the clean checkout's commit, so no
+file they read can change mid-run.
 `rekey` proves output-neutrality on the machine it runs on; carrying that to the reference environment's stored numbers assumes
 the change is platform-neutral, and any doubt means regenerating on the reference machine.
 

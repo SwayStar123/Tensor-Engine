@@ -13,8 +13,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   gate 2.1's seeds in group-sequential looks. No base constant crosses architectures. Dense Llama is ready and runs
   first; DeepSeek-V4.1-Flash (R8) and Kimi K3 (R9), both reduced, run after their readiness gates. GPU runs on the
   owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
-  - Open owner question: the release protocol's exploratory arm (a)–(c) still moves Llama's tuned constants to DeepSeek
-    (`experiments/release/PROTOCOL.md`, its arm (d) removed); keep or drop it.
   Task 133 opens:
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).

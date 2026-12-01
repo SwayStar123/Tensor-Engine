@@ -524,24 +524,23 @@ def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
             assert large / small == pytest.approx(ratio, rel=0.05), kind
 
 
-def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
+def test_engine_group_coefficients_and_controls(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
         tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 256},
-        engine_hold_betas=True, role_lr={"hidden": 3.0},
+        engine_hold_betas=True,
     )
     assert train_main(path) == 0
     start = _records(tmp_path, cfg.name, "start")[0]
     logged = {group["name"]: group for group in start["engine"]["groups"]}
-    model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
+    model, _, info = build(replace(cfg, engine_hold_betas=False))
     ratios = info["traced"].ratios(target_scale(cfg))
     for name in ("blocks.0.mixer.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
-        multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
-        assert logged[name]["lr"] == expected * multiplier
+        assert logged[name]["lr"] == expected
     assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
@@ -1055,15 +1054,13 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     cfg, path = _tiny_config(
         tmp_path,
         "typed-final",
-        role_lr={"hidden": 2.0},
-        transfer_source="own",
+        transfer_source="proxy",
         duration_factor=4.0,
     )
     assert train_main(path) == 0
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
     assert final["config"] == json.loads(json.dumps(cfg.__dict__))    # JSON reads tuples back as lists
-    assert final["transfer_source"] == "own"
-    assert final["role_lr"] == {"hidden": 2.0}
+    assert final["transfer_source"] == "proxy"
     assert final["duration_factor"] == 4.0
 
 

@@ -2257,3 +2257,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Primitive.fixed_radius` and its soundness check; `validate.expected_loss`. Kept for the limit: `record_reach`'s
   degenerate-at-init refusal, `radial_inputs` (the normaliser tail guard), keyed streams. Its non-κ tests moved to
   `test_tp_limit.py` / `test_tp_norm_tail.py`.
+- **Release exploratory arm removed (owner, 2026-12-01).** Llama's tuned constants on DeepSeek, arms (a)–(c): its role
+  scans, phases X / XT (`xroles`, `xfinal`, `xtransfer`, `xtransfer-seeds`, `xtarget`), `RunConfig.role_lr` /
+  `scan_role`, the exploratory report and their tests. `arms.engine_roles` / `apply_role_lr` stay for the hf experiments.

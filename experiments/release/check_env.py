@@ -38,7 +38,7 @@ from tensor_engine import ADAM, lint
 REQUIREMENTS = Path(__file__).parent / "slurm" / "requirements.txt"    # pinned names that are also the import names
 SHADOWABLE = ("torch", "numpy")    # the module provides them; a pip copy in the venv would shadow it
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
-STAGE_SHAPES = ("W", "L", "D", "P", "T", "X")
+STAGE_SHAPES = ("W", "L", "D", "P", "T")
 QUOTA_TOOLS = (("jutil", "user", "dataquota"), ("mmlsquota",))    # JSC / GPFS; the first on PATH runs, its output is shown as is
 LIVE_CHECKPOINTS = 3    # train._save writes a checkpoint before it deletes the one older than the previous
 CHECKPOINT_BYTES_PER_PARAM = 12    # fp32 weight + Adam exp_avg + exp_avg_sq, once (measured: DCP dedups DDP replicas)

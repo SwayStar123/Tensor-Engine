@@ -5,7 +5,6 @@ import subprocess
 
 from experiments import verdicts
 from experiments.release import advance, analyze, collect, gates, sweep
-from experiments.release.arms import TUNED_ROLES
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
 PARITY_TOKENS = 4096
@@ -75,11 +74,10 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
 
     rows = [json.loads(path.read_text()) for path in (tmp_path / "runs").glob("*/final.json")]
     # the target phase's runs follow the power rule's counts n per architecture (P's seed spread; the fixture keeps it
-    # small, so n is small) and the X phases DeepSeek's n_ds
+    # small, so n is small)
     counts = sweep.seed_counts("small", tmp_path / "runs")
     assert sweep.seed_counts("medium", tmp_path / "runs") == counts
     assert all(count > 2 for count in counts.values())
-    ds = counts["deepseek"]
     target = {
         "target": sum(2 * sweep.TARGET_GRID_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
         "target-seeds": sum(counts.values()),    # the confirmation seeds at tuned SP's best point; the retuned Engine's is P's lr
@@ -101,19 +99,16 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
              for look in range(1, len(verdicts.LOOKS) + 1)}
     kappa = {key: runs for key, runs in kappa.items() if runs}
     sequential = {**kappa, **w_looks["small"]}
-    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL
-                           if not due.key.startswith(("kappa-", "w-")) or due.key in sequential] + ["xtarget"]
+    assert list(small) == [due.key for due in advance.BASE
+                           if not due.key.startswith(("kappa-", "w-")) or due.key in sequential]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (8 + 24 + 12 + 6) + compared,
         **w_looks["small"], **kappa, **target, "parity": 1,
-        **{f"xroles-{role}": 10 for role in TUNED_ROLES},
-        "xfinal": 3 + ds, "xtransfer": ds + 7, "xtransfer-seeds": ds, "xtarget": 1,
     }
-    # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
-    # transfer qualifies), and shares P, D and X with the pilot
+    # MEDIUM trains its own W and L (other tokens; Llama's L at d1024) and targets, and shares P and D with the pilot
     assert medium == {
         "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (8 + 24) + compared, **w_looks["medium"],
-        **target, "xtarget": 1,
+        **target,
     }
     tokens = {variant: spec["D_W"] for variant, spec in sweep.PROTOCOL["variants"].items()}
     for variant in ("small", "medium"):

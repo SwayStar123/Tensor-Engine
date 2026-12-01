@@ -259,7 +259,7 @@ def _stage2(runs, root, variant) -> Record:
 
 
 def _present(item, landscape_keys) -> Passed:
-    """Whether a curve of the required ``item`` (kind, arch, arm or None, its width, depth, factor or role) is among
+    """Whether a curve of the required ``item`` (kind, arch, arm or None, its width, depth or factor) is among
     ``landscape_keys`` (`_stage2`'s curve keys)."""
     kind, arch, value, detail = item
     if kind in ("W", "L"):
@@ -267,11 +267,7 @@ def _present(item, landscape_keys) -> Passed:
         return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
     if kind in ("P", "T"):
         return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
-    if kind == "D":
-        return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
-    if kind == "X-role":
-        return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
-    return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
+    return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
 
 
 def _tiny_runs(runs, root) -> tuple[list[dict], set[str]]:

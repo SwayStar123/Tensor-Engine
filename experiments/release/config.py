@@ -50,12 +50,10 @@ class RunConfig:
     engine_hold_betas: bool
     nodes: int
     stop_at_step: int | None = None
-    role_lr: dict[str, float] | None = None
     bench: bool = False
     planned_stage: str | None = None
     duration_factor: float = 1.0
     transfer_source: str | None = None
-    scan_role: str | None = None
     dense_moe_benchmark: bool = False
     nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
     mixers: tuple[str, ...] = ("attention",)    # Llama's layer pattern of token mixers (`llama.layer_mixers`)
@@ -67,7 +65,7 @@ class RunConfig:
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -92,9 +90,6 @@ class RunConfig:
             raise ValueError("ema_halflife is not supported with parallel='fsdp' (sharded parameters)")
         if len(self.betas) != 2:
             raise ValueError(f"betas must contain two values, got {self.betas!r}")
-        object.__setattr__(self, "role_lr", self.role_lr or {})
-        if self.arm != "engine" and self.role_lr:
-            raise ValueError("role_lr is an engine-arm control")
         if self.stage == "bench" and (
             not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
         ):

@@ -1,15 +1,12 @@
 import json
-import math
 import random
-import shutil
 import subprocess
 
 import pytest
 
 from experiments import verdicts
 from experiments.release import advance, analyze, sweep
-from experiments.release.arms import TUNED_ROLES
-from tests.release_fixtures import due_looks, nonembedding_params, write_planted, write_run
+from tests.release_fixtures import due_looks, nonembedding_params, write_run
 
 
 def _finish(root, configs, edge=False, jitter=0.0):
@@ -146,172 +143,6 @@ def test_submitted_phase_is_not_resubmitted(tmp_path):
     with log.open("a") as stream:
         stream.write(json.dumps({"kind": "followup", "variant": "small", "phase": "grid", "jobs": ["9"]}) + "\n")
     assert advance.decide(tmp_path, "small", active_jobs=["123", "9"])[3] == []    # one is queued already
-
-
-@pytest.fixture(scope="module")
-def proxy(tmp_path_factory):
-    """P (both architectures, to the end of its κ looks) and every role scan, as the ladder runs them on the planted
-    landscape: DeepSeek's exploratory phases are derivable from it."""
-    root = tmp_path_factory.mktemp("proxy")
-    for phase in ("grid", "extend", "seeds"):
-        write_planted(root, sweep.generate("small", "P", phase, root / "runs"))
-    while looks := due_looks("small", "P", root / "runs"):
-        write_planted(root, looks)
-    while scan := sweep.generate("small", "X", "xroles", root / "runs"):
-        write_planted(root, scan)
-    return root
-
-
-def _design(root):
-    return analyze.arch_design(sweep._results(root / "runs"), "deepseek")
-
-
-def _own(seed):
-    """DeepSeek's own constants' val loss: a seed spread far above Δ, shared by every arm paired with it."""
-    return 1.0 + 0.1 * (seed - 3)
-
-
-def _write(root, configs, val):
-    """Runs of ``configs`` at val loss ``val(config)`` (None: diverged), test loss 1."""
-    for config in configs:
-        loss = val(config)
-        write_run(root, config, val_loss=loss, test_loss=None if loss is None else 1.0, finished=loss is not None,
-                  diverged=None if loss is not None else 17, gpu_seconds=3600.0)
-
-
-def _phase(root, phase, source=None):
-    return [c for c in sweep.generate("small", "X", phase, root / "runs")
-            if c["arch"] == "deepseek" and source in (None, c["transfer_source"])]
-
-
-def _exploratory(root, proxy, zero, retuned=None, best=2, own=_own):
-    """``proxy`` with DeepSeek's exploratory runs: (a) at ``own(seed)``, (b) at ``zero(seed)``; with ``retuned``, (c)'s
-    grid with its seed-1 best at index ``best`` and its seeds at ``retuned(seed)``. Returns the runs."""
-    shutil.copytree(proxy, root, dirs_exist_ok=True)
-    _write(root, _phase(root, "xfinal"), lambda c: own(c["seed"]))
-    _write(root, _phase(root, "xtransfer", "llama-zero"), lambda c: zero(c["seed"]))
-    if retuned:
-        grid = _phase(root, "xtransfer", "llama-retuned")
-        _write(root, grid, lambda c: own(1) + 1.0 + abs(c["log2_lr"] - grid[best]["log2_lr"]))
-        _write(root, _phase(root, "xtransfer-seeds"), lambda c: retuned(c["seed"]))
-    return sweep._results(root / "runs")
-
-
-def test_xtarget_criterion_both_ways(tmp_path, proxy):
-    delta = _design(proxy)["delta"]
-    assert sweep.qualifying_transfers(_exploratory(tmp_path / "close", proxy, lambda seed: _own(seed) + delta / 4))
-    assert not sweep.qualifying_transfers(_exploratory(tmp_path / "far", proxy, lambda seed: _own(seed) + 4 * delta))
-
-
-def test_diverged_selection_inputs_count_as_infinite_loss(tmp_path, proxy):
-    rows = [{"name": f"r{lr}", "seed": 1, "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
-    assert analyze.best_lr(rows) == -7
-    delta = _design(proxy)["delta"]
-    zero_diverged = lambda seed: None if seed == 2 else _own(seed) + delta / 4
-    assert not sweep.qualifying_transfers(_exploratory(tmp_path / "zero", proxy, zero_diverged))
-    own_diverged = lambda seed: None if seed == 2 else _own(seed)    # a seed where only (a) diverged: dropped
-    assert sweep.qualifying_transfers(_exploratory(tmp_path / "close", proxy, lambda seed: _own(seed) + delta / 4,
-                                                   own=own_diverged))
-    assert not sweep.qualifying_transfers(_exploratory(tmp_path / "far", proxy, lambda seed: _own(seed) + 4 * delta,
-                                                       own=own_diverged))
-
-
-def test_retuned_transfer_qualifies_only_at_its_registered_best_point_and_without_seed_1(tmp_path, proxy):
-    delta = _design(proxy)["delta"]
-    far = lambda seed: _own(seed) + 4 * delta
-    rows = _exploratory(tmp_path / "close", proxy, far, retuned=lambda seed: _own(seed) + delta / 4)
-    (point,) = sweep.qualifying_transfers(rows)
-    grid = _phase(tmp_path / "close", "xtransfer", "llama-retuned")
-    assert {row["log2_lr"] for row in point} == {grid[2]["log2_lr"]} and sorted(row["seed"] for row in point) == [
-        1, *sweep.exploratory_seeds(_design(proxy)["seeds"])]
-    rows = _exploratory(tmp_path / "far", proxy, far, retuned=far)
-    off_best = {**grid[3], "seed": 2}    # level with (a) away from the best point: no registered run
-    _write(tmp_path / "far", [{**off_best, "name": sweep.run_name(off_best)}], lambda c: _own(2))
-    assert not sweep.qualifying_transfers(sweep._results(tmp_path / "far" / "runs"))
-    _exploratory(tmp_path / "chooser", proxy, far, retuned=far)
-    _write(tmp_path / "chooser", [c for c in grid if c["log2_lr"] == grid[2]["log2_lr"]], lambda c: _own(1) - 9.0)
-    assert not sweep.qualifying_transfers(sweep._results(tmp_path / "chooser" / "runs"))    # seed 1 chose, never counts
-
-
-def test_exploratory_runs_from_before_a_role_refit_are_not_evidence(tmp_path, proxy):
-    """(b) and (c) ran at Llama's fits; Llama's last role scan then reads another best multiplier: the runs carry the
-    old fits, so no registered comparison holds them and none qualifies."""
-    delta = _design(proxy)["delta"]
-    close = lambda seed: _own(seed) + delta / 4
-    assert sweep.qualifying_transfers(_exploratory(tmp_path, proxy, close, retuned=close))
-    last = TUNED_ROLES[-1]
-    scan = [row for row in sweep._results(tmp_path / "runs") if row["stage"] == "X" and row["arch"] == "llama"
-            and row.get("scan_role") == last]
-    _write(tmp_path, [row["config"] for row in scan], lambda c: (math.log2(c["role_lr"][last]) - 2) ** 2)    # refit: 4
-    rows = sweep._results(tmp_path / "runs")
-    assert sweep.fitted_role_lrs(rows, "llama")[last] == 4.0
-    points = sweep.exploratory_points(rows)
-    assert points["llama-zero"] is None and points["llama-retuned"] is None and not sweep.qualifying_transfers(rows)
-
-
-def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tmp_path, proxy, monkeypatch):
-    zero = lambda seed: None if seed == 2 else _own(seed)
-    rows = _exploratory(tmp_path, proxy, zero, retuned=_own)
-    assert [{row["transfer_source"] for row in point} for point in sweep.qualifying_transfers(rows)] == [{"llama-retuned"}]
-    real = advance.expected    # every phase before xtarget complete: only xtarget's configs are due
-    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
-    state, due, reason, _ = advance.decide(tmp_path, "small")
-    assert (state, due.key) == ("submit", "xtarget"), reason
-    (run,) = advance.expected(due, "small", tmp_path)
-    grid = _phase(tmp_path, "xtransfer", "llama-retuned")
-    assert (run["transfer_source"], run["log2_lr"]) == ("llama-retuned", grid[2]["log2_lr"])
-    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
-    analyze.main(["--root", str(tmp_path), "--variant", "small"])    # the exploratory report skips the diverged source
-    report = (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
-    count = _design(proxy)["seeds"]
-    assert f"- llama-retuned vs own, seeds 2..{count + 1}: gap" in report
-    assert f"- llama-zero vs own, seeds 2..{count + 1}: a diverged seed;" in report
-
-
-def test_xtransfer_seeds_run_at_the_retuned_best_and_none_after_a_fully_diverged_grid(tmp_path, proxy, capsys):
-    shutil.copytree(proxy, tmp_path, dirs_exist_ok=True)
-    with pytest.raises(ValueError, match="registered seed-1 grid is incomplete"):
-        sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "runs")
-    grid = _phase(tmp_path, "xtransfer", "llama-retuned")
-    _write(tmp_path, grid, lambda c: abs(c["log2_lr"] - grid[2]["log2_lr"]))
-    runs = _phase(tmp_path, "xtransfer-seeds")
-    assert [(run["log2_lr"], run["seed"]) for run in runs] == [
-        (grid[2]["log2_lr"], seed) for seed in sweep.exploratory_seeds(_design(proxy)["seeds"])]
-    _write(tmp_path, grid, lambda c: None)
-    assert sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "runs") == []
-    assert "the retuned grid diverged at every point" in capsys.readouterr().err
-
-
-def test_xtarget_is_one_run_of_the_qualifying_transfer(tmp_path, proxy):
-    _exploratory(tmp_path, proxy, lambda seed: _own(seed) + _design(proxy)["delta"] / 4)
-    (run,) = sweep.generate("small", "XT", "xtarget", tmp_path / "runs")
-    (zero, *_) = _phase(tmp_path, "xtransfer", "llama-zero")
-    assert (run["stage"], run["transfer_source"], run["log2_lr"], run["seed"], run["role_lr"]) == (
-        "XT", "llama-zero", zero["log2_lr"], *sweep.confirmation_seeds(1), zero["role_lr"])
-    w, d = sweep._shape("T", "deepseek", "small")[0]
-    engine = sweep.base_config("small", "T", "deepseek", "engine", w, d, -8.0, 1)
-    assert {key: run[key] for key in ("width", "depth", "batch_seqs", "tokens", "reference")} == {
-        key: engine[key] for key in ("width", "depth", "batch_seqs", "tokens", "reference")
-    }    # the T shape, transferred from the proxy like the Engine target run
-
-
-def test_xtarget_selects_the_qualifying_transfer_by_val_not_test(tmp_path, proxy):
-    delta = _design(proxy)["delta"]
-    rows = _exploratory(tmp_path, proxy, lambda seed: _own(seed) + delta / 4, retuned=lambda seed: _own(seed) + delta / 2)
-    for row in rows:    # zero-shot's test loss far worse than the retuned one's
-        if row["stage"] == "X" and row.get("transfer_source") in ("llama-zero", "llama-retuned"):
-            path = tmp_path / "runs" / row["name"] / "final.json"
-            path.write_text(json.dumps({**json.loads(path.read_text()),
-                                        "test_loss": 5.0 if row["transfer_source"] == "llama-zero" else 0.5}))
-    assert len(sweep.qualifying_transfers(sweep._results(tmp_path / "runs"))) == 2    # it qualifies on val
-    (run,) = sweep.generate("small", "XT", "xtarget", tmp_path / "runs")
-    assert run["transfer_source"] == "llama-zero"    # retuned has the lower test loss, zero-shot the lower val mean
-
-
-def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path, proxy):
-    _exploratory(tmp_path, proxy, lambda seed: _own(seed) + 4 * _design(proxy)["delta"])
-    with pytest.raises(ValueError, match="xtarget is not due"):
-        sweep.generate("small", "XT", "xtarget", tmp_path / "runs")
 
 
 def _proxy_and_width_landscapes(tmp_path):
@@ -486,36 +317,16 @@ def test_proxy_lr_reads_only_p(tmp_path):
     _finish(tmp_path, sweep.generate("small", "P", "grid", tmp_path / "runs"))
     rows = sweep._results(tmp_path / "runs")
     before = {arch: sweep.proxy_lr(rows, arch) for arch in ("llama", "deepseek")}
-    for arch in before:    # a lower seed-1 X run at another lr, at the same shape
+    for arch in before:    # a lower seed-1 D run at another lr, at the same shape
         lowest = min(row["log2_lr"] for row in rows if row["arch"] == arch)
-        config = sweep.base_config("small", "X", arch, "engine", *sweep.PROTOCOL["proxy"][arch], lowest, 1)
-        config["name"] = f"x-{arch}"
+        config = sweep.base_config("small", "D", arch, "engine", *sweep.PROTOCOL["proxy"][arch], lowest, 1)
+        config["name"] = f"d-{arch}"
         write_run(tmp_path, config, finished=True, val_loss=-1.0)
         assert lowest != before[arch]
     rows = sweep._results(tmp_path / "runs")
     assert {arch: sweep.proxy_lr(rows, arch) for arch in before} == before
 
 
-
-
-def _flatten_p(tmp_path):
-    """P's seeds all equal: no spread, so no seed count."""
-    for path in (tmp_path / "runs").glob("*/final.json"):
-        row = json.loads(path.read_text())
-        if row["stage"] == "P":
-            centre = sweep.PROTOCOL["centres"]["deepseek"][row["arm"]]
-            path.write_text(json.dumps({**row, "val_loss": 1 + 0.2 * (row["log2_lr"] - centre) ** 2}))
-
-
-def test_xtarget_is_judged_only_once_every_earlier_phase_is_complete(tmp_path, proxy, monkeypatch):
-    shutil.copytree(proxy, tmp_path, dirs_exist_ok=True)    # DeepSeek's role scans: exploratory runs exist
-    _flatten_p(tmp_path)
-    state, due, reason, _ = advance.decide(tmp_path, "small")    # P's data cannot give n, but earlier phases are still due
-    assert state == "submit" and due.key != "xtarget", reason
-    real = advance.expected
-    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
-    state, due, reason, _ = advance.decide(tmp_path, "small")    # every earlier phase complete: xtarget is judged, and named
-    assert (state, due) == ("failed", None) and reason.startswith("xtarget: deepseek has no seed count"), reason
 
 
 def _noisy_p(root, configs, noise):
