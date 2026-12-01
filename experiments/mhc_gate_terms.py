@@ -41,10 +41,10 @@ DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collaps
 ROUTERS = tuple(f"{s}.{b}.moe.body.router" for s in ("enc", "dec") for b in (0, 1))
 
 
-def _executed(rules, ratio):
-    """Each open lr envelope on the branch its meeting selects at ``ratio`` (the routed W_down's, PR #501)."""
+def _executed(rules, ratio, meeting: float = W_DOWN_MEETING):
+    """Each open lr envelope on the branch ``meeting`` selects at ``ratio`` (the routed W_down's, PR #501)."""
     def branch(lr):
-        pick = max if ratio < W_DOWN_MEETING else min
+        pick = max if ratio < meeting else min
         return pick(lr.terms, key=lambda m: m.get("width"))
     return {n: replace(r, lr=branch(r.lr)) if isinstance(r.lr, Envelope) else r for n, r in rules.items()}
 
@@ -67,7 +67,8 @@ def _terms(mod, x0, x1, w0, a0, a1):
     return out
 
 
-def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fresh: bool = False) -> dict:
+def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fresh: bool = False,
+            meeting: float = W_DOWN_MEETING) -> dict:
     traced, d, rules = derived()
     rules = {n: replace(r, past_crossover=()) for n, r in rules.items()}    # run past crossovers, as conformance does
     d = replace(d, crossovers={k: tuple(c for c in cs if c.claim != FLOORED_DIVISOR) for k, cs in d.crossovers.items()})
@@ -86,7 +87,7 @@ def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fres
                 for name, p in model.named_parameters():
                     if name.endswith(ALPHAS):
                         p.mul_(alpha0 / 0.01)
-            groups = traced.param_groups(model, _executed(rules, ratio), scale, 1e-3, BASE_EPS / replica.seq,
+            groups = traced.param_groups(model, _executed(rules, ratio, meeting), scale, 1e-3, BASE_EPS / replica.seq,
                                          optimizer=ADAM, base_betas=DEFAULT_BETAS, reference=traced.bases)
             if plant:
                 for group in groups:
@@ -154,9 +155,11 @@ def main() -> None:
     parser.add_argument("--plant", action="store_true")
     parser.add_argument("--steps", type=int, default=1, help="the split step's index")
     parser.add_argument("--fresh", action="store_true", help="the earlier steps on fresh batches (else the same one)")
+    parser.add_argument("--meeting", type=float, default=W_DOWN_MEETING,
+                        help="the ratio the open envelopes switch branch at (0: the coherent one everywhere)")
     parser.add_argument("--out")
     args = parser.parse_args()
-    found = measure(args.alpha0, args.seeds, args.ratios, args.plant, args.steps, args.fresh)
+    found = measure(args.alpha0, args.seeds, args.ratios, args.plant, args.steps, args.fresh, args.meeting)
     if args.out:
         with open(args.out, "wb") as f:
             pickle.dump(found, f)

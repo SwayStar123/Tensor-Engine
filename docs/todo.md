@@ -261,9 +261,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
     term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
     multi-step check (fault lr x width^1/2); (b) PR #501's base_res and enc_collapse rows: derive the mixing logits'
-    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured -1.35 ..
-    -1.64 and -0.95 .. -1.05 against the engine's width-flat L^-1), the copy spreads at the gates' init spread
-    (n^-1/2); the MoE rows' float32 rounding share (to 46% at alpha0 = 0.01) is a precision floor for the gate to state;
+    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured base_res
+    -1.35 .. -1.64, fn.weight -0.97 .. -1.04, against the engine's width-flat L^-1), the copy spreads at the gates'
+    init spread (n^-1/2); three MoE rows' float32 rounding share (29 .. 46% at alpha0 = 0.01) is a precision floor;
     (c) the router: -0.33 / -0.34 (dec.0 / dec.1) re-measured against the listed -0.43 and derived 0, the routed
     W_down branch ruled out, undiagnosed; (d) alpha_pre's cells: undiagnosed.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
