@@ -3,18 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-01 — A depth read's pseudo-query counted no uses: every row behind it lost its coverage
+## 2026-12-01 — A depth read's pseudo-query counted no gradient terms: its sign meeting was unlocated
 
-On Kimi K3's reduced replica the release gate's width coverage lost 53 of the 56 rows it lost (embedding, KDA, MLA,
-MoE and norm rows' step and decay changes) to one cause: the Block AttnRes reads' pseudo-queries' sign-coherence
-crossovers were unlocated (P_eff undeclared), so every row resting on their lrs had no exponent over the widths.
-`DepthRead.base_counts` passed no `positions` count (the trace did not record the read's base uses) and labelled
-the keys' gradient read's fans as the read's own, so `finite_width.counted` skipped it and, once counted,
-`declare` read its fan-in along depth. Now the trace records its uses (batch x positions, 128 at the replica's
-base) and its own read (fan-in the features, one logit out) comes first: every pseudo-query's meeting is located.
-The other 3 lost rows are the routed `w_out`'s own and step changes: the dense reads' meetings at 6.25x (half-width
-fan-ins: LatentMoE `w_up`, the shared experts' `w2`, MLA `wq_b`) lie inside the past sweep (4x .. 16x), and past
-every meeting needs 8x .. 32x (todo O21).
+On Kimi K3's reduced replica the release gate's width coverage lost 53 of its 56 lost rows (embedding, KDA, MLA, MoE
+and norm rows' step and decay changes) to one cause: the Block AttnRes pseudo-queries' sign-coherence crossovers were
+unlocated (P_eff undeclared). `DepthRead.base_counts` passed no `positions` count (the trace recorded no base uses for
+the read), so `finite_width.counted` skipped it; declared, its fan-in was read off the keys' gradient read (the
+sources, along depth). Now the trace records its uses, its P_eff is bounded by its gradient terms (a use per source
+mixed: 128 x 2 .. 3 at the replica's base) and `DepthRead.update_fan_in` gives its update's fan-in (the features):
+each meeting is located, at ~6.3x the base width. That and the dense reads' meetings at 6.25x (half-width fan-ins:
+LatentMoE `w_up`, the shared experts' `w2`, MLA `wq_b`; the other 3 lost rows, the routed `w_out`'s own and step
+changes) lie inside the past sweep (4x .. 16x): the rows resting on them need widths 8x .. 32x (todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

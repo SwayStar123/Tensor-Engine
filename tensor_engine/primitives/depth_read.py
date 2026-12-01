@@ -245,18 +245,22 @@ class DepthRead(Primitive):
         return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
 
     def base_counts(self, op, graph):
-        """The query's own read first (its update's logit sums the features: `DELTA`, `finite_width.fan_in`), then
-        the keys' gradient read (over the sources: `KEYS`), then its uses per step."""
+        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's gradient terms
+        per step, its P_eff's bound: one per use (batch x positions) and source mixed."""
         blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
-        features = (semantics.quantity(FEATURES, op), linear._base_size(op.output.dims))
-        return (BaseCount("fan_in", "the query's features", *features),
-                BaseCount("fan_out", "a logit (one per source)", ONE, 1),
-                BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
-                          None if blocks is None else blocks + 1),
-                BaseCount("fan_out", "the keys' features", *features),
-                # P_eff, at most the query's uses per step (`Linear.base_counts`)
-                BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)",
-                          op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name), bound=True))
+        sources = None if blocks is None else blocks + len(op.inputs)       # the entries, and the partial sum if any
+        uses = graph.base_uses.get(op.output.name)
+        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op), sources),
+                BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
+                          linear._base_size(op.output.dims)),
+                BaseCount("positions", f"{op.output.name}'s gradient terms per step (uses x sources)",
+                          op.attrs["uses"] + semantics.quantity(SOURCES, op),
+                          None if None in (uses, sources) else uses * sources, bound=True))
+
+    def update_fan_in(self, op, graph):
+        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
+        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
+                         linear._base_size(op.output.dims))
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]

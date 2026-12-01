@@ -2290,6 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and
-  gives its own read's fans first, so `finite_width.counted` declares its P_eff and its sign-coherence meeting is
-  located (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
