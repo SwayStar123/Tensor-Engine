@@ -2525,24 +2525,27 @@ def _own_rows(names: list[str], *args) -> dict:
     (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
     process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
     Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
-    (`rule_memo.must_run`), or a search budget is open (its row reads it), or where a worker dies; a row
-    missing (its worker raised or died, or its logs do not replay here) is read at its place (`_own_worker`)."""
+    (`rule_memo.must_run`), or a search budget is open (its row reads it); a row missing (its worker raised or died,
+    or its logs do not replay here) is read at its place (`_own_worker`)."""
     names = list(dict.fromkeys(names))
     workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                   _forks_fitting())
     if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
             or rule_memo.must_run() or search_steps_remaining() is not None):
         return {}
-    token = _OWN_JOB.set(args)
+    token, found = _OWN_JOB.set(args), {}
     gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
     try:
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"),
                                  initializer=_own_worker) as pool:
-            found = {name: pool.submit(_own_job, name) for name in names}
-            # a row whose worker raised (its error, or its result not pickling) is read at its place
+            try:
+                for name in names:
+                    found[name] = pool.submit(_own_job, name)
+            except BrokenProcessPool:       # a worker died before every row was handed out: the rest are read here
+                pass
+            # a row whose worker raised (its error, its result not pickling) or died (`BrokenProcessPool`, e.g. out of
+            # memory) is read at its place; the rows finished are kept
             found = {name: read.result() for name, read in found.items() if read.exception() is None}
-    except BrokenProcessPool:       # a worker died (e.g. out of memory): every row is read at its place
-        return {}
     finally:
         gc.unfreeze()
         _OWN_JOB.reset(token)
