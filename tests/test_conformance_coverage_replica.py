@@ -22,7 +22,7 @@ from tensor_engine.exponents import joint
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DEPTH, DIGEST, MODELS, conformance, declared, derived, digest
-from tests.known_misses import WIDTH_TARGETS, listed, replica_group
+from tests.known_misses import listed, replica_group
 
 pytestmark = pytest.mark.release
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: one test each
@@ -218,32 +218,22 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_width_targets_apply_where_their_premises_are_confirmed(model):
+def test_width_targets_apply_on_their_builds_evidence(model):
     """At 2x and 4x the base width (every other axis at its base) every rule applies every coefficient
     (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the premises its
-    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`), but for the crossovers the
-    model's listed refusal names."""
-    from tensor_engine.errors import DerivationError
+    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`)."""
     from tensor_engine.parameterization import COEFFICIENTS, require_branch
     from tensor_engine.validate import UserModule, divisor_rows, upstream_floor_rows
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
-    refusing = set()
     for ratio in (2, 4):
-        scale = {axis: traced.bases[axis] * (ratio if axis == "width" else 1) for axis in traced.build_axes}
-        ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+        scale = {"width": traced.bases["width"] * ratio}
         target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
                             inputs_are_data=True, scale=scale)
         held = upstream_floor_rows(target).held | divisor_rows(target).held
         for rule in rules.values():
-            found = {p.tensor for p in rule.past_crossover if p.excludes(ratios, held)}
-            refusing |= found
-            if not found:
-                require_branch(rule, ratios, COEFFICIENTS, held)
-            else:
-                with pytest.raises(DerivationError):
-                    require_branch(rule, ratios, COEFFICIENTS, held)
-    assert refusing == listed(WIDTH_TARGETS).get(model, set()), sorted(refusing)
+            require_branch(rule, {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}, COEFFICIENTS,
+                           held)
 
 
 def _open(model: str) -> tuple[str, ...]:
