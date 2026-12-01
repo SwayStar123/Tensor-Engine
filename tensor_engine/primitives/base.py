@@ -566,7 +566,8 @@ class Primitive:
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
-        or several, which the primitive must tell apart)."""
+        or several, which the primitive must tell apart).
+        Top: None leaves its step-one crossover undetermined (`finite_width._laws`)."""
         counts = [c for c in self.base_counts(op, graph) if c.input == "fan_in"]
         return counts[0] if len(counts) == 1 else None
 

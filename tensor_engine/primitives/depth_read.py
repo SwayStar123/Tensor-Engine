@@ -246,11 +246,13 @@ class DepthRead(Primitive):
 
     def base_counts(self, op, graph):
         """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's gradient terms
-        per step, its P_eff's bound: one per use (batch x positions) and source mixed."""
+        per step, its P_eff's bound: one per use (batch x positions) and source mixed (at the stack's full base depth:
+        an earlier read's terms are over-counted, its meeting placed later)."""
         blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
         sources = None if blocks is None else blocks + len(op.inputs)       # the entries, and the partial sum if any
         uses = graph.base_uses.get(op.output.name)
-        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op), sources),
+        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
+                          None if blocks is None else blocks + 1),
                 BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
                           linear._base_size(op.output.dims)),
                 BaseCount("positions", f"{op.output.name}'s gradient terms per step (uses x sources)",
