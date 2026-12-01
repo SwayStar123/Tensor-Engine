@@ -4,7 +4,8 @@ import TensorEngine.OpsReal.Updates
 # Eps damping on the executed Adam update
 
 Scaling every gradient by `c > 0` is dividing eps by `c` (`Ops.adamUpdate`); scaling lr and eps with `c` scales the
-step by `c`; with eps fixed and small gradients the update is momentum SGD with lr / eps up to a quadratic remainder.
+step by `c`; with eps fixed and small gradients the update is momentum SGD with lr / eps up to a quadratic remainder;
+an eps at or below the damped quantity scales the undamped step by a factor in `[1 / (1 + κ), 1]`.
 -/
 
 namespace TensorEngine
