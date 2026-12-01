@@ -4,8 +4,8 @@
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
-   hardswish / sin moments (`Moments`), bounded_decay's slope (`BoundedDecay`); the deterministic leaky ReLU bounds
-   are here. -/
+   hardswish / sin moments (`Moments`), bounded_decay's slope and change (`BoundedDecay`); the deterministic leaky
+   ReLU bounds are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
@@ -144,6 +144,17 @@ theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backw
     nlinarith [mul_le_mul_of_nonneg_left (hm.trans hw1) (Real.exp_pos (-10)).le]
   have := mul_le_mul_of_nonneg_left hc (sq_nonneg (N ^ γ))
   linarith
+
+/-! ### act_bounded_decay_change_lower -/
+
+theorem act_bounded_decay_change_lower_identity_holds : act_bounded_decay_change_lower_identity :=
+  ⟨fun _ _ h1 h2 h3 h4 => ActLower.boundedDecay_change_ge ⟨h1, h2⟩ ⟨h3, h4⟩,
+    fun _ x d S θ hS hθ => ActLower.boundedDecay_change_ms x d S θ hS hθ⟩
+
+theorem act_bounded_decay_change_lower_scaling_holds : act_bounded_decay_change_lower_scaling := by
+  intro N δ θ _ n x d S hS hθ h
+  rw [one_mul, ← h]
+  exact ActLower.boundedDecay_change_ms x d S θ hS hθ
 
 /-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/
 

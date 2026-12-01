@@ -287,6 +287,40 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
 """,
 )
 
+ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
+    name="act_bounded_decay_change_lower",
+    bounds=Bounds.LOWER,
+    terms_kind="lower",
+    used_by="ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given "
+             "`attained gate change`: a fixed fraction theta of ms(dx) on entries with x, x + dx in [-2, 2])",
+    statement=("The executed decay gate (`Ops.boundedDecay` = min(exp(-5 sigmoid x), 1 - 2^-24)) moves by at least "
+               "c |a - b|, c = 5 e^-5 / 11, between any a, b in [-2, 2]: there it is below its cap (exp(-5 sigmoid) "
+               "<= 9/14) and its slope 5 exp(-5 sigmoid) sigmoid (1 - sigmoid) is at least c (the floor of "
+               "`act_bounded_decay_backward_lower`), so exp(-5 sigmoid x) + c x is antitone there (mean value "
+               "theorem). Hence for every x, d and set S of entries with x_i, x_i + d_i in [-2, 2] carrying "
+               "sum_S d_i^2 >= theta sum_i d_i^2: ms(gate(x + d) - gate(x)) >= c^2 theta ms(d) (the matching upper "
+               "bound is `act_lipschitz`). "
+               "Deterministic, no input law. Exponent reading: with ms(d) = N^(2 delta), the change's mean square "
+               "is >= c^2 theta N^(2 delta): the rule's [dx] attained with constant c^2 theta."),
+    terms=ACT_LIPSCHITZ.terms,
+    lean_identity="""
+(∀ a b : ℝ, -2 ≤ a → a ≤ 2 → -2 ≤ b → b ≤ 2 →
+    5 * Real.exp (-5) / 11 * |a - b| ≤ |Ops.boundedDecay a - Ops.boundedDecay b|) ∧
+  ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)) (θ : ℝ),
+    (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) →
+    θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
+    25 * Real.exp (-10) / 121 * θ * Ops.meanSquare n d
+      ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+""",
+    lean_scaling="""
+∀ (N δ θ : ℝ), 0 < N → ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
+  (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) →
+  θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  25 * Real.exp (-10) / 121 * θ * (N ^ ({c0_dx} * δ)) ^ 2
+    ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+""",
+)
+
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
 
 def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
@@ -470,7 +504,7 @@ ACT_KERNEL_POS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
-                             ACT_BOUNDED_DECAY_BACKWARD_LOWER,
+                             ACT_BOUNDED_DECAY_BACKWARD_LOWER, ACT_BOUNDED_DECAY_CHANGE_LOWER,
                              ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                              ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)

@@ -1,6 +1,7 @@
 /- bounded_decay's executed backward (`Ops.boundedDecayVjp`) bounded below over an O(1) input: it factors through dy,
    and φ'(x)² ≥ c (1 − x²/4) pointwise (on |x| ≤ 2 the gate is below its cap), hence in mean square over any law in
-   L². -/
+   L²; and its executed change (`Ops.boundedDecay`) bounded below on [−2, 2] by the same slope floor. -/
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import Mathlib.MeasureTheory.Function.L2Space
@@ -63,46 +64,110 @@ private lemma sigmoid_ge_ninth {x : ℝ} (hx : -2 ≤ x) : 1 / 9 ≤ Real.sigmoi
   have hE : Real.exp (-x) < 8 := by nlinarith
   nlinarith [mul_le_mul_of_nonneg_left hE.le hσ.le]
 
-/-- **Pointwise**: φ'(x)² ≥ 25 e⁻¹⁰ / 121 · (1 − x²/4). On |x| ≤ 2: σ, 1 − σ ≥ 1/9, so exp(−5σ) ≤ 9/14 is below the
-    cap (the min passes dy), exp(−5σ) ≥ e⁻⁵ and σ (1 − σ) ≥ 8/81 ≥ 1/11; elsewhere the left side is negative. -/
+/-- Below the float32 cap where σ ≥ 1/9: exp(−5σ) ≤ 1 / (1 + 5σ) ≤ 9/14. -/
+private lemma exp_lt_cap {s : ℝ} (hs : 1 / 9 ≤ s) : Real.exp (-5 * s) < 1 - 1 / 16777216 := by
+  have hb := Real.add_one_le_exp (5 * s)
+  have hab : Real.exp (-5 * s) * Real.exp (5 * s) = 1 := by rw [← Real.exp_add]; norm_num
+  have ha0 := Real.exp_pos (-5 * s)
+  nlinarith [mul_le_mul_of_nonneg_left (show 14 / 9 ≤ Real.exp (5 * s) by linarith) ha0.le]
+
+/-- On x ≥ −2 the gate is below its cap: `boundedDecay x = exp(−5 σ(x))`. -/
+lemma boundedDecay_eq_exp {x : ℝ} (hlo : -2 ≤ x) :
+    boundedDecay x = Real.exp (-5 * Real.sigmoid x) := by
+  rw [boundedDecay_real, sigmoid_real]
+  exact min_eq_left (exp_lt_cap (sigmoid_ge_ninth hlo)).le
+
+/-- The gate's slope floor on [−2, 2]: σ, 1 − σ ≥ 1/9, so exp(−5σ) ≥ e⁻⁵ and σ (1 − σ) ≥ 8/81 ≥ 1/11. -/
+private lemma slope_ge {x : ℝ} (hlo : -2 ≤ x) (hhi : x ≤ 2) :
+    Real.exp (-5) / 11 ≤ Real.exp (-5 * Real.sigmoid x) * ((1 - Real.sigmoid x) * Real.sigmoid x) := by
+  have hs1 := sigmoid_ge_ninth hlo
+  have hs2 := sigmoid_ge_ninth (x := -x) (by linarith)
+  rw [Real.sigmoid_neg] at hs2
+  have ha : Real.exp (-5) ≤ Real.exp (-5 * Real.sigmoid x) :=
+    Real.exp_le_exp.2 (by linarith [Real.sigmoid_lt_one x])
+  have hq : 1 / 11 ≤ (1 - Real.sigmoid x) * Real.sigmoid x := by
+    nlinarith [mul_nonneg (sub_nonneg.2 hs1) (sub_nonneg.2 hs2)]
+  calc Real.exp (-5) / 11 = Real.exp (-5) * (1 / 11) := by ring
+    _ ≤ _ := mul_le_mul ha hq (by norm_num) (Real.exp_pos _).le
+
+/-- **Pointwise**: φ'(x)² ≥ 25 e⁻¹⁰ / 121 · (1 − x²/4). On |x| ≤ 2 the gate is below its cap (the min passes dy) and
+    its slope is at least e⁻⁵ · 5/11 (`slope_ge`); elsewhere the left side is negative. -/
 lemma boundedDecayVjp_one_sq_ge (x : ℝ) :
     25 * Real.exp (-10) / 121 * (1 - x ^ 2 / 4) ≤ (boundedDecayVjp 1 x) ^ 2 := by
   have hc0 : 0 ≤ 25 * Real.exp (-10) / 121 := by positivity
   by_cases hx : x ^ 2 ≤ 4
   · have hlo : -2 ≤ x := by nlinarith
     have hhi : x ≤ 2 := by nlinarith
-    have hs1 := sigmoid_ge_ninth hlo
-    have hs2 := sigmoid_ge_ninth (x := -x) (by linarith)
-    rw [Real.sigmoid_neg] at hs2
-    have hlt := Real.sigmoid_lt_one x
-    rw [boundedDecayVjp_real, sigmoid_real]
-    set s := Real.sigmoid x
-    -- below the cap: exp(−5s) ≤ 1 / (1 + 5s) ≤ 9/14
-    have hb := Real.add_one_le_exp (5 * s)
-    have hab : Real.exp (-5 * s) * Real.exp (5 * s) = 1 := by rw [← Real.exp_add]; norm_num
-    have ha0 := Real.exp_pos (-5 * s)
-    have hcap : Real.exp (-5 * s) < 1 - 1 / 16777216 := by
-      nlinarith [mul_le_mul_of_nonneg_left (show 14 / 9 ≤ Real.exp (5 * s) by linarith) ha0.le]
-    rw [if_pos hcap]
-    have ha : Real.exp (-5) ≤ Real.exp (-5 * s) := Real.exp_le_exp.2 (by linarith)
+    have hk := slope_ge hlo hhi
+    rw [boundedDecayVjp_real, sigmoid_real, if_pos (exp_lt_cap (sigmoid_ge_ninth hlo))]
     have e10 : Real.exp (-10) = Real.exp (-5) * Real.exp (-5) := by rw [← Real.exp_add]; norm_num
     have h5 := Real.exp_pos (-5)
-    have hq : 1 / 11 ≤ (1 - s) * s := by nlinarith [mul_nonneg (sub_nonneg.2 hs1) (sub_nonneg.2 hs2)]
-    have ha2 : Real.exp (-10) ≤ Real.exp (-5 * s) ^ 2 := by
-      rw [e10]; nlinarith [mul_le_mul ha ha h5.le ha0.le]
-    have hq2 : 1 / 121 ≤ ((1 - s) * s) ^ 2 := by nlinarith [mul_le_mul hq hq (by norm_num) (by linarith)]
-    have key : 25 * Real.exp (-10) / 121 ≤ (1 * Real.exp (-5 * s) * -5 * (1 - s) * s) ^ 2 := by
-      have : (1 * Real.exp (-5 * s) * -5 * (1 - s) * s) ^ 2 = 25 * (Real.exp (-5 * s) ^ 2 * ((1 - s) * s) ^ 2) := by
-        ring
-      rw [this]
-      have := mul_le_mul ha2 hq2 (by norm_num) (sq_nonneg _)
-      linarith
+    have key : 25 * Real.exp (-10) / 121
+        ≤ (1 * Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2 := by
+      have e : (1 * Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2
+          = 25 * (Real.exp (-5 * Real.sigmoid x) * ((1 - Real.sigmoid x) * Real.sigmoid x)) ^ 2 := by ring
+      rw [e, e10]
+      nlinarith [mul_le_mul hk hk (by positivity) (le_trans (by positivity) hk)]
     have : 25 * Real.exp (-10) / 121 * (1 - x ^ 2 / 4) ≤ 25 * Real.exp (-10) / 121 :=
       mul_le_of_le_one_right hc0 (by nlinarith [sq_nonneg x])
     linarith
   · have : 25 * Real.exp (-10) / 121 * (1 - x ^ 2 / 4) ≤ 0 :=
       mul_nonpos_of_nonneg_of_nonpos hc0 (by linarith)
     linarith [sq_nonneg (boundedDecayVjp 1 x)]
+
+/-- **Change**: between a, b ∈ [−2, 2] the gate moves by at least (5 e⁻⁵ / 11) |a − b|: there it is exp(−5σ)
+    (`boundedDecay_eq_exp`), whose slope is at least that (`slope_ge`; mean value theorem). -/
+lemma boundedDecay_change_ge {a b : ℝ} (ha : a ∈ Set.Icc (-2 : ℝ) 2) (hb : b ∈ Set.Icc (-2 : ℝ) 2) :
+    5 * Real.exp (-5) / 11 * |a - b| ≤ |boundedDecay a - boundedDecay b| := by
+  have hf : ∀ x : ℝ, HasDerivAt (fun y => -Real.exp (-5 * Real.sigmoid y))
+      (5 * (Real.exp (-5 * Real.sigmoid x) * ((1 - Real.sigmoid x) * Real.sigmoid x))) x := fun x => by
+    convert (((Real.hasDerivAt_sigmoid x).const_mul (-5)).exp).neg using 1
+    ring
+  have grow := (convex_Icc (-2 : ℝ) 2).mul_sub_le_image_sub_of_le_deriv
+    (fun x _ => (hf x).continuousAt.continuousWithinAt)
+    (fun x _ => (hf x).differentiableAt.differentiableWithinAt) (C := 5 * Real.exp (-5) / 11) (fun x hx => by
+      rw [interior_Icc] at hx
+      rw [(hf x).deriv]
+      linarith [slope_ge hx.1.le hx.2.le])
+  rw [boundedDecay_eq_exp ha.1, boundedDecay_eq_exp hb.1]
+  have hc : 0 ≤ 5 * Real.exp (-5) / 11 := by positivity
+  rcases le_total a b with h | h
+  · have hg := grow a ha b hb h
+    have h0 := mul_nonneg hc (sub_nonneg.2 h)
+    rw [abs_of_nonpos (by linarith : a - b ≤ 0), abs_of_nonneg (by linarith)]
+    linarith
+  · have hg := grow b hb a ha h
+    have h0 := mul_nonneg hc (sub_nonneg.2 h)
+    rw [abs_of_nonneg (by linarith : 0 ≤ a - b), abs_of_nonpos (by linarith)]
+    linarith
+
+/-- **Mean square**: on a set S of entries with x, x + d ∈ [−2, 2] carrying θ of Σ d², the change's mean square is at
+    least (5 e⁻⁵ / 11)² θ ms(d). -/
+theorem boundedDecay_change_ms {n : ℕ} (x d : Fin n → ℝ) (S : Finset (Fin n)) (θ : ℝ)
+    (hS : ∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2)
+    (hθ : θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2) :
+    25 * Real.exp (-10) / 121 * θ * meanSquare n d
+      ≤ meanSquare n (fun i => boundedDecay (x i + d i) - boundedDecay (x i)) := by
+  rw [meanSquare_eq, meanSquare_eq, ← mul_div_assoc]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  have hc : (0 : ℝ) ≤ 25 * Real.exp (-10) / 121 := by positivity
+  have e10 : 25 * Real.exp (-10) / 121 = (5 * Real.exp (-5) / 11) ^ 2 := by
+    rw [show (-10 : ℝ) = -5 + -5 by norm_num, Real.exp_add]
+    ring
+  have hpt : ∀ i ∈ S, 25 * Real.exp (-10) / 121 * d i ^ 2
+      ≤ (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 := fun i hi => by
+    obtain ⟨h1, h2, h3, h4⟩ := hS i hi
+    have h := boundedDecay_change_ge ⟨h3, h4⟩ ⟨h1, h2⟩
+    rw [add_sub_cancel_left] at h
+    rw [e10, ← sq_abs (d i), ← sq_abs (boundedDecay (x i + d i) - boundedDecay (x i)), ← mul_pow]
+    exact pow_le_pow_left₀ (by positivity) h 2
+  calc 25 * Real.exp (-10) / 121 * θ * ∑ i, d i ^ 2
+      = 25 * Real.exp (-10) / 121 * (θ * ∑ i, d i ^ 2) := by ring
+    _ ≤ 25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2 := mul_le_mul_of_nonneg_left hθ hc
+    _ = ∑ i ∈ S, 25 * Real.exp (-10) / 121 * d i ^ 2 := by rw [Finset.mul_sum]
+    _ ≤ ∑ i ∈ S, (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 := Finset.sum_le_sum hpt
+    _ ≤ ∑ i, (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 :=
+        Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ S) fun _ _ _ => sq_nonneg _
 
 /-- **Any law in L²**: 25 e⁻¹⁰ / 121 · (1 − E X²/4) ≤ E φ'(X)². -/
 theorem boundedDecayVjp_sq_lower_moments {Ω : Type*} {mΩ : MeasurableSpace Ω} {μ : Measure Ω}

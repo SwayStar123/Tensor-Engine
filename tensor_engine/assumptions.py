@@ -2037,9 +2037,9 @@ ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
     "a decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times "
     "5, claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
-    "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
-    "(act_bounded_decay_backward_lower's bound; mean value theorem)",
-    consequence=("act_lipschitz",))
+    "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11, so "
+    "ms(change) >= (5 e^-5 / 11)^2 theta ms(dx) for that fraction theta (claims.act_bounded_decay_change_lower)",
+    consequence=("act_bounded_decay_change_lower",))
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",

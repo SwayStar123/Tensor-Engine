@@ -892,7 +892,8 @@ ASSUMPTION_DISPOSITIONS = {
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
                                "(delta_rule_backward_*) are attained up to a constant"),
     "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
-                             "bound (act_lipschitz on bounded_decay)"),
+                             "bound (act_bounded_decay_change_lower): a fixed fraction of its input change's mean "
+                             "square sits on entries where x and x + dx lie in [-2, 2]"),
     "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
                                "backward_lower) is attained: its input's second moment is at most 1 and its incoming "
                                "gradient is independent of the input"),
