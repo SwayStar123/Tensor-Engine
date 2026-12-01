@@ -23,6 +23,22 @@ Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which th
   global-kv norm's own location (2^22) is cut to unknown by c_norm's (its compressor pool has no base rule); the
   decoder's stream starts from the encoder's output, not exact copies, so its norms get no base. Executed |Z|
   0.004-0.024 against H* 0.545.
+## 2026-12-01 — A gate whose row slice the loss ignores at a block's copies changes by propagation alone there
+
+Todo O21 (DeepSeek-V4.1's enc.0.attn alpha_pre lr cell). In the first block the streams are exact copies, so the read
+gate's rows of the fused coefficient projection hc.fn get an identically zero gradient (the normalised read's
+<g, x> vanishes), as its alpha_pre and base_pre do (`onset.null_blocks`). Those rows take no step there (Adam, sign,
+polar and preconditioned steps map a zero row to a zero step at step one; decay and whole-matrix manifolds do not), so
+the gate chain's change at block 0 is the input's change through the rows' init weights (n^-1/2), not the typical
+layer's (measured -0.47 there, own-step share 0.00).
+- `onset.null_changes` derives it per row slice (`parts.row_slices`: slices reading each row exactly once): a block
+  tensor whose every block parameter's own step is null at a block, given whether a parameter's zero rows take no
+  step; depth-tied and outside-used parameters step on every block's gradient and never count.
+- Conformance (`_module_measure`) pools those change rows over the live blocks and checks each row slice they rest on
+  to cancel in float64 at the null block (`_cancellations`).
+- The replica's chain (getitem_2, mul, base_pre, sigmoid, add_1, mix) reads block 1, where the plant (alpha's lr x
+  width^1/2) moves the gate's change -0.44 -> -0.06; block 0 is blind to it (-0.47 -> -0.41). The cell stays a miss:
+  block 1 carries alpha_post's alpha0 crossover.
 
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 
