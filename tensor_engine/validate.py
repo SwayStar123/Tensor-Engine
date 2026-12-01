@@ -2489,14 +2489,26 @@ def _own_job(name: str) -> bytes | None:
         return None
 
 
+def _forks_fitting() -> int:
+    """How many copies of this process the memory available holds (a forked worker can come to copy every page it
+    shares); 1 where Linux's /proc does not say."""
+    try:
+        available = next(int(line.split()[1]) for line in open("/proc/meminfo") if line.startswith("MemAvailable:"))
+        resident = int(open("/proc/self/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+    except (OSError, StopIteration, ValueError):
+        return 1
+    return max(1, available // max(resident, 1))
+
+
 def _own_rows(names: list[str], *args) -> dict:
-    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU, each with the logs a replay at
-    its row gives (as a memo hit's): each reading is a function of its inputs alone (the memos replay what they skip),
-    so a worker's result is the serial one. Empty where the platform cannot fork, there is one CPU, or a recording
-    must run, not replay (`rule_memo.must_run`) or a search budget is open (its row reads it); a row missing (its worker
-    raised or died, or its logs do not replay here) is read at its place."""
+    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
+    each with the logs a replay at its row gives (as a memo hit's): each reading is a function of its inputs alone
+    (the memos replay what they skip), so a worker's result is the serial one. Empty where the platform cannot fork,
+    there is one CPU, or a recording must run, not replay (`rule_memo.must_run`) or a search budget is open (its row
+    reads it); a row missing (its worker raised or died, or its logs do not replay here) is read at its place."""
     names = list(dict.fromkeys(names))
-    workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1)
+    workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
+                  _forks_fitting())
     if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or rule_memo.must_run()
             or search_steps_remaining() is not None):
         return {}
