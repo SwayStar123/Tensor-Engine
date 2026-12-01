@@ -131,7 +131,7 @@ BRIDGES = {
     'residual_backward': 'rule',
     'residual_depth_bound': 'one-sided',
     'residual_forward': 'rule',
-    'rms_norm_backward': 'one-sided',
+    'rms_norm_backward': 'rule',
     'rms_norm_output': 'rule',
     'rope_rotation': 'rule',
     'rotated_damping': 'undeclared',
