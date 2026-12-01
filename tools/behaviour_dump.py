@@ -120,6 +120,9 @@ def _calculus_dump() -> str:
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     for label, transform in weak_transforms.items():
         buf.append(f"sde weak {label}: {sde.schedule(transform, weak)}")
+    quiet = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2), mean_noise_ratio=1 / 16)
+    for label in ("muon_polar", "muon", "dual_rows"):       # below their fixed filters' thresholds (`_filtered_side`)
+        buf.append(f"sde weak 1/16 {label}: {sde.schedule(weak_transforms[label], quiet)}")
     displaced = replace(weak, displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
     for label in ("id", "adam", "lion"):
         for zero_init in (False, True):

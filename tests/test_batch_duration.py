@@ -1937,6 +1937,22 @@ def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its
     assert schedule(Orthogonal(), asserted).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT)
 
 
+@pytest.mark.parametrize("stated", ("centred", "skewed"))
+def test_a_stated_response_is_refused_where_the_filtered_mean_dominates(stated):
+    """A stated centred or skewed response is a noise-dominated state's: where the engine's exact side contradicts it
+    the statement is refused by name, never dropped; below the filter's threshold it stands."""
+    law = dict(stationary_response=stated, **({"innovations": None, "skew_batch_regime": "above_sqrt_duration"}
+                                              if stated == "skewed" else {}))
+    rule = schedule(Orthogonal(), replace(WEAK, **law))
+    assert isinstance(rule.lr, Undetermined)
+    assert f"the stated {stated} stationary response" in rule.lr.reason and "lifts A/sigma by" in rule.lr.reason
+    assert f"the stated {stated} stationary response" in schedule(Orthogonal(), replace(SIGNAL, **law)).lr.reason
+    if stated == "centred":
+        below = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=threshold(Orthogonal()) / 2)
+        stands = schedule(Orthogonal(), replace(below, **law)).lr
+        assert stands == schedule(Orthogonal(), below).lr and not isinstance(stands, Undetermined)
+
+
 def test_a_linear_readout_keeps_the_joint_law_when_its_filter_lifts_the_mean():
     betas = (0.9, 0.99)
     below = threshold(FIXED_ADAM, betas)

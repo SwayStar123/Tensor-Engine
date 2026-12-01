@@ -358,8 +358,10 @@ FIXED_MEAN_DRIFT = Stated(
     "steps it spans theta moves O(lr), so R_k = S1 F(theta_k) + noise + O(lr), and for a step T continuous at its mean "
     "state and descending there (<T(S1 F), F> > 0: assumed) T(R_k) = T(S1 F) + O(sigma_f / A_f). In normalised time "
     "t = k B / D the run is then the ODE d theta / dt = -c T(F(theta)) at lr = h + Delta - u (the drift-only rule of "
-    "slow and hybrid memory, pro answer p15 (4.7)); its accumulated noise lr sqrt(K) sigma_f / A_f stays below the "
-    "drift by K^-1/2 sigma_f / A_f, so no diffusion term. A spectral readout also needs the mean's counted singular "
+    "slow and hybrid memory, pro answer p15 (4.7)). A finite-range reading, not a limit in K = D / B: the step's bias "
+    "is O((sigma_f / A_f)^2) and its accumulated noise K^-1/2 sigma_f / A_f of the drift, and on the iso-horizon family "
+    "sigma_f / A_f grows like K^1/2, so both stay small only by the dominance's margin at the stated corners. A spectral "
+    "readout also needs the mean's counted singular "
     "directions above the filtered noise's operator norm (entry-RMS dominance up to the shape constant; a rank-deficient "
     "mean leaves its null directions to the noise, an O(sqrt(B/D)) displacement, subleading). Derived here, unreviewed; "
     "it replaces P47 6(f)'s open deterministic limit for fixed memory.",
@@ -429,14 +431,17 @@ class TrainingScale:
     duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
 
     @classmethod
-    def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None) -> "TrainingScale":
+    def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None,
+                        mean_noise_ratio: float = 0.5) -> "TrainingScale":
         """The user's assertion that the base and transferred runs are noise-dominated (B < B_simple) at both ends,
         read on the iso-horizon family: sigma fixed, A ~ sigma D^-1/2 (at each parameter's own tokens), Delta =
-        Theta(1), A/sigma = 1/2 at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves
-        its effective batch along, `parameter_exposures`); the transferred end's dominance is asserted, not checked.
-        ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
+        Theta(1), A/sigma = ``mean_noise_ratio`` (below 1) at the base point of batch, tokens and ``axes`` (the axes a
+        parameter's exposure moves its effective batch along, `parameter_exposures`); the transferred end's dominance
+        is asserted, not checked. A fixed filter's readout sees the ratio times |S1| / sqrt(S2) (`_filtered_side`), so
+        its side is decided there. ``duration_exponent``: gamma_D, or None to leave the duration factors
+        undetermined."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
-                   mean_noise_ratio=0.5, duration_exponent=duration_exponent)
+                   mean_noise_ratio=mean_noise_ratio, duration_exponent=duration_exponent)
 
     def __post_init__(self):
         for name, choice in (("stationary_response", StationaryResponse),
@@ -1285,6 +1290,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 "taps cancel the mean): no limit is derived there")
     deterministic = bool(first_mean) and (b != step_noise or grade.first != 1)
     weak = weak and not deterministic
+    # a fixed step mean-dominated only through its filter says so
+    lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by {lift:.4g}, above 1 "
+              f"(`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
+    if deterministic and scale.stationary_response in (StationaryResponse.CENTRED, StationaryResponse.SKEWED):
+        moment_error = moment_error or (
+            f"transform {name}: the stated {scale.stationary_response.value} stationary response is a noise-dominated "
+            f"filtered state's linear response, and its filtered first moment is mean-dominated{lifted}")
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)
@@ -1424,9 +1436,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
         moment_error = NO_ISO_HORIZON_FAMILY if off_family else NO_JOINT_DRIFT_DIFFUSION_SCALING
     if scale.duration_exponent is not None and (declared_response or drift_only):
-        # a fixed step mean-dominated only through its filter says so (`_filtered_side`)
-        lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by {lift:.4g}, above 1 "
-                  f"(`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
         moment_error = moment_error or UNREAD_DURATION_EXPONENT + lifted
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
