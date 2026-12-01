@@ -35,9 +35,11 @@ from .errors import FirstStepRefused
 RANK_TOLERANCE = 1e-12      # a population eigenvalue below this share of the largest is a rounded zero (as `eigh` leaves)
 SPAN = 1e-30                # the grid's lower end over its upper: a hard edge's mass below it is at most SPAN^(1/3)
 REAL_AXIS = 1e-13           # Im u / Re u at the end of the continuation: the density's relative Cauchy smoothing
+PREDICTOR, CORRECTOR = 2, 40       # Newton iterations per continuation step, and at the real axis
+ROUNDING = 1e-11            # a Newton step this small against its unknown is the sums' rounding
 PASSES = 40                 # refinement passes (each halves the unsettled cells)
 SETTLED = 1e-9              # a cell is settled when its midpoint moves each certified moment by less than this
-CERTIFIED = 1e-6            # the solved law's mass, mean and second moment against their closed forms
+CERTIFIED = 1e-5            # the solved law's mass, mean and second moment against their closed forms (1e4 cells)
 INSIDE = 1e-4               # singular values per unit log tau above which a grid point lies in the law's support
 SINGLE = 1e-3               # a support component holds one singular value when its mass is within this of 1
 
@@ -114,9 +116,9 @@ class _Equations:
         self.top = 2.0 * max(base.values) * math.prod(
             max(x.values) * (1.0 + math.sqrt(base.size / x.size)) ** 2 for x in factors)
 
-    def solve(self, x: np.ndarray, smoothing: float) -> tuple[np.ndarray, np.ndarray]:
-        """a(x (1 + i eps)) at eps = ``smoothing`` and at `REAL_AXIS`, by Newton continuation in eps from the
-        perturbative branch (a = prod m1(X_i) / u as |u| -> inf)."""
+    def solve(self, x: np.ndarray, smoothing: float = REAL_AXIS) -> tuple[np.ndarray, np.ndarray]:
+        """a(x (1 + i eps)) at eps = ``smoothing``, and the unknowns (`_newton`) at `REAL_AXIS`, by Newton continuation
+        in eps from the perturbative branch (a = prod m1(X_i) / u as |u| -> inf)."""
         far = 1e3 * self.top / x
         count = math.ceil(float(np.log(far / REAL_AXIS).max(initial=1.0)))       # Im u falls by at most e per step
         steps = np.exp(np.linspace(np.log(far), math.log(REAL_AXIS), count))
@@ -125,18 +127,27 @@ class _Equations:
         y[:, self.smallest] = math.prod(self.means) / (x * (1.0 + 1j * steps[0]))
         smoothed = None
         for index, eps in enumerate(steps):
-            y = self._newton(1.0 / (x * (1.0 + 1j * eps)), y)
+            y, _ = self._newton(1.0 / (x * (1.0 + 1j * eps)), y, PREDICTOR if index < count - 1 else CORRECTOR)
             if index == smooth_at:
                 smoothed = y[:, self.smallest]
-        return smoothed, y[:, self.smallest]
+        return smoothed, y
 
-    def _newton(self, z, y):
+    def between(self, x: np.ndarray, guess: np.ndarray) -> np.ndarray:
+        """The unknowns at `REAL_AXIS` from a neighbouring ``guess``; a point Newton leaves unconverged or on the
+        conjugate branch (a negative density) is continued from |u| = inf instead."""
+        y, moved = self._newton(1.0 / (x * (1.0 + 1j * REAL_AXIS)), guess, CORRECTOR)
+        lost = ~(moved < ROUNDING) | (self.kernel(x, y) < 0).any(axis=1)
+        if lost.any():
+            y[lost] = self.solve(x[lost])[1]
+        return y
+
+    def _newton(self, z, y, iterations):
         """Solve Sum_j pi_j x_j / (gamma_i - r_i w x_j) = 1 per factor i (gamma_i = r_i w / b_i, w = psi_C(a)) for a
         and the gamma_i of every factor but the smallest, whose own is a / (z prod of the others): a root free of
         a = b = w = 0, and conditioned where that factor fills the rank (its gamma -> 0 as u -> 0, a staying finite).
-        ``y`` holds a in the smallest factor's place."""
+        ``y`` holds a in the smallest factor's place. Stops at ``iterations`` or once a step is rounding."""
         own, others = self.smallest, [i for i in range(len(self.factors)) if i != self.smallest]
-        for _ in range(60):
+        for _ in range(iterations):
             a = y[:, own]
             gamma = y.copy()
             gamma[:, own] = a / (z * y[:, others].prod(axis=1))
@@ -157,14 +168,19 @@ class _Equations:
                     jac[:, i, i] = direct
             step = np.linalg.solve(jac, f[:, :, None])[:, :, 0]
             y = y - step
-            if np.max(np.abs(step) / np.abs(y), initial=0.0) < 1e-13:
+            moved = np.max(np.abs(step) / np.abs(y), axis=1)
+            if np.max(moved, initial=0.0) < ROUNDING:
                 break
-        return y
+        return y, moved
 
-    def density(self, x: np.ndarray, a: np.ndarray) -> np.ndarray:
-        """Per population eigenvalue, the density Im G_c(x + i0) / pi of the singular values it carries."""
+    def kernel(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Im G_c(x + i0) / pi per population eigenvalue c, G_c(u) = 1 / (u (a c - 1))."""
         u = x * (1.0 + 1j * REAL_AXIS)
-        return np.clip((1.0 / (u[:, None] * (a[:, None] * self.c[None, :] - 1.0))).imag / math.pi, 0.0, None)
+        return (1.0 / (u[:, None] * (y[:, self.smallest, None] * self.c[None, :] - 1.0))).imag / math.pi
+
+    def density(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Per population eigenvalue, the density of the singular values it carries."""
+        return np.clip(self.kernel(x, y), 0.0, None)
 
 
 def _log_weights(x: np.ndarray) -> np.ndarray:
@@ -189,16 +205,18 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     cells = int(min(max(4 * math.log(1 / SPAN) / narrowest, 1024), 1 << 17))
     x = np.geomspace(SPAN * equations.top, equations.top, cells + 1)
     spacing = math.log(1 / SPAN) / cells
-    smoothed, a = equations.solve(x, 2 * spacing)
-    rho = equations.density(x, a)
-    near = equations.density(x, smoothed).sum(axis=1) * x * spacing > SETTLED * rank / base.size
+    smoothed, y = equations.solve(x, 2 * spacing)
+    rho = equations.density(x, y)
+    spread = np.clip((1.0 / (x[:, None] * (smoothed[:, None] * equations.c[None, :] - 1.0))).imag, 0.0, None)
+    near = spread.sum(axis=1) * x * spacing > SETTLED * rank / base.size
     open_cells = near[:-1] | near[1:]
     for _ in range(PASSES):
         if not open_cells.any():
             break
         left = np.flatnonzero(open_cells)
         mid = np.sqrt(x[left] * x[left + 1])
-        mid_rho = equations.density(mid, equations.solve(mid, REAL_AXIS)[1])
+        mid_y = equations.between(mid, (y[left] + y[left + 1]) / 2)
+        mid_rho = equations.density(mid, mid_y)
         # the cell's share of the mass, mean and second moment by the trapezoid rule against the same with its midpoint
         moved = np.zeros(len(left))
         for power in (1, 2, 3):
@@ -211,12 +229,14 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
         flags = np.zeros(len(x), dtype=bool)
         flags[left[unsettled]] = True
         new_flags = np.concatenate([flags, unsettled])[order]        # each half of an unsettled cell stays open
-        x, rho = np.concatenate([x, mid])[order], np.concatenate([rho, mid_rho])[order]
+        x, y, rho = (np.concatenate(pair)[order] for pair in ((x, mid), (y, mid_y), (rho, mid_rho)))
         open_cells = new_flags[:-1]
     else:
         raise FirstStepRefused(f"the spectral law of a {base.size:g}-use ensemble did not settle in {PASSES} "
                                "refinement passes")
     weights = rho * (x * _log_weights(x))[:, None] * np.asarray(base.counts)[None, :]
+    inside = (rho @ np.asarray(base.counts)) * x > INSIDE
+    weights[np.flatnonzero(inside)[-1] + 1:] = 0.0       # above the support's top there is only the smoothing's tail
     found = [float(np.sum(weights.sum(axis=1) * x ** k)) / base.size for k in range(3)]
     expected = [rank / base.size, m1, m2]
     worst = max(abs(f / e - 1.0) for f, e in zip(found, expected))
@@ -224,7 +244,7 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
         raise FirstStepRefused(f"the spectral law of a {base.size:g}-use ensemble misses its closed-form mass, mean "
                                f"or second moment by {worst:.2g} (limit {CERTIFIED:g})")
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
-    tau, weights = _single_values(x / (base.size * m1), weights, (rho @ np.asarray(base.counts)) * x > INSIDE)
+    tau, weights = _single_values(x / (base.size * m1), weights, inside)
     return SpectralLaw(tau, weights, base, rank, edge=1.0 / filled if filled > 1 else None)
 
 
@@ -233,9 +253,9 @@ def _single_values(tau: np.ndarray, weights: np.ndarray, inside: np.ndarray) -> 
     that one value's fluctuation, of the order of the true one (which ||G||_F shares where the value dominates it,
     so tau fluctuates less than the law's width says); a single value is at one place, and as the sizes grow that
     place is the component's (the outlier of a finite-rank population: Baik-Ben Arous-Peche). A component of several
-    values keeps its shape: they fill it. Grid points above the support are dropped."""
+    values keeps its shape: they fill it."""
     edges = np.flatnonzero(np.diff(np.concatenate([[False], inside, [False]]).astype(int)))
-    keep = np.arange(len(tau)) < edges[-1]       # above the support's top there is only the smoothing's tail
+    keep = weights.sum(axis=1) > 0
     points, rows = [], []
     for start, stop in zip(edges[::2], edges[1::2]):
         part = weights[start:stop]

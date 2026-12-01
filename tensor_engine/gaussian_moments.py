@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 from functools import lru_cache
-from numbers import Real
 
 import mpmath
 import numpy as np
