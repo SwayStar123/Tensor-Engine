@@ -100,6 +100,12 @@ class Filter:
         return sum(self.taps) + sum(c * r / (1 - r) for c, r in self.tails)
 
     @property
+    def exact_dc_gain(self) -> Fraction:
+        """`dc_gain` of the float coefficients as an exact rational."""
+        tails = ((Fraction(c), Fraction(r)) for c, r in self.tails)
+        return sum(map(Fraction, self.taps), Fraction(0)) + sum((c * r / (1 - r) for c, r in tails), Fraction(0))
+
+    @property
     def slowest(self) -> float:
         """The largest tail ratio |r| (0: a finite filter): the filter's memory is ~1 / (1 - slowest) steps."""
         return max((abs(r) for _, r in self.tails), default=0.0)

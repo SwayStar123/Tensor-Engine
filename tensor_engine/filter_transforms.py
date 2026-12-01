@@ -236,6 +236,10 @@ class Corrected(Wrapper):
     def monotonicity(self):
         return self.inner.monotonicity      # the inner's map on c_t
 
+    @property
+    def invariant_descent(self):
+        return self.inner.invariant_descent
+
     def filtered(self, g, state, betas):
         return super().filtered(self._corrected(g, state), state, betas)
 

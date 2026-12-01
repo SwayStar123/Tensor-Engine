@@ -37,8 +37,8 @@ import numpy as np
 from ._scalar import full_rank_rms_width
 from . import certified
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
-                          Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, InvariantDescent,
+                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -474,6 +474,7 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    invariant_descent: InvariantDescent | None = None    # its step's map's (`Transform.invariant_descent`)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -522,6 +523,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         response_claims=transform.response_claims,
         response_scope=transform.response_scope,
         monotonicity=transform.monotonicity,
+        invariant_descent=transform.invariant_descent,
     )
 
 
@@ -591,6 +593,10 @@ class Transform:
     # response under noise needs (`sde.schedule` states a refutation where the fixed-memory response is underived);
     # None: not declared
     monotonicity = None
+    # its step is a function of its filtered state alone, equivariant under an irreducible orthogonal group and positive
+    # along that state (`assumptions.InvariantDescent`), which `sde.schedule` reads where it is not monotone; None: not
+    # declared
+    invariant_descent = None
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
     # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
     # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
@@ -1297,6 +1303,11 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+SIGN_DESCENT = InvariantDescent(Stated(
+    "sign descends along its state",
+    "Sign(R) is a function of its filtered state R alone, equivariant under the signed permutations of the entries "
+    "(irreducible on them; they hold signed row by signed column permutations, each irreducible), with "
+    "<Sign(R), R> = |R|_1 > 0 for R != 0 and <Sign(R)_i, R_i> = |R_i|_1 > 0 for every nonzero row."), rows=True)
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1354,6 +1365,10 @@ class Elementwise(Transform):
     @property
     def monotonicity(self):
         return None if self.damped else SIGN_MONOTONICITY     # the Adam family's is not declared
+
+    @property
+    def invariant_descent(self):
+        return None if self.damped else SIGN_DESCENT     # the Adam family reads a second moment of its own
 
     @property
     def row_blocks(self):
@@ -2429,6 +2444,10 @@ class Orthogonal(Transform):
     @property
     def monotonicity(self):
         return self.orthogonaliser.rules.monotonicity
+
+    @property
+    def invariant_descent(self):
+        return self.orthogonaliser.rules.invariant_descent
 
     def unit_ball(self):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
@@ -3568,6 +3587,9 @@ class Constraint:
     def damping(self, inner: tuple[Expression, ...] | None) -> tuple[Expression, ...] | None:
         return inner
 
+    def invariant_descent(self, inner: InvariantDescent | None) -> InvariantDescent | None:
+        return inner
+
 
 @dataclass(frozen=True)
 class Manifold(Constraint):
@@ -3642,6 +3664,14 @@ class Manifold(Constraint):
 
     def damping(self, inner):
         return None if self.undamped else inner
+
+    def invariant_descent(self, inner):
+        """Raw: the inner's; normalized: the inner's over its own norm per matrix or per row
+        (`InvariantDescent.normalised`); tangent: none (its unit ball's LMO on W's tangent space is equivariant under W's
+        stabiliser only, not an irreducible group)."""
+        if inner is None or self.step == ManifoldStep.TANGENT:
+            return None
+        return inner if self.step == ManifoldStep.RAW else inner.normalised(self.per is ManifoldPer.ROW)
 
 
 def _check_spectral_cap(r, rank: Mono | None) -> None:
@@ -3854,7 +3884,8 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
-                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
+                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None,
+                                       invariant_descent=manifold.invariant_descent(data.invariant_descent))
         return data
 
     def below_damping_degree(self, param, geometry):
