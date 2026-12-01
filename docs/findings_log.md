@@ -21,7 +21,8 @@ W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the tra
   -0.20 (init: 0.6, -0.5). Shipped: alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T) -0.18 .. 0.00. Planted alpha
   lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
 - **Scope.** alpha_post's lr n^0 is right under the premises above: a fixed horizon, m trained to Theta(1) without
-  cancellation, alpha's cumulative movement O(t lr). Nothing here bears on alpha_pre, the router or the base_res rows.
+  cancellation, alpha's cumulative movement Theta(t lr) (sign-coherent steps; with cancellation alpha could take a
+  larger lr, and the conclusion does not cover that). Nothing here bears on alpha_pre, the router or the base_res rows.
 - **The first-step check misreads.** Its alpha_post cells (-0.36 .. -0.43 against 0) compare the use's step-one
   change with the trained-scale exponent: m_0 dalpha is -1/2 there (measured -0.51), and the total crosses with
   alpha0 dm at a ratio alpha0 = 0.01 sets. The plant lr x width^1/2 improves step one, so it is the multi-step
@@ -44,12 +45,14 @@ PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_colla
   -1.65; in float32 J^T cc reads -1.35 .. -1.57 at alpha0 = 0.01, -1.36 .. -1.64 at alpha0 = 1. Summing cc over tokens
   first gives the same slopes (within 0.06): at init the per-token Jacobian is near 1/n on the centred part.
 - **float32.** cc_t's size relative to G_t is about the product of the two relative spreads, (D/X)(dg/g) with D/X 2.5e-4
-  .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The executed
-  float32 gradient carries G's rounding through J^T (not row / column structured), 1.1e-10 .. 2.2e-10 per row,
-  width-slow (-0.06 .. -0.45), the same when that rest is pulled back in float64 (it is in G's float32 values) and gone
-  in the float64 run. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 4.9 .. 8.0%; enc.0.moe,
-  enc.1.moe, dec.0.moe 29 .. 46%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05 (-1.55), enc.1.moe
-  -0.83 (-1.35). At alpha0 = 1 the share is 5e-6 .. 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83)
+  .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The probe
+  forms G in float64 from the executed values and splits the executed gradient minus J^T cc exactly into the row /
+  column constant part's pull-back, the executed float32 cotangent's rounding (its value minus G) pulled back, and the
+  float32 pull-back's own rounding (3 seeds x1..8). At alpha0 = 0.01 the remainder is the cotangent's rounding (equal to
+  it within 0.2% of the executed gradient); the pull-back's own rounding is at most 1.3e-3 and the constant part at most
+  7e-10 of the gradient. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 5.0 .. 8.3%; enc.0.moe,
+  enc.1.moe, dec.0.moe 26 .. 48%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05 (-1.55), enc.1.moe
+  -0.83 (-1.35). At alpha0 = 1 the remainder is at most 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83)
   pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the amplitude).
 - **Collapse read.** enc_collapse's and the final collapse's fn.weight gradients come from <g_y, D_k> (the share from
   <g_y, mean X> is 1e-3 at the base, slope -1.15 .. -1.6): -1.04 ± 0.04 / -0.98 ± 0.06 (alpha0 = 1: -0.99, -0.97),
