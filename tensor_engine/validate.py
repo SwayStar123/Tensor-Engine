@@ -610,6 +610,20 @@ def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
     return (math.sqrt(float(np.mean(live))), len(live)) if live else None
 
 
+def _slices_cancel(stepper, positions: Mapping, changed_null: dict, residues: dict) -> dict:
+    """``changed_null`` where the training backward the step is built from records every row slice it rests on: each
+    slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`); a slice without a recorded gradient
+    leaves no block out (its graph's structure is every pass's, so this is decided at the first). A slice whose every
+    block is null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
+    found = {key: _recorded_values(stepper, key[1], *positions[key[1]]) for key in changed_null if key[0] == "grad"}
+    if any(x.grad is None for xs in found.values() for x in xs):
+        return {}
+    for key, xs in found.items():
+        if not all(changed_null[key][min(b, len(changed_null[key]) - 1)] for b in range(len(xs))):
+            _live_blocks(key, {b: _rms([x.grad], [x]) ** 2 for b, x in enumerate(xs)}, changed_null, residues)
+    return changed_null
+
+
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
     """The mean squares of ``key``'s live blocks, in block order (``by_block``: block -> mean square; ``flags``:
     `_null_flags`); each null block's RMS relative to theirs goes into ``residues`` under (*key, block), the largest.
@@ -2859,11 +2873,6 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                    else _rms([x.grad for x in xs], xs))
                             acc.setdefault(("grad", name), []).append(batch * T * rms)
                             pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
-                    # each row slice a null change row rests on: its null blocks checked to cancel (no gradient: zero)
-                    for _, name in (key for key in changed_null if key[0] == "grad"):
-                        grads = [torch.zeros_like(x) if x.grad is None else x.grad for x in recorded[name]]
-                        _live_blocks(("grad", name), {b: _rms([g], [x]) ** 2 for b, (g, x) in
-                                                      enumerate(zip(grads, recorded[name]))}, changed_null, residues)
                     _gather(d.graph, recorded, off, below, unread_divisors)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     traced.hold_modes(model.train())        # set up in the mode it steps in
@@ -2880,6 +2889,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
+                        if steps == 1:
+                            changed_null = _slices_cancel(stepper, positions, changed_null, residues)
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
                             _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
                                 stepper, op.inputs[0].name, *positions[op.inputs[0].name]),

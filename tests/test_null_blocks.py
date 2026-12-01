@@ -85,17 +85,27 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    calls, pooled, real = _spied(monkeypatch), [], validate._change_rms
-    monkeypatch.setattr(validate, "_change_rms", lambda key, changes, flags: pooled.append(
-        (key, len(changes), found := real(key, changes, flags))) or found)
+    calls, pooled, pooled_changes, real = _spied(monkeypatch), [], [], validate._change_rms
+
+    def spy(key, changes, flags):
+        found = real(key, changes, flags)
+        pooled.append((key, len(changes), found))
+        pooled_changes.append((key, list(changes), found))
+        return found
+    monkeypatch.setattr(validate, "_change_rms", spy)
     data, executed, *_ = validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules, ADAM, "depth",
         (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
         device="cpu", stack_sizes={"depth": 2})
-    # the gate chain's change rows pool the later blocks only, and the row slice they rest on cancels at block 0
+    # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
+    # cancels at block 0 on the training backward
     changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d))
     slices = {(*key, b) for key, null in changed.items() if key[0] == "grad" for b in range(2) if null[min(b, 1)]}
     assert slices and {key for key, n, (_, count) in pooled if count < n} == {k for k in changed if k[0] == "delta"}
+    for key, changes, (value, count) in pooled_changes:
+        if key in changed:
+            live = [float(x.double().pow(2).mean()) for b, x in enumerate(changes) if not changed[key][min(b, 1)]]
+            assert count == len(live) and value == pytest.approx(math.sqrt(sum(live) / len(live)), rel=1e-6)
     _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls, slices)
     assert executed.nulls.seeds == (0,), executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
@@ -208,9 +218,11 @@ def test_a_gate_whose_rows_the_loss_ignores_at_copies_changes_by_propagation_alo
     assert not onset.null_changes(tied, _everywhere)
 
 
-def _sliced_gate(overlapped: bool):
+def _sliced_gate(variant: str | None = None):
     """The hyper-residual conformance graph with its read and write gates two halves of one projection's rows (mHC's
-    fused coefficient projection); ``overlapped``: the branch also reads every row of it (live)."""
+    fused coefficient projection). ``variant``: "overlapped", the branch also reads every row of it (live); "gain", a
+    learned gain feeds the projection (live through the write gate's rows); "tied", a bias on the projection's rows
+    before the slices is tied over depth (every block's gradient steps it)."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
@@ -220,27 +232,33 @@ def _sliced_gate(overlapped: bool):
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
-    proj = g.linear(xh, rows, "W")
+    proj = g.linear(g.gain(xh, "g", (d,)) if variant == "gain" else xh, rows, "W")
+    if variant == "tied":
+        proj = g.bias(proj, "b_rows")
     A = g.act(g.slice(proj, (n,), "pre", select={0: (Fraction(0), Fraction(1, 2))}), "sigmoid", name="A")
     C = g.act(g.slice(proj, (n,), "post", select={0: (Fraction(1, 2), Fraction(1))}), "sigmoid", name="C")
     B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
     h = g.norm(g.mix(A, X, n, "read"), "ln")
-    if overlapped:
+    if variant == "overlapped":
         h = g.add(h, g.linear(proj, d, "all_rows"), "both")
     X = g.hyper_residual(X, B, C, g.linear(h, d, "W_down"), "res")
     g.loss(g.linear(g.norm(g.mix(C, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    if variant == "tied":
+        g.tie_depth("b_rows")
     return g
 
 
 def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
-    """The gate's rows alone are ignored at the copies: null, and only where its optimizer moves no zero-gradient row;
-    a live reader of every row overlaps them: not null; a tensor the gate's change reaches beside a live parameter's
-    own step (the read's norm gain) is not null."""
-    assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(onset.null_changes(_sliced_gate(False),
+    """The gate's rows alone are ignored at the copies: null, and only where its optimizer moves no zero-gradient row.
+    Not null: a live reader of every row overlapping them; a tensor the gate's change reaches beside a live parameter's
+    own step (the read's norm gain); a live gain feeding the projection (its step reaches the rows through their input);
+    a depth-tied bias on the projection's rows before the slices (every block's gradient steps it)."""
+    assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(onset.null_changes(_sliced_gate(),
                                                                                             _everywhere))
-    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(False), _everywhere)
-    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(False), lambda p: p != "W")
-    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(True), _everywhere)
+    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(), _everywhere)
+    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(), lambda p: p != "W")
+    for variant in ("overlapped", "gain", "tied"):
+        assert ("delta", "pre") not in onset.null_changes(_sliced_gate(variant), _everywhere), variant
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():

@@ -451,7 +451,8 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
     def stepped(p: str) -> bool:
         return p in graph.depth_tied or p in outside
 
-    rows = {t: p for t, p in row_slices(graph).items() if steps_rows(p) and not stepped(p)}
+    rows = {t: root for t, (root, tree) in row_slices(graph).items()
+            if all(steps_rows(p) and not stepped(p) for p in tree)}
     flags = {}
     for op in graph.ops:
         if id(op) in inside:
@@ -459,16 +460,17 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
             null = tuple(w is not None for w in walks)
             if any(null) and not all(null):
                 flags["delta", op.output.name] = null
-                for slices in filter(None, walks):
-                    flags.update({("grad", t): tuple(t in (w or ()) for w in walks) for t in slices})
+                for t in set().union(*filter(None, walks)):     # a slice several rows rest on: null where any is
+                    before = flags.get(("grad", t), (False,) * len(walks))
+                    flags["grad", t] = tuple(a or t in (w or ()) for a, w in zip(before, walks))
     return flags
 
 
-def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str], stepped: Callable[[str], bool]
+def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, Op], stepped: Callable[[str], bool]
                     ) -> frozenset[str] | None:
-    """The row slices (``rows``) ``t``'s null own steps rest on, where some block parameter's own step reaches ``t``
-    through the block and every one is null at ``found`` (its gradient cancels there, or the path passes a row slice
-    the loss ignores there); else None."""
+    """The row slices (``rows``: each -> the use it slices) ``t``'s null own steps rest on, where some block
+    parameter's own step reaches ``t`` through the block and every one is null at ``found`` (its gradient cancels
+    there, or the path passes a row slice the loss ignores there, whose use's input is read on); else None."""
     reached, slices, pending, seen = set(), set(), [t], set()
     while pending:
         x = pending.pop()
@@ -476,9 +478,10 @@ def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str], s
         if op is None or id(op) not in inside or id(x) in seen:
             continue
         seen.add(id(x))
-        if x.name in rows and ANY in found.kinds[x.name]:
+        if x.name in rows and ANY in found.kinds[x.name]:     # its rows take no step: on to the projection's input
             reached.add(False)
             slices.add(x.name)
+            pending += rows[x.name].inputs
             continue
         if op.param is not None:
             reached.add(stepped(op.param.name) or not found.null.get(op.param.name, False))
