@@ -10,7 +10,8 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..claims.core import (effect_regimes, gradient_of, held_readings, log_held, read_under, requiring,
+                           unattributed)
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -163,7 +164,8 @@ def holds(cond: Cond, env) -> bool:
     if isinstance(cond, StrIn):
         return _str(cond.s, env) in cond.values
     if isinstance(cond, Le):
-        return _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le"))
+        with unattributed():
+            return _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le"))
     if isinstance(cond, Not):
         return not holds(cond.c, env)
     if isinstance(cond, And):

@@ -17,11 +17,82 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
+/-- The two-term reading of a sum over `c` terms with prefactor `b`: K (qb n² qm + qb n qy), common part `m`,
+    noise `y`. -/
+theorem upper_two_term (hr : ∀ a, 0 ≤ r a) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp} (hb : Upper A r qb b)
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r c) (hm : Upper A r qm m) (hy : Upper A r qy y)
+    (h0 : Nonneg qb ∧ Nonneg qm ∧ Nonneg qy) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qa N ≤ K * (qb N * n N ^ 2 * qm N + qb N * n N * qy N)) :
+    Upper A r qa (((b.add c).add m).max ((b.add (smul 2⁻¹ c)).add y)) := by
+  obtain ⟨nb, nm, ny⟩ := h0
+  have nn : Nonneg n := count_nonneg hn
+  have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
+  refine upper_max2 hr (q1 := fun N => max K 0 * (qb N * n N ^ 2 * qm N))
+    (q2 := fun N => max K 0 * (qb N * n N * qy N)) (upper_of_val_eq (upper_const_mul (upper_mul
+    (upper_mul hb (upper_count hn) nb nn2) hm (nonneg_mul nb nn2) nm) K (nonneg_mul (nonneg_mul nb nn2) nm))
+    (by simp)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul hb (upper_count_half hn) nb nn) hy
+    (nonneg_mul nb nn) ny) K (nonneg_mul (nonneg_mul nb nn) ny)) (by simp)) (fun N hN => ?_)
+  have := hid N hN
+  have a1 := mul_nonneg (mul_nonneg (nb N hN) (sq_nonneg (n N))) (nm N hN)
+  have a2 := mul_nonneg (mul_nonneg (nb N hN) (nn N hN)) (ny N hN)
+  nlinarith [le_max_left K 0, le_max_right K 0]
+
+/-- Aligned reading: a non-negative count exponent `c` and a common part no larger than the noise `y` make the
+    second term and the common part's term dominated by `c + y`. -/
+theorem upper_aligned (hr : ∀ a, 0 ≤ r a) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp} (hb : Upper A r qb b)
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r c) (hm : Upper A r qm m) (hy : Upper A r qy y)
+    (h0 : Nonneg qb ∧ Nonneg qm ∧ Nonneg qy) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qa N ≤ K * (qb N * n N ^ 2 * qm N + qb N * n N * qy N))
+    (hc : ∀ x, 0 ≤ get c x) (hmy : ∀ x, get m x ≤ get y x) : Upper A r qa ((b.add c).add y) :=
+  upper_mono hr (upper_two_term hr hb hn hm hy h0 K hid) fun x => by
+    simp only [get_max, get_add, get_smul]
+    exact max_le (by linarith [hmy x]) (by linarith [hc x])
+
+theorem aligned_zero {c e : Exp} (s : Effects) (h : effectiveCount c "aligned" = pure e) (x : String) :
+    get e x = 0 := by
+  simp [effectiveCount, EQUICORRELATED_SUM, Claim.value] at h
+  have := Prod.mk.inj (ok_pure_inj (congrFun h s))
+  simp [← this.1]
+
+/-- The branch condition of an aligned read: a non-negative count exponent and a common part `y - eff / 2` at
+    most `y` (`eff` is one, by the condition or by `z`). -/
+theorem aligned_facts {c eff : Exp} (y : Exp) (z : ∀ x, get eff x = 0) (hc : one.le c = true) :
+    (∀ x, 0 ≤ get c x) ∧ ∀ x, get (y.add (smul (-1 / 2) eff)) x ≤ get y x :=
+  ⟨fun x => by simpa using (le_true_iff one c).1 hc x, fun x => by simp [z x]⟩
+
+theorem aligned_facts_cond {c eff : Exp} (y : Exp) (hb : (one.le c && eff.le one && one.le eff) = true) :
+    (∀ x, 0 ≤ get c x) ∧ ∀ x, get (y.add (smul (-1 / 2) eff)) x ≤ get y x := by
+  simp only [Bool.and_eq_true, le_true_iff] at hb
+  exact aligned_facts y (fun x => le_antisymm (hb.1.2 x) (hb.2 x)) ((le_true_iff _ _).2 hb.1.1)
+
+theorem run_ite_pure {α : Type} (c : Prop) [Decidable c] (x y : α) (s : Effects) :
+    StateT.run (if c then pure x else pure y : RuleM α) s = pure ((if c then x else y), s) := by
+  split_ifs <;> rfl
+
+theorem cond3 (c1 c2 c3 : Bool) :
+    (if c1 = true then if c2 = true then pure c3 else pure false else pure false : RuleM Bool)
+      = pure (c1 && c2 && c3) := by
+  cases c1 <;> cases c2 <;> cases c3 <;> rfl
+
+/-- One backward output of a sum read aligned (`s`) or as two terms, as `backward` folds it with `Exp.max`. -/
+theorem upper_backward_out (hr : ∀ a, 0 ≤ r a) (s : Bool) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp}
+    (hb : Upper A r qb b) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r c) (hm : Upper A r qm m)
+    (hy : Upper A r qy y) (h0 : Nonneg qb ∧ Nonneg qm ∧ Nonneg qy) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qa N ≤ K * (qb N * n N ^ 2 * qm N + qb N * n N * qy N))
+    (hs : s = true → (∀ x, 0 ≤ get c x) ∧ ∀ x, get m x ≤ get y x) :
+    ∃ e, (match (if s = true then [(b.add c).add y] else [(b.add c).add m, (b.add (smul 2⁻¹ c)).add y]) with
+      | [] => none | e :: es => some (List.foldl Exp.max e es)) = some e ∧ Upper A r qa e := by
+  cases s
+  · exact ⟨_, by simp, upper_two_term hr hb hn hm hy h0 K hid⟩
+  · obtain ⟨hc, hmy⟩ := hs rfl
+    exact ⟨_, by simp, upper_aligned hr hb hn hm hy h0 K hid hc hmy⟩
+
 /-- `backward` of a score contraction: claims.CONTRACT_BACKWARD_KEYS to the queries (da_q = Σ_k dS_qk k b_k over the
     nk = N^keys keys) and claims.CONTRACT_BACKWARD_QUERIES to the keys (db_k = Σ_q dS_qk k a_q over the nq = N^queries
     queries): each E[·²] = k² ((Σ dS m)² + Σ dS² s²), read as K (kk n² qg qm + kk n qg qs) over its own count n, with
     the other operand's common part m of the model's scale (other - K_eff/2 over that count, `hmb` / `hma`: the
-    coherence assumption) and its noise s of the operand's scale. -/
+    coherence assumption) and its noise s of the operand's scale. Where the count is at least one and K_eff is one
+    (training: aligned) the rule reads the aligned claim, the first term alone (the second is dominated). -/
 theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "contract") (a : Assumptions)
     (kc qc effK effQ k g x y : Exp) (hkeys : op.keys = some kc) (hqueries : op.queries = some qc)
     (heffK : effectiveCount kc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effK)
@@ -36,45 +107,48 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * nk N ^ 2 * qg N * qmb N + kk N * nk N * qg N * qy N))
     (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * nq N ^ 2 * qg N * qma N + kk N * nq N * qg N * qx N)) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
-  by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at heffK heffQ <;>
-  · simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
-      Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, Gen.softmaxVisible, Claim.coef,
-      EQUICORRELATED_SUM] at h
+  have fix : ∀ (q : ℝ → ℝ) (y eff : Exp), Upper A r q (y.add ((eff.neg).smul (1 / 2))) →
+      Upper A r q (y.add (smul (-1 / 2) eff)) := fun q y eff hq =>
+    upper_mono hr hq fun x => le_of_eq (by simp; ring)
+  have hmb' := fix _ _ _ hmb
+  have hbk : Upper A r (fun N => qg N * kk N) ((one.add g).add k) :=
+    upper_mono hr (upper_mul hg hkk h0.1 h0.2.1) fun x => le_of_eq (by simp)
+  have nbk : Nonneg (fun N => qg N * kk N) := nonneg_mul h0.1 h0.2.1
+  have hma' := fix _ _ _ hma
+  obtain ⟨ng, nkk, nma, nmb, nx, ny⟩ := h0
+  by_cases htr : a.gradientScale = "training"
+  · simp only [htr, if_true] at heffK heffQ
+    have z := aligned_zero s heffK
+    have z' := aligned_zero s heffQ
+    simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
+      Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
+      CONTRACT_BACKWARD_QUERIES_ALIGNED, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM] at h
+    simp only [run_ite_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    obtain ⟨ng, nkk, nma, nmb, nx, ny⟩ := h0
-    refine ⟨_, _, rfl, ?_, ?_⟩
-    · have nn : Nonneg nk := count_nonneg hnk
-      have nn2 : Nonneg (fun N => nk N ^ 2) := fun N _ => sq_nonneg _
-      refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * nk N ^ 2 * qg N * qmb N))
-        (q2 := fun N => max K 0 * (kk N * nk N * qg N * qy N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
-        (upper_mul hkk (upper_count hnk) nkk nn2) hg (nonneg_mul nkk nn2) ng) hmb (nonneg_mul (nonneg_mul nkk nn2) ng)
-        nmb) K (nonneg_mul (nonneg_mul (nonneg_mul nkk nn2) ng) nmb)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hnk) nkk nn) hg
-        (nonneg_mul nkk nn) ng) hy (nonneg_mul (nonneg_mul nkk nn) ng) ny) K
-        (nonneg_mul (nonneg_mul (nonneg_mul nkk nn) ng) ny)) (by simp; ring)) (fun N hN => ?_)
-      have := hida N hN
-      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (nk N))) (ng N hN)) (nmb N hN)
-      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nn N hN)) (ng N hN)) (ny N hN)
-      nlinarith [le_max_left K 0, le_max_right K 0]
-    · have nn : Nonneg nq := count_nonneg hnq
-      have nn2 : Nonneg (fun N => nq N ^ 2) := fun N _ => sq_nonneg _
-      refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * nq N ^ 2 * qg N * qma N))
-        (q2 := fun N => max K 0 * (kk N * nq N * qg N * qx N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
-        (upper_mul hkk (upper_count hnq) nkk nn2) hg (nonneg_mul nkk nn2) ng) hma (nonneg_mul (nonneg_mul nkk nn2) ng)
-        nma) K (nonneg_mul (nonneg_mul (nonneg_mul nkk nn2) ng) nma)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hnq) nkk nn) hg
-        (nonneg_mul nkk nn) ng) hx (nonneg_mul (nonneg_mul nkk nn) ng) nx) K
-        (nonneg_mul (nonneg_mul (nonneg_mul nkk nn) ng) nx)) (by simp; ring)) (fun N hN => ?_)
-      have := hidb N hN
-      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (nq N))) (ng N hN)) (nma N hN)
-      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nn N hN)) (ng N hN)) (nx N hN)
-      nlinarith [le_max_left K 0, le_max_right K 0]
+    obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (if one.le kc = true then true else false) hbk hnk hmb' hy
+      ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring))) fun hb =>
+      aligned_facts _ z (by simpa using hb)
+    obtain ⟨eb, e2, u2⟩ := upper_backward_out hr (if one.le qc = true then true else false) hbk hnq hma' hx
+      ⟨nbk, nma, nx⟩ K (fun N hN => (hidb N hN).trans (le_of_eq (by ring))) fun hb =>
+      aligned_facts _ z' (by simpa using hb)
+    exact ⟨ea, eb, congrArg₂ (fun a b => [a, b]) e1 e2, u1, u2⟩
+  · simp only [htr, if_false] at heffK heffQ
+    simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
+      Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
+      CONTRACT_BACKWARD_QUERIES_ALIGNED, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM] at h
+    simp only [cond3, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (one.le kc && effK.le one && one.le effK) hbk hnk hmb' hy
+      ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring))) (aligned_facts_cond _)
+    obtain ⟨eb, e2, u2⟩ := upper_backward_out hr (one.le qc && effQ.le one && one.le effQ) hbk hnq hma' hx
+      ⟨nbk, nma, nx⟩ K (fun N hN => (hidb N hN).trans (le_of_eq (by ring))) (aligned_facts_cond _)
+    exact ⟨ea, eb, congrArg₂ (fun a b => [a, b]) e1 e2, u1, u2⟩
 
 /-- `backward` of the attention average: claims.ATTEND_BACKWARD_PROBS to the weights (dp_qk = Σ_c g_qc v_kc over
     the D = N^(out - p) value dims: the output has v's dims, so its size over the weights' is the count of value
     dims dp sums over: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values (dv_kc = Σ_q g_qc p_qk
     over the T = N^queries queries that see key k: K (T² qw qgm + T qw qg)), each common part of the model's scale
-    (`hvm`, `hgm`: the coherence assumptions). -/
+    (`hvm`, `hgm`: the coherence assumptions); the aligned claims as for the contraction. -/
 theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (a : Assumptions)
     (ps qc e1 e2 g w v : Exp) (hps : op.inputSizes[0]? = some ps) (hqueries : op.queries = some qc)
     (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")
@@ -90,37 +164,34 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
     (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :
     ∃ mp mv, out = [some mp, some mv] ∧ Upper A r qgp mp ∧ Upper A r qgv mv := by
-  by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
-  · simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
-      ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, Gen.attendSummed, Claim.coef,
-      EQUICORRELATED_SUM] at h
+  have hvm' : Upper A r qvm (v.add (smul (-1 / 2) e1)) := upper_mono hr hvm fun x => le_of_eq (by simp; ring)
+  have hgm' : Upper A r qgm (g.add (smul (-1 / 2) e2)) := upper_mono hr hgm fun x => le_of_eq (by simp; ring)
+  have hbp : Upper A r qg (one.add g) := upper_mono hr hg fun _ => le_of_eq (by simp)
+  have hbw : Upper A r qw (one.add w) := upper_mono hr hw fun x => le_of_eq (by simp)
+  obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0
+  obtain ⟨ep, e1', u1⟩ := upper_backward_out hr (one.le (op.outputSize.sub ps) && e1.le one && one.le e1) hbp hD
+    hvm' hv ⟨ng, nvm, nv⟩ K (fun N hN => (hidp N hN).trans (le_of_eq (by ring))) (aligned_facts_cond _)
+  by_cases htr : a.gradientScale = "training"
+  · simp only [htr, if_true] at he1 he2
+    have z := aligned_zero s he2
+    simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+      ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED,
+      Gen.attendSummed, Claim.coef, EQUICORRELATED_SUM] at h
+    simp only [cond3, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0
-    have nD : Nonneg D := count_nonneg hD
-    have nT : Nonneg T := count_nonneg hT
-    have nD2 : Nonneg (fun N => D N ^ 2) := fun N _ => sq_nonneg _
-    have nT2 : Nonneg (fun N => T N ^ 2) := fun N _ => sq_nonneg _
-    refine ⟨_, _, rfl, ?_, ?_⟩
-    · refine upper_max2 hr (q1 := fun N => max K 0 * (D N ^ 2 * qg N * qvm N))
-        (q2 := fun N => max K 0 * (D N * qg N * qv N))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_count hD) hg nD2 ng) hvm (nonneg_mul nD2 ng) nvm)
-          K (nonneg_mul (nonneg_mul nD2 ng) nvm)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_count_half hD) hg nD ng) hv (nonneg_mul nD ng) nv)
-          K (nonneg_mul (nonneg_mul nD ng) nv)) (by simp; ring)) (fun N hN => ?_)
-      have := hidp N hN
-      have a1 := mul_nonneg (mul_nonneg (sq_nonneg (D N)) (ng N hN)) (nvm N hN)
-      have a2 := mul_nonneg (mul_nonneg (nD N hN) (ng N hN)) (nv N hN)
-      nlinarith [le_max_left K 0, le_max_right K 0]
-    · refine upper_max2 hr (q1 := fun N => max K 0 * (T N ^ 2 * qw N * qgm N))
-        (q2 := fun N => max K 0 * (T N * qw N * qg N))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_count hT) hw nT2 nw) hgm (nonneg_mul nT2 nw) ngm)
-          K (nonneg_mul (nonneg_mul nT2 nw) ngm)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_count_half hT) hw nT nw) hg (nonneg_mul nT nw) ng)
-          K (nonneg_mul (nonneg_mul nT nw) ng)) (by simp; ring)) (fun N hN => ?_)
-      have := hidv N hN
-      have a1 := mul_nonneg (mul_nonneg (sq_nonneg (T N)) (nw N hN)) (ngm N hN)
-      have a2 := mul_nonneg (mul_nonneg (nT N hN) (nw N hN)) (ng N hN)
-      nlinarith [le_max_left K 0, le_max_right K 0]
+    obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (if one.le qc = true then true else false) hbw hT hgm' hg
+      ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring))) fun hb =>
+      aligned_facts _ z (by simpa using hb)
+    exact ⟨ep, ev, congrArg₂ (fun a b => [a, b]) e1' e2', u1, u2⟩
+  · simp only [htr, if_false] at he1 he2
+    simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+      ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED,
+      Gen.attendSummed, Claim.coef, EQUICORRELATED_SUM] at h
+    simp only [cond3, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (one.le qc && e2.le one && one.le e2) hbw hT hgm' hg
+      ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring))) (aligned_facts_cond _)
+    exact ⟨ep, ev, congrArg₂ (fun a b => [a, b]) e1' e2', u1, u2⟩
 
 /-- `backward` of `expand` (K = N^copies copies): claims.BROADCAST_BACKWARD_SUM, the gradient sums over the copies,
     E[(Σ dy)²] = K² m² + K s². Where the copies are identical (`initCoherent`) or have a common part at the training

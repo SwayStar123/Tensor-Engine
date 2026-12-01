@@ -765,8 +765,9 @@ def _selector(g):
     return g.contract(x, x, over=x.dims, name="selector")
 
 
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
 @pytest.mark.parametrize("case", ATTENTION_COUNT_CASES)
-def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(case):
+def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(case, gradient_scale):
     """The queries' gradient da_q = sum_k dS_qk b_k sums over the keys each query sees, the keys' db_k = sum_q dS_qk a_q
     and the values' dv_k = sum_q p_qk g_q over the queries that see key k (claims.CONTRACT_BACKWARD_KEYS / _QUERIES,
     ATTEND_BACKWARD_VALUES): each regime is stated exactly where its own count grows. Cross-attention to a fixed source
@@ -785,8 +786,9 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     scores = g.contract(q, k, over=head_dim, name="scores", **counts)
     probs = (probabilities or (lambda g, s: g.softmax(s, "probs", mask="none", **counts)))(g, scores)
     g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"), CROSS_ENTROPY)
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
+    assumptions = Assumptions(gradient_scale=gradient_scale)    # the aligned claims (`_ALIGNED`) keep the same regimes
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE, assumptions=assumptions) == contract_carriers
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == values_carriers
 
 
 def _scan_graph():

@@ -8,7 +8,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import certified, measurable, provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
@@ -16,7 +16,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Var, activation_gain, claim, present, semantics, trained_common)
+                        SumGains, Under, Var, activation_gain, aligned_sum, claim, present, semantics, trained_common)
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
@@ -71,8 +71,11 @@ SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
 def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
     """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
     for b) of the score gradient times the other operand."""
-    return claim(name, grad=G, factor=K, count=count, noise=other,
-                 mean=Sum(other, trained_common(count, Str("value_independence"))))
+    return If(aligned_sum(count, Str("value_independence"), trained=True),
+              Under((CONTRACT_GRADIENT_INDEPENDENCE,),
+                    claim(name + "_ALIGNED", grad=G, factor=K, count=count, operand=other), count),
+              claim(name, grad=G, factor=K, count=count, noise=other,
+                    mean=Sum(other, trained_common(count, Str("value_independence")))))
 
 
 class Contract(Primitive):
@@ -152,7 +155,8 @@ class Contract(Primitive):
         # positions: da_i = sum_j dS_ij b_j sums over the keys each query sees, db_j = sum_i dS_ij a_i over the queries
         # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
         # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
-        # of relative size T^-beta/2 (value_independence), T the count of its sum.
+        # of relative size T^-beta/2 (value_independence), T the count of its sum. A sum read aligned (training, or no
+        # growing effective count) reads the law-free `_ALIGNED` claim, else the two-term one.
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null

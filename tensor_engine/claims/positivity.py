@@ -736,12 +736,15 @@ _TIES = ("ties with possibly negative correlation can cancel (changes are correl
 # rules state: complete alignment in training, the common part per value_independence at init
 ALIGNED_MEAN_READINGS = {
     **{('attend', 'backward', claim, 0, 'in0: g+x1'): COEFFICIENT_GRADIENT_INDEPENDENCE
-       for claim in ('attend_backward_probs', 'equicorrelated_sum')},
+       for claim in ('attend_backward_probs', 'attend_backward_probs_aligned', 'equicorrelated_sum')},
     **{('attend', 'backward', claim, 0, 'in1: g+x0'): VALUES_GRADIENT_INDEPENDENCE
-       for claim in ('attend_backward_values', 'equicorrelated_sum')},
+       for claim in ('attend_backward_values', 'attend_backward_values_aligned', 'equicorrelated_sum')},
     **{('contract', 'backward', claim, 0, role): CONTRACT_GRADIENT_INDEPENDENCE
-       for claim, role in (('contract_backward_keys', 'in0: factor+g+x1'), ('equicorrelated_sum', 'in0: factor+g+x1'),
+       for claim, role in (('contract_backward_keys', 'in0: factor+g+x1'),
+                           ('contract_backward_keys_aligned', 'in0: factor+g+x1'),
+                           ('equicorrelated_sum', 'in0: factor+g+x1'),
                            ('contract_backward_queries', 'in1: factor+g+x0'),
+                           ('contract_backward_queries_aligned', 'in1: factor+g+x0'),
                            ('equicorrelated_sum', 'in1: factor+g+x0'))},
 }
 # the attention mean term read through its overlap (claims.ATTENTION_SCORE_SCALE_MOMENT's score-value covariance) and

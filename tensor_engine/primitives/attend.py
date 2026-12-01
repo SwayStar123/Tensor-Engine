@@ -20,7 +20,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
+                        Scale, averaged_product_delta, aligned_sum, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
@@ -169,16 +169,21 @@ class Attend(Primitive):
         # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
-            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-            # independent terms
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training or where
+            # the effective count does not grow (`_ALIGNED`, no law), else independent terms
             Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+                  If(aligned_sum(SUMMED, Str("gradient_coherence")),
+                     claim("ATTEND_BACKWARD_PROBS_ALIGNED", grad=G, count=SUMMED, values=Input(1)),
+                     claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                           mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence"))))), SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-            # training, else a common part of relative size T^-beta/2 (value_independence)
+            # training or where the effective count does not grow (`_ALIGNED`), else a common part of relative size
+            # T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
-                        mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
+                  If(aligned_sum(softmax.ATTENDING, Str("value_independence"), trained=True),
+                     claim("ATTEND_BACKWARD_VALUES_ALIGNED", weight=X, count=softmax.ATTENDING, grad=G),
+                     claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
+                           mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence"))))),
                   softmax.ATTENDING)),
         reads_logits=True)
     # the averaging's claims (`averaging`)

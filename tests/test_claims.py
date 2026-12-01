@@ -484,8 +484,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in if claim.name in read
-                   for op in graph.ops if op.kind in kinds]
+            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in
+                   if _readings(claim) & read for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
                 readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
@@ -519,9 +519,15 @@ def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     assumptions = replace(derivation.assumptions, gradient_scale=scale)
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
         rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-    if claim not in used:
+    if not _readings(claim) & {c.name for c in used}:
         return []
     return sorted({index for index, regime in log if regime == claim.regime})
+
+
+def _readings(claim) -> set[str]:
+    """The claims a rule reads in place of ``claim`` where its sum is read aligned (`rulelang.aligned_sum`: its `_aligned`
+    claim, read under the same regime), and ``claim``."""
+    return {claim.name, claim.name + "_aligned"} & CLAIMS.keys()
 
 
 def _trained_upstream(tensor, op) -> set[str]:

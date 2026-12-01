@@ -50,6 +50,17 @@ def attributing(recorder):
 
 
 @contextmanager
+def unattributed():
+    """Inside the block readings are plain values, untagged by an open `attributing` recorder (a branch condition
+    compares the values: it is no term to attribute)."""
+    token = _ATTRIBUTION.set(None)
+    try:
+        yield
+    finally:
+        _ATTRIBUTION.reset(token)
+
+
+@contextmanager
 def unlogged():
     """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
     block (an analysis re-running a rule, `attainment.Symbolic`)."""

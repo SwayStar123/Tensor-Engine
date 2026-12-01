@@ -48,10 +48,11 @@ NORMALIZED_DECISIVE = {"scores is Theta(1) in training (read by probs)",
 PROPAGATION_ROWS = (("linear", "delta", "propagation_split", 0, "dx0+factor+gain+sigma"),
                     ("linear", "delta", "propagation_split", 1, "dx0+factor+gain+sigma"))
 # the score gradient's mean term (it needs g aligned with v) and the query / key gradients' (dS aligned with k / q):
-# W_q / W_k's gradients are upper bounds
-SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: g+x1"),
-                       ("contract", "backward", "contract_backward_keys", 0, "in0: factor+g+x1"),
-                       ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
+# W_q / W_k's gradients are upper bounds; each read aligned (`_aligned` claims) or as the two-term claim
+SCORE_GRADIENT_ROWS = tuple((kind, "backward", name + suffix, 0, role) for suffix in ("", "_aligned")
+                            for kind, name, role in (("attend", "attend_backward_probs", "in0: g+x1"),
+                                                     ("contract", "contract_backward_keys", "in0: factor+g+x1"),
+                                                     ("contract", "contract_backward_queries", "in1: factor+g+x0")))
 BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
 TANH_CHANGE = ("act", "delta", "act_lipschitz", 0, "tanh: dx0")     # tanh's change: its Lipschitz bound, upper_only
 

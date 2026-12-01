@@ -16,10 +16,15 @@ from fractions import Fraction as F
 import pytest
 
 from tensor_engine import Mono, rules
-from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTENTION_SCORE_SCALE_MOMENT,
-                                  CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD,
-                                  CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
-from tensor_engine.exponents import mono_max
+from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
+                                       VALUES_GRADIENT_INDEPENDENCE)
+from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES,
+                                  ATTEND_BACKWARD_VALUES_ALIGNED, ATTENTION_SCORE_SCALE_MOMENT, CONTRACT_BACKWARD_KEYS,
+                                  CONTRACT_BACKWARD_KEYS_ALIGNED, CONTRACT_BACKWARD_QUERIES,
+                                  CONTRACT_BACKWARD_QUERIES_ALIGNED, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                                  SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
+from tensor_engine.claims.core import claims_used, growing, regimes_read
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph, total_size
 from tests import bands
 from tests.patching import patch_claim
@@ -67,12 +72,17 @@ def _with_terms(claim, terms):
     return claim.__class__(**{**claim.__dict__, "terms": terms})
 
 
-def _block(self_contract: bool = False) -> Graph:
+POSITIONS = {"growing": Mono.of(seq=1), "fixed": ONE, "shrinking": Mono.of(seq=1, nheads=-1)}
+
+
+def _block(self_contract: bool = False, positions: str = "growing") -> Graph:
     """One attention block over a growing number of positions (seq axis) with a width-scaled head_dim, so every
-    count the rules use is nontrivial; ``self_contract``: scores = q . q (a self-contraction)."""
-    g = Graph(seq=Mono.of(seq=1))
+    count the rules use is nontrivial (``positions``: how their number grows, `POSITIONS`; "shrinking" also shrinks
+    along an axis the head dim shrinks along); ``self_contract``: scores = q . q (a self-contraction)."""
+    g = Graph(seq=POSITIONS[positions])
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    heads = g.dim("heads", nheads=1) if positions == "shrinking" else g.dim("heads")
+    head_dim = g.dim("head_dim", width=1, **({"nheads": -1} if positions == "shrinking" else {}))
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
@@ -113,7 +123,6 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
 
     from tensor_engine import claim_readers, measurable, provenance
     from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
-    from tensor_engine.claims.core import claims_used
     from tensor_engine.primitives import of
     from tools import formalization_map as fm
 
@@ -215,9 +224,10 @@ def test_softmax_backward_matches_rule(a):
     assert rules.backward(op, [Mono()], G, None, None, a) == SOFTMAX_DERIVATIVE.exponent(v=G, keys=op.attrs["keys"])
 
 
+@pytest.mark.parametrize("positions", ["growing", "fixed"])
 @pytest.mark.parametrize("a", ASSUMPTIONS, ids=lambda a: f"{a.gradient_scale}-beta{a.value_independence}")
-def test_contract_backward_matches_rule(a):
-    op = _op(_block(), "contract")
+def test_contract_backward_matches_rule(a, positions):
+    op = _op(_block(positions=positions), "contract")
     expected = [mono_max(claim.exponent(grad=G, factor=FACTOR, count=count,
                                         mean=other + _common(count, a, a.value_independence), noise=other))
                 for claim, other, count in ((CONTRACT_BACKWARD_KEYS, X_B, op.attrs["keys"]),
@@ -225,9 +235,10 @@ def test_contract_backward_matches_rule(a):
     assert rules.backward(op, [X_A, X_B], G, None, FACTOR, a) == expected
 
 
+@pytest.mark.parametrize("positions", ["growing", "fixed"])
 @pytest.mark.parametrize("a", ASSUMPTIONS, ids=lambda a: f"{a.gradient_scale}-beta{a.value_independence}")
-def test_attend_backward_matches_rule(a):
-    op = _op(_block(), "attend")
+def test_attend_backward_matches_rule(a, positions):
+    op = _op(_block(positions=positions), "attend")
     probs, v = op.inputs
     queries, summed = op.attrs["queries"], v.size - probs.size
     d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=G, count=summed, mean=X_B + _common(summed, a, "independent"),
@@ -280,16 +291,24 @@ def test_softmax_drives_rule(monkeypatch):
 def test_contract_backward_drives_rule(monkeypatch):
     op = _op(_block(), "contract")
     keys, queries = op.attrs["keys"], op.attrs["queries"]
+    init, trained = rules.Assumptions(gradient_scale="init"), rules.Assumptions()
 
-    def doubled(claim):          # the coherent term's count coefficient 1 -> 2
-        return _with_terms(claim, ((("grad", F(1)), ("factor", F(1)), ("count", F(2)), ("mean", F(1))),
-                                   claim.terms[1]))
-    patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_KEYS", doubled(CONTRACT_BACKWARD_KEYS))
-    da, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
-    assert (da, db) == (G + FACTOR + X_B + keys * 2, G + FACTOR + X_A + queries)
-    patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_QUERIES", doubled(CONTRACT_BACKWARD_QUERIES))
-    _, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
-    assert db == G + FACTOR + X_A + queries * 2
+    def doubled(claim):          # the count coefficient of the first term 1 -> 2
+        return _with_terms(claim, ((*claim.terms[0][:2], ("count", F(2)), claim.terms[0][3]), *claim.terms[1:]))
+    for old, aligned, other, count, index in (
+            (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_KEYS_ALIGNED, X_B, keys, 0),
+            (CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_QUERIES_ALIGNED, X_A, queries, 1)):
+        before_old = rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index]
+        before_aligned = rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index]
+        patch_claim(monkeypatch, rules, old.name.upper(), doubled(old))
+        assert rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index] == before_aligned
+        read = mono_max(doubled(old).exponent(grad=G, factor=FACTOR, count=count, noise=other,
+                                              mean=other + _common(count, init, init.value_independence)))
+        assert rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index] == read != before_old
+        patch_claim(monkeypatch, rules, aligned.name.upper(), doubled(aligned))
+        (claimed,) = doubled(aligned).exponent(grad=G, factor=FACTOR, count=count, operand=other)
+        assert rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index] == claimed != before_aligned
+        assert rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index] == read
 
 
 # needs rule integration
@@ -297,17 +316,100 @@ def test_attend_backward_drives_rule(monkeypatch):
     op = _op(_block(), "attend")
     probs, v = op.inputs
     queries, summed = op.attrs["queries"], v.size - probs.size
+    init = rules.Assumptions(gradient_scale="init")
     patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_PROBS", _with_terms(
         ATTEND_BACKWARD_PROBS, ((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
                                 (("grad", F(1)), ("count", F(3, 4)), ("noise", F(1))))))
-    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_VALUES", _with_terms(
-        ATTEND_BACKWARD_VALUES, ((("weight", F(1)), ("count", F(2)), ("mean", F(1))),
-                                 (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1))))))
-    init = rules.Assumptions(gradient_scale="init")
-    dp, _ = rules.backward(op, [X_A, X_B], G, None, None, init)
+    values = _with_terms(ATTEND_BACKWARD_VALUES, ((("weight", F(1)), ("count", F(2)), ("mean", F(1))),
+                                                  (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1)))))
+    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_VALUES", values)
+    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_VALUES_ALIGNED", _with_terms(
+        ATTEND_BACKWARD_VALUES_ALIGNED, ((("weight", F(1)), ("count", F(3)), ("grad", F(1))),)))
+    dp, dv_init = rules.backward(op, [X_A, X_B], G, None, None, init)
     assert dp == G + X_B + summed * F(3, 4)    # init: the noise term (count 3/4) now dominates the rule's 1/2
     _, dv = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
-    assert dv == G + X_A + queries * 2
+    assert dv == G + X_A + queries * 3         # training: the aligned claim
+    assert dv_init == mono_max(values.exponent(weight=X_A, count=queries, noise=G,
+                                               mean=G + _common(queries, init, init.value_independence)))
+    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_PROBS_ALIGNED", _with_terms(
+        ATTEND_BACKWARD_PROBS_ALIGNED, ((("grad", F(1)), ("count", F(5)), ("values", F(1))),)))
+    dp, _ = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
+    assert dp == G + X_B + summed * 5
+
+
+@pytest.mark.parametrize("a", [rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="0")],
+                         ids=["training", "init-beta0"])
+def test_backward_keeps_the_two_term_claim_for_a_count_that_shrinks_along_an_axis(a):
+    """K_eff is one here, but the counts (positions over heads, the head dim over heads) shrink along one axis while
+    growing along another: the noise term (count/2) beats the aligned one (count) on that ray, so the rule reads the
+    two-term claims and returns what they gave."""
+    graph = _block(positions="shrinking")
+    contract, attend = _op(graph, "contract"), _op(graph, "attend")
+    probs, v = attend.inputs
+    keys, queries, summed = contract.attrs["keys"], contract.attrs["queries"], v.size - probs.size
+    assert not ONE.le(keys) and not ONE.le(summed)
+    expected = {
+        contract: [mono_max(CONTRACT_BACKWARD_KEYS.exponent(grad=G, factor=FACTOR, count=keys, noise=X_B, mean=X_B)),
+                   mono_max(CONTRACT_BACKWARD_QUERIES.exponent(grad=G, factor=FACTOR, count=queries, noise=X_A,
+                                                               mean=X_A))],
+        attend: [mono_max(ATTEND_BACKWARD_PROBS.exponent(grad=G, count=summed, noise=X_B,
+                                                         mean=X_B + _common(summed, a, "independent"))),
+                 mono_max(ATTEND_BACKWARD_VALUES.exponent(weight=X_A, count=queries, noise=G, mean=G))]}
+    aligned_probs = ATTEND_BACKWARD_PROBS_ALIGNED.exponent(grad=G, count=summed, values=X_B)
+    assert aligned_probs != [expected[attend][0]]
+    for op, want in expected.items():
+        out, read = _reads(op, a, [X_A, X_B])
+        assert out == want
+        assert not read & {c.name for c in (CONTRACT_BACKWARD_KEYS_ALIGNED, CONTRACT_BACKWARD_QUERIES_ALIGNED,
+                                            ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED)}
+    _, read = _reads(contract, a, [X_A, X_B])
+    assert {CONTRACT_BACKWARD_KEYS.name, CONTRACT_BACKWARD_QUERIES.name} <= read
+
+
+def _reads(op, a, scales):
+    """The backward's values and the claims it read."""
+    with claims_used() as used:
+        out = rules.backward(op, scales, G, None, FACTOR, a)
+    return out, {c.name for c in used}
+
+
+@pytest.mark.parametrize("positions", ["growing", "fixed"])
+@pytest.mark.parametrize("a", ASSUMPTIONS, ids=lambda a: f"{a.gradient_scale}-beta{a.value_independence}")
+def test_backward_reads_only_the_aligned_claim_where_the_sum_is_aligned(a, positions):
+    """Where a sum's common part is zero (training, a count that does not grow, beta = 0) the rule reads the `_ALIGNED`
+    claim alone, else the two-term claim alone."""
+    graph = _block(positions=positions)
+    contract, attend = _op(graph, "contract"), _op(graph, "attend")
+    probs, v = attend.inputs
+    rows = ((contract, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_KEYS_ALIGNED, contract.attrs["keys"],
+             a.value_independence),
+            (contract, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_QUERIES_ALIGNED, contract.attrs["queries"],
+             a.value_independence),
+            (attend, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_ALIGNED, v.size - probs.size, "independent"),
+            (attend, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_VALUES_ALIGNED, attend.attrs["queries"],
+             a.value_independence))
+    for op, old, aligned, count, how in rows:
+        _, read = _reads(op, a, [X_A, X_B])
+        assert read & {old.name, aligned.name} == (
+            {aligned.name} if _common(count, a, how) == ONE else {old.name}), (old.name, count)
+
+
+@pytest.mark.parametrize("positions", ["growing", "fixed"])
+@pytest.mark.parametrize("a", ASSUMPTIONS, ids=lambda a: f"{a.gradient_scale}-beta{a.value_independence}")
+def test_backward_states_each_regime_where_its_count_grows_whichever_claim_is_read(a, positions):
+    """The gradient-independence regimes are stated by the count each backward sums, not by the reading (the `_ALIGNED`
+    claims are read under the same regimes as the two-term ones)."""
+    graph = _block(positions=positions)
+    contract, attend = _op(graph, "contract"), _op(graph, "attend")
+    probs, v = attend.inputs
+    rows = ((contract, 0, CONTRACT_GRADIENT_INDEPENDENCE, contract.attrs["keys"]),
+            (contract, 1, CONTRACT_GRADIENT_INDEPENDENCE, contract.attrs["queries"]),
+            (attend, 0, COEFFICIENT_GRADIENT_INDEPENDENCE, v.size - probs.size),
+            (attend, 1, VALUES_GRADIENT_INDEPENDENCE, attend.attrs["queries"]))
+    for op in (contract, attend):
+        with regimes_read(2) as log:
+            rules.backward(op, [X_A, X_B], G, None, FACTOR, a)
+        assert set(log) == {(index, regime) for o, index, regime, count in rows if o is op and growing(count)}
 
 
 def test_attention_score_scale_drives_attend(monkeypatch):
