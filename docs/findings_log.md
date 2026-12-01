@@ -3,6 +3,51 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
+
+Two blind derivations agree (todo O31). The rows behind a read's normaliser see Delta h_u = J_u Delta q less its part
+along h_u, and the query's gradient is the same Jacobians' adjoint. So for cotangents behind the normaliser that are
+isotropic and independent of the sources, the cotangents' covariance is the action's own weight B, exactly, and P_eff
+is P300 (9)'s isotropic count of X = B^1/2 K B^1/2 (K the keys' Gram over use-source pairs):
+(tr X)^2 / tr X^2 <= P_eff <= rank X <= U (S - 1), whatever the keys' correlation (across sources or uses), the
+sources' RMS and the weights.
+- **Equal to U (S - 1)** for uncorrelated keys of equal RMS at a zero query; lower for keys shared across uses (token
+  collisions, a per-source mean, attention), unequal RMS or a random query, down to 1 (all uses alike: S - 1).
+- **The earlier counts were of other actions.** U S and 2 / (1 - rho) are the raw logits' counts, which no row reads:
+  behind the normaliser two sources give U at every rho.
+- **Premises it rests on, stated** (`UNIFORM_USE_COTANGENTS`): the cotangents behind the normaliser isotropic,
+  uncorrelated across uses and of one variance at every use. An adversary broke the bound through the shipped ops where
+  the last fails: a loss masked to uses whose sources are near-collinear gives a count ~80 times U (S - 1) (such a
+  use's J_u is small; the step aligned with it leaves the other uses' action incoherent). Not checked on the user's
+  module.
+- **Not covered.** The read's own row, and a read another op reads before its normaliser: they keep the part the
+  normaliser drops, whose count is not bounded by U (S - 1) (80 against 32, simulated: unequal RMS, correlated keys).
+  At finite N the keys' own coordinate in the cotangents lowers P_eff by a relative O(S / N), measured; its
+  coefficient is not derived.
+- **Depth.** A copy in block l mixes its own sources: P_eff <= U (S_l - 1), nothing at one source (the first block's
+  first read). `DELTA`'s positions (depth^0) read the earliest moving copy's coherent gain, the largest: its exponents
+  agree along width alone and depth alone, and on rays where both grow it is an upper reading of a later copy's gain
+  by (S - 1)^1/2. The rule is unchanged; the meeting is placed from the copies' own counts, never from it.
+- **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
+  last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (counts at the held axes). The
+  meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a build is after it from the upper end, never
+  before it; the read's own row stays undetermined.
+- **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
+  limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids
+  the count extrapolated in 1/N is 1 / (0.03148 +- 0.00102) against the derived 32 (1 / 0.03125); 48 = U S is
+  rejected at 10 standard errors (the band is 12% of the count). With repeated ids and SiLU it is 9.3, below the upper
+  end. The coherent term exceeds the own term at every width the derivation calls after. The measured meeting, fan-in
+  27, sits inside the span (0.57 .. 49.3), below its upper end by the finite-N term. On the exact premises five seed
+  blocks read 0.0310 .. 0.0328; with the loss masked to one near-collinear use the bound's check fires (1/P_eff
+  0.0001 +- 0.0001).
+- **Kimi K3** (reduced replica, depth held at 2, 128 uses per step). The reads' upper ends are 128 (a block's first
+  read: 2 sources at its last copy) and 256 (3 sources), their meetings at most 3.13x and 6.27x the base width,
+  beside the dense reads' 6.25x: the second sweep stays 8x, 16x, 32x. Of the 140 derivation rows resting on the
+  reads' unlocated meetings 135 are placed; the 5 reads' own rows stay undetermined. Measured on the replica at its
+  own init (6 seeds; the engine's init is refused off the base depth, O25): at 8x every moving copy's A^2 / own is
+  2.8 .. 4.9 (after its meeting), its count 83 .. 183 below its upper end; at 4x `q_out`'s is 1.86 (not yet after:
+  4x is inside its span).
+
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 
 Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fixed rank 16 behind the pre-norm;

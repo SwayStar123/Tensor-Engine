@@ -2298,3 +2298,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   is located once declared (findings 2026-12-01).
 - **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
   its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).
+- **A depth read's P_eff is bracketed (2026-12-01).** 1 <= P_eff <= uses x (sources - 1) behind its normaliser
+  (`effective_positions.mixture`, `Primitive.positions_law`, `finite_width.counted` at the build's depth): its meeting
+  is placed, a build after it from the upper end and never before it; executed on a traced stack (findings
+  2026-12-01).

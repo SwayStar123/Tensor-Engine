@@ -276,13 +276,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
     gate (reduced replica, 8 seeds) lists no miss, but 53 of its 60 parameter tests fail the same way (coverage
-    lost): 394 rows rest on its pseudo-queries' undeclared meetings (O31), 6 on the dense meetings (6.25x) inside its
-    past sweep (4x .. 16x, 12.7 GB) (findings 2026-12-01).
-  - **O31 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
-    on a pseudo-query's lr loses coverage (Kimi K3: 394 rows). Derive a joint law or a certified bracket: the
-    cotangents are centred over the sources (U (S - 1) for independent keys), correlated keys raise it (2 / (1 - rho)
-    for two), each read mixes its own sources (one at the first block: no gradient), and its dependence along depth
-    against the rule's `DENSE_POSITIONS` (depth^0).
+    lost): 394 rows rested on its pseudo-queries' meetings, now placed at most 6.27x (O31; the reads' own rows stay
+    undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
+    2026-12-01).
+  - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
+    (sources - 1) on the rows behind its normaliser, so a build is after its meeting from pi U (S - 1) / 2 - 1
+    (findings 2026-12-01). Open: (a) `UNIFORM_USE_COTANGENTS` (one cotangent variance per use, uncorrelated across
+    uses) is stated, not checked on the user's module: a loss masked to near-collinear uses exceeds the bound; (b) a
+    lower end above 1 needs the keys' and cotangents' kernels across uses (R6), so no build is before the meeting;
+    (c) the read's own row; (d) the finite-N term's coefficient; (e) past step one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
