@@ -474,13 +474,17 @@ def test_generate_on_the_recorded_environment_writes(mini, monkeypatch):
     assert seed_design.main(["generate"]) == 0 and len(calls) == 1 and calls[0] != root    # on its snapshot
 
 
+@pytest.mark.parametrize("command", [["generate", "--reference"], ["rekey", "--workers", "2"]])
 @pytest.mark.parametrize("edit", ["vanishes and comes back", "changes"])
-def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, monkeypatch, edit):
+def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, monkeypatch, tmp_path, edit, command):
     """A file a worker reads vanishes from the working tree before the trace is collected and comes back before the
-    clean-tree check, or changes meanwhile: the run read the commit's snapshot, so the key records the file at its
-    committed content (reading the working tree would omit it or record the edit)."""
+    clean-tree check, or changes meanwhile: the run read the commit's snapshot, so the stamped key records the file at
+    its committed content (reading the working tree would omit it or record the edit)."""
     root, data, calls = mini
     committed = seed_design.key(root, ["experiments/a.py"])
+    commit = shutil.copytree(root, tmp_path / "commit")
+    monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
+        commit, destination, dirs_exist_ok=True))
 
     def edits(where, *args):
         path = root / "experiments/a.py"
@@ -495,7 +499,7 @@ def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, mo
         return {"results": data["results"], "files": files}
 
     monkeypatch.setattr(seed_design, "execute", edits)
-    assert seed_design.main(["generate", "--reference"]) == 0
+    assert seed_design.main(command) == 0
     found = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
     assert found["inputs"] == found["generated"]["inputs"] == committed
 

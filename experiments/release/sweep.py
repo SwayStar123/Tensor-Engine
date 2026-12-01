@@ -689,11 +689,6 @@ def target_sp_center(rows, arch, target_params):
     return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
-def shared(build):
-    """``build(variant)``'s configs over every variant: a stage they share (P, D, X) registers the same recipes in each."""
-    return [config for variant in PROTOCOL["variants"] for config in build(variant)]
-
-
 def proxy_lr(rows, arch, arm="engine"):
     """The best lr of P's registered seed-1 curve (`seed_one`), once every registered seed-1 point is terminal."""
     lrs, first = seed_one(rows, "P", arch, arm)

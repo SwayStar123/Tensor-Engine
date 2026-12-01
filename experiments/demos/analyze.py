@@ -66,7 +66,8 @@ def headline(rows):
                 raise verdicts.Pending(f"headline {variant} {arm} d{width} lacks runs {missing}", missing)
             ours, theirs = {s: engine[lr, s] for s in seeds}, {s: tuned[tuned_lr, s] for s in seeds}
             record = verdicts.paired(ours, theirs)
-            verdict = (None if delta is None else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
+            verdict = ("not shown" if record["diverged"] else None if delta is None    # an Engine divergence fails it
+                       else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")
             bound = None if record["diverged"] else 1 - verdicts.LEVEL ** (1 / len(seeds))
             out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"],

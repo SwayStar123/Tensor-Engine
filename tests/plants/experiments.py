@@ -785,18 +785,6 @@ def _settled(*statuses: str, waiting: tuple = ()) -> gates.Verdict:
 STABILITY = "2.5"
 
 
-def _key(stage: str = "W", arch: str = "llama", arm: str | None = "sp", width: int = 256, depth: int = 8,
-         duration: float = 1.0) -> tuple:
-    """A stage-2 curve key (`collect._stage2`'s)."""
-    return stage, arch, arm, width, depth, 1000, 8, "", (), "", duration
-
-
-PRESENT = (    # (required item, its curve's key, a key it is not)
-    (("W", "llama", "sp", 256), _key(), _key(width=512)),
-    (("L", "llama", "sp", 4), _key("L", depth=4), _key("L", width=4, depth=8)),
-    (("P", "llama", "sp", None), _key("P"), _key("P", arm="mup")),
-    (("D", "llama", "sp", 0.25), _key("D", duration=0.25), _key("D")),
-)
 
 
 # ----- the power rules: how many seeds are powered evidence --------------------------------------------------------
@@ -1118,9 +1106,6 @@ PLANTS = {
         Plant(lambda fault=fault: collect.coord_passed(_coord_result(**fault)),
               lambda: collect.coord_passed(_coord_result(row={"passed": False, "reported": True})))
         for fault in COORD_PASS_FAULTS),
-    "experiments.release.collect:_present": tuple(
-        Plant(lambda item=item, other=other: collect._present(item, {other}),
-              lambda item=item, key=key: collect._present(item, {key})) for item, key, other in PRESENT),
     "experiments.release.collect:_environment": (
         *(Plant(lambda fault=fault: _environment(**fault), _environment, fired=_gate_is("FAIL"), silent=_passes)
           for fault in ENVIRONMENT_FAULTS.values()),

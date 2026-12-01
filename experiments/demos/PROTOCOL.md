@@ -179,12 +179,14 @@ Ranges over the laws:
   selected on seed 1 alone, which no comparison reads: the estimand is the baseline at its seed-1-tuned lr, not at its
   true optimum, E[L(Engine) − L(baseline) | both finish] on those seeds. A diverged Engine seed fails the verdict; a
   seed where only the baseline diverged is dropped and counted, reported beside the Engine's divergence bound (none of
-  n seeds diverged: its rate ≤ 1 − 0.05^(1/n) one-sided, 31% at 8, 63% at 3). Verdict, one-sided at 0.05
-  (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below Δ) or "not shown"; Δ = κ_lcb h²/8,
-  the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the architecture's Engine on those seeds
-  at the proxy anchor; none without a positive bound). Per comparison (architecture, baseline, width), if the finished
-  pairs' differences are independent Gaussian and so are the proxy second differences Δ reads, the paired t-test is
-  exact given the selection and Δ's bound holds at 0.05, so the verdict errs with probability ≤ 0.10 (union bound);
+  n seeds diverged: its rate ≤ 1 − 0.05^(1/n) one-sided, 31% at 8, 63% at 3, if the seeds diverge as i.i.d. Bernoulli
+  draws). Verdict, one-sided at 0.05 (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below
+  Δ) or "not shown"; Δ = κ_lcb h²/8, the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the
+  architecture's Engine on the first look's 8 seeds at the proxy anchor, for every baseline, μP's 3-seed comparison
+  included; none without a positive bound). Per comparison (architecture, baseline, width), conditional on the seed-1
+  selection, if the finished pairs' differences are i.i.d. Gaussian and so are the proxy second differences Δ reads,
+  the paired t-test is exact and Δ's bound holds at 0.05, so a "superior" or "non-inferior" declared falsely has
+  probability ≤ 0.10 (union bound). False negatives ("not shown" for a true non-inferiority) are not controlled, and
   nothing is corrected across comparisons. No extra runs: seed 1's best lies in its block, where W2 runs the compared
   seeds. SP is gated; μP descriptive.
 - A cell whose seed-1 grid diverged everywhere, or whose proxy optimum lies beyond its extended grid, is undetermined
@@ -312,3 +314,6 @@ priced.
   independent paired differences and proxy second differences; its estimand is conditional on both runs finishing,
   baseline-only divergences dropped, counted and reported beside the Engine's divergence bound; "seed-1 tuned" named
   in the table.
+- 2026-12-01, before any run (round-4 review of #521): the ≤ 0.10 bounds false declarations only, given the seed-1
+  selection and i.i.d. Gaussian draws; the divergence bound assumes i.i.d. Bernoulli divergences; Δ reads the 8 Engine
+  proxy seeds for every baseline; an Engine divergence fails the verdict even without Δ.

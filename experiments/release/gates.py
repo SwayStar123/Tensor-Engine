@@ -642,7 +642,7 @@ def authorizer(root):
 
     def recipes(variant, stage):
         """The recipes ``variant`` registers now for ``stage`` (`sweep.CURVE_PHASES` for W / L / D / P,
-        `sweep.registered_configs` for T / X / XT, `parity_recipes`)."""
+        `sweep.registered_configs` for T, `parity_recipes`)."""
         def compute():
             if stage == "parity":
                 configs = parity_recipes()
@@ -697,7 +697,7 @@ def authorize(config, root):
     """Why the run ``config`` (the very config to be executed) may not be listed or trained, or None. Run before any
     side effect. Every run must be its own content (`_content`). A diagnostic one must be a registered diagnostic run
     (`sweep.DIAGNOSTIC_PHASES`). A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run:
-    those that run it; P, D and X runs are shared) that may launch (`launch`), the seed counts' approval for a
+    those that run it; P and D runs are shared) that may launch (`launch`), the seed counts' approval for a
     `SEEDED_STAGES` run, Stage 1b's micro-batch for its shape, and a recipe that variant registers now (`authorizer`)."""
     return authorizer(root)(config)
 

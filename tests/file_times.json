@@ -7866,7 +7866,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_coord_result]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_data_order]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_environment]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_present]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_requeue]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_resume_status]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[experiments.release.collect:_resumed_exactly]": 0.1,

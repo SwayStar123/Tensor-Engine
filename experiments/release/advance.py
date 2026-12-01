@@ -67,7 +67,7 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
     return rows
 
 
-def phases(variant: str, rows: list[dict]):
+def phases(variant: str):
     """The ladder in order."""
     yield from (item for item in BASE if item.key != "parity" or sweep.PROTOCOL["variants"][variant]["parity"])
 
@@ -83,7 +83,7 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
     by_name = {row.get("name"): row for row in rows}
     history = submitted(root, variant, "phase")
     active = set(active_jobs)
-    ladder = phases(variant, rows)
+    ladder = phases(variant)
     while True:
         due = next(ladder, None)
         if due is None:

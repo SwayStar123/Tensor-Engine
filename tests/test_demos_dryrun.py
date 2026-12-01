@@ -630,6 +630,16 @@ def test_headline_without_a_margin_has_no_verdict(one_variant, monkeypatch):
     assert all(record["interval"][1] < 0 for record in found.values())
 
 
+def test_an_engine_divergence_fails_the_headline_without_a_margin_too(one_variant, monkeypatch):
+    """No Δ leaves a finished comparison without a verdict, but a recorded Engine divergence still fails it."""
+    def engine(width, lr, seed):
+        return math.inf if width > plan.PROXY and seed == 3 else (lr + 9) ** 2 / 4 + 3
+    rows = _curves("dense", "engine", _fixed(-9.0), loss=engine) + _curves("dense", "sp", _fixed(-9.0), noise=0.0)
+    monkeypatch.setattr(analyze, "margin", lambda rows, variant: None)
+    for record in analyze.headline(rows).values():
+        assert record["diverged"] == [3] and record["verdict"] == "not shown"
+
+
 def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor(engine_none):
     """Δ from the compared seeds (here the first look's) at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve
     down there (they then fail every look's gate: all of them)."""

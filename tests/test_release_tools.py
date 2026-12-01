@@ -340,7 +340,7 @@ def test_planned_targets_are_the_registered_seeds_target_set_and_the_ladders_par
         (target, runs), *parity = sweep.planned_runs(variant, "T", arch)
         assert (target["width"], target["depth"]) == sweep.PROTOCOL["variants"][variant]["targets"][arch]
         assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1, variant)
-        ladder = any(due.key == "parity" for due in advance.phases(variant, []))
+        ladder = any(due.key == "parity" for due in advance.phases(variant))
         expected = sweep.generate(variant, "T", "parity", tmp_path) if arch == "llama" and ladder else []
         identity = ("stage", "arch", "width", "depth", "batch_seqs", "tokens")
         assert [(tuple(config[key] for key in identity), runs) for config, runs in parity] == [
