@@ -216,17 +216,27 @@ def key(root, paths):
     return provenance.fingerprint(root, {*paths, "experiments/demos/predictions.json"})
 
 
+def _present(inputs):
+    """The recorded inputs still in the tree: a dependency the code no longer has is the set shrinking, not a change."""
+    return [path for path in inputs if (ROOT / path).is_file()]
+
+
+def _changed(before, after):
+    """Whether a file read both before and after the run differs (a file the run no longer reads is not compared)."""
+    return any(after[path] != digest for path, digest in before.items() if path in after)
+
+
 def generate(args, data):
     """New numbers and their provenance: the code key is taken before the pool starts and must hold after it, at one
     committed revision."""
     if not args.reference and provenance.environment() != data["environment"]:
         raise SystemExit(f"refusing to write numbers: recorded on {provenance.describe(data['environment'])}, this is "
                          f"{provenance.describe(provenance.environment())} (--reference on the reference machine)")
-    revision = provenance.head(ROOT, list(data["inputs"]))
-    before = key(ROOT, data["inputs"])
+    revision = provenance.head(ROOT, _present(data["inputs"]))
+    before = key(ROOT, _present(data["inputs"]))
     found = execute(ROOT, args.reps, args.seed, args.workers)
     after = key(ROOT, found["files"])
-    if provenance.head(ROOT, list(after)) != revision or {path: after.get(path) for path in before} != before:
+    if provenance.head(ROOT, list(after)) != revision or _changed(before, after):
         raise SystemExit("the sources changed during the generation: rerun it")
     return {"reps": args.reps, "seed": args.seed, "generated": {"revision": revision, "inputs": after},
             "inputs": after, "environment": provenance.environment(), "results": found["results"]}
@@ -253,13 +263,13 @@ def rekey(args, data):
         if key(Path(old), generated["inputs"]) != generated["inputs"]:
             raise SystemExit("the generation's revision does not match its recorded code key")
         theirs = generating_results(old, generated["revision"], data, args.workers)
-    revision = provenance.head(ROOT, list(data["inputs"]))
-    before = key(ROOT, data["inputs"])
+    revision = provenance.head(ROOT, _present(data["inputs"]))
+    before = key(ROOT, _present(data["inputs"]))
     ours = execute(ROOT, data["reps"], data["seed"], args.workers)
     if ours["results"] != theirs:
         raise SystemExit("the results changed with the code: generate on the reference machine")
     after = key(ROOT, ours["files"])
-    if provenance.head(ROOT, list(after)) != revision or {path: after.get(path) for path in before} != before:
+    if provenance.head(ROOT, list(after)) != revision or _changed(before, after):
         raise SystemExit("the sources changed during the check: rerun it")
     return {**data, "inputs": after}
 

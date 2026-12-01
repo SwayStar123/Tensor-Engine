@@ -376,6 +376,17 @@ def test_rekey_stamps_a_change_that_leaves_the_results_bitwise_unchanged(stamped
     assert found["generated"] == data["generated"] and found["results"] == data["results"]
 
 
+def test_rekey_stamps_a_dependency_set_that_shrank(stamped):
+    """A file the stamp recorded and the code no longer has (a removed module) is no change: the key is re-stamped
+    without it."""
+    current, results, data = stamped
+    gone = {**data, "inputs": {**data["inputs"], "experiments/demos/removed.py": "0" * 64}}
+    results.write_text(json.dumps(gone), encoding="utf-8")
+    assert seed_design.main(["rekey", "--workers", "2"]) == 0
+    found = json.loads(results.read_text(encoding="utf-8"))
+    assert "experiments/demos/removed.py" not in found["inputs"] and found["inputs"] == data["inputs"]
+
+
 def test_rekey_refuses_a_gate_change_and_the_results_stay_stale(stamped):
     """Halving the gate's shares (the claim's constants, as probed above) changes what the draws decide: the key is not
     re-stamped."""
@@ -471,6 +482,23 @@ def test_generate_refuses_sources_that_change_while_the_pool_runs(mini, monkeypa
     with pytest.raises(SystemExit, match="sources changed during the generation"):
         seed_design.main(["generate", "--reference"])
     assert json.loads(seed_design.RESULTS.read_text(encoding="utf-8")) == data
+
+
+def test_rekey_refuses_a_file_read_before_and_after_that_changes_during_the_check(stamped, monkeypatch):
+    current, results, data = stamped
+    real = seed_design.execute
+
+    def edits(where, *args):
+        found = real(where, *args)
+        if where == current:
+            _edit(current, "experiments/verdicts.py", "from __future__ import annotations",
+                  "from __future__ import annotations\n# edited")
+        return found
+
+    monkeypatch.setattr(seed_design, "execute", edits)
+    with pytest.raises(SystemExit, match="sources changed during the check"):
+        seed_design.main(["rekey", "--workers", "2"])
+    assert json.loads(results.read_text(encoding="utf-8")) == data
 
 
 def test_rekey_needs_a_clean_tree_and_an_unchanged_head(stamped, monkeypatch):
