@@ -75,6 +75,7 @@ NONCANCEL_CORRELATED = Claim(
 
 NONCANCEL_SUM = Claim(
     name="noncancel_sum",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (sums of many terms: residual stacks, broadcast / gain-parameter gradient sums, concat: each "
              "summand of a sum of pairwise nonnegatively correlated terms is attained)"),
     statement=("A sum of K terms X_j in L^2 (any joint law) with pairwise nonnegative correlations, E[X_i X_j] >= 0 "
@@ -195,6 +196,7 @@ NONCANCEL_STRICT_DOMINANCE = Claim(
 
 RMS_NORM_OUTPUT_LOWER = Claim(
     name="rms_norm_output_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale "
                "up to the factor min(1, ms/eps): for any input x with ms(x) > 0 and any gain with lo <= g_i^2 for "
@@ -232,6 +234,7 @@ RMS_NORM_OUTPUT_LOWER = Claim(
 
 L2_NORM_OUTPUT_LOWER = Claim(
     name="l2_norm_output_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) "
                "attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): "
@@ -373,6 +376,7 @@ L2_NORM_BACKWARD_LOWER_INIT = Claim(
 
 SOFTMAX_SPREAD_LOWER = Claim(
     name="softmax_spread_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (softmax forward: the term -keys of `softmax_uniform_init` is attained for every score vector)",
     statement=("The causal softmax as executed (`Ops.causalSoftmaxRow`) attains the RMS 1/K over its K = q + 1 "
                "unmasked keys for ANY scores: sum_k p_k^2 >= 1/K (Cauchy-Schwarz: the K unmasked weights sum to 1, "
@@ -395,6 +399,7 @@ SOFTMAX_SPREAD_LOWER = Claim(
 
 ATTEND_NOISE_LOWER = Claim(
     name="attend_noise_lower",
+    bounds=Bounds.LOWER,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
@@ -602,6 +607,7 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 
 NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
     name="normalized_residual_forward_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL)",
     statement=("Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): "
                "x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= "

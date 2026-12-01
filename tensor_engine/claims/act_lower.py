@@ -64,6 +64,7 @@ def _pair_scaling(op: str) -> str:
 
 ACT_TANH_LOWER = Claim(
     name="act_tanh_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient "
              "certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq)"),
     statement=("tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, "
@@ -122,6 +123,7 @@ ACT_SILU_LOWER = Claim(
 
 ACT_BACKWARD_LOWER = Claim(
     name="act_backward_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act backward, relu / tanh / sigmoid / silu: the [g] term of `act_backward` is attained); "
              "coefficient certificates (the gradient readings through tanh / sigmoid / silu: "
              "`act_gaussian_brackets`, moments ...D)"),
@@ -170,6 +172,7 @@ ACT_BACKWARD_LOWER = Claim(
 
 ACT_GELU_LOWER = Claim(
     name="act_gelu_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
              + "); coefficient certificates (`act_gaussian_brackets`, moment geluSq)"),
     statement=("Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). "
@@ -296,6 +299,7 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
     lower = best * a - best ** 2 * b
     return Claim(
         name=f"act_{fn}_lower",
+        bounds=Bounds.LOWER,
         used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, for x <= 0)",
         statement=(f"{executed} on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + "
                    f"l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = {a}, b = {b}, hi = {hi}: {derivation} "
@@ -322,6 +326,7 @@ def _pair_lower(fn: str, executed: str, op: str, s: str) -> Claim:
     """phi(z) = z s(z) with s(-z) = 1 - s(z), 0 <= s <= 1: E z^2/4 <= E phi(z)^2 <= E z^2/2 on every symmetric law."""
     return Claim(
         name=f"act_{fn}_lower",
+        bounds=Bounds.LOWER,
         used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, {_SYMMETRIC_USE})",
         statement=(f"{executed}, on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian "
                    f"N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with {s}, s(-z) = 1 - s(z) and "
