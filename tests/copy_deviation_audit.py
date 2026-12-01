@@ -224,8 +224,7 @@ def probe_readings() -> dict[str, float]:
     g = detached_probe()
     d = derive_for(g, ADAM)
     init = solve.evaluate(g, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
-    with mock.patch.object(copies, "capped", lambda op, terms, cap, ctx: terms):
-        uncapped = solve.evaluate(g, d.scales, d.assumptions, d.evaluated_factors)
+    uncapped = _uncapped(solve.evaluate, g, d.scales, d.assumptions, d.evaluated_factors)
     found = {"rms": d.forward["R"], "change": d.delta["R"], "init spread": init.deviation[("R", "n")],
              "trained spread": d.deviation[("R", "n")], "uncapped": uncapped.deviation[("R", "n")]}
     return {key: float(value.get("width")) for key, value in found.items()}
@@ -305,6 +304,23 @@ def derived(case: Case):
     if case.scale == INIT:
         d = solve.evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
     return d.deviation[(case.probe, flow.axis)]
+
+
+def _uncapped(check, *args):
+    """``check(*args)`` with no copy deviation capped at its tensor's trained scale (`copies.capped` the identity)."""
+    with mock.patch.object(copies, "capped", lambda op, terms, cap, ctx: terms):
+        return check(*args)
+
+
+def gate_reading_misses() -> Fired:
+    """Whether `GATE`'s gate, evaluated at init without the cap at its derivation's scales, reads another deviation than
+    its exact one: the CLT sum of the per-copy keys' draws (the change rule's aligned sum reads width^1/2, which the
+    cap at the gate's own scale hides)."""
+    graph = GATE.graph()
+    (flow,) = copies.flows(graph)
+    d = derive_for(graph, ADAM)
+    init = _uncapped(solve.evaluate, graph, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
+    return init.deviation[(GATE.probe, flow.axis)] != Mono.of(width=GATE.expected)
 
 
 def _spread(y: torch.Tensor) -> float:

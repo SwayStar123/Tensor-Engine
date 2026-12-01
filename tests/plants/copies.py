@@ -139,10 +139,11 @@ PLANTS = {
         # the init-only pass reading live updates
         Plant(lambda: _without(solve, "at_init", lambda scales: scales, audit.deviation_misses, _ZERO_MAP),
               lambda: audit.deviation_misses(_ZERO_MAP), slow=True),
-        # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2, infeasible
-        Plant(lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.deviation_misses, audit.GATE),
-              lambda: audit.deviation_misses(audit.GATE), slow=True),
     ),
+    # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2 before the cap
+    "tests.copy_deviation_audit:gate_reading_misses": Plant(
+        lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.gate_reading_misses),
+        audit.gate_reading_misses, slow=True),
     "tests.copy_deviation_audit:lp_misses_deviation": (
         Plant(lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation,
                                audit.gained_mix()),

@@ -780,10 +780,11 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
 
 def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
     """Each copy's gate (k . RMSNorm(R)) / sqrt(d) sums independent draws of its own normalised key against the shared
-    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly (the change rule's aligned
-    reading made it sqrt(d), an infeasible deviation). The executed init slope conforms to 0 and is told apart from
-    the old reading's 1/2."""
+    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly, before the cap at the
+    gate's scale too (the change rule's aligned reading makes it sqrt(d)). The executed init slope conforms to 0 and is
+    told apart from that reading's 1/2."""
     assert audit.derived(audit.GATE) == ONE
+    assert not audit.gate_reading_misses()
     measured = audit.executed_slopes(audit.PerCopyKeyGate, audit.INIT)
     assert measured.conforms(0.0)
     assert measured.rejects(0.5, at=0.0)
