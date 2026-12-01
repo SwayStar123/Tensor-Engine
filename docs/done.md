@@ -2249,3 +2249,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
+- **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
+  block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).

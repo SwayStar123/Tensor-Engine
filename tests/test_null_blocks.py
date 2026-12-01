@@ -39,7 +39,7 @@ def _spied(monkeypatch) -> dict:
     return calls
 
 
-def _assert_pooled_live(d, data, ratios, calls, nulls):
+def _assert_pooled_live(d, data, ratios, calls, nulls, slices=frozenset()):
     """Each pooled value equals the mean of the blocks the derivation calls live (`onset.null_blocks`, the last flag
     standing for every later block), read off the recorded per-block values; the left-out blocks are the null check's.
     The calls run ratio by ratio, seed by seed; the float64 rerun's follow and are not read."""
@@ -55,7 +55,7 @@ def _assert_pooled_live(d, data, ratios, calls, nulls):
                 if dead and value != pytest.approx(sum(by_block.values()) / len(by_block)):
                     differs = True
                 left |= {(*key, b) for b in dead}
-    assert set(nulls.residues) == left and differs, (set(nulls.residues) ^ left, differs)
+    assert set(nulls.residues) == left | slices and differs, (set(nulls.residues) ^ (left | slices), differs)
 
 
 def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
@@ -85,12 +85,18 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    calls = _spied(monkeypatch)
+    calls, pooled, real = _spied(monkeypatch), [], validate._change_rms
+    monkeypatch.setattr(validate, "_change_rms", lambda key, changes, flags: pooled.append(
+        (key, len(changes), found := real(key, changes, flags))) or found)
     data, executed, *_ = validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules, ADAM, "depth",
         (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
         device="cpu", stack_sizes={"depth": 2})
-    _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls)
+    # the gate chain's change rows pool the later blocks only, and the row slice they rest on cancels at block 0
+    changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d))
+    slices = {(*key, b) for key, null in changed.items() if key[0] == "grad" for b in range(2) if null[min(b, 1)]}
+    assert slices and {key for key, n, (_, count) in pooled if count < n} == {k for k in changed if k[0] == "delta"}
+    _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls, slices)
     assert executed.nulls.seeds == (0,), executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
@@ -185,14 +191,21 @@ def test_coord_check_axes_reads_varying_exactly_the_modules_whose_block_count_va
         == {"down.*.attn"}
 
 
+def _everywhere(_):
+    return True
+
+
 def test_a_gate_whose_rows_the_loss_ignores_at_copies_changes_by_propagation_alone_there():
-    """The read gate's rows of the coefficient projection get no gradient in the first block of copies, so they take
-    no step there: the gate chain's change rows leave that block out (`onset.null_changes`); from distinct streams (no
-    copy start) nothing is null."""
-    flags = onset.null_changes(conformance_graph(streams=4))
-    assert {name for (_, name), null in flags.items() if null == (True, False)} >= {"A", "read"}
-    assert all(null[0] and not null[-1] for null in flags.values())
-    assert not onset.null_changes(conformance_graph(streams=4, copied=False))
+    """The read gate's and the mixing's parameters get no gradient in the first block of copies, so they take no step
+    there: their change rows leave that block out (`onset.null_changes`); from distinct streams nothing is null, and
+    tying them over depth (every block's gradient steps them) or a whole-matrix step leaves nothing null either."""
+    names = {"W_pre", "S_pre", "A", "W_res", "S_res", "B", "read"}
+    flags = onset.null_changes(conformance_graph(streams=4), _everywhere)
+    assert {name for _, name in flags} == names and set(flags.values()) == {(True, False)}
+    assert not onset.null_changes(conformance_graph(streams=4, copied=False), _everywhere)
+    tied = conformance_graph(streams=4)
+    tied.tie_depth("W_pre", "S_pre", "W_res", "S_res")
+    assert not onset.null_changes(tied, _everywhere)
 
 
 def _sliced_gate(overlapped: bool):
@@ -220,9 +233,14 @@ def _sliced_gate(overlapped: bool):
 
 
 def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
-    """The gate's rows alone are ignored at the copies: null; a live reader of every row overlaps them: not null."""
-    assert ("delta", "pre") in onset.null_changes(_sliced_gate(False))
-    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(True))
+    """The gate's rows alone are ignored at the copies: null, and only where its optimizer moves no zero-gradient row;
+    a live reader of every row overlaps them: not null; a tensor the gate's change reaches beside a live parameter's
+    own step (the read's norm gain) is not null."""
+    assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(onset.null_changes(_sliced_gate(False),
+                                                                                            _everywhere))
+    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(False), _everywhere)
+    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(False), lambda p: p != "W")
+    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(True), _everywhere)
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
@@ -232,6 +250,7 @@ def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
     from tests.coverage_replica import _example
     replica = REPLICAS["deepseek_v41"]
     graph = trace(replica.build, _example, None, {"idx": "BT"}, axes=replica.trace_axes).graph
-    flags = onset.null_changes(graph)
-    assert {name for _, name in flags} == {"getitem_2", "mul", "enc.0.attn.hc.base_pre", "sigmoid", "add_1", "mix"}
-    assert set(flags.values()) == {(True, False)}
+    flags = onset.null_changes(graph, _everywhere)
+    assert {name for kind, name in flags if kind == "delta"} == {"getitem_2", "mul", "enc.0.attn.hc.base_pre",
+                                                                  "sigmoid", "add_1", "mix"}
+    assert {name for kind, name in flags if kind == "grad"} == {"getitem_2"} and set(flags.values()) == {(True, False)}

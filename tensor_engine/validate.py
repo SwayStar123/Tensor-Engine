@@ -599,12 +599,15 @@ def _null_flags(d: Derivation, step: int) -> dict[tuple[str, str], tuple[bool, .
             if any(found.layers) and not all(found.layers)}
 
 
-def _change_rms(key, changes: list, flags) -> tuple[float, int]:
+def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
     """A change row's RMS over its live blocks (``changes``: one per block, in block order; ``flags``:
-    `onset.null_changes`, whose null blocks are the propagated change alone, not a cancellation) and their count."""
-    by_block = {b: _rms([x]) ** 2 for b, x in enumerate(changes)} if key in flags else {0: _rms(changes) ** 2}
-    live = _live_blocks(key, by_block, flags, {})
-    return math.sqrt(float(np.mean(live))), len(changes) if key not in flags else len(live)
+    `onset.null_changes`, a null block's change the propagated one alone, not the typical layer's) and their count;
+    None where no executed block is live."""
+    if key not in flags:
+        return _rms(changes), len(changes)
+    null = flags[key]
+    live = [_rms([x]) ** 2 for b, x in enumerate(changes) if not null[min(b, len(null) - 1)]]
+    return (math.sqrt(float(np.mean(live))), len(live)) if live else None
 
 
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
@@ -1278,7 +1281,6 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
-    changed_null = null_changes(graph, zero_init_params(d))
     residues, pooled, units_unread = ({s: {} for s in steps} for _ in range(3))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
@@ -1445,9 +1447,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         # entries masked (-inf) before or after the step are left out of the change
                         diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
                                  for a, b in zip(xs, before[name])]
-                        change, count = _change_rms(("delta", name), diffs, changed_null if s == 1 else {})
-                        acc.setdefault(("delta", name), []).append(change)
-                        pooled[s].setdefault(("delta", name), set()).add((ratio, count))
+                        acc.setdefault(("delta", name), []).append(_rms(diffs))
+                        pooled[s].setdefault(("delta", name), set()).add((ratio, len(diffs)))
         for s in tuple(live):
             with deferred(lambda s=s: live.index(s)):
                 out[s][ratio] = {k: tuple(v) for k, v in _limiting_units(accs[s], ratio, units_unread[s]).items()}
@@ -2795,7 +2796,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     unverified = _unverified_rows(d, unverified)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
-    changed_null = null_changes(d.graph, zero_init_params(d)) if steps == 1 else {}
+    # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
+    # here, no whole-matrix manifold); each row slice they rest on is checked to cancel there (``residues``)
+    changed_null = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
+        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else {})
+    if any(key[0] == "grad" and (key[1] not in positions or key in traced.unobservable) for key in changed_null):
+        changed_null = {}       # a slice not recorded: its cancellation is unchecked, so no block is left out
     earliest = earliest_on(gradient_reading(d, gradient_scale, True)[0], axis, ratios)       # measured at init
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
@@ -2853,6 +2859,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                    else _rms([x.grad for x in xs], xs))
                             acc.setdefault(("grad", name), []).append(batch * T * rms)
                             pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
+                    # each row slice a null change row rests on: its null blocks checked to cancel (no gradient: zero)
+                    for _, name in (key for key in changed_null if key[0] == "grad"):
+                        grads = [torch.zeros_like(x) if x.grad is None else x.grad for x in recorded[name]]
+                        _live_blocks(("grad", name), {b: _rms([g], [x]) ** 2 for b, (g, x) in
+                                                      enumerate(zip(grads, recorded[name]))}, changed_null, residues)
                     _gather(d.graph, recorded, off, below, unread_divisors)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     traced.hold_modes(model.train())        # set up in the mode it steps in
@@ -2988,7 +2999,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
                             changes = [_change(x, y) for x, y in zip(xs, before[name])]
-                            change, count = _change_rms(("delta", name), changes, changed_null)
+                            pooled_change = _change_rms(("delta", name), changes, changed_null)
+                            if pooled_change is None:
+                                unchecked["delta", name] = ("every executed block's change is the propagated one alone "
+                                                            "(`onset.null_changes`), not a typical layer's")
+                                continue
+                            change, count = pooled_change
                             # one block: the row is the literal start alone, unmoved for good or (onset) at step 1
                             still = ("no stepped parameter computes it" if name in fixed else
                                      "onset predicts it at the first step" if steps == 1 and zero("delta", name)

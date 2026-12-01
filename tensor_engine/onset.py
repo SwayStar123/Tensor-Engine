@@ -434,27 +434,42 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     return {key: null for key, null in flags.items() if not all(null)}
 
 
-def null_changes(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str], tuple[bool, ...]]:
+def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable[str] = ()
+                 ) -> dict[tuple[str, str], tuple[bool, ...]]:
     """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
     upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
-    row slices the loss ignores there (`parts.row_slices`: a slice reads its rows' whole gradient, zero, so no step
-    moves them), so the change there is the propagated one only, not the typical layer's. Keyed as its "delta" row,
-    per block as `null_blocks`."""
+    a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero), whose rows
+    then take no step where ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no
+    whole-matrix manifold); a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed
+    as its "delta" row, per block as `null_blocks`; each row slice it rests on as its "grad" row, whose null blocks the
+    caller checks to cancel (`validate._cancellations`): the slice's invariance at copies is read as its zero gradient
+    on that check alone (a tensor's invariance at copies zeros only its tangent part in general)."""
     from .parts import row_slices       # cycle: parts imports solve, which imports this module's callers
-    found, inside, rows = _block_invariances(graph, zero), roles.containing(graph), row_slices(graph)
+    found, inside = _block_invariances(graph, zero), roles.containing(graph)
+    outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
+
+    def stepped(p: str) -> bool:
+        return p in graph.depth_tied or p in outside
+
+    rows = {t: p for t, p in row_slices(graph).items() if steps_rows(p) and not stepped(p)}
     flags = {}
     for op in graph.ops:
         if id(op) in inside:
-            null = tuple(_own_steps_null(op.output, f, inside, rows) for f in found)
+            walks = [_own_steps_null(op.output, f, inside, rows, stepped) for f in found]
+            null = tuple(w is not None for w in walks)
             if any(null) and not all(null):
                 flags["delta", op.output.name] = null
+                for slices in filter(None, walks):
+                    flags.update({("grad", t): tuple(t in (w or ()) for w in walks) for t in slices})
     return flags
 
 
-def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str]) -> bool:
-    """Whether some block parameter's own step reaches ``t`` through the block and every one is null at ``found``: its
-    gradient cancels there, or the path passes a row slice (``rows``) the loss ignores there."""
-    reached, pending, seen = set(), [t], set()
+def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str], stepped: Callable[[str], bool]
+                    ) -> frozenset[str] | None:
+    """The row slices (``rows``) ``t``'s null own steps rest on, where some block parameter's own step reaches ``t``
+    through the block and every one is null at ``found`` (its gradient cancels there, or the path passes a row slice
+    the loss ignores there); else None."""
+    reached, slices, pending, seen = set(), set(), [t], set()
     while pending:
         x = pending.pop()
         op = x.producer
@@ -463,11 +478,12 @@ def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str]) -
         seen.add(id(x))
         if x.name in rows and ANY in found.kinds[x.name]:
             reached.add(False)
+            slices.add(x.name)
             continue
         if op.param is not None:
-            reached.add(not found.null.get(op.param.name, False))
+            reached.add(stepped(op.param.name) or not found.null.get(op.param.name, False))
         pending += op.inputs
-    return reached == {False}
+    return frozenset(slices) if reached == {False} else None
 
 
 class Ignored(NamedTuple):
