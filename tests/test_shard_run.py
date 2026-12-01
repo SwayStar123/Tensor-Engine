@@ -507,20 +507,22 @@ def test_an_id_whose_worker_is_lost_again_reruns_alone_and_only_a_crash_does(tmp
                                                                   (B, "y")])])
     batched = {A: [failure(A, lost.format(A), None, "setup")], B: [failure(B, "y")], C: PASSED}
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp: calls.append(files) or (
-        (1, batched) if len(calls) == 1 else (0, {A: PASSED})))
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False: calls.append(
+        (files, lost_ok)) or ((1, batched) if len(calls) == 1 else (0, {A: PASSED})))
     assert shard_run.main(rerun_args(tmp_path, sha)) == 1
     out = capsys.readouterr().out
-    assert calls == [["tests/test_a.py"], [A]]
+    assert calls == [(["tests/test_a.py"], False), ([A], True)]
     assert f"passed on rerun alone (flaky in the shard): {A}" in out and f"failed again: {B}" in out
     batched[B] = PASSED
     calls.clear()
     assert shard_run.main(rerun_args(tmp_path, sha)) == 0
     calls.clear()
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp: calls.append(files) or (
-        (1, batched) if len(calls) == 1 else (1, batched)))
-    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
-    assert f"failed again: {A}" in capsys.readouterr().out
+    for alone in (batched, {}):         # fails alone too, or is killed alone (no junit): its verdict stands
+        calls.clear()
+        monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False, alone=alone: (
+            calls.append(files) or ((1, batched) if len(calls) == 1 else (-9 if alone == {} else 1, alone))))
+        assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+        assert f"failed again: {A}" in capsys.readouterr().out
 
 
 def test_a_failed_id_needs_a_real_pass_on_rerun_not_an_xfail(tmp_path, monkeypatch, capsys, skips):

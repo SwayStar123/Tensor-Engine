@@ -555,9 +555,10 @@ def collect(args):
     return int(bool(problems or missing or failures or unfinished or train and stale))
 
 
-def pytest_run(tier, files, ids, cwd, tmp):
+def pytest_run(tier, files, ids, cwd, tmp, lost_ok=False):
     """Run ``files`` once (on WORKERS workers, by file, when they hold many of ``ids``, their collection at ``cwd``);
-    (pytest's exit code, `parse_junit` records)."""
+    (pytest's exit code, `parse_junit` records); ``lost_ok``: a run killed before its junit (no records) returns
+    none, else it exits."""
     parallel = len(ids) > SERIAL_LIMIT
     if parallel:
         require_cores()
@@ -566,6 +567,8 @@ def pytest_run(tier, files, ids, cwd, tmp):
             *markers(tier)]
     code, _ = stream(argv, environment(tier, cwd), cwd)
     if not (tmp / "junit.xml").exists():
+        if lost_ok:
+            return code, {}
         sys.exit(f"the rerun left no junit.xml (pytest exit code {code})")
     return code, parse_junit(tmp / "junit.xml", ids)
 
@@ -601,7 +604,7 @@ def rerun_verdicts(ids, records, failed):
 def alone(tier, verdicts, failures, records, tmp) -> dict:
     """The verdicts of the failed ids whose worker crashed in the shard and again in the batched rerun, each rerun in a
     process of its own: a crash beside other files' memory is the shard's, a pass alone "passed on rerun alone (flaky
-    in the shard)"; anything else keeps its verdict."""
+    in the shard)"; anything else (a process killed alone included) keeps its verdict."""
     out = {}
     for nodeid, verdict in verdicts.items():
         again = [case for case in records.get(nodeid, []) if case["outcome"] == "failed"]
@@ -609,7 +612,7 @@ def alone(tier, verdicts, failures, records, tmp) -> dict:
                 crashed(failure) for failure in [*failures[nodeid], *({**case, "id": nodeid} for case in again)]):
             continue
         (run := tmp / f"alone-{len(out)}").mkdir()
-        _, record = pytest_run(tier, [nodeid], [nodeid], ROOT, run)
+        _, record = pytest_run(tier, [nodeid], [nodeid], ROOT, run, lost_ok=True)
         if rerun_verdicts([nodeid], record, {nodeid}) == {nodeid: "passed on rerun (flaky in the shard)"}:
             out[nodeid] = "passed on rerun alone (flaky in the shard)"
     return out
