@@ -12,6 +12,7 @@ from .core import Claim, claim_exports
 
 AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Ket",
                                  "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
@@ -757,6 +758,64 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
 """,
 )
 
+NEXORT_KET_IDENTIFICATION = Claim(
+    name="nexort_ket_identification",
+    used_by=("No rule consumes this claim: it reads the limits of `nexort_ae`, `nexort_feedback_rate_as` and "
+             "`nongaussian_master` (`ketAvg` at `H.limit c₀`) as TP4b's kets and c̊"),
+    statement=(
+        "TP4b Def 2.6.5 [TP4b:1097-1130] holds for Lean's NE⊗OR⊤ ket at every primitive program P, scalar tuple c "
+        "(e.g. `H.limit c₀`) and horizon K. The ket row `P.encoded.ketRow c K K ξ`, ξ ~ N(0, I_K), is (Z, H): "
+        "Z_k = `ketZ` is line k's G-var ket (MatMul output, initial vector, 0 on a register line), H_k its register "
+        "ket, x̃^k = σ_k H_k = `ketIn` the vector line k multiplies. Hat (eqn:hatketcovar): some Ẑ, a continuous "
+        "linear map of ξ, is jointly Gaussian and centred with E Ẑ_i Ẑ_j = [same symbol] E x̃^i x̃^j; the symbol "
+        "(`PrimitiveStep.symbol`) is the matrix with its orientation (W and Wᵀ distinct, TP4 Def 7.3's convention "
+        "[TP4:1473-1508]), an initial vector's label, or none on a register line (there x̃ = 0); each symbol's Ẑ are "
+        "independent of the rest. Dot (Rem 2.6.6): over the earlier uses t, t' of the transpose of line k's matrix "
+        "(`PrimitiveProgram.Opp`), the normal equations C a = b (`PrimitiveProgram.NormalEq`: C_tt' = E x̃^t x̃^t', "
+        "b_t = E Ẑ_t x̃^k) have a solution, and every solution (so C⁺b) gives Z_k = Ẑ_k + Σ_t a_t x̃^t at every ξ. "
+        "eqn:dotket: every differentiable PL unwinding x̃^k = Φ(Ẑ_<k) gives a_t = E ∂_tΦ; one exists when every "
+        "kernel has order 0 and is differentiable in its row (positive orders: open). Init: on an input line x̃ = 1, "
+        "Z = Ẑ (Ż = 0) and Ẑ ~ N(0, 1); distinct labels are independent, equal labels share their ket. OuterNonlin: "
+        "the stage-k ket at ξ's first k coordinates is the first k lines of the stage-K ket, and H_k(ξ) = `Outer.vlim` "
+        "of ψ_k(that row; R(ξ¹), …, R(ξ^r)) over iid ξ^l ~ N(0, I_k), R the stage-k ket, at scalars c: f(|x⟩) with "
+        "f(y) = E ψ(y; |x⟩^[1], …, |x⟩^[r]; c). Avg holds by definition: `ScalarHistory.limit` appends "
+        "`ketAvg (fun u => u i)` = E of ket coordinate i. By induction over lines these clauses fix the joint law of "
+        "(Ẑ, Z, H) (prose), so the limits above are TP4b's with c̊ the recursively computed scalars (initial limit "
+        "c₀ in place of Setup 2.6.3's 0)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
+  (∃ Zh : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ),
+    ProbabilityTheory.HasGaussianLaw Zh (Programs.stdPi K) ∧ (∀ k, ∫ ξ, Zh ξ k ∂Programs.stdPi K = 0) ∧
+    (∀ i j : Fin K, ∫ ξ, Zh ξ i * Zh ξ j ∂Programs.stdPi K = if (P.step i).symbol = (P.step j).symbol then
+      ∫ ξ, P.encoded.ketIn c ξ i * P.encoded.ketIn c ξ j ∂Programs.stdPi K else 0) ∧
+    (∀ k : Fin K, ProbabilityTheory.IndepFun
+      (fun ξ (j : Fin K) => if (P.step j).symbol = (P.step k).symbol then Zh ξ j else 0)
+      (fun ξ (j : Fin K) => if (P.step j).symbol = (P.step k).symbol then 0 else Zh ξ j) (Programs.stdPi K)) ∧
+    ∀ k : Fin K, (∃ a, P.NormalEq c Zh k a) ∧
+      (∀ a, P.NormalEq c Zh k a → ∀ ξ, P.encoded.ketZ c ξ k = Zh ξ k + ∑ t : Fin k,
+        if P.Opp t k then a (t.castLE k.isLt.le) * P.encoded.ketIn c ξ (t.castLE k.isLt.le) else 0) ∧
+      (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
+        (∀ ξ, P.encoded.ketIn c ξ k = Φ (fun j => Zh ξ (j.castLE k.isLt.le))) →
+        ∀ ξ, P.encoded.ketZ c ξ k = Zh ξ k + ∑ t : Fin k, if P.Opp t k then
+          (∫ η, fderiv ℝ Φ (fun j => Zh η (j.castLE k.isLt.le)) (Pi.single t 1) ∂Programs.stdPi K) *
+            P.encoded.ketIn c ξ (t.castLE k.isLt.le) else 0) ∧
+      ((∀ a, P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
+        ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
+          ∀ ξ, P.encoded.ketIn c ξ k = Φ (fun j => Zh ξ (j.castLE k.isLt.le))) ∧
+      ∀ v, P.step k = .input v → (∀ ξ, P.encoded.ketIn c ξ k = 1) ∧ (∀ ξ, P.encoded.ketZ c ξ k = Zh ξ k) ∧
+        (Programs.stdPi K).map (fun ξ => Zh ξ k) = ProbabilityTheory.gaussianReal 0 1) ∧
+  ∀ (k : Fin K) (ξ : Fin K → ℝ),
+    (∀ j : Fin k, P.encoded.ketRow c K k (fun i => ξ (i.castLE k.isLt.le)) (Fin.castAdd k j)
+        = P.encoded.ketRow c K K ξ (Fin.castAdd K (j.castLE k.isLt.le)) ∧
+      P.encoded.ketRow c K k (fun i => ξ (i.castLE k.isLt.le)) (Fin.natAdd k j)
+        = P.encoded.ketRow c K K ξ (Fin.natAdd K (j.castLE k.isLt.le))) ∧
+    P.encoded.ketRow c K K ξ (Fin.natAdd K k) = Programs.Outer.vlim (P.encoded.ketRow c K k) (P.order k)
+      (P.lineKernel c k (P.encoded.ketRow c K k (fun i => ξ (i.castLE k.isLt.le))))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -769,6 +828,7 @@ CLAIMS: tuple[Claim, ...] = (
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
     COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+    NEXORT_KET_IDENTIFICATION,
 )
 
 __all__ = claim_exports(globals())

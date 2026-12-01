@@ -106,4 +106,7 @@ theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
 
+theorem nexort_ket_identification_identity_holds : nexort_ket_identification_identity :=
+  @Programs.OuterNG.nexort_ket_identification
+
 end TensorEngine
