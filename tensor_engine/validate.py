@@ -31,7 +31,6 @@ import itertools
 import math
 import multiprocessing
 import os
-import pickle
 from bisect import bisect_left
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -2481,38 +2480,29 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
 _OWN_JOB: ContextVar[tuple | None] = ContextVar("own_job", default=None)     # `_own_rows`' arguments, in workers
 
 
-def _own_job(name: str) -> bytes | None:
-    """`_own_row` in a forked worker with its logs (`rule_memo.recorded`), pickled; None where it raises or does not
-    pickle (the caller reads it itself)."""
-    try:
-        return pickle.dumps(rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get())))
-    except Exception:
-        return None
-
-
-def _meminfo(field: str) -> int:
-    """A /proc/meminfo field, in kB."""
-    with open("/proc/meminfo") as info:
-        return next(int(line.split()[1]) for line in info if line.startswith(f"{field}:"))
+def _own_job(name: str):
+    """`_own_row` in a forked worker with its logs (`rule_memo.recorded`)."""
+    return rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get()))
 
 
 def _forks_fitting() -> int:
     """How many forked copies of this process the memory available holds besides it (a worker can come to copy every
     page it shares): the host's available memory, bounded by this cgroup's limit less its use; 1 where Linux's /proc
     does not say."""
-    try:
-        available = _meminfo("MemAvailable")
-        with open("/proc/self/statm") as statm:
-            resident = int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
-        for limit, usage in (("memory.max", "memory.current"),
-                             ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
-            try:
-                with open(f"/sys/fs/cgroup/{limit}") as top, open(f"/sys/fs/cgroup/{usage}") as used:
-                    available = min(available, (int(top.read()) - int(used.read())) // 1024)
-            except (OSError, ValueError):       # no such controller, or "max": unbounded
-                pass
-    except (OSError, StopIteration, ValueError):
+    if not os.path.exists("/proc/meminfo"):
         return 1
+    with open("/proc/meminfo") as info:
+        available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
+    with open("/proc/self/statm") as statm:
+        resident = int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+    for limit, usage in (("memory.max", "memory.current"), ("memory/memory.limit_in_bytes",
+                                                            "memory/memory.usage_in_bytes")):
+        paths = [f"/sys/fs/cgroup/{name}" for name in (limit, usage)]
+        if all(map(os.path.exists, paths)):
+            with open(paths[0]) as top, open(paths[1]) as used:
+                top, used = top.read().strip(), used.read().strip()
+            if top.isdigit():       # else "max": unbounded
+                available = min(available, (int(top) - int(used)) // 1024)
     return max(1, available // max(resident, 1) - 1)
 
 
@@ -2522,7 +2512,7 @@ def _own_rows(names: list[str], *args) -> dict:
     (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
     process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
     Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
-    (`rule_memo.must_run`), or a search budget is open (its row reads it), or where the workers cannot start; a row
+    (`rule_memo.must_run`), or a search budget is open (its row reads it), or where a worker dies; a row
     missing (its worker raised or died, or its logs do not replay here) is read at its place. Workers run torch on
     one thread: its thread pool does not survive a fork."""
     names = list(dict.fromkeys(names))
@@ -2536,14 +2526,15 @@ def _own_rows(names: list[str], *args) -> dict:
     try:
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"),
                                  initializer=torch.set_num_threads, initargs=(1,)) as pool:
-            found = dict(zip(names, pool.map(_own_job, names)))
-    except (BrokenProcessPool, OSError):        # a worker died (e.g. out of memory) or could not fork
+            found = {name: pool.submit(_own_job, name) for name in names}
+            # a row whose worker raised (its error, or its result not pickling) is read at its place
+            found = {name: read.result() for name, read in found.items() if read.exception() is None}
+    except BrokenProcessPool:       # a worker died (e.g. out of memory): every row is read at its place
         return {}
     finally:
         gc.unfreeze()
         _OWN_JOB.reset(token)
-    return {name: read for name, data in found.items()
-            if data is not None and (read := pickle.loads(data))[1].replayable()}
+    return {name: read for name, read in found.items() if read[1].replayable()}
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change
