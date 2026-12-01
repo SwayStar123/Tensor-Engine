@@ -365,8 +365,8 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient, adamUpdate_eps_below⟩
-  · intro b2 c hc g v v' hv0 hv0' hv hv' t
+  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient, ?_, ?_⟩
+  · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
@@ -392,11 +392,18 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
         (fun t => (∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m) (fun t => w t j) (fun t => w' t j)
         (hw0 j) (hw0' j) (fun t => by rw [sum_sq_add_scale _ (fun i => g t i j), mul_div_assoc])
         (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
+  · intro b2 m n e g s v w hs0 hv0 hw0 hs hv hw t
+    refine ⟨rows_mean_ema b2 (fun t i j => g t i j ^ 2 + e) s v hs0 hv0 hs hv t,
+      rows_mean_ema b2 (fun t j i => g t i j ^ 2 + e) s w hs0 hw0 (fun t => by rw [hs, Finset.sum_comm]) hw t⟩
+  · intro b2 m n e g s R C hs0 hR0 hC0 hs hR hC
+    exact factored_sum_ema b2 (fun t i j => g t i j ^ 2 + e) s R C hs0 hR0 hC0 hs hR hC
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
-  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-  rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  refine ⟨fun b2 N γ hN g v v' hv0 hv0' hv hv' t => ?_, fun b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle => ?_⟩
+  · have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+    rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  · rw [one_mul]
+    exact adamUpdate_eps_below b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle
 
 theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
   intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n

@@ -916,19 +916,45 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
 @pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("kappa", [0.05, 1.0, 4.0])
 def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
-    """`adam_damping`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) of the measured step keeps every
-    entry's update(eps) / update(0) in [1/(1 + kappa), 1], moving toward 1 as the gradients grow with eps fixed
-    (delta < gamma); an eps above kappa sqrt(v_hat) on some entry leaves the band."""
+    """`adam_damping`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) at base scale keeps every entry's
+    update(eps) / update(0) on the same gradients in [1/(1 + kappa), 1] when each step's gradient grows by its own
+    factor >= 1 with eps fixed, moving toward 1 under a common growing factor; an eps above kappa sqrt(v_hat) on some
+    entry leaves the band."""
     gen = torch.Generator().manual_seed(200 + seed)
     grads = torch.randn(9, 6, generator=gen, dtype=torch.float64) * torch.logspace(-2, 2, 6, dtype=torch.float64)
     betas, low = (0.9, 0.99), 1 / (1 + kappa)
     eps = kappa * _moments(grads, betas)[-1][1].min().item()
-    ratios = [_update(c * grads, betas, eps)[-1] / _update(c * grads, betas, 0.0)[-1] for c in (1.0, 3.0, 10.0, 100.0)]
+    per_step = [1 + 99 * torch.rand(len(grads), 1, generator=gen, dtype=torch.float64) for _ in range(4)]
+    common = [torch.full((len(grads), 1), c, dtype=torch.float64) for c in (1.0, 3.0, 10.0, 100.0)]
+    ratios = [_update(scales * grads, betas, eps)[-1] / _update(scales * grads, betas, 0.0)[-1]
+              for scales in common + per_step]
     for ratio in ratios:
         assert ((ratio >= low * (1 - 1e-12)) & (ratio <= 1 + 1e-12)).all()
-    assert all((later > earlier).all() for earlier, later in zip(ratios, ratios[1:]))
+    assert all((later > earlier).all() for earlier, later in zip(ratios[:3], ratios[1:4]))
     above = _update(grads, betas, (2 * kappa + 1) / kappa * eps)[-1] / _update(grads, betas, 0.0)[-1]
     assert (above < low).any()
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("moment", [m for m in calculus.SecondMoment if m.executable])
+def test_every_estimators_parameter_mean_is_the_ema_of_the_mean_square(seed, moment):
+    """`adam_damping`'s estimator-mean conjuncts on the shipped `SecondMoment.update`: the mean over the parameter of
+    the uncorrected V is the EMA of mean(g^2 + eps1); the EMA of the steps in reverse order does not match."""
+    gen = torch.Generator().manual_seed(300 + seed)
+    grads = torch.randn(7, 5, 3, generator=gen, dtype=torch.float64) * torch.logspace(-1, 1, 3, dtype=torch.float64)
+    b2, eps1 = 0.95, 0.3
+
+    def ema(sequence):
+        s = 0.0
+        for g in sequence:
+            s = b2 * s + (1 - b2) * (g * g + eps1).mean().item()
+        return s
+    state = {}
+    moment.new_state(grads[0], state)
+    for t in range(1, len(grads) + 1):
+        means = torch.broadcast_to(moment.update(grads[t - 1], state, b2, lambda square: eps1), grads[0].shape).mean()
+        assert means.item() == pytest.approx(ema(grads[:t]), rel=1e-12)
+    assert means.item() != pytest.approx(ema(grads.flip(0)), rel=1e-3)
 
 
 def test_adam_damping_is_credited_and_the_step_bound_stays_conditional():

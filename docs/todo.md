@@ -161,8 +161,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. The Lean transformer / attention Adam
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups); the engine's own `adam_damping`
-    covers an ε at or below the damped quantity on the executed per-entry op (the factored / block estimators have no
-    executed op).
+    covers an ε whose exponent is at most every step's gradient exponent on the executed per-entry op (the factored /
+    block estimators have no Lean op).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.

@@ -63,6 +63,45 @@ lemma block_ema_scale (b2 c2 : ℝ) (x x' : ℕ → ℝ) (v v' : ℕ → ℝ) (h
     (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * x' t) : ∀ t, v' t = c2 * v t :=
   ema_scale b2 (1 - b2) c2 x v v' h0 h0' hv (fun t => by rw [hv', hx])
 
+/-- `n` times the mean of `n` terms is their sum (both sides `0` at `n = 0`). -/
+lemma natCast_mul_sum_div {n : ℕ} (f : Fin n → ℝ) : (n : ℝ) * ((∑ j, f j) / n) = ∑ j, f j := by
+  rcases n.eq_zero_or_pos with rfl | hn
+  · simp
+  · field_simp
+
+/-- Summed over `i`, EMAs of `x t i` are the EMA of `∑ i, x t i`. -/
+lemma sum_ema {m : ℕ} (b2 : ℝ) (x : ℕ → Fin m → ℝ) (s : ℕ → ℝ) (v : ℕ → Fin m → ℝ) (hs0 : s 0 = 0)
+    (hv0 : ∀ i, v 0 i = 0) (hs : ∀ t, s (t + 1) = b2 * s t + (1 - b2) * ∑ i, x t i)
+    (hv : ∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * x t i) : ∀ t, ∑ i, v t i = s t := fun t =>
+  (ema_scale b2 (1 - b2) 1 (fun t => ∑ i, x t i) s (fun t => ∑ i, v t i) hs0 (by simp [hv0]) hs
+    (fun t => by simp only [hv, Finset.sum_add_distrib, ← Finset.mul_sum, one_mul]) t).trans (one_mul _)
+
+/-- `n` times the sum of the row EMAs of `mean_j x` is the EMA of `∑ i, ∑ j, x`. -/
+lemma rows_mean_ema {m n : ℕ} (b2 : ℝ) (x : ℕ → Fin m → Fin n → ℝ) (s : ℕ → ℝ) (v : ℕ → Fin m → ℝ)
+    (hs0 : s 0 = 0) (hv0 : ∀ i, v 0 i = 0) (hs : ∀ t, s (t + 1) = b2 * s t + (1 - b2) * ∑ i, ∑ j, x t i j)
+    (hv : ∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, x t i j) / n)) :
+    ∀ t, (n : ℝ) * ∑ i, v t i = s t := fun t => by
+  rw [Finset.mul_sum]
+  refine sum_ema b2 (fun t i => ∑ j, x t i j) s (fun t i => n * v t i) hs0 (by simp [hv0]) hs (fun t i => ?_) t
+  rw [hv, mul_add, mul_left_comm (n : ℝ) (1 - b2), natCast_mul_sum_div]
+  ring
+
+/-- Adafactor's `V = R Cᵀ / ∑ R` sums to the EMA of `∑ i, ∑ j, x`, as do `R` and `C` (`V = 0` while `∑ R = 0`). -/
+lemma factored_sum_ema {m n : ℕ} (b2 : ℝ) (x : ℕ → Fin m → Fin n → ℝ) (s : ℕ → ℝ) (R : ℕ → Fin m → ℝ)
+    (C : ℕ → Fin n → ℝ) (hs0 : s 0 = 0) (hR0 : ∀ i, R 0 i = 0) (hC0 : ∀ j, C 0 j = 0)
+    (hs : ∀ t, s (t + 1) = b2 * s t + (1 - b2) * ∑ i, ∑ j, x t i j)
+    (hR : ∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, x t i j)
+    (hC : ∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, x t i j) :
+    ∀ t, ∑ i, R t i = s t ∧ ∑ j, C t j = s t ∧ ∑ i, ∑ j, (R t i / ∑ k, R t k) * C t j = s t := by
+  intro t
+  have hr := sum_ema b2 (fun t i => ∑ j, x t i j) s R hs0 hR0 hs hR t
+  have hc := sum_ema b2 (fun t j => ∑ i, x t i j) s C hs0 hC0 (fun t => by rw [hs, Finset.sum_comm]) hC t
+  refine ⟨hr, hc, ?_⟩
+  simp only [← Finset.mul_sum, ← Finset.sum_mul, ← Finset.sum_div, hc]
+  by_cases h : ∑ k, R t k = 0
+  · rw [h, div_zero, zero_mul, ← hr, h]
+  · rw [div_self h, one_mul]
+
 /-- Each term of `m_t = (1 - b1) Σ_j b1^(t-1-j) g_j` is dominated by the second moment's. -/
 lemma adam_abs_m_le (b1 b2 : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
     (g m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)

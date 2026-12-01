@@ -1,11 +1,11 @@
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Proofs.FilterStates
 
 /-!
 # Eps damping on the executed Adam update
 
 Scaling every gradient by `c > 0` is dividing eps by `c` (`Ops.adamUpdate`); scaling lr and eps with `c` scales the
 step by `c`; with eps fixed and small gradients the update is momentum SGD with lr / eps up to a quadratic remainder;
-an eps at or below the damped quantity scales the undamped step by a factor in `[1 / (1 + κ), 1]`.
+an eps at most `κ` times the damped quantity scales the undamped step by a factor in `[1 / (1 + κ), 1]`.
 -/
 
 namespace TensorEngine
@@ -77,35 +77,57 @@ theorem adamUpdate_small_gradient (b1 b2 eps c : ℝ) (heps : 0 < eps) (hc : 0 <
   rw [adamUpdate_scale_damping b1 b2 eps c hc, Ops.adamUpdate_eq]
   exact damped_ratio_linear_error heps hc
 
-/-- Gradients at scale `N ^ γ` with an eps at scale `N ^ δ ≤ N ^ γ`, `ε₀ ≤ κ √v` at the base scale: the update is
-the undamped step times a factor in `[1 / (1 + κ), 1]`, uniformly in `N ≥ 1`. -/
-theorem adamUpdate_eps_below (b1 b2 ε₀ κ N γ δ : ℝ) (a : ℕ → ℝ) (t : ℕ) (hN : 1 ≤ N) (hδ : δ ≤ γ)
-    (hε : 0 ≤ ε₀) (hκ : 0 ≤ κ)
-    (hle : ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) :
-    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
-      Ops.adamUpdate b1 b2 (N ^ δ * ε₀) (fun k => N ^ γ * a k) t = θ * Ops.adamUpdate b1 b2 0 a t := by
-  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos (zero_lt_one.trans_le hN) γ
-  rw [adamUpdate_scale_damping b1 b2 _ _ hc, Ops.adamUpdate_eq, Ops.adamUpdate_eq]
-  set S := Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)
-  set M := ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)
-  have he0 : 0 ≤ N ^ δ * ε₀ / N ^ γ := div_nonneg (mul_nonneg (Real.rpow_nonneg (by linarith) δ) hε) hc.le
-  have hele : N ^ δ * ε₀ / N ^ γ ≤ ε₀ := by
-    rw [div_le_iff₀ hc, mul_comm ε₀]
-    exact mul_le_mul_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le hN hδ) hε
+/-- An eps of at most `κ` times the damped quantity scales the undamped step by a factor in `[1 / (1 + κ), 1]`. -/
+theorem adamUpdate_damped_factor (b1 b2 e κ : ℝ) (g : ℕ → ℝ) (t : ℕ) (he : 0 ≤ e) (hκ : 0 ≤ κ)
+    (hle : e ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * g (k + 1) ^ 2)) :
+    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧ Ops.adamUpdate b1 b2 e g t = θ * Ops.adamUpdate b1 b2 0 g t := by
+  rw [Ops.adamUpdate_eq, Ops.adamUpdate_eq]
+  set S := Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * g (k + 1) ^ 2)
   have hS : 0 ≤ S := Real.sqrt_nonneg _
   have h1κ : 0 < 1 + κ := by linarith
   rcases hS.eq_or_lt with h0 | hpos
-  · have he : N ^ δ * ε₀ / N ^ γ = 0 := by
+  · have he0 : e = 0 := by
       rw [← h0, mul_zero] at hle
       linarith
-    refine ⟨1, by rw [div_le_one h1κ]; linarith, le_rfl, ?_⟩
-    rw [he, one_mul]
-  · refine ⟨S / (S + N ^ δ * ε₀ / N ^ γ), ?_, ?_, ?_⟩
+    refine ⟨1, (div_le_one h1κ).mpr (by linarith), le_rfl, ?_⟩
+    rw [he0, one_mul]
+  · refine ⟨S / (S + e), ?_, ?_, ?_⟩
     · rw [div_le_div_iff₀ h1κ (by linarith)]
       nlinarith
     · rw [div_le_one (by linarith)]
       linarith
     · rw [add_zero]
       field_simp
+
+/-- Every step's gradient at exponent `γ k ≥ δ` and an eps `N ^ δ ε₀` with `ε₀ ≤ κ √v` at `N = 1`: the executed step
+is the undamped step on the same gradients times a factor in `[1 / (1 + κ), 1]`, uniformly in `N ≥ 1`. -/
+theorem adamUpdate_eps_below (b1 b2 ε₀ κ N δ : ℝ) (γ a : ℕ → ℝ) (t : ℕ) (hN : 1 ≤ N) (hb2 : 0 ≤ b2)
+    (hb2' : b2 < 1) (hδ : ∀ k, δ ≤ γ k) (hε : 0 ≤ ε₀) (hκ : 0 ≤ κ)
+    (hle : ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) :
+    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
+      Ops.adamUpdate b1 b2 (N ^ δ * ε₀) (fun k => N ^ γ k * a k) t
+        = θ * Ops.adamUpdate b1 b2 0 (fun k => N ^ γ k * a k) t := by
+  have hNδ : 0 ≤ N ^ δ := Real.rpow_nonneg (by linarith) δ
+  have hsum : (N ^ δ) ^ 2 * ∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2 ≤
+      ∑ k : Fin t, Ops.emaWeights b2 t k * (N ^ γ (k + 1) * a (k + 1)) ^ 2 := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun k _ => ?_
+    have hp : (N ^ δ) ^ 2 ≤ (N ^ γ (k + 1)) ^ 2 :=
+      pow_le_pow_left₀ hNδ (Real.rpow_le_rpow_of_exponent_le hN (hδ _)) 2
+    calc (N ^ δ) ^ 2 * (Ops.emaWeights b2 t k * a (k + 1) ^ 2)
+        = Ops.emaWeights b2 t k * ((N ^ δ) ^ 2 * a (k + 1) ^ 2) := by ring
+      _ ≤ Ops.emaWeights b2 t k * ((N ^ γ (k + 1)) ^ 2 * a (k + 1) ^ 2) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hp (sq_nonneg _)) (emaWeights_nonneg hb2 hb2' k)
+      _ = Ops.emaWeights b2 t k * (N ^ γ (k + 1) * a (k + 1)) ^ 2 := by ring
+  have hroot : N ^ δ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) ≤
+      Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (N ^ γ (k + 1) * a (k + 1)) ^ 2) := by
+    rw [← Real.sqrt_sq hNδ, ← Real.sqrt_mul (sq_nonneg _)]
+    exact Real.sqrt_le_sqrt hsum
+  refine adamUpdate_damped_factor b1 b2 _ κ _ t (mul_nonneg hNδ hε) hκ ?_
+  calc N ^ δ * ε₀ ≤ N ^ δ * (κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) :=
+        mul_le_mul_of_nonneg_left hle hNδ
+    _ = κ * (N ^ δ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) := by ring
+    _ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (N ^ γ (k + 1) * a (k + 1)) ^ 2) :=
+        mul_le_mul_of_nonneg_left hroot hκ
 
 end TensorEngine
