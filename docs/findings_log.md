@@ -36,22 +36,21 @@ PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_colla
 - **Spreads.** The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k
   fall like n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55; block 0's D is exactly 0), at alpha0
   = 0.01 and 1 alike (alpha0 sets their size, not their slope).
-- **Mixing logits, executed.** The matrix cotangent G_t = dL/dM_t splits into its doubly centred part cc_t = <dg_k,
-  D_j> and a part constant along rows or columns; pulled back through each token's own Sinkhorn Jacobian (autograd)
-  the latter vanishes (float64, init logits, one seed x1: 1e-22 .. 1e-40 per entry against cotangents 3e-4 .. 6e-4;
-  the output's row and column sums are fixed to that precision there; not shown for trained logits). Run in float64
-  (`--float64`, 3 seeds x1..8) base_res's gradient is J^T cc alone (cos 1.00, rest 2.4e-19 .. 3.8e-19), slopes
-  -1.41 .. -1.65; in float32 J^T cc reads -1.35 .. -1.57 at alpha0 = 0.01, -1.36 .. -1.64 at alpha0 = 1. Summing cc
-  over tokens first gives the same slopes (within 0.06): at init the per-token Jacobian is near 1/n on the centred
-  part.
-- **float32.** cc_t's size relative to G_t is about the product of the two relative spreads, (D/X)(dg/g) with D/X
-  2.5e-4 .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The
-  executed float32 gradient carries G's rounding through J^T (not row / column structured), 1.1e-10 .. 2.2e-10 per
-  row, width-slow (-0.06 .. -0.45), the same when that rest is pulled back in float64 (it is in G's float32 values)
-  and gone in the float64 run. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 4.9 .. 8.0%;
-  enc.0.moe, enc.1.moe, dec.0.moe 29 .. 46%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05
-  (-1.55), enc.1.moe -0.83 (-1.35). At alpha0 = 1 the share is 5e-6 .. 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83) pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the
-  amplitude).
+- **Mixing logits, executed.** The matrix cotangent G_t = dL/dM_t splits into its doubly centred part cc_t = <dg_k, D_j>
+  and a part constant along rows or columns; pulled back through each token's own Sinkhorn Jacobian (autograd) the
+  latter vanishes (float64, init logits, one seed x1: at most 3e-22 per entry against cotangents 3e-4 .. 6e-4; the
+  output's row and column sums are fixed to that precision there; not shown for trained logits). Run in float64
+  (`--float64`, 3 seeds x1..8) base_res's gradient is J^T cc alone (cos 1.00, rest 2.4e-19 .. 3.8e-19), slopes -1.41 ..
+  -1.65; in float32 J^T cc reads -1.35 .. -1.57 at alpha0 = 0.01, -1.36 .. -1.64 at alpha0 = 1. Summing cc over tokens
+  first gives the same slopes (within 0.06): at init the per-token Jacobian is near 1/n on the centred part.
+- **float32.** cc_t's size relative to G_t is about the product of the two relative spreads, (D/X)(dg/g) with D/X 2.5e-4
+  .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The executed
+  float32 gradient carries G's rounding through J^T (not row / column structured), 1.1e-10 .. 2.2e-10 per row,
+  width-slow (-0.06 .. -0.45), the same when that rest is pulled back in float64 (it is in G's float32 values) and gone
+  in the float64 run. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 4.9 .. 8.0%; enc.0.moe,
+  enc.1.moe, dec.0.moe 29 .. 46%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05 (-1.55), enc.1.moe
+  -0.83 (-1.35). At alpha0 = 1 the share is 5e-6 .. 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83)
+  pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the amplitude).
 - **Collapse read.** enc_collapse's and the final collapse's fn.weight gradients come from <g_y, D_k> (the share from
   <g_y, mean X> is 1e-3 at the base, slope -1.15 .. -1.6): -1.04 ± 0.04 / -0.98 ± 0.06 (alpha0 = 1: -0.99, -0.97),
   measured, not derived.
