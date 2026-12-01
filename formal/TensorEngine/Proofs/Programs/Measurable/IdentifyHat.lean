@@ -164,6 +164,11 @@ variable (mat tr σ) in
 def xL (K a : ℕ) : l2Fun K :=
   ⟨xRow mat tr σ φ K a, memLp_comp_zRow hφm hφ (measurable_inp hφm K a) (polyBounded_inp hφ a)⟩
 
+lemma coe_xL (K a : ℕ) : (xL mat tr σ hφm hφ K a : (Fin K → ℝ) → ℝ) = xRow mat tr σ φ K a := rfl
+
+lemma l2B_xL (K a b : ℕ) : l2B K (xL mat tr σ hφm hφ K a) (xL mat tr σ hφm hφ K b)
+    = ∫ ξ, xRow mat tr σ φ K a ξ * xRow mat tr σ φ K b ξ ∂(stdPi K) := rfl
+
 variable (mat tr σ) in
 /-- The G-var Z_j in L². -/
 def zL (K j : ℕ) : l2Fun K :=

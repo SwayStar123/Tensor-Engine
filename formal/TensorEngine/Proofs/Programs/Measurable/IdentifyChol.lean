@@ -127,6 +127,18 @@ theorem inpL2_mem_orthogonal {t : ℕ} (ht : t < k) (hc : cls mat tr t = cls mat
     exact hret i (mem_retained_iff.2 ⟨hit.trans ht, hic.trans hc, hip⟩)
   · exact hret t (mem_retained_iff.2 ⟨ht, hc, hp⟩)
 
+/-- E[x_t R] = 0 for every earlier input of the class. -/
+theorem integral_inp_mul_resStar {t : ℕ} (ht : t < k) (hc : cls mat tr t = cls mat tr k) :
+    ∫ u, inp σ φ k t u * resStar mat tr σ φ ν u ∂ν = 0 := by
+  have h := Submodule.mem_orthogonal_singleton_iff_inner_right.1 (inpL2_mem_orthogonal hL2 ht hc)
+  rw [L2.inner_def] at h
+  rw [← h]
+  refine integral_congr_ae ?_
+  filter_upwards [residL2_ae hL2 (retained mat tr σ φ ν (cls mat tr k)) k, (hL2 t).coeFn_toLp] with u h1 h2
+  simp only [inpL2] at h2 ⊢
+  rw [h1, h2, real_inner_eq_re_inner, RCLike.inner_apply, conj_trivial, RCLike.re_to_real]
+  rfl
+
 /-- **L_ks = Σ_(t ∈ S) c*_t L_ts** for s < k. -/
 theorem cholRec_eq_sum_cStar {s : ℕ} (hs : s < k) :
     cholRec (cls mat tr) (popGram σ φ ν) k s = ∑ t ∈ retained mat tr σ φ ν (cls mat tr k),
