@@ -20,16 +20,18 @@ pre-norm's upper bound (gain c, premised c / sqrt 2): base values read init cons
 while a traced module executes its own (kaiming uniform: 1/3 of the variance) and a unit gauge the CLT gain, so such
 a location sits past the executed crossover (~4.2e6x against ~2.7e6x here; todo O26 (c)).
 ## 2026-12-01 — A depth read's pseudo-query counted no gradient terms: its sign meeting was unlocated
+## 2026-12-01 — A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared
 
 On Kimi K3's reduced replica (8 seeds) the release gate failed no cell but lost coverage on 400 rows of 53 of its 60
-parameters; 394 (embedding, KDA, MLA, MoE and norm rows' step and decay changes) had one cause: the Block AttnRes pseudo-queries' sign-coherence crossovers were
-unlocated (P_eff undeclared). `DepthRead.base_counts` passed no `positions` count (the trace recorded no base uses for
-the read), so `finite_width.counted` skipped it; declared, its fan-in was read off the keys' gradient read (the
-sources, along depth). Now the trace records its uses, its P_eff is bounded by its gradient terms (a use per source
-mixed: 128 x 2 .. 3 at the replica's base) and `DepthRead.update_fan_in` gives its update's fan-in (the features):
-each meeting is located, at ~6.3x the base width. That and the dense reads' meetings at 6.25x (half-width fan-ins:
-LatentMoE `w_up`, the shared experts' `w2`, MLA `wq_b`; the other 6 lost rows, the routed `w_out`s' own and step
-changes) lie inside the past sweep (4x .. 16x): the rows resting on them need widths 8x .. 32x (todo O21).
+parameters; 394 (embedding, KDA, MLA, MoE and norm rows' step and decay changes) rest on the Block AttnRes
+pseudo-queries' sign-coherence crossovers, unlocated (P_eff undeclared). Counting the query's gradient terms (uses x
+sources) as its P_eff was refuted in review: the softmax's cotangents are centred over the sources (U (S - 1) terms
+for independent keys), correlated keys can raise it past the terms (2 / (1 - rho) for two), an earlier read mixes
+fewer sources and the first block's one (an exactly zero query gradient). So no P_eff is counted for it and its
+meeting stays undeclared (todo O30); what changed: the trace records the read's uses, its update's fan-in is the
+features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
+claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
+other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
