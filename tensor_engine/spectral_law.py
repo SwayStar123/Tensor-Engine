@@ -16,7 +16,11 @@ against mu's mass and first two moments in closed form (`SpectralLaw.certify`: a
 
 The resolvent of P along a population eigenvector of eigenvalue c is G_c(u) = 1 / (u (a c - 1)) (the isotropic
 equivalent: nested Silverstein), so each population eigenvalue carries its own density of singular values
-(`SpectralLaw.weights`): what a spectral step's mean response reads (`step_constants.stein_shared`).
+(`SpectralLaw.weights`). A spectral step's mean response (`step_constants.mean_response`) reads E[A Q h(T Q)] along
+it, A = Z^T Z against T = Z^T R Z for the rows' factor and Q the rest: leaving one row out (Sherman-Morrison),
+A Q (T Q - u)^-1 = theta(u) (1 + u (T Q - u)^-1) with theta = mean_i (1 - b r_i)^-1 / mean_i r_i (1 - b r_i)^-1 at the
+rows' b, so its kernel is Im[theta a c / (a c - 1)] / pi per unit log u (`SpectralLaw.response`; theta = 1 / r for
+flat rows, where it is the carried density again).
 
 Exact as rows, cols and uses grow in proportion, and as rows, cols grow at fixed uses (mu -> mu_C). At finite sizes the
 error is O(1 / size) relative (random matrix theory; not bounded here): `bounds` certifies the power statistics from
@@ -70,6 +74,11 @@ class Spectrum:
         return float(np.dot(self.counts, np.power(self.values, k))) / self.size
 
 
+def _mean(values: np.ndarray, pi: np.ndarray) -> np.ndarray:
+    """Sum_i pi_i values[:, i]: a plain sum (a BLAS product's threads cost more than these small sums)."""
+    return (values * pi).sum(axis=1)
+
+
 @dataclass(frozen=True)
 class SpectralLaw:
     """The solved law in the gradient's own units up to its scale: ``tau`` are squared singular values over ||G||_F^2
@@ -77,6 +86,8 @@ class SpectralLaw:
     population eigenvalue ``population[k]`` (quadrature weights included), ``rank`` their total."""
     tau: np.ndarray
     weights: np.ndarray
+    # per population eigenvalue (one of its multiplicity), the mean response's weight at tau_j (see the module docstring)
+    response: np.ndarray
     population: Spectrum
     rank: float
     # the mass below tau goes as tau^edge as tau -> 0 (1/2: the rank fills two of the ensemble's sizes; 1/3: all three);
@@ -88,9 +99,10 @@ class SpectralLaw:
         return float(self.weights.sum(axis=1) @ f(self.tau))
 
     def carried(self, f) -> np.ndarray:
-        """Per population eigenvalue (one of its multiplicity), the mean of f over the singular values it carries: its
-        diagonal entry of E f(P)."""
-        return (f(self.tau) @ self.weights) / np.asarray(self.population.counts)
+        """Per population eigenvalue (one of its multiplicity), f over the singular values it carries, weighted as
+        the rows' mean response: the diagonal entry of E[A Q h(T Q)] at f(lambda) = lambda h(lambda), E f(P) itself
+        for flat rows (up to their scale)."""
+        return f(self.tau) @ self.response
 
 
 def _moments(base: Spectrum, factors: tuple[Spectrum, ...]) -> tuple[float, float]:
@@ -152,14 +164,14 @@ class _Equations:
             gamma = y.copy()
             gamma[:, own] = a / (z * y[:, others].prod(axis=1))
             den = 1.0 - a[:, None] * self.c[None, :]
-            w, dw = a * ((self.c / den) @ self.pi), (self.c / den ** 2) @ self.pi
+            w, dw = a * _mean(self.c / den, self.pi), _mean(self.c / den ** 2, self.pi)
             f = np.empty_like(y)
             jac = np.zeros((*y.shape, y.shape[1]), dtype=complex)
             for i, (x, pi, r) in enumerate(self.factors):
                 den = gamma[:, i, None] - r * w[:, None] * x[None, :]
-                f[:, i] = (x / den) @ pi - 1.0
-                direct = -((x / den ** 2) @ pi)
-                jac[:, i, own] = r * ((x ** 2 / den ** 2) @ pi) * dw
+                f[:, i] = _mean(x / den, pi) - 1.0
+                direct = -_mean(x / den ** 2, pi)
+                jac[:, i, own] = r * _mean(x ** 2 / den ** 2, pi) * dw
                 if i == own:
                     jac[:, i, own] += direct * gamma[:, own] / a
                     for j in others:
@@ -178,6 +190,18 @@ class _Equations:
         u = x * (1.0 + 1j * REAL_AXIS)
         return (1.0 / (u[:, None] * (y[:, self.smallest, None] * self.c[None, :] - 1.0))).imag / math.pi
 
+    def response(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Im[theta a c / (a c - 1)] / pi per population eigenvalue c, theta the rows' (the first factor's): signed."""
+        a = y[:, self.smallest]
+        gamma = y.copy()
+        gamma[:, self.smallest] = a * x * (1.0 + 1j * REAL_AXIS) / np.delete(y, self.smallest, axis=1).prod(axis=1)
+        w = a * _mean(self.c / (1.0 - a[:, None] * self.c[None, :]), self.pi)
+        r, pi, ratio = self.factors[0]
+        den = 1.0 - (ratio * w / gamma[:, 0])[:, None] * r[None, :]
+        theta = _mean(1.0 / den, pi) / _mean(r / den, pi)
+        ac = a[:, None] * self.c[None, :]
+        return (theta[:, None] * ac / (ac - 1.0)).imag / math.pi
+
     def density(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Per population eigenvalue, the density of the singular values it carries."""
         return np.clip(self.kernel(x, y), 0.0, None)
@@ -195,7 +219,7 @@ def _log_weights(x: np.ndarray) -> np.ndarray:
 @functools.lru_cache(maxsize=256)
 def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     """The deterministic equivalent of the ensemble with population ``base`` on its base space and Gaussian
-    ``factors`` (the rows' covariance, then the columns' for a weight's uses)."""
+    ``factors``: the rows' covariance first, then the columns' for a weight's uses."""
     if not base.values or not all(x.values for x in factors):
         raise ValueError("a spectral law needs a nonzero population and nonzero factor covariances")
     equations = _Equations(base, factors)
@@ -237,6 +261,11 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     weights = rho * (x * _log_weights(x))[:, None] * np.asarray(base.counts)[None, :]
     inside = (rho @ np.asarray(base.counts)) * x > INSIDE
     weights[np.flatnonzero(inside)[-1] + 1:] = 0.0       # above the support's top there is only the smoothing's tail
+    if len(factors[0].values) == 1:
+        response = weights / np.asarray(base.counts)
+    else:
+        response = equations.response(x, y) * _log_weights(x)[:, None]
+        response[weights.sum(axis=1) == 0] = 0.0
     found = [float(np.sum(weights.sum(axis=1) * x ** k)) / base.size for k in range(3)]
     expected = [rank / base.size, m1, m2]
     worst = max(abs(f / e - 1.0) for f, e in zip(found, expected))
@@ -244,11 +273,11 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
         raise FirstStepRefused(f"the spectral law of a {base.size:g}-use ensemble misses its closed-form mass, mean "
                                f"or second moment by {worst:.2g} (limit {CERTIFIED:g})")
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
-    tau, weights = _single_values(x / (base.size * m1), weights, inside)
-    return SpectralLaw(tau, weights, base, rank, edge=1.0 / filled if filled > 1 else None)
+    tau, weights, response = _single_values(x / (base.size * m1), weights, response, inside)
+    return SpectralLaw(tau, weights, response, base, rank, edge=1.0 / filled if filled > 1 else None)
 
 
-def _single_values(tau: np.ndarray, weights: np.ndarray, inside: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, inside: np.ndarray):
     """The law with each support component that holds one singular value read at its mean. The component's width is
     that one value's fluctuation, of the order of the true one (which ||G||_F shares where the value dominates it,
     so tau fluctuates less than the law's width says); a single value is at one place, and as the sizes grow that
@@ -256,7 +285,7 @@ def _single_values(tau: np.ndarray, weights: np.ndarray, inside: np.ndarray) -> 
     values keeps its shape: they fill it."""
     edges = np.flatnonzero(np.diff(np.concatenate([[False], inside, [False]]).astype(int)))
     keep = weights.sum(axis=1) > 0
-    points, rows = [], []
+    points, rows, responses = [], [], []
     for start, stop in zip(edges[::2], edges[1::2]):
         part = weights[start:stop]
         mass = float(part.sum())
@@ -264,7 +293,9 @@ def _single_values(tau: np.ndarray, weights: np.ndarray, inside: np.ndarray) -> 
             keep[start:stop] = False
             points.append(float(part.sum(axis=1) @ tau[start:stop]) / mass)
             rows.append(part.sum(axis=0))
+            responses.append(response[start:stop].sum(axis=0))
+    width = weights.shape[1]
     tau = np.concatenate([tau[keep], points])
-    weights = np.concatenate([weights[keep], np.reshape(rows, (len(rows), weights.shape[1]))])
     order = np.argsort(tau)
-    return tau[order], weights[order]
+    return (tau[order], np.concatenate([weights[keep], np.reshape(rows, (len(rows), width))])[order],
+            np.concatenate([response[keep], np.reshape(responses, (len(responses), width))])[order])
