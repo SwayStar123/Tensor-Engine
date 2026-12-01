@@ -426,8 +426,13 @@ def _integral(row) -> tuple[tuple[int, ...], int, int, int]:
 
 def _holds_names(node: dict, sign: tuple[int, ...]) -> bool:
     """Whether the trie ``node`` (key -> its sign -> the rest; None: an end) holds a name set ``sign`` has."""
-    return None in node or any(k is not None and sign[k] in by and _holds_names(by[sign[k]], sign)
-                               for k, by in node.items())
+    stack = [node]
+    while stack:
+        node = stack.pop()
+        if None in node:
+            return True
+        stack += [by[sign[k]] for k, by in node.items() if k is not None and sign[k] in by]
+    return False
 
 
 class _Margin:
@@ -440,6 +445,7 @@ class _Margin:
         self.d = d
         self.rows = 0
         self.basic: list[int] = []
+        self.row_of: dict[int, int] = {}        # each basic r_i or t's row
         self.columns = list(range(d + 1))       # the nonbasic variables, by column
         self.table: list[list[int]] = []        # per basic variable: its column coefficients, then its value
         self.cost = [0] * d + [-1, 0]       # the objective row, z = t: z = cost[-1] - sum cost[j] N_j, over divisor
@@ -454,22 +460,20 @@ class _Margin:
         """An independent copy (a part's LP is its children's start)."""
         new = _Margin.__new__(_Margin)
         new.d, new.rows, new.divisor = self.d, self.rows, self.divisor
-        new.basic, new.columns, new.cost = list(self.basic), list(self.columns), list(self.cost)
+        new.basic, new.row_of, new.columns, new.cost = list(self.basic), dict(self.row_of), list(self.columns), list(
+            self.cost)
         new.table = [list(row) for row in self.table]
         return new
 
     def _append(self, coefficients: tuple[int, ...], bound: int) -> None:
         """Row a . (r, t) + s = bound (integers), its slack basic, written over the current nonbasic variables."""
-        where = {v: i for i, v in enumerate(self.basic) if v <= self.d}
         out = [0] * (len(self.columns) + 1)
         out[-1] = bound * self.divisor
         for x, a in enumerate(coefficients):
             if not a:
                 continue
-            if x in where:
-                row = self.table[where[x]]
-                for j in range(len(out)):
-                    out[j] -= a * row[j]
+            if x in self.row_of:
+                out = [o - a * y for o, y in zip(out, self.table[self.row_of[x]])]
             else:
                 out[self.columns.index(x)] += a * self.divisor
         self.basic.append(self.d + 1 + self.rows)
@@ -477,24 +481,28 @@ class _Margin:
         self.rows += 1
 
     def _pivot(self, r: int, c: int) -> None:
+        """Exchange basic row ``r`` and nonbasic column ``c``; the new divisor is |pivot| (the tableau negated with it)."""
         table, p, divisor = self.table, self.table[r][c], self.divisor
+        sign, q = (1, p) if p > 0 else (-1, -p)
         pivot_row = table[r]
         for row in table + [self.cost]:
             if row is pivot_row:
                 continue
-            factor = row[c]
+            factor = sign * row[c]
             if factor:
-                row[:] = [(x * p - factor * y) // divisor for x, y in zip(row, pivot_row)]
+                row[:] = [(x * q - factor * y) // divisor for x, y in zip(row, pivot_row)]
                 row[c] = -factor
-            elif p != divisor:
-                row[:] = [x * p // divisor for x in row]
-        pivot_row[c] = divisor
-        self.divisor = p
-        if p < 0:
-            for row in table + [self.cost]:
-                row[:] = [-x for x in row]
-            self.divisor = -p
-        self.basic[r], self.columns[c] = self.columns[c], self.basic[r]
+            elif q != divisor:
+                row[:] = [x * q // divisor for x in row]
+        if sign < 0:
+            pivot_row[:] = [-y for y in pivot_row]
+        pivot_row[c] = sign * divisor
+        self.divisor = q
+        entering, leaving = self.columns[c], self.basic[r]
+        self.basic[r], self.columns[c] = entering, leaving
+        self.row_of.pop(leaving, None)
+        if entering <= self.d:
+            self.row_of[entering] = r
 
     def _optimise(self) -> int | None:
         """Dual simplex to optimality (None) or to an infeasible row (its index: every coefficient >= 0, value < 0)."""
