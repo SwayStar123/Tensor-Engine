@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A depth read's pseudo-query counted no uses: every row behind it lost its coverage
+
+On Kimi K3's reduced replica the release gate's width coverage lost 53 of the 56 rows it lost (embedding, KDA, MLA,
+MoE and norm rows' step and decay changes) to one cause: the Block AttnRes reads' pseudo-queries' sign-coherence
+crossovers were unlocated (P_eff undeclared), so every row resting on their lrs had no exponent over the widths.
+`DepthRead.base_counts` passed no `positions` count (the trace did not record the read's base uses) and labelled
+the keys' gradient read's fans as the read's own, so `finite_width.counted` skipped it and, once counted,
+`declare` read its fan-in along depth. Now the trace records its uses (batch x positions, 128 at the replica's
+base) and its own read (fan-in the features, one logit out) comes first: every pseudo-query's meeting is located.
+The other 3 lost rows are the routed `w_out`'s own and step changes: the dense reads' meetings at 6.25x (half-width
+fan-ins: LatentMoE `w_up`, the shared experts' `w2`, MLA `wq_b`) lie inside the past sweep (4x .. 16x), and past
+every meeting needs 8x .. 32x (todo O21).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

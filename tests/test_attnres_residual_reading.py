@@ -84,3 +84,20 @@ def test_the_reads_fade_along_depth_and_their_norms_report_it():
     assert faded == norms and norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}
     assert stack.unresolved == stack.degenerate_issues() and len(stack.unresolved) == len(norms)
     assert not stream.unresolved
+
+
+def test_a_traced_pseudo_querys_sign_read_counts_its_uses_and_is_located_once_declared():
+    """A traced read records its query's uses per step at the base build (batch x positions, `Graph.base_uses`) as its
+    sign read's positions count, so `finite_width.counted` declares its P_eff and the declared derivation locates its
+    sign-coherence meeting along width (undeclared, no row read across it has an exponent)."""
+    from tensor_engine import finite_width
+    d = _derived(True)
+    reads = [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
+    assert reads and all(d.graph.base_uses[op.output.name] == 2 * SEQ for op in reads)
+    counted = finite_width.counted(d)
+    assert {op.output.name for op in reads} <= counted.keys()
+    declared = finite_width.declare(d, ADAM, counted, damping=0.0)
+    for op in reads:
+        signs = [c for c in declared.crossovers[("delta", op.output.name)]
+                 if c.tensor == op.output.name and c.claim == "sign_update_coherence" and c.axis == "width"]
+        assert signs and all(finite_width.unlocated(c, declared) is None for c in signs), op.output.name
