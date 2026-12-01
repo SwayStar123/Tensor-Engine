@@ -363,7 +363,7 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
-    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
+    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve._reach`) nor
     its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
     not derived."""
     if base is None or None in (lowered, raised, far):

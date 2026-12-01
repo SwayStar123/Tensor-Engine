@@ -46,7 +46,7 @@ def scope(fresh: bool = False):
 
 @contextlib.contextmanager
 def suspended():
-    """No memo for the evaluations inside (`solve._constant_growth`'s sweep at swept scales, which no other repeats)."""
+    """No memo for the evaluations inside (`solve._least_fixed_point`'s pass on free axes, which no other repeats)."""
     tokens = [(var, var.set(None)) for var in (_MEMO, _POOL, _ONCE, _TOKENS)]
     try:
         yield
