@@ -1,20 +1,18 @@
 """Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the released HF model's refusal, the replica's general
 primitives (QSA's grouped top-k, GDN's derived decay bound, the n-gram embedding's window ids), and the dense replica
 (`experiments/models/qwen.py`) traced along width, depth and experts, derived under Adam and the source's Muon /
-AdamW split rendered structurally, with its depth law."""
+AdamW split rendered structurally."""
 import pytest
 import torch
 
 from experiments.models.qwen import BLOCK, BUDGET, NGRAM, NGRAM_HEADS, QwenFlashNext
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import WINDOW_IDS
-from tensor_engine.depth_law import OP_FACTOR, depth_factors
 from tensor_engine.exponents import ONE
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.act import capped, nonpositive_read
 from tensor_engine.primitives.keymask import keymask
-from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tests.cached import cache
@@ -181,14 +179,3 @@ def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
     assert source_adamw and {transform[n] for n in source_adamw} == {"muon_rms"}
     vectors = [n for n, p in graph.params.items() if not p.is_matrix]
     assert {transform[n] for n in vectors + ["embed.weight", "head.weight"]} == {"adam"}
-
-
-@pytest.mark.slow
-def test_dense_replica_has_a_depth_law_for_every_coefficient():
-    """`depth_law.depth_factors` from 4 to 32 blocks: a factor for every existing coefficient and derived op
-    multiplier (none undetermined, none refused as not affine in the blocks' change sum)."""
-    derivation = _derived("adam")
-    law = depth_factors(derivation, ADAM, 4, 32)
-    coefficients = {(name, f) for name, rule in parameterize(derivation, ADAM).items() for f in PRODUCT_COEFFICIENTS
-                    if getattr(rule, f) is not None} | {(op, OP_FACTOR) for op in derivation.factors}
-    assert law.undetermined == () and set(law.factors) == coefficients

@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-19)
+## Current beliefs (summary; updated 2026-12-01)
 
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
@@ -12,14 +12,12 @@ SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays dia
 (SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
 regime is not derived. Sign(M) of a fixed term count has Θ(1) stable rank, so AdaMuon reads the gradient's rank (a
 fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window's width undetermined ([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
-A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
-factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
-asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
-drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
-(solvable models, pre-norm stacks under Adam included); without
-it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
-change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share one depth rule.
+Along depth, on a pre-norm Adam GPT (n = 64), past undertraining the tuned depth optimum sat near the L^-½
+(independent-writes) end; CompleteP's transfer cost 0.007–0.08 nats against the best grid point (about 0.013 at
+L = 64, 27000 steps), and the long-horizon loss curve was a broad plateau. At 1000 steps CompleteP was cheapest. The
+engine ships CompleteP (L^-1) as the write-size guarantee and L^-½ as a stated option
+([log](findings_log.md#2026-12-01--the-release-engine-ships-completep-as-the-depth-guarantee-and-l-½-as-a-stated-option)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -701,6 +699,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The release engine ships CompleteP as the depth guarantee and L^-½ as a stated option](findings_log.md#2026-12-01--the-release-engine-ships-completep-as-the-depth-guarantee-and-l-½-as-a-stated-option)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
 - [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)
@@ -771,7 +770,6 @@ before they are relied on.
 - [HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU](findings_log.md#2026-11-20--hdepth-reduces-to-an-init-only-hölder-bound-hs1-is-false-for-relu)
 - [The unit gauge ran muP on the traced path; it now executes unit scaling there](findings_log.md#2026-11-20--the-unit-gauge-ran-mup-on-the-traced-path-it-now-executes-unit-scaling-there)
 - [Adam eps read gates zero at init as random (blind test P155)](findings_log.md#2026-11-20--adam-eps-read-gates-zero-at-init-as-random-blind-test-p155)
-- [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)
 - [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
 - [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
 - [The finite-K readout term b_⊥: zero behind the final norm, the gain's κ; the in-span share is missing](findings_log.md#2026-11-19--the-finite-k-readout-term-b_-zero-behind-the-final-norm-the-gains-κ-the-in-span-share-is-missing)

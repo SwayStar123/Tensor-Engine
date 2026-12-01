@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — The release engine ships CompleteP as the depth guarantee and L^-½ as a stated option
+
+- Owner decision: the run-measured depth-factor law is removed from the engine, with its claims, Lean and tests. It was rejected at L = 64, 27000 steps, and its horizon trend had the wrong sign.
+- Measured on a pre-norm Adam GPT (n = 64): past undertraining the tuned depth optimum sat near the L^-½
+  (independent-writes) end. CompleteP's transfer cost 0.007–0.08 nats against the best grid point (about 0.013 at
+  L = 64, 27000 steps), and the long-horizon loss curve was a broad plateau. At 1000 steps CompleteP was cheapest.
+- The default `Coherence.ALIGNED` (α = 1, L^-1) is the write-size guarantee under any alignment of the blocks (the
+  triangle inequality: Θ(1/L) per block keeps the stream's change Θ(1)), not a claim about the finite-horizon
+  validation optimum. `Coherence.INDEPENDENT` (L^-½) is the stated assumption that the blocks' writes are
+  uncorrelated.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

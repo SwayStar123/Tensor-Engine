@@ -119,12 +119,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A tighter collision bracket for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
-- **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
-  at a shallow proxy, transferred along depth by d6 (ρ_W measured at k = 0, one run) and by CompleteP's α = 1 rule,
-  on an expanded-residual architecture (mHC, xHC or Block AttnRes), Engine vs CompleteP vs μP tuned per condition.
-  Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
-  misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
-  write-back in `hyper_residual`.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -164,28 +158,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
-    the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
-    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
-    change; AbsInt `depth_read_state`; why the derived gauge degenerates the
-    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
-    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
-    requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
-    the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
-    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
-    query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
-    keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
-    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
-    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
-    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
-    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
-    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
-    moment exact there); executed and open (findings 2026-11-23): under Muon
-    block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
-    measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
-    see the stream's tying).
-    - ρ = 0 end (findings 2026-11-21): referee items 2, 3, 6 of `HARD_rho_dynamics` (state what the ρ = 0 assertion
-      contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
+  - **O7b Depth reads.** The gate channel's incoherence and a coherence-aware grown check in `residual` /
+    `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step change; AbsInt
+    `depth_read_state`; why the derived gauge degenerates the AttnRes norms after the reads (the stream gauge could move
+    the branch's L^-1 onto the start); a read whose scale the loss sees drives block 1 past O(1) (`solve.earliest_layer`
+    reports it as an issue: the earliest layer's requirements are no constraints of the solve); behind a norm
+    `logit_read` (the forward dual of the query's gradient) still reads the state, a bound where the gradient reads the
+    writes' sum; a query's exactly zero first-step gradient under zero-initialised last maps is not in
+    `DepthRead.backward_zero`; the earliest-layer query reading under depth coherence 1/2 (L^-3/4 below the
+    representative, trained) has no executed check; the keys' mean term of a read at the state is a bound (state ×
+    n^1/2, over where the start dominates: exact needs the writes' sum as the rule's own variable) and its crossover's
+    constant behind a norm (2) is read at 1; the fuzz gate leaves every documented deviation out whole: judge one with a
+    derived offset around engine + offset at the run's ratios (the cases' deviations built for given ratios), which
+    needs the AttnRes attention reads' consumer gradients derived first (an attention branch's backward gain and its
+    positions' dependent gradients: `query_moments` reads the forward gain, up to 3x low at block 0; `read_out` at width
+    32, 64 -> 128 blocks, sits 0.14 above, the keys' moment exact there); executed and open (findings 2026-11-23): under
+    Muon block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads measure
+    L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot see the
+    stream's tying).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
@@ -1072,9 +1062,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
-(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
-rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
-coherence over its own decay memory.
+(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`.
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths. Matrix optimizers

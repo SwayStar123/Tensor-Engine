@@ -1,6 +1,5 @@
-"""`certified` on the depth law's queries x y^g: equality with 1 decided exactly (over a coprime base), and the
-value's comparison with 1 and its float by interval arithmetic, against exact rational evaluation where it is cheap.
-`tests/test_certified_differential.py` checks the rounding against an independent reference."""
+"""`certified` on products x y^g: equality with 1 decided exactly (over a coprime base), and the value's comparison
+with 1 and its float by interval arithmetic, against exact rational evaluation where it is cheap."""
 import random
 from fractions import Fraction
 

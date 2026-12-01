@@ -13,7 +13,6 @@ from tensor_engine.assumptions import NotDerived
 from tensor_engine.claims.coefficient_certificates import certify_derivation
 from tensor_engine.codegen import generate
 from tensor_engine.compounding import exponents
-from tensor_engine.depth_law import depth_factors
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.min_width import min_widths_module
@@ -103,13 +102,6 @@ def test_graph_model():
     _raises("W_out", refused, lambda: GraphModel(g, d, parameterize(d, ADAM),
                                                 Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2},
                                                       {"width": 1, "experts": 1}, {})))
-
-
-def test_depth_factors():
-    _, d, refused = _routed()
-    law = depth_factors(d, ADAM, 2, 8)
-    assert not any(name == "W_out" for name, _ in law.factors)
-    assert ("W_out", "lr") in law.undetermined and refused in law.issues
 
 
 def test_export_and_load():

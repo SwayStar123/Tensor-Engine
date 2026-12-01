@@ -303,7 +303,7 @@ def test_verdict_calibration_fires_correctly_on_clean_nulls_and_not_on_noise():
 
 def test_verdict_calibration_accepts_supplied_laws():
     means = [0.8 + 0.4 / depth for depth in DEPTHS]
-    law = experiment.inverse_depth_law(DEPTHS, means)
+    law = experiment.inverse_depth_fit(DEPTHS, means)
     assert law == pytest.approx(means)
     result = experiment.verdict_calibration(DEPTHS, means, [1e-6] * len(DEPTHS), 4, trials=3, resamples=50,
                                             laws={"1/L": law})

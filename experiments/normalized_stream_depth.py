@@ -348,7 +348,7 @@ def classify_series(rows, width_ok, *, resamples=2000, seed=0):
     return fits, bootstrap, verdict
 
 
-def inverse_depth_law(depths, means):
+def inverse_depth_fit(depths, means):
     """The m∞ + C/L law fitted to ``means`` on all depths but the largest, evaluated at ``depths``."""
     depths = np.asarray(depths, dtype=float)
     coefficient, limit = np.polyfit(depths[:-1] ** -1.0, np.asarray(means, dtype=float)[:-1], 1)
@@ -360,7 +360,7 @@ def verdict_calibration(depths, means, sds, seeds, *, trials=200, resamples=1000
 
     By default each registered law is fitted to ``means`` on all depths but the largest, so it is the null the verdict
     must recover. ``laws`` maps names to caller-supplied mean curves at ``depths`` instead (e.g.
-    ``{"1/L": inverse_depth_law(depths, means)}``). The width criterion is taken as met (the synthetic series has no
+    ``{"1/L": inverse_depth_fit(depths, means)}``). The width criterion is taken as met (the synthetic series has no
     width dependence).
     """
     depths_array = np.asarray(depths, dtype=float)
