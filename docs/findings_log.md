@@ -9,7 +9,7 @@ Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fi
 input moment falling as n^-1) has an eps crossover along width with no location (no base value through the stream).
 A location is not needed to apply a target: the build itself is the evidence. `validate.divisor_rows` reads, at the
 sizes a model executes, every row of each eps-free floored divisor with a crossover against the larger of its traced
-and executed eps (the build's own eps, refused where it is not read equal to the traced one), named with that
+and executed eps (each seed's instance, refused by the frontend where its eps is not the traced one), named with that
 build, and `PastCrossover.excludes` keeps only that build on the branch, only where no location is derived (an
 init-only reading, stated: `assumptions.DIVISOR_ROWS_AT_BUILD`);
 `UserModule(scale=...)` runs the user's module at the target build for it. On the reduced K3 replica (and V4.1's) no
