@@ -5,8 +5,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-01 — The release engine ships CompleteP as the depth guarantee and L^-½ as a stated option
 
-- Owner decision: the run-measured finite-depth law (todo O31) is removed from the engine, with its claims, Lean and
-  tests. It was rejected at L = 64, 27000 steps, and its horizon trend had the wrong sign.
+- Owner decision: the run-measured depth-factor law is removed from the engine, with its claims, Lean and tests. It was rejected at L = 64, 27000 steps, and its horizon trend had the wrong sign.
 - Measured on a pre-norm Adam GPT (n = 64): past undertraining the tuned depth optimum sat near the L^-½
   (independent-writes) end. CompleteP's transfer cost 0.007–0.08 nats against the best grid point (about 0.013 at
   L = 64, 27000 steps), and the long-horizon loss curve was a broad plateau. At 1000 steps CompleteP was cheapest.

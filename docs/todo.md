@@ -160,22 +160,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
   - **O7b Depth reads.** The gate channel's incoherence and a coherence-aware grown check in `residual` /
     `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step change; AbsInt
-    `depth_read_state`; why the derived gauge degenerates the AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
-    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
-    requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
-    the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
-    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
-    query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
-    keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
-    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
-    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
-    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
-    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
-    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
-    moment exact there); executed and open (findings 2026-11-23): under Muon
-    block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
-    measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
-    see the stream's tying).
+    `depth_read_state`; why the derived gauge degenerates the AttnRes norms after the reads (the stream gauge could move
+    the branch's L^-1 onto the start); a read whose scale the loss sees drives block 1 past O(1) (`solve.earliest_layer`
+    reports it as an issue: the earliest layer's requirements are no constraints of the solve); behind a norm
+    `logit_read` (the forward dual of the query's gradient) still reads the state, a bound where the gradient reads the
+    writes' sum; a query's exactly zero first-step gradient under zero-initialised last maps is not in
+    `DepthRead.backward_zero`; the earliest-layer query reading under depth coherence 1/2 (L^-3/4 below the
+    representative, trained) has no executed check; the keys' mean term of a read at the state is a bound (state ×
+    n^1/2, over where the start dominates: exact needs the writes' sum as the rule's own variable) and its crossover's
+    constant behind a norm (2) is read at 1; the fuzz gate leaves every documented deviation out whole: judge one with a
+    derived offset around engine + offset at the run's ratios (the cases' deviations built for given ratios), which
+    needs the AttnRes attention reads' consumer gradients derived first (an attention branch's backward gain and its
+    positions' dependent gradients: `query_moments` reads the forward gain, up to 3x low at block 0; `read_out` at width
+    32, 64 -> 128 blocks, sits 0.14 above, the keys' moment exact there); executed and open (findings 2026-11-23): under
+    Muon block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads measure
+    L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot see the
+    stream's tying).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.

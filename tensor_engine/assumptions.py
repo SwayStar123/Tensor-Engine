@@ -1000,7 +1000,7 @@ TRAINED_DEPTH_COHERENCE = Stated(
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
     "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
-    "(independent: the blocks' writes uncorrelated, adding as L^1/2; or a Gram ratio ~ L^-beta: L^(1 - beta/2)) in "
+    "(independent: the blocks' writes uncorrelated, adding as L^(1/2); or a Gram ratio ~ L^-beta: L^(1 - beta/2)) in "
     "place of `trained depth coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 BUILT_READ_COHERENCE = Stated(
