@@ -854,9 +854,9 @@ class _LPContext(_Channels):
     def saturate(self, op: Op, x, cap, why: str | None = None):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
-        minimum (`minimum`, its case split named ``why``). The negative reads in x take the previous solve's scales where they have no exact affine
-        form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
-        add a case split per stream tensor."""
+        minimum (`minimum`, its case split named ``why``). The negative reads in x take the previous solve's scales
+        where they have no exact affine form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each
+        saturation of a stream's norm would add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
