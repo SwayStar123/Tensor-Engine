@@ -1,6 +1,7 @@
 """Plants of the floored divisors' checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
 from __future__ import annotations
 
+import math
 from functools import cache
 
 import torch
@@ -113,6 +114,11 @@ def _logit_range(**options):
     return eps._logit_range(eps._premised_mhc(**options))
 
 
+@cache
+def _scaled_mhc():
+    return eps._premised_mhc(logit_scale=0.05)
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -148,7 +154,10 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
-    "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+    "tensor_engine.validate:sinkhorn_logit_range": (
+        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+        Plant(lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
+              raises=FloatingPointError)),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),

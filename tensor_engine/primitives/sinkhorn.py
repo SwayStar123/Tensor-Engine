@@ -73,17 +73,18 @@ def retention_terms(n: int, eps: float, iters: int, h: float) -> tuple[float, fl
     return e, delta, math.sqrt((1 - m) * (1 + delta - m))
 
 
+@functools.cache
 def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     """A lower bound rho on one block's factor on a copy-started stream's mean square, E||mean Y||^2 >= rho
     E||mean X||^2, when every logit is within +-h, with n streams (claims.STREAM_MEAN_RETENTION at K = n (n - 1), one K
-    for every mixing of a stream so blocks compose, and its best phi and theta); None where `retention_terms` has
-    none or its invariant fails."""
+    for every mixing of a stream so blocks compose, phi and theta its `closed_form`); None where `retention_terms` has
+    none, a defect is zero (eps = 0: no positive theta attains the closed form) or the invariant fails."""
     found = retention_terms(n, eps, iters, h)
-    if found is None:
+    if found is None or 0 in found[:2]:
         return None
     e, delta, tau = found
     x = math.sqrt(n - 1)                    # sqrt(K / n)
-    root = 1 - delta - 2 * delta * x
+    root = 1 - delta - delta * x
     return root * root if root > 0 and tau + e / x <= root else None
 
 

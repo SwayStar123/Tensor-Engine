@@ -8197,6 +8197,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
                 found = lower_premises(op, graph)
+                assert found, f"{op.output.name}: a premised reading reaches its side resting on no premise"
                 premise = tuple(lower_premise(check, op.output.name, sorted(p for p in found if p.check == check))
                                 for check in sorted({p.check for p in found}))
         known = side in sides

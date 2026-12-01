@@ -1640,11 +1640,12 @@ class KeepsStreamMoment:
 class Retention(NamedTuple):
     """A stream update's per-block share of its stream's mean moment under a premise (`Premise`): ``rho(h)`` where the
     premise ``check`` confirms a quantity of op ``source`` within h (None: no share holds), ``kept`` the output's base
-    value up to that share."""
+    value up to that share; it holds for a stream started as exact copies along ``axis``."""
     kept: "Base"
     check: str
     source: str
     rho: Callable[[float], float | None]
+    axis: Dim
 
 
 class Premise(NamedTuple):
@@ -1710,8 +1711,9 @@ class Base(NamedTuple):
         return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
 
     def premised(self) -> "Base | None":
-        """Its reading under its premises: its lower bound where it has no unconditional one from below (an upper
-        bound's keeps no mean, a premised one's its own), else itself, premised on nothing."""
+        """Its reading under its premises. `AT_MOST` or `PREMISED`: its ``lower`` as `AT_LEAST`, resting on its
+        premises (the mean over ``mean_over`` kept only for `PREMISED`: an upper bound's says nothing of it from
+        below); None without one. Any other side: itself, resting on nothing."""
         if self.side not in (AT_MOST, PREMISED):
             return self._replace(lower=None, premises=frozenset())
         if self.lower is None:

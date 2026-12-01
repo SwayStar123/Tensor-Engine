@@ -17,7 +17,7 @@ from .base import ForwardSum
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
 
 
-def _largest_bound(rhos: list, blocks: int) -> float | None:
+def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
     (rho_i None: no share holds); None where even h = 0 keeps less."""
     def holds(h):
@@ -86,32 +86,35 @@ class Stream(InitRows, BaseValue, Primitive):
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
         induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
-        keeps them. Where some keep only a share rho_i(h) of it per block under a premise bounding a quantity by h
-        (`premised_retention`), over the base build's L blocks the product of rho_i(h)^L is at least `KEPT_SHARE` up
-        to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's, `PREMISED` on
-        |quantity| <= H* (`Premise`); with no base block count, none."""
+        keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
+        quantity by h (`premised_retention`: each keeps the spread invariant, whose base case is a start of exact
+        copies along the share's axis), over the base build's L blocks the product of rho_i(h)^L is at least
+        `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
+        `PREMISED` on |quantity| <= H* (`Premise`); with no base block count, none."""
+        from .. import copies
         from . import of
+        if graph is None or bases[0] is None:
+            return None
+        updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        rules = [of(o) if isinstance(of(o), KeepsStreamMoment) else None for o in updates]
         base = bases[0]
-        if graph is None or base is None:
-            return None
-        shares = []
-        for o in graph.ops:
-            if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output:
-                rule = of(o)
-                kept = rule.keeps_stream_moment(o, base) if isinstance(rule, KeepsStreamMoment) else None
-                if kept is None:
-                    share = rule.premised_retention(o, base) if isinstance(rule, KeepsStreamMoment) else None
-                    if share is None:
-                        return None
-                    shares.append(share)
-                    kept = share.kept
-                base = kept
-        if base.side not in (EXACT, AT_LEAST):
-            return None
-        if not shares:
-            return base._replace(side=AT_LEAST, lower=None)
+        for o, rule in zip(updates, rules):
+            base = None if rule is None or base is None else rule.keeps_stream_moment(o, base)
+        if base is not None:
+            return base._replace(side=AT_LEAST, lower=None) if base.side in (EXACT, AT_LEAST) else None
+        shares, base = [], bases[0]
+        for o, rule in zip(updates, rules):
+            share = None if rule is None else rule.premised_retention(o, base)
+            if share is None:
+                return None
+            shares.append(share)
+            base = share.kept
+        start = op.inputs[0]
+        exact = copies.exact_axes(graph).get(start.name, frozenset())
         blocks = graph.base_depths.get(op.output.name)
-        bound = None if blocks is None else _largest_bound([s.rho for s in shares], blocks)
+        if blocks is None or any(start.dims.index(s.axis) not in exact for s in shares):
+            return None
+        bound = _largest_bound(tuple(s.rho for s in shares), blocks)
         if bound is None:
             return None
         lower = base.value * math.sqrt(KEPT_SHARE)

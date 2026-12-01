@@ -1914,10 +1914,12 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*."""
     bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
     return Stated("sinkhorn logits within the retention bound",
-                  f"{name}: every executed logit Z of {bounds} has |Z| <= H*, the largest range at which the stream's "
-                  "mean keeps at least 1/2 of its start's mean square over the base build's blocks "
-                  "(claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so the stream's base value is at least "
-                  "its start's times sqrt(1/2). It places this crossover's location only.", check=SINKHORN_RANGE_CHECK)
+                  f"{name}: at the base build every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
+                  "where the spread invariant holds and the stream's mean keeps at least 1/2 of its start's mean "
+                  "square over the base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so "
+                  "the stream's base value is at least its start's times sqrt(1/2). It places this crossover's "
+                  "location only, which reads the base build's base value: it is confirmed on the base build, "
+                  "whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK)
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

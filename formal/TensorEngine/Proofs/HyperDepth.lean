@@ -19,15 +19,15 @@ theorem sinkhorn_stack_consensus_identity_holds : sinkhorn_stack_consensus_ident
 
 theorem sinkhorn_row_defect_identity_holds : sinkhorn_row_defect_identity := by
   refine ⟨?_, ?_⟩
-  · intro q g D1 D hq0 hq1 h0 hstep t
+  · intro q g D0 D hq0 hq1 h0 hstep t
     have hq : (1 - q) ≠ 0 := ne_of_gt (by linarith)
     induction t with
     | zero => simpa using h0
     | succ t ih =>
-      have h1 : q * (q * D t + g) ≤ q * (q * (q ^ (2 * t) * D1 + g * (1 - q ^ (2 * t)) / (1 - q)) + g) :=
+      have h1 : q * (q * D t + g) ≤ q * (q * (q ^ (2 * t) * D0 + g * (1 - q ^ (2 * t)) / (1 - q)) + g) :=
         mul_le_mul_of_nonneg_left (by linarith [mul_le_mul_of_nonneg_left ih hq0]) hq0
-      have h2 : q * (q * (q ^ (2 * t) * D1 + g * (1 - q ^ (2 * t)) / (1 - q)) + g) + g
-          = q ^ (2 * (t + 1)) * D1 + g * (1 - q ^ (2 * (t + 1))) / (1 - q) := by
+      have h2 : q * (q * (q ^ (2 * t) * D0 + g * (1 - q ^ (2 * t)) / (1 - q)) + g) + g
+          = q ^ (2 * (t + 1)) * D0 + g * (1 - q ^ (2 * (t + 1))) / (1 - q) := by
         field_simp
         ring
       linarith [hstep t]
@@ -44,7 +44,7 @@ theorem sinkhorn_row_defect_identity_holds : sinkhorn_row_defect_identity := by
       nlinarith
 
 theorem stream_mean_retention_identity_holds : stream_mean_retention_identity := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro a b φ y ha hb hφ0 hφ1 hy hy0
     rcases le_or_gt b a with h | h
     · have hy2 : (a - b) ^ 2 ≤ y ^ 2 := by nlinarith
@@ -52,15 +52,15 @@ theorem stream_mean_retention_identity_holds : stream_mean_retention_identity :=
     · have hab : a ^ 2 ≤ b ^ 2 := by nlinarith
       have hφa : φ * a ^ 2 ≤ a ^ 2 := by nlinarith [sq_nonneg a]
       nlinarith [mul_nonneg (sub_nonneg.2 hφ1) (sub_nonneg.2 (hφa.trans hab)), mul_nonneg hφ0.le (sq_nonneg y)]
-  · intro n K τ e δ φ θ ρ a s a' s' W hn hφ0 hφ1 hθ ha hs hW hK hsK hρ ha' hs' hcond
+  · intro n K τ e δ φ θ ρ a s a' s' W hn hφ0 hφ1 hθ ha hW hK hsK hρ ha' hs' hcond
     have hK0 : 0 ≤ K := le_trans (by nlinarith) hK
     have hinv : 1 ≤ 1 / φ := by rw [le_div_iff₀ hφ0]; linarith
-    have hc : 0 ≤ (1 / φ - 1) * (4 * δ ^ 2 / n) :=
+    have hc : 0 ≤ (1 / φ - 1) * (δ ^ 2 / n) :=
       mul_nonneg (by linarith) (div_nonneg (by positivity) (by linarith))
     have hρa : ρ * a ≤ a' := by
-      have h1 : (1 / φ - 1) * (4 * δ ^ 2 / n) * s ≤ (1 / φ - 1) * (4 * δ ^ 2 / n) * (K * a) :=
+      have h1 : (1 / φ - 1) * (δ ^ 2 / n) * s ≤ (1 / φ - 1) * (δ ^ 2 / n) * (K * a) :=
         mul_le_mul_of_nonneg_left hsK hc
-      have h2 : ρ * a = (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (4 * δ ^ 2 / n) * (K * a) := by
+      have h2 : ρ * a = (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * (K * a) := by
         rw [hρ]
         ring
       linarith
@@ -72,5 +72,29 @@ theorem stream_mean_retention_identity_holds : stream_mean_retention_identity :=
     constructor
     · linarith
     · nlinarith
+  · intro n δ e τ x φ θ hn hδ he hτ hx hr hcond hφ hθ
+    have hδx : 0 < δ * x := mul_pos hδ hx
+    have h1δ : 0 < 1 - δ := by linarith
+    have hn0 : (n : ℝ) ≠ 0 := by positivity
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · rw [hφ]
+      exact div_pos hδx h1δ
+    · rw [hφ, div_le_one h1δ]
+      linarith
+    · rw [hθ]
+      exact div_pos he (mul_pos hτ hx)
+    · rw [hφ]
+      field_simp
+    · have hex : e / x * x = e := div_mul_cancel₀ e hx.ne'
+      have key : τ * x + e ≤ x * (1 - δ - δ * x) := by
+        nlinarith [mul_le_mul_of_nonneg_right hcond hx.le]
+      have hsq : (τ * x + e) * (τ * x + e) ≤ (x * (1 - δ - δ * x)) * (x * (1 - δ - δ * x)) :=
+        mul_self_le_mul_self (by positivity) key
+      have heq : (1 + θ) * τ ^ 2 * (n * x ^ 2) + (1 + 1 / θ) * n * e ^ 2 = n * ((τ * x + e) * (τ * x + e)) := by
+        rw [hθ]
+        field_simp
+        ring
+      rw [heq]
+      nlinarith [mul_le_mul_of_nonneg_left hsq (by linarith : (0 : ℝ) ≤ n)]
 
 end TensorEngine

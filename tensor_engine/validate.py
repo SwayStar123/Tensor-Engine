@@ -4283,14 +4283,20 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.sinkhorn_logits_bounded` checked on the build ``model`` executes: per Sinkhorn it names, each
-    seed's ratio of its derived bound H* to the largest executed |logit| (inf for zero logits), at least 1: every
-    logit within H*. One whose inputs as executed are no evidence about the user's data (`model.undeclared`) is
-    unmeasured."""
+    """`assumptions.sinkhorn_logits_bounded` checked on the base build, which the premise is about (the base value it
+    places a location from is the base build's): per Sinkhorn it names, each seed's ratio of its derived bound H* to
+    the largest executed |logit| (inf for zero logits), at least 1: every logit within H*. Unmeasured: one ``model``
+    executes at another build (a scaling dim off its declared base size, or none declared, or other than its stream's
+    base block count), or whose inputs
+    as executed are no evidence about the user's data (`model.undeclared`). A non-finite logit raises."""
     graph = model.derivation.graph
     bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
               if p.check == SINKHORN_RANGE_CHECK}
-    unmeasured = {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
+    moving = [d for d in graph.dims.values() if d.size.powers]
+    off = [d.name for d in moving if d.base_size is None or model.dim_size(d) != d.base_size]
+    unmeasured = {op.output.name: f"not the base build: {', '.join(off)} off a declared base size" for op in bounds
+                  if off}
+    unmeasured |= {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
     ops = [op for op in bounds if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
@@ -4299,10 +4305,22 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
             if isinstance(found := executed[op], str):
                 unmeasured.setdefault(op.output.name, found)
                 continue
+            if len(found) != (blocks := _base_blocks(graph, op)):
+                unmeasured.setdefault(op.output.name, f"not the base build: {len(found)} blocks, not {blocks}")
+                continue
             for xs, *_ in found:
                 largest = xs[0].abs().max().item()
+                if not math.isfinite(largest):
+                    raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
                 margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
-    return CheckReading({name: tuple(found) for name, found in margins.items()}, unmeasured)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
+
+
+def _base_blocks(graph, op) -> int | None:
+    """``op``'s executions at the base build: its stream updates' base block counts summed (None: one undeclared)."""
+    found = [graph.base_depths.get(graph.stream_of(o.output).name) for o in graph.ops
+             if op.output in o.inputs and of(o).stream_role == "update"]
+    return None if None in found else sum(found)
 
 
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]

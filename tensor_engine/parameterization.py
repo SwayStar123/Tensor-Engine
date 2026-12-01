@@ -109,7 +109,7 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where that build ``confirmed`` its premise."""
+        where its premise is ``confirmed`` (`require_branch`)."""
         own = dict(self.orders)[self.axis]
         if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
@@ -200,10 +200,10 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the ops whose premises a build at ``ratios`` was shown to meet (`CheckReading.held` of
-    `validate.upstream_floor_rows` and `validate.sinkhorn_logit_range` on that build; the caller's obligation: a
-    reading of another build confirms nothing here): only these confirm a premised location
-    (`PastCrossover.premise`)."""
+    ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
+    by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
+    Sinkhorns by `validate.sinkhorn_logit_range` on the base build (their premise is about the base value the location
+    is placed from); only these confirm a premised location (`PastCrossover.premise`)."""
     off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")

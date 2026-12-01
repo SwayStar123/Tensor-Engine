@@ -175,6 +175,9 @@ class Replayed:
     def undeclared(self, op):
         return None
 
+    def dim_size(self, d):
+        return d.base_size
+
 
 def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
     shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
@@ -2033,9 +2036,10 @@ BLOCKS = 4      # the premised mHC stream's base blocks
 
 
 def _premised_mhc(write: str = "sigmoid", **options):
-    """`_mhc` with eps 1e-6, `BLOCKS` base blocks (H* derived over them) and the collapse's norm an L2 one (moment order
-    +1 along the width: its onset is located from the collapse's base); ``write``: the write gate's activation."""
-    g = _mhc(eps=1e-6, final="l2", **options)
+    """`_mhc` with eps 1e-6, base width 32, `BLOCKS` base blocks (H* derived over them) and the collapse's norm an L2
+    one (moment order +1 along the width: its onset is located from the collapse's base); ``write``: the write gate's
+    activation."""
+    g = _mhc(eps=1e-6, final="l2", width=32, **options)
     g.base_depths["stream"] = BLOCKS
     g.tensors["C"].producer.attrs["fn"] = write
     return derive_for(g, ADAM)
@@ -2062,7 +2066,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
     from tensor_engine.primitives.stream import _largest_bound
     from tensor_engine.validate import _backward_pass
     d = _premised_mhc(logit_scale=0.05)
-    bound = _largest_bound([partial(mean_retention, 4, 1e-6, 20)], BLOCKS)
+    bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
     stream = d.graph.tensors["stream"]
     n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
@@ -2092,7 +2096,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
 def test_the_executed_sinkhorn_meets_its_retention_terms_and_rho_is_its_claims_at_the_best_phi_and_theta(h):
     """At logits within +-h (uniform, and at the corners +-h), the executed Sinkhorn's row sums lie within delta of 1,
     its column sums in [1 - e, 1) and ||P M^T P|| <= tau (`retention_terms`); `mean_retention` is
-    claims.STREAM_MEAN_RETENTION's rho at K = n (n - 1) and phi = 2 delta x / (1 - delta), whose invariant holds at
+    claims.STREAM_MEAN_RETENTION's rho at K = n (n - 1) and phi = delta x / (1 - delta), whose invariant holds at
     theta = e / (tau x); and copies mixed by 50 executed blocks keep at least rho^50 of their mean square."""
     from tensor_engine.primitives.sinkhorn import mean_retention, retention_terms
     n, eps, iters, blocks = 4, 1e-6, 20, 50
@@ -2106,8 +2110,8 @@ def test_the_executed_sinkhorn_meets_its_retention_terms_and_rho_is_its_claims_a
         assert ((mixing.sum(-2) >= 1 - e) & (mixing.sum(-2) < 1)).all()
         assert torch.linalg.matrix_norm(centring @ mixing.transpose(-1, -2) @ centring, ord=2).max() <= tau
     K, x = n * (n - 1), math.sqrt(n - 1)
-    phi, theta = 2 * delta * x / (1 - delta), e / (tau * x)
-    rho = (1 - phi) * (1 - delta) ** 2 - (1 / phi - 1) * 4 * delta ** 2 * K / n
+    phi, theta = delta * x / (1 - delta), e / (tau * x)
+    rho = (1 - phi) * (1 - delta) ** 2 - (1 / phi - 1) * delta ** 2 * K / n
     assert mean_retention(n, eps, iters, h) == pytest.approx(rho, rel=1e-12)
     assert (1 + theta) * tau ** 2 * K + (1 + 1 / theta) * n * e ** 2 <= K * rho * (1 + 1e-12)
     streams = torch.randn(2048, 1, 32, generator=generator, dtype=torch.float64).expand(-1, n, -1)
@@ -2128,10 +2132,84 @@ def test_negative_control_an_mhc_stream_without_a_nonnegative_write_or_a_copy_st
     assert all(premised_base(d.graph.tensors[name], d.graph) is None for name in ("stream", "res", "read"))
 
 
-def test_negative_control_logits_beyond_the_retention_bound_refute_the_sinkhorn_premise():
-    """The shipped gate (no alpha: fresh logits of unit RMS) exceeds H*: the check refutes the premise."""
-    found = _logit_range(_premised_mhc())
-    assert found.refuted == ("B",) and not found.confirmed
+@pytest.mark.parametrize("build", ["twice the width", "twice the blocks"])
+def test_the_sinkhorn_premise_is_confirmed_only_on_the_base_build(build):
+    """H* is the base build's (its blocks), and the base value the location reads is the base build's: logits read at
+    another width or block count are no evidence for it (unmeasured), whatever their range."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    d = _premised_mhc(logit_scale=0.05)
+    wide = build == "twice the width"
+    model = (ShippedModel(d, ADAM, _base_sizes(d, 2), batch=4, seq=4, inputs_are_data=True) if wide
+             else ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": 2 * BLOCKS}, batch=4, seq=4,
+                               inputs_are_data=True))
+    found = sinkhorn_logit_range(model, seeds=1)
+    assert not found.margins and list(found.unmeasured) == ["B"] and "not the base build" in found.unmeasured["B"]
+
+
+def _replayed_logits(d, value: float):
+    """`sinkhorn_logit_range` of ``d`` on base-build executions whose every logit is ``value``."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    logits = torch.full((4, 4), value, dtype=torch.float64)
+    return sinkhorn_logit_range(Replayed(d, lambda ops, seed: {op: [((logits,), None, None)] * BLOCKS for op in ops}),
+                                seeds=1)
+
+
+def _sublayer(g, X, prefix: str, write: str = "sigmoid"):
+    """One mHC sublayer on stream X (n, d): sigmoid read, ``write`` gate, Sinkhorn mixing (eps 1e-6) of logits scaled
+    by 0.05, an MLP branch."""
+    n, d = X.dims
+    xh = g.norm(X, prefix + "xh", gain=False)
+
+    def gate(dims, name):
+        return g.bias(g.linear(xh, dims, "W_" + prefix + name), "S_" + prefix + name, zero_init=True)
+    mixing = g.sinkhorn(g.scale(gate((n, n), "res"), ONE, prefix + "alpha", base_factor=0.05), n, n, prefix + "B",
+                        eps=1e-6)
+    h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name=prefix + "A"), X, n, prefix + "read"), prefix + "ln")
+    branch = g.linear(g.act(g.linear(h, d, prefix + "W_up"), "relu", name=prefix + "act"), d, prefix + "W_down")
+    return g.hyper_residual(X, mixing, g.act(gate((n,), "post"), write, name=prefix + "C"), branch, prefix + "res")
+
+
+def _two_updates(second: str | None):
+    """A copy-started mHC stream of one Sinkhorn sublayer and ``second`` on it: a residual whose per-copy write has
+    zero mean over the copies, a sublayer with a tanh write and an exactly doubly stochastic mixing, or (``chained``)
+    a second mHC stream started from the first one's output."""
+    g = Graph()
+    vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
+                 depth=Mono.of(depth=1))
+    g.base_depths["stream"] = BLOCKS
+    X = _sublayer(g, X, "a")
+    if second == "residual":
+        X = g.residual(X, g.linear(g.norm(X, "rn", gain=False), (n, d), "W_r"), "r")
+    elif second == "exact tanh":
+        X = _sublayer(g, X, "b", write="tanh")
+    elif second == "chained":
+        X = _sublayer(g, g.stream(X, "stream2", depth=Mono.of(depth=1)), "c")
+        g.base_depths["stream2"] = BLOCKS
+    g.loss(g.linear(g.norm(X, "out", gain=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("second", ["residual", "exact tanh", "chained"])
+def test_negative_control_a_stream_whose_spread_no_premise_bounds_has_no_premised_base(second, monkeypatch):
+    """The retention's spread invariant E S <= n (n - 1) E||mean||^2 needs exact copies at the start and every update
+    of the stream keeping it: a per-copy residual write (zero mean over the copies) or a tanh write (under an exactly
+    doubly stochastic mixing, which keeps the mean but not the spread) beside a Sinkhorn sublayer, or a stream started
+    from another one's output (its mean bounded, its spread not), gets no premised base; one sublayer alone does."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives.base import premised_base
+    from tensor_engine.primitives.sinkhorn import Sinkhorn
+    real = Sinkhorn.mixing_bound
+    monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, op, *args: (
+        None if (found := real(self, op, *args)) is None
+        else replace(found, doubly_stochastic=op.output.name == "bB")))
+    alone = _two_updates(None)
+    assert premised_base(alone.tensors["stream"], alone) is not None
+    g = _two_updates(second)
+    stream = "stream2" if second == "chained" else "stream"
+    assert premised_base(g.tensors[stream], g) is None
+    assert (premised_base(g.tensors["stream"], g) is not None) is (second == "chained")
 
 
 def test_negative_control_a_copy_axis_renamed_onto_another_input_axis_keeps_no_mean():

@@ -216,7 +216,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def premised_retention(self, op, base):
         """An executed mixing whose producer bounds the mean's per-block share by its logits' range
         (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, with write
-        coefficients nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2)."""
+        coefficients nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2), for a
+        stream started as exact copies (the spread invariant's base case, `Stream.base_value`)."""
         from . import of
         mixing, write = op.inputs[1], op.inputs[2]
         bound = None if mixing.producer is None else of(mixing.producer).mixing_bound(
@@ -224,8 +225,9 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         if (bound is None or bound.retention is None or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
                 or not self._keeps_mean(op, base)):
             return None
-        return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({op.attrs["copy_axis"]})),
-                         SINKHORN_RANGE_CHECK, mixing.producer.output.name, bound.retention)
+        axis = op.attrs["copy_axis"]
+        return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({axis})), SINKHORN_RANGE_CHECK,
+                         mixing.producer.output.name, bound.retention, axis)
 
     @staticmethod
     def _keeps_mean(op, base) -> bool:
@@ -507,13 +509,15 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
                       streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
-                      logit_scale: float | None = None, final: str = "rms") -> Graph:
+                      logit_scale: float | None = None, final: str = "rms", width: int | None = None) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
     graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
-    ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind."""
+    ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind.
+    ``width``: the base size of the width dims."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
+    vocab, d, n = g.dim("vocab"), g.dim("d", base_size=width, width=1), g.dim("n", base_size=streams)
+    d_ff = g.dim("d_ff", base_size=width, width=1)
     start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
              else g.input("streams", (n, d), encoding="dense"))
     X = g.stream(start, "stream", depth=Mono.of(depth=1))
