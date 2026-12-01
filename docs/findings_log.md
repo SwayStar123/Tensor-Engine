@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — Lookup rows: the one-use floor is attained only for rows held once
+
+`linear_lookup_rows` reads a row's mean-loss gradient as max(share, 1/U) of one use's, and ATTAINS read the 1/U floor
+as attained unconditionally. On the executed VJP the floor is exact only for a row held by one use (ms(row) =
+k² ms(g_u)/U², Lean `linear_lookup_rows_exact_term_1_holds`; every read row under injective ids). Two holders with
+g_2 = −g_1 leave the row exactly zero (`linear_lookup_rows_two_holders_cancel`, executed in
+`tests/test_claims_linear.py`), so where uses outgrow the vocabulary the floor is a lower bound only if the holders do
+not cancel. The floor rows now read conditional on `use-sum noncancellation`, which names the claim; no exponent
+moves. Open: deciding the premise per use (injective encodings need none) would credit position tables.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

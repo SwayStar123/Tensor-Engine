@@ -2246,3 +2246,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Per-term sidedness and lookup rows (2026-12-01).** `Claim.exact_terms` opts an UPPER claim into per-term credit:
+  kept when every term the attainment tables read attained is declared and proved exact (a fact concluding an
+  equation); undeclared claims keep the per-claim rule. `linear_lookup_rows`: Lean proves the one-use floor exact for
+  a row held once (injective ids corollary), the two-holder cancellation, and the scaling reading about the row; the
+  floor rows read conditional on `use-sum noncancellation` (findings 2026-12-01), so the claim is conditional.
