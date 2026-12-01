@@ -26,6 +26,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import gc
 import itertools
 import math
 import multiprocessing
@@ -2489,36 +2490,57 @@ def _own_job(name: str) -> bytes | None:
         return None
 
 
+def _meminfo(field: str) -> int:
+    """A /proc/meminfo field, in kB."""
+    with open("/proc/meminfo") as info:
+        return next(int(line.split()[1]) for line in info if line.startswith(f"{field}:"))
+
+
 def _forks_fitting() -> int:
-    """How many copies of this process the memory available holds (a forked worker can come to copy every page it
-    shares); 1 where Linux's /proc does not say."""
+    """How many forked copies of this process the memory available holds besides it (a worker can come to copy every
+    page it shares): the host's available memory, bounded by this cgroup's limit less its use; 1 where Linux's /proc
+    does not say."""
     try:
-        available = next(int(line.split()[1]) for line in open("/proc/meminfo") if line.startswith("MemAvailable:"))
-        resident = int(open("/proc/self/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+        available = _meminfo("MemAvailable")
+        with open("/proc/self/statm") as statm:
+            resident = int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+        for limit, usage in (("memory.max", "memory.current"),
+                             ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
+            try:
+                with open(f"/sys/fs/cgroup/{limit}") as top, open(f"/sys/fs/cgroup/{usage}") as used:
+                    available = min(available, (int(top.read()) - int(used.read())) // 1024)
+            except (OSError, ValueError):       # no such controller, or "max": unbounded
+                pass
     except (OSError, StopIteration, ValueError):
         return 1
-    return max(1, available // max(resident, 1))
+    return max(1, available // max(resident, 1) - 1)
 
 
 def _own_rows(names: list[str], *args) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with the logs a replay at its row gives (as a memo hit's): each reading is a function of its inputs alone
-    (the memos replay what they skip), so a worker's result is the serial one. Empty where the platform cannot fork,
-    there is one CPU, or a recording must run, not replay (`rule_memo.must_run`) or a search budget is open (its row
-    reads it); a row missing (its worker raised or died, or its logs do not replay here) is read at its place."""
+    (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
+    process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
+    Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
+    (`rule_memo.must_run`), or a search budget is open (its row reads it), or where the workers cannot start; a row
+    missing (its worker raised or died, or its logs do not replay here) is read at its place. Workers run torch on
+    one thread: its thread pool does not survive a fork."""
     names = list(dict.fromkeys(names))
     workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                   _forks_fitting())
-    if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or rule_memo.must_run()
-            or search_steps_remaining() is not None):
+    if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
+            or rule_memo.must_run() or search_steps_remaining() is not None):
         return {}
     token = _OWN_JOB.set(args)
+    gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
     try:
-        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"),
+                                 initializer=torch.set_num_threads, initargs=(1,)) as pool:
             found = dict(zip(names, pool.map(_own_job, names)))
-    except BrokenProcessPool:       # a worker died (e.g. out of memory): every row is read at its place
+    except (BrokenProcessPool, OSError):        # a worker died (e.g. out of memory) or could not fork
         return {}
     finally:
+        gc.unfreeze()
         _OWN_JOB.reset(token)
     return {name: read for name, data in found.items()
             if data is not None and (read := pickle.loads(data))[1].replayable()}

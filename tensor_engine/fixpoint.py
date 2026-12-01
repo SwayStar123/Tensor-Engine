@@ -460,8 +460,8 @@ class _Margin:
         """An independent copy (a part's LP is its children's start)."""
         new = _Margin.__new__(_Margin)
         new.d, new.rows, new.divisor = self.d, self.rows, self.divisor
-        new.basic, new.row_of, new.columns, new.cost = list(self.basic), dict(self.row_of), list(self.columns), list(
-            self.cost)
+        new.basic, new.row_of, new.columns = list(self.basic), dict(self.row_of), list(self.columns)
+        new.cost = list(self.cost)
         new.table = [list(row) for row in self.table]
         return new
 
@@ -572,6 +572,7 @@ class _Cells:
         self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
         self._bits: dict[Mono, int] = {}        # a found cell's value -> its bit, by first appearance (`_mark`)
+        self._valued: list | None = None        # the values marked (`_mark`)
         self._marked = 0        # the cells whose value bits are in the trie
         self._differences: dict[tuple[Mono, Mono], tuple[int, int]] = {}     # `index` of a difference of two values
         # the parts still to split: (rows, the signs so far, a point in them, the LP of the last part an LP split), the
@@ -588,7 +589,7 @@ class _Cells:
 
     @staticmethod
     def _rows(key: tuple[Fraction, ...], sign: int) -> list:
-        """``key`` . r has ``sign`` (as `_strict_witness` rows: form . r <= bound, strict or not)."""
+        """``key`` . r has ``sign`` (as rows form . r <= bound, strict or not)."""
         negated = tuple(-x for x in key)
         if sign == 0:
             return [(key, Fraction(0), False), (negated, Fraction(0), False)]
@@ -627,7 +628,8 @@ class _Cells:
             self._integral.update((id(row), _integral(row)) for row in rows)
         return self._key_rows_made[k, s]
 
-    def _point(self, sign: tuple[int, ...], lp: tuple[_Margin, int]) -> tuple[tuple[Fraction, ...], tuple] | None:
+    def _point(self, sign: tuple[int, ...],
+               lp: tuple[_Margin | None, int]) -> tuple[tuple[Fraction, ...], tuple] | None:
         """(a point of the part ``sign`` names, its LP), by ``lp`` (an enclosing part's, solved for its first keys;
         None: none solved) with the rest of ``sign``'s keys added; None, without an LP where they hold the rows of an
         earlier certificate of none (a system holding an empty one is empty); rows are named by (key, sign)."""
@@ -688,7 +690,15 @@ class _Cells:
                       for t in reversed(ts) if t in node]
 
     def _mark(self, values: list) -> None:
-        """Or each newly valued cell's value bit into the nodes on its trie path (`_VALUES`)."""
+        """Or each newly valued cell's value bit into the nodes on its trie path (`_VALUES`); another list than the
+        one marked so far (which only grows) is marked afresh."""
+        if values is not self._valued:
+            stack = [self._trie]
+            while stack:
+                node = stack.pop()
+                node.pop(_VALUES, None)
+                stack += [child for key, child in node.items() if key is not None]
+            self._valued, self._bits, self._marked = values, {}, 0
         for cell in range(self._marked, len(values)):
             bit = self._bits.setdefault(values[cell], 1 << len(self._bits))
             node = self._trie
@@ -764,7 +774,7 @@ class _Cells:
         n = len(self.axes)
         lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
                    for form, bound, strict in rows]
-        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_witness
+        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # a margin in [0, 1]
         result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
         if result.x is None:
             raise RuntimeError("a feasible cell has no margin LP point")
