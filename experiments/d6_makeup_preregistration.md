@@ -779,3 +779,20 @@ are then read from all five lrs; still at the edge, −8 is used and reported as
   log2 lr −8, k* = 2.57. `lrtune` on all five lrs: **lr* = −6.79, interior** [−6.83, −6.74], rounded to **−6.75**;
   k*(4) at lr* = 2.62 [2.44, 2.76] (2.59 at −6.75), **K = 3**. Phase 2: `experiments/d6_test14_runs_phase2.txt` (720
   lines): L = 4 at k 0…6 (336), L = 64 at k 0…7 (384), log2 lr −6.75, seeds 5300–5347, 1000 steps.
+
+## Test 14 executed
+
+Rows `cl-d6-t14-phase2` (e60ef73): 720 of 720 (L = 4 336, L = 64 384), `complete`, corpus `b92220c0111bc31b`, log2 lr
+−6.75, seeds 5300–5347; one Vast EPYC 7B12, gate `state_sha` 6e2c42745d21cdf8 (restarted once host-side; the 110
+in-flight runs were rerun from scratch). `separation --rho-k 0`, both vertices interior (no edge or concave draws):
+
+| seeds (4 / 64) | k*(4) / k*(64) | ρ_W(k=0) (4 / 64) | shift [95 %] | d6 | ρ = 0 end | shift − d6 [95 %] | dF [95 %] |
+|---|---|---|---|---|---|---|---|
+| 48 / 48 | 2.25 / 0.96 | 0.119 / 0.050 | −1.28 [−1.54, −1.10] | +1.19 | +2.0 | −2.47 [−2.74, −2.29] | +0.030 [+0.021, +0.040] |
+
+- **Verdict (the rule, in order): "equal makeup refuted at short horizon, base lr tuned"**: no edge vertex; the lower
+  end is not above +3 or −1; the upper end (−1.10) is below −1. Half-width 0.22 bit (≤ 0.5). The violation is not a
+  base-lr misfit (D6g at 2^-7: −1.52 [−2.06, −1.12]); the upper end clears −1 by 0.10 bit.
+- Reported, no rule: d6 at the phase-2 ρ_W is +1.19, residual −2.47; the ρ = 0 and ρ = 1 ends are both excluded
+  (`separation`'s generic reading, "both rejected"). **Depth does not help** (dF +0.030): at 1000 steps L = 64 trains
+  worse than L = 4, so the refutation holds in the undertrained regime.

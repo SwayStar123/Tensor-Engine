@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — Test 14: the 1000-step equal-makeup violation survives tuning the base lr
+
+`experiments/d6_makeup.py lrtune` and `separation --rho-k 0` (prereg `d6_makeup_preregistration.md`, test 14, before any
+row). n = 64, T = 1000, corpus `b92220c0111bc31b`, one Vast EPYC 7B12. Rows: `cl-d6-t14-phase1`, `-phase1-ext`,
+`-phase2`.
+- **Phase 1** (L = 4, 24 seeds, log2 lr −8…−4 × k −2…4; −8 added by the edge rule): the joint vertex is at log2 lr −6.79
+  [−6.83, −6.74], interior; used −6.75, where k*(4) = 2.6. The fixed 2^-7 was within ¼ bit of tuned.
+- **Phase 2** (L = 4 and 64 at −6.75, 48 seeds each): shift −1.28 [−1.54, −1.10], half-width 0.22. **The upper end is
+  below −1: every nonnegative-coherence equal-makeup law (D6h, Δk ≥ −1) is refuted at 1000 steps, the base lr
+  tuned.** d6 at the phase-2 ρ_W (0.050 / 0.119) predicts +1.19 (residual −2.47 [−2.74, −2.29]); the ρ = 0 and ρ = 1
+  ends are excluded.
+- The regime is undertrained: depth hurts (dF +0.030 [+0.021, +0.040]). Past it (T ≥ 3000) the earlier tests hold d6 /
+  the ρ = 0 end within ≤ 0.02 nats (D6h's regret table). No coefficient changes (d6 is cut from the release engine, PR
+  #520).
+
 ## 2026-11-30 — D6h (refereed): equal-makeup bounds, the identification limit, and the 27000 cell in loss units
 
 Theory round D6h (refereed), read against the executed d6 rows; no coefficient changes, no horizon switch.
