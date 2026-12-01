@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Linear
-import TensorEngine.AbsInt.Kinds.LinearClaim
 
 namespace TensorEngine
 
@@ -26,6 +25,5 @@ namespace TensorEngine
 #print axioms linear_backward_random_independent
 #print axioms indepFun_pair_products
 #print axioms linear_init_forward_pairwise
-#print axioms AbsInt.linear_init_forward_of_sources
 
 end TensorEngine

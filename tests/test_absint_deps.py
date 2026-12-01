@@ -8,12 +8,14 @@ init when its derived init scale is not None (`ParamScales.sigma` of `derive_for
 * containment: they contain the engine's lineage (`provenance.init_provenance`) sources, except a zero-init matrix
   (`InitProvenance.zero`), which the engine names as the source its updates build and which draws nothing at init
   (asserted to fire);
-* downstream of a dropout mask (a `noise` draw) the sources are untracked, and upstream they are exact."""
+* downstream of a dropout mask (a `noise` draw) the sources are untracked, and upstream they are exact;
+* every use `measurable.independent_of_weight` decides (behind `LINEAR_INIT_FORWARD.per_use`) has the hypotheses of
+  `AbsInt.linear_init_forward_of_sources` in Lean, every graph input one data source (measurable's `DATA` atom)."""
 from pathlib import Path
 
 import pytest
 
-from tensor_engine import ADAM, derive_for
+from tensor_engine import ADAM, derive_for, measurable
 from tensor_engine.claims.obligations import draws
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
@@ -27,11 +29,12 @@ SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "absint_deps.lean"
 DROPOUT = {"dropout_mlp": M.dropout_mlp, "dropout_stack": lambda: M.dropout_stack(1)}
 
 
-def _export(name, graph, random):
-    """The graph's tensors (inputs first, then op outputs) and its ops as the script reads them."""
+def _export(name, graph, random, data: str | None = None):
+    """The graph's tensors (inputs first, then op outputs) and its ops as the script reads them; ``data``: the one
+    source of every input (default: each its own)."""
     tensors = [t for t in graph.tensors.values() if t.producer is None] + [op.output for op in graph.ops]
     index = {t.name: i for i, t in enumerate(tensors)}
-    lines = [f"graph\t{name}", *(f"input\t{t.name}" for t in tensors if t.producer is None)]
+    lines = [f"graph\t{name}", *(f"input\t{data or t.name}" for t in tensors if t.producer is None)]
     for op in graph.ops:
         p = op.param
         lines.append("\t".join(["op", op.kind, "_" if p is None else p.name,
@@ -52,8 +55,7 @@ def _parse(stdout):
     return runs
 
 
-@pytest.fixture(scope="module")
-def runs():
+def _run(data: str | None = None) -> dict:
     """Per graph: (graph, tensors, provenance, random-init parameters, Lean sources per tensor). Every graph is derived
     by `derive_for` under ADAM and the default assumptions (a graph that cannot be derived fails here)."""
     cases, lines = {}, []
@@ -61,7 +63,7 @@ def runs():
         graph = make()
         random = {k for k, r in derive_for(graph, ADAM).params.items() if r.sigma is not None}
         prov = init_provenance(graph)
-        tensors, ls = _export(name, graph, random)
+        tensors, ls = _export(name, graph, random, data)
         cases[name] = (graph, tensors, prov, random)
         lines += ls
     proc = run_lean_file(SCRIPT, "\n".join(lines) + "\n", timeout=600)
@@ -71,6 +73,17 @@ def runs():
     for name, (_, tensors, _, _) in cases.items():
         assert len(out[name]) == len(tensors), name
     return {name: (graph, tensors, prov, random, out[name]) for name, (graph, tensors, prov, random) in cases.items()}
+
+
+@pytest.fixture(scope="module")
+def runs():
+    return _run()
+
+
+@pytest.fixture(scope="module")
+def one_data_source():
+    """`_run` with every graph input the one source `measurable.DATA`."""
+    return _run(measurable.DATA)
 
 
 def _expected_sources(graph, random) -> dict[str, set[str]]:
@@ -128,3 +141,34 @@ def test_sources_untracked_downstream_of_dropout(runs, name):
         else:
             assert sources == expected[t.name], t.name
             assert set(prov.lineage[t.name]) - sources <= prov.zero, t.name
+
+
+def _decided(graph) -> list:
+    """The uses whose weight `measurable.independent_of_weight` decides a draw its input does not depend on."""
+    facts = measurable.analyse(graph)
+    return [op for op in graph.ops if measurable.independent_of_weight in of(op).certificates(op).values()
+            and measurable.independent_of_weight(facts, op)]
+
+
+@pytest.mark.parametrize("name", sorted({**GRAPHS, **DROPOUT}))
+def test_lean_confirms_each_use_decided_independent_of_its_weight(one_data_source, name):
+    """At each decided use Lean marks the weight a random draw and leaves it out of the input's sources (the hypotheses
+    `SrcRows` and `p ∉ D` of `AbsInt.linear_init_forward_of_sources`), except where the input is downstream of a
+    dropout mask, whose sources Lean does not track (`drawOf`: `noise`): there measurable alone decides."""
+    graph, tensors, _, random, lean = one_data_source[name]
+    sources = {t.name: found for t, found in zip(tensors, lean)}
+    noisy, decided = _noisy(graph), _decided(graph)
+    assert decided
+    for op in decided:
+        x = op.inputs[0].name
+        if sources[x] is None:
+            assert x in noisy, (op.output.name, x)
+        else:
+            assert op.param.name in random and op.param.name not in sources[x], (op.output.name, sources[x])
+
+
+def test_lean_leaves_decided_uses_downstream_of_dropout_unconfirmed(one_data_source):
+    """The dropout exception above is exercised: measurable decides uses Lean leaves untracked."""
+    assert any(sources is None and t.name in {op.inputs[0].name for op in _decided(graph)}
+               for graph, tensors, _, _, lean in (one_data_source[name] for name in DROPOUT)
+               for t, sources in zip(tensors, lean))

@@ -14,8 +14,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngin
                                   "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm",
                                   "TensorEngine.AbsInt.WitnessParallel", "TensorEngine.AbsInt.StepWitnessHidden")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
-# each obligation's own witness (its precondition satisfiable, nondegenerate), axiom-checked
-EXTRA_THEOREMS: tuple[str, ...] = tuple(dict.fromkeys(o.witness for o in OBLIGATIONS))
+# each obligation's own witness (its precondition satisfiable, nondegenerate), axiom-checked; claims.LINEAR_INIT_FORWARD's
+# identity at a use the engine decides (`Claim.per_use`)
+EXTRA_THEOREMS: tuple[str, ...] = (*dict.fromkeys(o.witness for o in OBLIGATIONS),
+                                  "AbsInt.linear_init_forward_of_sources")
+AXIOM_IMPORTS = ("TensorEngine.AbsInt.Kinds.LinearClaim",)
 
 _USED_BY = ("verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as "
             "`solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where "

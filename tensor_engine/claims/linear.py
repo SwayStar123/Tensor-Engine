@@ -364,10 +364,7 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
 EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
                                    # vector independence implies the pairwise product independence the proofs use;
                                    # the pairwise form of `linear_init_forward` (used by Proofs/Steps.lean)
-                                   "indepFun_pair_products", "linear_init_forward_pairwise",
-                                   # the identity at a use the engine decides (`LINEAR_INIT_FORWARD.per_use`)
-                                   "AbsInt.linear_init_forward_of_sources")
-AXIOM_IMPORTS = ("TensorEngine.AbsInt.Kinds.LinearClaim",)
+                                   "indepFun_pair_products", "linear_init_forward_pairwise")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

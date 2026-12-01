@@ -2246,3 +2246,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Per-use credit (O6, 2026-12-01).** `Claim.per_use` premises are decided or stated at each use; a derivation
+  credits the claim where every read is a forward rule's at a use deciding them (fail closed, `NotDerived` where
+  neither). `linear_init_forward` takes the per-use bridge, tied to `AbsInt.linear_init_forward_of_sources`; lookups
+  now state the forward premises; share-None propagation reads `propagation_split`'s CLT term.
