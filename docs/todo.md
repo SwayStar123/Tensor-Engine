@@ -255,10 +255,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
-    n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
-    mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O21 The replica's lr misses along width (findings 2026-12-01).** alpha_post: m dalpha leads alpha0 dm at
+    alpha0 = 0.01, and alpha lr x width^1/2 brings the cells to -0.04 .. -0.12: derive whether alpha's lr is n^0
+    (stability against fn's maximal step) or n^1/2 (its own maximal update) first. enc.0.attn alpha_pre: derive a
+    parameter's rows null in the first block (`onset.first_block_null` per fused projection's rows). The other
+    alpha_pre cells, the router (not reproduced: -0.29 against -0.43) and PR #501's eps-dominated mixing / collapse
+    steps (their gradients fall ~n^-1 faster than read) are open.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

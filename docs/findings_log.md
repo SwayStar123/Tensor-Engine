@@ -24,6 +24,30 @@ Sinkhorn is.
 - A floored norm after an input bounded below only is at most its gain.
 - Reviews: the theory review made the read exact; the #524 review (Codex, agy) refuted the stream's mean
   preservation for the executed Sinkhorn, the pool's bounds and the target-build premise check, all removed.
+## 2026-12-01 — The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open
+
+Todo O21. `experiments/mhc_gate_terms.py` splits each gate use u = alpha m's one-step change exactly, du = alpha0 dm +
+m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input's change (engine rules, Adam, base lr
+1e-3; 4 seeds, widths x1, 2, 4, 8; slopes over x1..8, mean ± SE). Rules: fn init / lr n^-1, so m ~ n^-1/2 (measured
+-0.49 .. -0.51); alpha lr n^0, so |dalpha| = lr.
+- **alpha_post (4 cells):** m dalpha (-0.51 ± 0.02) is 1.1 .. 1.8x alpha0 dm at the base at alpha0 = 0.01 (totals
+  -0.36 .. -0.41); at alpha0 = 1 the use is alpha0 dm alone (-0.20 .. -0.30: fn's own step, still short of its
+  coherent asymptote). Planted fault, every alpha's lr x width^1/2: totals -0.04 .. -0.12, m dalpha -0.01 .. -0.02.
+  The row reads alpha's lr, and the plant lands nearer the derived 0 than the rule does: alpha's own maximal lr
+  would be n^1/2 (its own change m dalpha is n^-1/2 at lr n^0). Whether stability caps it at n^0 (alpha grows
+  against fn's maximal step) is not derived here: a coefficient may be wrong.
+- **alpha_pre, enc.0.attn:** fn's own step on the pre rows is null (2e-7 against dm 5.6e-4, both alpha0): the first
+  block's streams are exact copies. dm is the input's change, n^-1/2 (-0.48). A derivation over-statement:
+  `onset.first_block_null` finds whole parameters, not a parameter's rows.
+- **alpha_pre, enc.0.moe / dec.0.moe:** both terms comparable (m dalpha 3.3e-4 against alpha0 dm 0.85e-4 / 3.6e-4),
+  totals -0.39 / -0.40; dalpha is 0.57 .. 0.61 of lr (alpha_pre's own step part-damped). Not separated further.
+- **Router (dec.0.moe):** at alpha0 = 0.01, total -0.29 ± 0.04 (own -0.23, input -0.30), not the listed -0.43
+  (8 seeds, conformance's reading): not reproduced, not diagnosed.
+- **PR #501's misses:** dec.0.attn.hc.base_res and enc_collapse.fn.weight step with grad / eps 3.7e-3, 7.3e-3 (RMS
+  against the group's eps), update slopes -0.90, -2.04 (#501: -0.92; damped -0.97, -1.00): their steps are
+  eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05; at alpha0 = 1 still about
+  -1). dec.0.moe.hc.base_res (grad / eps 4.7e-4, update -0.17) does not reproduce #501's -0.83. Why the gradients
+  fall faster is not shown (the streams' copy deviation is not measured).
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
