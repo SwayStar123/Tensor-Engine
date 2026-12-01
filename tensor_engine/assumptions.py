@@ -991,19 +991,17 @@ DEPTH_COHERENCE = Stated(
 
 TRAINED_DEPTH_COHERENCE = Stated(
     "trained depth coherence",
-    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
-    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
-    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
-    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
-    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
-    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
-    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+    "For each residual stream the blocks' update-built changes are summed coherently: L of them add as L and "
+    "alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike. By the "
+    "triangle inequality this bounds the stream's total change under any alignment of the blocks "
+    "(claims.RESIDUAL_DEPTH_SUMS (2)), so Theta(1/L) per block keeps it Theta(1): a write-size guarantee, not a "
+    "claim about the finite-horizon validation optimum.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
     "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
-    "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
-    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
+    "(independent: the blocks' writes uncorrelated, adding as L^1/2; or a Gram ratio ~ L^-beta: L^(1 - beta/2)) in "
+    "place of `trained depth coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 BUILT_READ_COHERENCE = Stated(
     "built read coherence",
@@ -2324,10 +2322,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
-    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
-        per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
-        bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
-        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream
+        (`DEPTH_COHERENCE`): ALIGNED (default, `TRAINED_DEPTH_COHERENCE`: L terms add as L, the write-size guarantee
+        under any alignment), or a user-stated beta in [0, 1] (a Gram ratio ~ L^-beta: the sum is L^(1 - beta/2);
+        1 is INDEPENDENT, uncorrelated writes).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself

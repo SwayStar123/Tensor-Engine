@@ -190,9 +190,6 @@
  "tests/test_certified.py": {
   "fast": 0.4
  },
- "tests/test_certified_differential.py": {
-  "fast": 13.8
- },
  "tests/test_channel_law_breakit.py": {
   "fast": 24.7
  },
@@ -2720,77 +2717,6 @@
  "tests/test_depth_coherence.py": {
   "fast": 60.0
  },
- "tests/test_depth_law.py": {
-  "fast": {
-   "test_a_comparison_past_the_operand_domain_is_decided_or_refused[4000-> 1]": 7.5,
-   "test_a_comparison_past_the_operand_domain_is_decided_or_refused[6000-undecided at precision]": 13.8,
-   "test_a_depth_must_be_positive_and_finite[-2.0]": 0.1,
-   "test_a_depth_must_be_positive_and_finite[0.0]": 0.1,
-   "test_a_depth_must_be_positive_and_finite[0]": 0.1,
-   "test_a_depth_must_be_positive_and_finite[inf]": 0.1,
-   "test_a_depth_must_be_positive_and_finite[nan]": 0.1,
-   "test_a_drift_past_one_leaves_the_independent_sum[attnres adam-drift0]": 16.7,
-   "test_a_drift_past_one_leaves_the_independent_sum[attnres adam-drift1]": 19.2,
-   "test_a_drift_past_one_leaves_the_independent_sum[prenorm adam-drift0]": 6.7,
-   "test_a_drift_past_one_leaves_the_independent_sum[prenorm adam-drift1]": 6.6,
-   "test_a_drift_past_one_leaves_the_independent_sum[prenorm sgd-drift0]": 4.1,
-   "test_a_drift_past_one_leaves_the_independent_sum[prenorm sgd-drift1]": 4.0,
-   "test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[attnres adam]": 17.4,
-   "test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[prenorm adam]": 6.7,
-   "test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum[prenorm sgd]": 3.9,
-   "test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided": 0.1,
-   "test_a_kink_the_midpoint_cannot_see_is_refused[attnres adam]": 17.0,
-   "test_a_kink_the_midpoint_cannot_see_is_refused[prenorm adam]": 6.5,
-   "test_a_kink_the_midpoint_cannot_see_is_refused[prenorm sgd]": 4.3,
-   "test_a_large_ratio_under_a_moderate_root_order_is_fast": 0.1,
-   "test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[attnres adam]": 34.8,
-   "test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[prenorm adam]": 13.4,
-   "test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one[prenorm sgd]": 7.7,
-   "test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[attnres adam]": 34.6,
-   "test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[prenorm adam]": 13.8,
-   "test_a_positive_rho_recovers_the_coherent_exponent_asymptotically[prenorm sgd]": 9.2,
-   "test_a_split_not_affine_in_the_sum_is_refused[attnres adam]": 17.5,
-   "test_a_split_not_affine_in_the_sum_is_refused[prenorm adam]": 6.7,
-   "test_a_split_not_affine_in_the_sum_is_refused[prenorm sgd]": 3.9,
-   "test_absent_coefficients_have_no_factor_and_a_partly_absent_one_is_refused": 42.8,
-   "test_an_exact_endpoint_behind_two_costly_roots_is_decided_exactly": 0.1,
-   "test_an_exact_endpoint_is_decided_from_its_cheaper_side": 0.1,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[attnres adam-1/4]": 46.5,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[attnres adam-3/4]": 21.0,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm adam-1/4]": 16.7,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm adam-3/4]": 8.3,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm sgd-1/4]": 10.9,
-   "test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent[prenorm sgd-3/4]": 4.6,
-   "test_extreme_drifts_neither_overflow_nor_underflow": 0.1,
-   "test_review_7_ties_and_admission_are_decided": 0.1,
-   "test_rho_is_an_exact_rational_in_the_unit_interval[0.1]": 0.1,
-   "test_rho_is_an_exact_rational_in_the_unit_interval[True]": 0.1,
-   "test_rho_is_an_exact_rational_in_the_unit_interval[rho0]": 0.1,
-   "test_rho_is_an_exact_rational_in_the_unit_interval[rho1]": 0.1,
-   "test_rho_t_equal_to_one_is_decided_exactly[rho0-drift0-40-4]": 0.1,
-   "test_rho_t_equal_to_one_is_decided_exactly[rho1-drift1-4.000844421851525-4]": 0.1,
-   "test_rho_t_equal_to_one_is_decided_exactly[rho2-drift2-1-16]": 0.1,
-   "test_rho_zero_and_one_are_the_independent_and_coherent_solutions[attnres adam]": 82.8,
-   "test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm adam]": 31.4,
-   "test_rho_zero_and_one_are_the_independent_and_coherent_solutions[prenorm sgd]": 16.1,
-   "test_the_callers_decimal_context_is_not_read": 0.1,
-   "test_the_drift_is_an_exact_rational_of_either_sign": 0.1,
-   "test_the_ends_issues_are_carried_labelled[attnres adam]": 17.6,
-   "test_the_ends_issues_are_carried_labelled[prenorm adam]": 6.5,
-   "test_the_ends_issues_are_carried_labelled[prenorm sgd]": 4.3,
-   "test_the_multiplier_carries_the_depth_factor_under_unit_init": 17.6,
-   "test_the_transfer_keeps_huge_depths_relative[100000]": 8.5,
-   "test_the_transfer_keeps_huge_depths_relative[1100]": 8.9,
-   "test_values_near_one_keep_their_digits": 0.1,
-   "test_without_an_assertion_the_factor_is_undetermined_between_its_limits[attnres adam]": 17.4,
-   "test_without_an_assertion_the_factor_is_undetermined_between_its_limits[prenorm adam]": 6.6,
-   "test_without_an_assertion_the_factor_is_undetermined_between_its_limits[prenorm sgd]": 4.1,
-   "test_zero_query_attnres_and_prenorm_get_the_same_factors[None]": 8.7,
-   "test_zero_query_attnres_and_prenorm_get_the_same_factors[rho1]": 9.4,
-   "test_zero_query_attnres_and_prenorm_get_the_same_factors[rho2]": 9.0,
-   "test_zero_query_attnres_and_prenorm_get_the_same_factors[rho3]": 8.8
-  }
- },
  "tests/test_depth_read_moment.py": {
   "fast": 2.4
  },
@@ -2896,9 +2822,6 @@
    "test_writes_identical_in_every_block_add_coherently[tied]": 1.0
   },
   "slow": 106.4
- },
- "tests/test_depth_write_gram.py": {
-  "slow": 1911.1
  },
  "tests/test_depth_zero_init.py": {
   "fast": 57.5,
@@ -8132,11 +8055,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.damped:Sizes.size]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.damped:consumed]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.decay_reading:DecayRun.__post_init__]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:RunCoherence.__post_init__]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:RunCoherence._operands]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:RunCoherence.admit]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:_depth_units]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:depth_factors]": 48.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.desiderata:Desideratum.__post_init__]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.desiderata:enforce.<locals>.split]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.__post_init__]": 0.1,

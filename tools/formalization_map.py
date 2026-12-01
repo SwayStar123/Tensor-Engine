@@ -550,15 +550,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
                                "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
                                "alpha = 1/2 weight decay"),
-    "trained depth coherence": "property of the trained run — the horizon writes' Gram ratio bounded below in L; "
-                               "init, graph and optimizer do not determine it",
+    "trained depth coherence": "write-size guarantee — the coherent sum bounds the blocks' changes under any "
+                               "alignment (`claims.RESIDUAL_DEPTH_SUMS` (2)); that it is attained is not derived",
     "asserted depth coherence": "user assertion — the blocks' changes add over depth as the user's stated beta reads "
                                 "them, outside the coherent sum's proven bound",
-    "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and write norms per unit "
-                           "factor over the trained embedding norm depth-free, supplied, never derived",
-    "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
-                                "factor is depth-free; no Gram statistic implies it, and solvable models (pre-norm "
-                                "stacks under Adam included) break it",
     "built read coherence": "conditional modelling assumption — a zero-gated read's built part adds over depth as "
                             "the trained reads do, at init too (backward alignment, not proved)",
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "
