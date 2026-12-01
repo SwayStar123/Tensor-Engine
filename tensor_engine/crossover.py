@@ -27,7 +27,8 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "Where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and dropped terms "
     "differ in an argument that is not a count (a scale, a built share), that part of a crossover is read at 1: the "
     "terms are taken equal where their exponent readings are, with every count at its base value and every other "
-    "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
+    "argument at 1 (a base its claim bounds by 1, `Claim.unit_bounded`, larger in the dropped term only bounds the "
+    "crossover, and is not stated). It locates where a derived exponent is measurable, not the exponent.")
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
@@ -610,7 +611,9 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     # the smallest ratio of the terms' constants (an enclosure's low end leading, high end dropped): the latest crossover
     constant = None if claim.term_constants is None else _end(claim.term_constants[j], False) / _end(
         claim.term_constants[k], True)
-    unit = tuple(name for name in diff if name not in claim.counts)
+    # a base at most 1 (`Claim.unit_bounded`) read at 1 over-reads the dropped term where it is larger there: no unit
+    unit = tuple(name for name in diff if name not in claim.counts
+                 and not (name in claim.unit_bounded and diff[name] < 0))
     crossover = None
     if all(c.base is not None for c in read.values()):      # prod base^-diff/gap constant^-1/(power gap), rounded up
         terms = [(Fraction(c.base), -Fraction(diff[name]) / gap) for name, c in read.items()]

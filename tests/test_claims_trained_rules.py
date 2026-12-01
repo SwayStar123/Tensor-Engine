@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import functools
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine import ADAM, MUON, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (RULE_MODEL_MLP2_ADAM_TRAINED, RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN,
                                   RULE_MODEL_MLP2_MUON_TRAINED, RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN,
                                   RULE_MODEL_MLP2_TRAINED, RULE_MODEL_MLP2_TRAINED_GAUSSIAN, TRAINED_CONDITIONING,
@@ -36,6 +37,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.calculus import Elementwise
 
 from tensor_engine.model_zoo.models import mlp
+from tests import bands
 from tests.slope_null import SEEDS_PER_SET, Mean, fresh
 
 D = torch.float64
@@ -80,6 +82,33 @@ def test_spectral_gain_is_the_model_value():
         assert float(got.get("width")) == max(fiw - fow / 2, fiw / 2)
     # the readings differ only for the readout (fan_in > fan_out)
     assert [n for n in layers if expect_spec[n] != expect_ind[n]] == ["W_out"]
+
+
+def test_propagation_split_is_exact_for_the_canonical_built_part():
+    """`propagation_split_exact` through the shipped op: Z Gaussian (p x m), b = k Z^T v, e independent, correlated,
+    mean zero: E ms(b + e) = E ms(b) + E ms(e) and E ms(k Z (b + e)) = t0 (coherent term)^2 + t1 (CLT term)^2, the
+    terms the claim's exponent coefficients at RMS values (N = e, sigma 0; the share at its exact RMS ratio, so its
+    base is 1), t0 = 1 + 1/m inside the claim's enclosure and t1 its constant. The band excludes t0 = 1."""
+    g = torch.Generator().manual_seed(23)
+    p, m, k, draws = 3, 6, 0.8, 400_000
+    v = torch.tensor([1.0, -2.0, 0.5], dtype=D)
+    mix = torch.randn(m, m, generator=g, dtype=D) * 0.4
+    Z = torch.randn(draws, p, m, generator=g, dtype=D)
+    e = torch.randn(draws, m, generator=g, dtype=D) @ mix.T
+    b = torch.vmap(lambda w: torch_ops.linear(v, w, 1, 1, factor=k, transpose=True))(Z)
+    z = torch.vmap(lambda x, w: torch_ops.linear(x, w, 1, 1, factor=k))(b + e, Z)
+    ms_b, ms_e = k ** 2 * float((v * v).sum()), float((mix * mix).sum()) / m        # exact E ms(b), E ms(e)
+    ms_dx = ms_b + ms_e
+    t0, t1 = PROPAGATION_SPLIT.term_constants
+    assert t0.lo <= 1 + Fraction(1, m) <= t0.hi
+    values = {"sigma": 0.0, "fan_in": math.log(m), "fan_out": math.log(p), "dx": math.log(ms_dx) / 2,
+              "factor": math.log(k), "share": math.log(ms_b / ms_dx) / 2}
+    coherent, clt = (math.exp(2 * sum(float(c) * values[n] for n, c in term)) for term in PROPAGATION_SPLIT.terms)
+    din, dout = (((b + e) ** 2).mean(1)).numpy(), (z ** 2).mean(1).numpy()
+    assert abs(din.mean() - ms_dx) < bands.mean(din, tests=2)
+    band = bands.mean(dout, tests=2)
+    assert abs(dout.mean() - ((1 + 1 / m) * coherent + float(t1) * clt)) < band
+    assert abs(dout.mean() - (coherent + float(t1) * clt)) > band
 
 
 def test_claim_scales_are_the_derived_rules():

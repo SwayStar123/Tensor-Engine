@@ -278,7 +278,9 @@ NUMERICS = {
         *(Plant(lambda f=f: replace(CLAIM, **f), lambda: replace(CLAIM, over="x"), raises=ValueError)
           for f in CLAIM_FAULTS),
         Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
-              raises=TypeError)),
+              raises=TypeError),
+        Plant(lambda: replace(CLAIM, terms=TWO, counts=("x",), terms_kind="identity", unit_bounded=("x",)),
+              lambda: replace(CLAIM, unit_bounded=("x",)), raises=ValueError)),
     "tensor_engine.claims.core:Claim._read_regime": guards(_coef, (False,), [(True,)]),
     "tensor_engine.claims.core:Claim.evaluate": guards(
         lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), (lambda constants: 1,), [(None,)]),
