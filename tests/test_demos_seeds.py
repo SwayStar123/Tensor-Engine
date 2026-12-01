@@ -348,7 +348,8 @@ def stamped(checkout, tmp_path, monkeypatch):
     monkeypatch.setattr(seed_design, "RESULTS", results)
     monkeypatch.setattr(provenance, "head", lambda *_: "1" * 40)
     monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
-        root, destination, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__")))
+        root if revision == "0" * 40 else current, destination, dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__")))
     real = seed_design.execute
 
     def memoised(where, *args):
@@ -424,6 +425,8 @@ def mini(tmp_path, monkeypatch):
     monkeypatch.setattr(predictions, "PROTOCOL", protocol)
     monkeypatch.setattr(seed_design, "execute", execute)
     monkeypatch.setattr(provenance, "head", lambda *_: "1" * 40)
+    monkeypatch.setattr(provenance, "checkout", lambda _, revision, destination: shutil.copytree(
+        root, destination, dirs_exist_ok=True))
     return root, data, calls
 
 
@@ -438,7 +441,7 @@ def test_rekey_runs_the_generating_side_once_per_revision_and_environment(stampe
     monkeypatch.setattr(seed_design, "execute", execute)
     for _ in range(2):
         assert seed_design.main(["rekey", "--workers", "2"]) == 0
-    assert ran.count(current) == 2 and len(ran) == 3
+    assert len(ran) == 3       # the generating side once, ours twice
     monkeypatch.setattr(provenance, "environment", lambda: {"numpy": {"version": "0.0.0"}})
     assert seed_design.main(["rekey", "--workers", "2"]) == 0 and len(ran) == 5
     stored = json.loads(results.read_text(encoding="utf-8"))
@@ -468,40 +471,36 @@ def test_generate_refuses_numbers_from_another_environment_unless_it_is_the_refe
 def test_generate_on_the_recorded_environment_writes(mini, monkeypatch):
     root, data, calls = mini
     monkeypatch.setattr(provenance, "environment", lambda: data["environment"])
-    assert seed_design.main(["generate"]) == 0 and calls == [root]
+    assert seed_design.main(["generate"]) == 0 and len(calls) == 1 and calls[0] != root    # on its snapshot
 
 
-def test_generate_refuses_sources_that_change_while_the_pool_runs(mini, monkeypatch):
+@pytest.mark.parametrize("edit", ["vanishes and comes back", "changes"])
+def test_generation_reads_a_snapshot_of_the_commit_not_the_working_tree(mini, monkeypatch, edit):
+    """A file a worker reads vanishes from the working tree before the trace is collected and comes back before the
+    clean-tree check, or changes meanwhile: the run read the commit's snapshot, so the key records the file at its
+    committed content (reading the working tree would omit it or record the edit)."""
     root, data, calls = mini
+    committed = seed_design.key(root, ["experiments/a.py"])
 
     def edits(where, *args):
-        (root / "experiments/a.py").write_text("A = 2\n", encoding="utf-8")
-        return {"results": data["results"], "files": ["experiments/a.py"]}
+        path = root / "experiments/a.py"
+        text = path.read_text(encoding="utf-8")
+        if edit == "changes":
+            path.write_text("A = 2\n", encoding="utf-8")
+            files = ["experiments/a.py"]
+        else:
+            path.unlink()
+            files = [f for f in ["experiments/a.py"] if (where / f).is_file()]     # as `provenance.owned` collects
+            path.write_text(text, encoding="utf-8")
+        return {"results": data["results"], "files": files}
 
     monkeypatch.setattr(seed_design, "execute", edits)
-    with pytest.raises(SystemExit, match="sources changed during the generation"):
-        seed_design.main(["generate", "--reference"])
-    assert json.loads(seed_design.RESULTS.read_text(encoding="utf-8")) == data
+    assert seed_design.main(["generate", "--reference"]) == 0
+    found = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+    assert found["inputs"] == found["generated"]["inputs"] == committed
 
 
-def test_rekey_refuses_a_file_read_before_and_after_that_changes_during_the_check(stamped, monkeypatch):
-    current, results, data = stamped
-    real = seed_design.execute
-
-    def edits(where, *args):
-        found = real(where, *args)
-        if where == current:
-            _edit(current, "experiments/verdicts.py", "from __future__ import annotations",
-                  "from __future__ import annotations\n# edited")
-        return found
-
-    monkeypatch.setattr(seed_design, "execute", edits)
-    with pytest.raises(SystemExit, match="sources changed during the check"):
-        seed_design.main(["rekey", "--workers", "2"])
-    assert json.loads(results.read_text(encoding="utf-8")) == data
-
-
-def test_rekey_needs_a_clean_tree_and_an_unchanged_head(stamped, monkeypatch):
+def test_rekey_needs_a_clean_tree(stamped, monkeypatch):
     current, results, data = stamped
 
     def dirty(*_):
@@ -509,10 +508,6 @@ def test_rekey_needs_a_clean_tree_and_an_unchanged_head(stamped, monkeypatch):
 
     monkeypatch.setattr(provenance, "head", dirty)
     with pytest.raises(SystemExit, match="tracked files are modified"):
-        seed_design.main(["rekey", "--workers", "2"])
-    heads = iter("12")
-    monkeypatch.setattr(provenance, "head", lambda *_: next(heads) * 40)
-    with pytest.raises(SystemExit, match="sources changed during the check"):
         seed_design.main(["rekey", "--workers", "2"])
     assert json.loads(results.read_text(encoding="utf-8")) == data
 
