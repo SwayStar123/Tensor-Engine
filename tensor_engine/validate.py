@@ -2480,7 +2480,7 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
 _OWN_JOB: ContextVar[tuple | None] = ContextVar("own_job", default=None)     # `_own_rows`' arguments, in workers
 
 
-def _own_job(name: str):
+def _own_job(name: str) -> tuple:
     """`_own_row` in a forked worker with its logs (`rule_memo.recorded`)."""
     return rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get()))
 
