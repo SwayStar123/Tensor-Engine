@@ -67,7 +67,7 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
+from .parameterization import Gauge, MultiplierFree, Rule, at_build, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
@@ -2895,6 +2895,13 @@ def _built_size(traced, model, scale) -> Callable:
     return lambda dim: built.get(dim.name, dim.size.count(ratios, dim.base_size))
 
 
+def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
+    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on: a build measured there."""
+    return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
+                                   for key, cs in d.crossovers.items()}),
+            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
                     *, seeds: int, first_seed: int = 0, **options) -> tuple:
     """`_module_measured`, its null blocks checked to be cancellations in float64 (`_cancellations`) once its pass has
@@ -2958,9 +2965,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
-    rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
-    run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
-                                 for key, cs in d.crossovers.items()})     # its derived factors, likewise
+    run, rules = _past_crossovers(d, rules)
     stepped = {name for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped}
     # stream starts whose literal input no stepped parameter computes: unmoved at every step
     fixed = {stream for stream, start in _literal_starts(d.graph).items()
@@ -4144,8 +4149,9 @@ class UserModule:
     the FX nodes the trace maps them to (`module_conformance`'s), each permuted into the executor's layout
     (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing example is no data law:
     ``inputs_are_data`` as `ShippedModel`'s. Off the base, as `module_conformance` runs its sizes, its rules and
-    factors run past every floored divisor's crossover (executing there is the check), its nodes must correspond to
-    the base build's, and no gradient is read (its objective is seeded at the base)."""
+    factors run past every crossover (executing there is the check), its nodes must correspond to the base build's,
+    and no gradient is read (its objective is seeded at the base); a check of the base build (`floor_branch`) reads an
+    unscaled one."""
     build: Callable
     example: Callable
     traced: object
@@ -4171,30 +4177,29 @@ class UserModule:
 
     @cached_property
     def _at(self) -> dict:
-        """Every traced axis's size at the build."""
+        """Every traced axis's size at the build; ``scale`` moves only axes the builder takes."""
+        if unbuilt := sorted(set(self.scale or {}) - set(self.traced.build_axes)):
+            raise ValueError(f"a UserModule scale moves only the builder's axes {sorted(self.traced.build_axes)}, "
+                             f"not {unbuilt}")
         at = {**self.traced.bases, **(self.scale or {})}
-        self.traced.ratios(at)      # refuses an axis the trace did not record
+        self.traced.ratios(at)
         return at
 
     @cached_property
-    def _moved(self) -> tuple[str, ...]:
-        """The axes the build moves off the trace's base."""
-        return tuple(axis for axis, ratio in self.traced.ratios(self._at).items() if ratio != 1)
+    def ratios(self) -> dict:
+        """The build's ratio along each axis it moves off the trace's base (`parameterization.at_build`)."""
+        return {axis: ratio for axis, ratio in self.traced.ratios(self._at).items() if ratio != 1}
+
 
     @cached_property
     def _run(self) -> tuple:
-        """(the derivation, the rules) the build runs: off the base, past every floored divisor's crossover."""
-        if not self._moved:
-            return self.derivation, self.rules
-        d = self.derivation
-        return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
-                                       for key, cs in d.crossovers.items()}),
-                {name: replace(rule, past_crossover=()) for name, rule in self.rules.items()})
+        """(the derivation, the rules) the build runs: off the base, past every crossover (`_past_crossovers`)."""
+        return _past_crossovers(self.derivation, self.rules) if self.ratios else (self.derivation, self.rules)
 
     @cached_property
     def _sizes(self) -> dict:
         """Each dim's size at the build (a dim no parameter holds: its law's, `_built_size`)."""
-        if not self._moved:
+        if not self.ratios:
             return dict(self.traced.base_sizes)
         size = _built_size(self.traced, self._build(self._at), self._at)
         return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
@@ -4259,7 +4264,7 @@ class UserModule:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
-        if backward and self._moved:
+        if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
         with _held_multipliers():
             torch.manual_seed(seed)
@@ -4273,7 +4278,7 @@ class UserModule:
             multipliers = dict(_MULTIPLIERS)
             self.traced.hold_modes(model.eval())
             graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
-            if self._moved:
+            if self.ratios:
                 _corresponds(graph, self.traced.stack_outside, self._base_layout[1], f"the build at {self.scale}")
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
@@ -4557,15 +4562,18 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
-def divisor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """At the sizes ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
+def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """At the build ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
     smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
-    every row above both): that build's own evidence of the branch (`parameterization.PastCrossover.excludes`)."""
+    every row above both), named with that build (`parameterization.at_build`): its own evidence of the branch, read
+    only at its ratios (`PastCrossover.excludes`)."""
     d = model.derivation
     ops = {op.output.name: op for op in d.graph.ops}
     divisors = {c.tensor for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR}
-    return _row_margins(model, {ops[name]: None for name in sorted(divisors) if not floor_bound(ops[name])}, seeds,
-                        first_seed, machine=True)
+    found = _row_margins(model, {ops[name]: None for name in sorted(divisors) if not floor_bound(ops[name])}, seeds,
+                         first_seed, machine=True)
+    return CheckReading(*({at_build(name, model.ratios): value for name, value in getattr(found, part).items()}
+                          for part in ("margins", "unmeasured", "partial", "failures")))
 
 
 def param_uses(graph, name: str) -> list:
