@@ -3,7 +3,8 @@
 A filter h's history of t lags at q = 1 / R (R directions per lag) lifts the first step's count by
 L_t(q) = sum_{k<t} v_k A(q v_k) / A(q), v_k = h_k^2 / sum_{j<t} h_j^2, A(u) = p(sqrt u)^2 / u for p the map of one
 normalised singular value (L_1 = 1). Vectors run on numpy float intervals, each operation widened one ulp outward and
-each sum by Higham's rounding bound; scalars on `intervals` (Decimal); so every enclosure holds for the exact reals.
+each sum correctly rounded or widened by Higham's bound; scalars on `intervals` (Decimal); so every enclosure holds for
+the exact reals.
 """
 from __future__ import annotations
 
@@ -16,11 +17,13 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 
+from .errors import DerivationError
 from .intervals import INF, ONE, ZERO, I, divide, exp, exp_bounds, ln_bounds, power
 from .linear_filter import Filter
 
 _U = 2.0 ** -53         # binary64 unit roundoff
 _TAIL = 2.0 ** -30      # the stationary sum runs until the filter energy left is below this (its spread is ~its square)
+_LAGS = 1 << 17         # the longest history `_history` encloses (Muon at momentum 0.9999 needs all of it)
 _ROWS = 32              # partial histories enclosed one by one before the monotone-tail certificate
 _BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
 _OCTAVES = 64
@@ -72,16 +75,28 @@ def _meet(x, y):
     return np.maximum(x[0], y[0]), np.minimum(x[1], y[1])
 
 
-def _sum(x, axis=-1):
-    """Sum along ``axis``: |fl(sum) - sum| <= (n + 1) 2u sum |x| in any summation order."""
-    gamma = (x[0].shape[axis] + 1) * 2 * _U
-    return _out(np.sum(x[0], axis=axis) - gamma * np.sum(np.abs(x[0]), axis=axis),
-                np.sum(x[1], axis=axis) + gamma * np.sum(np.abs(x[1]), axis=axis))
+def _running(y) -> np.ndarray:
+    """sum y[:t] for t = 0 .. len(y), each correctly rounded (Shewchuk's exact partials, as `math.fsum`)."""
+    partials, out = [], [0.0]
+    for v in y.tolist():
+        i = 0
+        for p in partials:
+            if abs(v) < abs(p):
+                v, p = p, v
+            high = v + p
+            low = p - (high - v)
+            if low:
+                partials[i] = low
+                i += 1
+            v = high
+        partials[i:] = [v]
+        out.append(math.fsum(partials))
+    return np.array(out)
 
 
 def _prefix(x, ends):
-    """sum x[:end] per end, each correctly rounded (`math.fsum`) and widened one ulp."""
-    return _out(*(np.array([math.fsum(y[:end]) for end in np.ravel(ends)]).reshape(np.shape(ends)) for y in x))
+    """sum x[:end] per end, each correctly rounded and widened one ulp."""
+    return _out(*(_running(y)[ends] for y in x))
 
 
 def _stack(xs):
@@ -168,7 +183,7 @@ def _range(energy: Callable, q: float) -> tuple[float, ...]:
 @functools.lru_cache(maxsize=64)
 def _history(filt: Filter):
     """Float intervals of w_k = h_k^2 / sum h^2 (k < T), W_t = sum_{k<t} w_k and eps_t = 1 - W_t (t <= T), T the
-    first power of two from the taps on with eps_T <= `_TAIL`; and whether every |h_k| is at most the one before (the
+    first power of two from the taps on with eps_T <= `_TAIL` (refused past `_LAGS`); and whether every |h_k| is at most the one before (the
     head checked, the tails past it nonnegative geometric)."""
     if filt.taps[0] == 0:
         raise ValueError(f"filter {filt}: the lag lift needs a nonzero first step")
@@ -190,6 +205,8 @@ def _history(filt: Filter):
                                          (0.0, 0.0)))
             if k & (k - 1) == 0 and _div(rest[-1], _add(_prefix(_square(_stack(h)), k), rest[-1]))[1] <= _TAIL:
                 break
+            if k >= _LAGS:
+                raise DerivationError(f"filter {filt}: its energy past {_LAGS} lags is above {_TAIL} (no lag lift)")
     squares = _square(_stack(h))
     total = _add(_prefix(squares, k), rest[-1])
     prefix = _prefix(squares, np.arange(k + 1))
@@ -362,7 +379,8 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
     ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent. Over log ratios s the gap
     h = log(R L / other) is bisected: a cell is dropped where h at its midpoint exceeds its Lipschitz bound times the
     half width, or, once narrow, where its own enclosure excludes zero; where h' excludes zero it is narrowed by
-    interval Newton; a cell still holding zero at relative width `_WIDTH` is kept."""
+    interval Newton; a cell still holding zero at relative width `_WIDTH` is kept, narrowed to the closed-form meeting
+    where L is one value over it."""
     sigma = exponent - other_exponent
     log_base = ln_bounds(Decimal(base))
     c = log_base - ln_bounds(Decimal(other_base))
@@ -392,6 +410,15 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         value, slope = ends(lift.enclose(*q_of(s)))
         return (c + _log_range(value) + I.of(sigma) * s,
                 I.of(sigma) - I.of(exponent) * I(Decimal(slope[0]), Decimal(slope[1])))
+
+    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
+        box = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)
+        value = ends(lift.enclose(*q_of(I(Decimal(a), Decimal(b)))))[0]
+        if value[0] != value[1] or sigma == 0:
+            return [box]
+        # L is the one value v over the box, so h is linear there: its root is closed form (or outside the box)
+        root = power(divide(I.of(other_base), I.of(base) * I.of(Fraction(value[0]))), 1 / sigma)
+        return [I(max(root.lo, box.lo), min(root.hi, box.hi))] if root.lo <= box.hi and box.lo <= root.hi else []
 
     found = []
     if end is not None:
@@ -425,12 +452,12 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
                     continue
                 if hi - lo <= (b - a) / 2:
                     if hi - lo <= _WIDTH * max(1.0, abs(hi)):
-                        found.append(I(exp_bounds(Decimal(lo)).lo, exp_bounds(Decimal(hi)).hi))
+                        found += kept(lo, hi)
                     else:
                         cells.append((lo, hi))
                     continue
         if b - a <= _WIDTH * max(1.0, abs(b)) or m in (a, b):
-            found.append(I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi))
+            found += kept(a, b)
         else:
             cells += [(m, b), (a, m)]
     boxes = []
