@@ -481,7 +481,7 @@ class _Margin:
         self.rows += 1
 
     def _pivot(self, r: int, c: int) -> None:
-        """Exchange basic row ``r`` and nonbasic column ``c``; the new divisor is |pivot| (the tableau negated with it)."""
+        """Exchange basic row ``r`` and nonbasic column ``c``; the divisor becomes |pivot| (the tableau negated too)."""
         table, p, divisor = self.table, self.table[r][c], self.divisor
         sign, q = (1, p) if p > 0 else (-1, -p)
         pivot_row = table[r]
@@ -524,8 +524,8 @@ class _Margin:
             self._pivot(r, best)
 
     def add(self, rows: list[tuple[tuple[int, ...], bool]]) -> tuple[tuple[Fraction, ...] | None, list[int]]:
-        """Add rows (an integer form, strict) and re-optimise: (a point with margin t > 0, []) or (None, the added rows' indices,
-        counted from 0 at the first key row, in a certificate of none)."""
+        """Add rows (an integer form, strict) and re-optimise: (a point with margin t > 0, []) or (None, the indices of
+        the rows after the first three in a certificate of none: an optimal dual's, or the infeasible row's)."""
         for form, strict in rows:
             self._append((*form, int(strict)), 0)
         infeasible = self._optimise()
@@ -628,9 +628,9 @@ class _Cells:
         return self._key_rows_made[k, s]
 
     def _point(self, sign: tuple[int, ...], lp: tuple[_Margin, int]) -> tuple[tuple[Fraction, ...], tuple] | None:
-        """(a point of the part ``sign`` names, its LP), by ``lp`` (an enclosing part's, solved for its first keys; None:
-        none solved) with the rest of ``sign``'s keys added; None, without an LP where they hold the rows of an earlier certificate of
-        none (a system holding an empty one is empty); rows are named by (key, sign)."""
+        """(a point of the part ``sign`` names, its LP), by ``lp`` (an enclosing part's, solved for its first keys;
+        None: none solved) with the rest of ``sign``'s keys added; None, without an LP where they hold the rows of an
+        earlier certificate of none (a system holding an empty one is empty); rows are named by (key, sign)."""
         empty = self._empty.setdefault(len(sign) - 1, {})
         if _holds_names(empty, sign):
             return None
