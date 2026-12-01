@@ -3246,6 +3246,29 @@ def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, r
     return _pooled(key, by_block, flags, residues, earliest)
 
 
+@contextmanager
+def _rng_kept() -> Iterator[None]:
+    """Within it the global torch generators draw freely; their states are restored on leaving."""
+    state = _rng_state()
+    try:
+        yield
+    finally:
+        _set_rng_state(state)
+
+
+def _node_eps(gm, position, stacks) -> float | str | None:
+    """The epsilon of the node at structural ``position`` in ``gm`` (`_node_positions`): its module's ``eps`` or its
+    call's ``eps`` keyword ("default" for None, a dtype's); None: not one node, or no epsilon read."""
+    positions = _node_positions(gm, stacks)
+    nodes = [n for n in gm.graph.nodes if positions.get(n.name) == position]
+    if len({n.target for n in nodes}) != 1:
+        return None
+    node = nodes[0]
+    owner = gm.get_submodule(node.target) if node.op == "call_module" else None
+    eps = getattr(owner, "eps", ...) if owner is not None else node.kwargs.get("eps", ...)
+    return None if eps is ... else "default" if eps is None else float(eps)
+
+
 def _rng_state() -> tuple:
     """The global torch generators' states (CPU, CUDA): what a replay restores (not Python's, numpy's or a module's
     own generator)."""
@@ -4244,7 +4267,26 @@ class UserModule:
     scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
-    undeclared = ShippedModel.undeclared
+    def undeclared(self, op) -> str | None:
+        """As `ShippedModel.undeclared`; off the base, also why a floored divisor's epsilon at the build is not the
+        traced one (`_eps_at_build`)."""
+        found = ShippedModel.undeclared(self, op)
+        if found is None and self.ratios and op.output.name in _floored(self.traced.graph):
+            return self._eps_at_build(op)
+        return found
+
+    def _eps_at_build(self, op) -> str | None:
+        """Why ``op``'s epsilon as the build executes it is not read equal to the base build's: each node at its
+        structural position, its module's ``eps`` or its call's ``eps`` keyword; None: equal."""
+        try:
+            position, _ = _structural_position(self.traced, self._base_positions, op.output.name)
+        except UnsupportedMeasurementError as error:
+            return f"{op.output.name}: its epsilon at the build is not read: {error}"
+        found = [_node_eps(gm, position, self.traced.stack_outside) for gm in (self._base_graph, self._build_graph)]
+        if None in found or found[0] != found[1]:
+            return (f"{op.output.name}: its epsilon at the build, {found[1]}, is not read equal to the traced one, "
+                    f"{found[0]}")
+        return None
 
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the first returned value's declared
@@ -4280,7 +4322,8 @@ class UserModule:
         """Each dim's size at the build (a dim no parameter holds: its law's, `_built_size`)."""
         if not self.ratios:
             return dict(self.traced.base_sizes)
-        size = _built_size(self.traced, self._build(self._at), self._at)
+        with _rng_kept(), _held_multipliers():
+            size = _built_size(self.traced, self._build(self._at), self._at)
         return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
 
     def dim_size(self, d) -> int:
@@ -4305,12 +4348,24 @@ class UserModule:
         values = {name: at[name] for name in self.traced.build_axes}
         return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
 
+    def _graph_at(self, at: Mapping[str, float]) -> "torch.fx.GraphModule":
+        """The canonical graph of the module built at ``at`` on its example (the callers' RNG and multipliers kept)."""
+        with _rng_kept(), _held_multipliers():
+            model = self._build(at)
+            return canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0]
+
+    @cached_property
+    def _base_graph(self) -> "torch.fx.GraphModule":
+        return self._graph_at(self.traced.bases)
+
+    @cached_property
+    def _build_graph(self) -> "torch.fx.GraphModule":
+        return self._graph_at(self._at)
+
     @cached_property
     def _base_layout(self) -> tuple[dict, dict]:
         """The base build's `_node_layout`: its nodes' structural positions and what makes another build's correspond."""
-        model = self._build(self.traced.bases)
-        return _node_layout(canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0],
-                            self.traced.stack_outside)
+        return _node_layout(self._base_graph, self.traced.stack_outside)
 
     @property
     def _base_positions(self) -> dict:
@@ -4345,7 +4400,8 @@ class UserModule:
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
-        with _held_multipliers():
+        layout = self._base_layout          # built before seeding: its draws are no part of this seed's
+        with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
             d, rules = self._run
             model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d, rules,
@@ -4358,7 +4414,7 @@ class UserModule:
             self.traced.hold_modes(model.eval())
             graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
             if self.ratios:
-                _corresponds(graph, self.traced.stack_outside, self._base_layout[1], f"the build at {self.scale}")
+                _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -4615,6 +4671,9 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
     does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
     the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
     recorded crossover; it sets no coefficient."""
+    if isinstance(model, UserModule) and model.ratios:
+        raise ValueError(f"floor_branch reads the base build's premise: a module built at {model.scale} is another "
+                         "build")
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)
@@ -4653,6 +4712,9 @@ def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> C
                          first_seed, machine=True)
     return CheckReading(*({at_build(name, model.ratios): value for name, value in getattr(found, part).items()}
                           for part in ("margins", "unmeasured", "partial", "failures")))
+
+
+divisor_rows.checks = CHECKS[divisor_rows.__name__]
 
 
 def param_uses(graph, name: str) -> list:

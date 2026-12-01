@@ -2296,3 +2296,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
   its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
   is located once declared (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
+  its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).

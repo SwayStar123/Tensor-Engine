@@ -29,7 +29,8 @@ def _junit(tmp_path, name, *values):
     ([("a", ("k", "b"))], 2, 1),                        # a VM's JUnit left out
     ([(None, ("k", "b"))], 1, 1),                       # no value recorded
     ([("a",), ("a",)], 2, 1),                           # k read nowhere
-], ids=["alike", "shard_without_k", "differ", "within", "omitted", "valueless", "model_unread"])
+    ([("a", ("k", "b")), ()], 2, 1),                    # a VM that ran a reader recorded no digest
+], ids=["alike", "shard_without_k", "differ", "within", "omitted", "valueless", "model_unread", "empty_vm"])
 def test_one_measurement_per_model_on_every_machine(tmp_path, monkeypatch, machines, expected, code):
     monkeypatch.setattr(replica_digests, "MODELS", ("m", "k"))
     files = [_junit(tmp_path, f"vm{i}", *values) for i, values in enumerate(machines)]

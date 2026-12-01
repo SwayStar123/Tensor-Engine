@@ -599,15 +599,23 @@ def _end(c, high: bool) -> Fraction:
     return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo
 
 
+def _read(claim, name: str, value, counts: tuple[BaseCount, ...]) -> BaseCount:
+    """The count ``claim``'s argument ``name`` of exponent ``value`` reads: the one the primitive gives, unknown where
+    none or several with different base values read it."""
+    found = [c for c in counts if c.reads(name, value)]
+    if len({c.base for c in found}) == 1:
+        return found[0]
+    why = "no base count from its primitive" if not found else f"read by {len(found)} counts of different base values"
+    return BaseCount(name, f"{claim.name}'s {name} ({why})", value, None)
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
     lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
     diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
     diff = {name: c for name, c in diff.items() if c}
-    read = {name: next((c for c in counts if c.reads(name, inputs[name])),
-                       BaseCount(name, f"{claim.name}'s {name} (no base count from its primitive)", inputs[name], None))
-            for name in diff if name in claim.counts}
+    read = {name: _read(claim, name, inputs[name], counts) for name in diff if name in claim.counts}
     fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
     if not fixed:
         return None

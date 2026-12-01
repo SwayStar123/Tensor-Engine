@@ -30,8 +30,8 @@ def main(argv) -> int:
     args = parser.parse_args(argv)
     found = {Path(path).resolve(): digests(path) for path in args.junit}
     values = {model: set().union(*(by_model.get(model, set()) for by_model in found.values())) for model in MODELS}
-    # a machine's shard may hold no reader of a model (`per_machine`); every model is read somewhere, each the same
-    if (len(found) != args.machines or set().union(*found.values()) != set(MODELS)
+    # every machine ran a reader; its shard may hold none of a model (`per_machine`); every model is read somewhere alike
+    if (len(found) != args.machines or not all(found.values()) or set().union(*found.values()) != set(MODELS)
             or any(len(v) != 1 for by_model in found.values() for v in by_model.values())
             or any(len(v) != 1 or None in v for v in values.values())):
         print(f"{args.machines} machines expected, measurements of {list(MODELS)}; they differ or are missing:",
