@@ -1463,7 +1463,8 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "with sign mu = sign c holds iff every law's "
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
-    "a tail-energy bound.",
+    "a tail-energy bound. Beyond step 1, Adam's EMAs over different examples are read at the per-step P_eff: covered "
+    "only for a gradient direction fixed across steps (`sign_update_coherence`), otherwise not derived.",
     consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )

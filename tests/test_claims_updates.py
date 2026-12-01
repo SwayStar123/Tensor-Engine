@@ -3,9 +3,11 @@
 (a) the claims' exponent readings reproduce what the rule computes now, for every update structure;
 (b) changing a claim's coefficient changes the rule (no literal of its own). The (b) tests marked
 "needs rule integration" pass once rules.update_gains routes through the claims."""
+import math
 from fractions import Fraction as F
 
 import pytest
+import torch
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
@@ -132,8 +134,6 @@ def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
     """`sign_update_coherence` beyond step 1 (round 3): for g_t = alpha_t G the executed Adam step at eps = 0 is
     rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha), the same for every entry; through the executed linear map it acts
     as rho_t times the sign update."""
-    import math
-    import torch
     from tensor_engine.torch_ops import linear
     from tensor_engine.calculus import transform_named
     gen = torch.Generator().manual_seed(33)
@@ -155,6 +155,54 @@ def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
         u = torch.nan_to_num(u, nan=0.0)
         assert torch.allclose(u, expected, rtol=1e-9, atol=1e-12)
         assert torch.allclose(linear(x, u, 1, 1, 0.3), rho * linear(x, torch.sign(G), 1, 1, 0.3), rtol=1e-9, atol=1e-12)
+
+
+def test_sign_update_coherence_stays_conditional_on_the_response_reading():
+    """The exponent reading needs mu^2 of order 1/P_eff, which only the Stated asserts: the bridge is conditional."""
+    from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+    from tensor_engine.claims import credit
+    from tools import formalization_map as fm
+    assert credit.BRIDGES[SIGN_UPDATE_COHERENCE.name] == "conditional"
+    assert CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name in fm.conditions(SIGN_UPDATE_COHERENCE)
+
+
+def _uniform_unit(gen, *shape):
+    """Uniform on [-sqrt 3, sqrt 3]: mean zero, E x^2 = 1, not Gaussian."""
+    return (torch.rand(*shape, generator=gen, dtype=torch.float64) * 2 - 1) * 3 ** 0.5
+
+
+def _laplace(gen, *shape):
+    """Laplace(0, 1): a non-Gaussian remainder, nonzero almost surely."""
+    magnitude = -torch.log(torch.rand(*shape, generator=gen, dtype=torch.float64))
+    return magnitude * torch.sign(torch.rand(*shape, generator=gen, dtype=torch.float64) - 0.5)
+
+
+def _sign_row_second_moment(shared_remainder, n, k, draws=200_000):
+    """Monte-Carlo E y^2 and its standard error, y = k sum_j sign(x_j + R_j) x_j through the executed linear map.
+    ``shared_remainder``: one R for every j, so the pairs (x_j, G_j) are dependent across j."""
+    from tensor_engine.torch_ops import linear
+    gen = torch.Generator().manual_seed(41)
+    x = _uniform_unit(gen, draws, n)
+    update = torch.sign(x + _laplace(gen, draws, 1 if shared_remainder else n)).unsqueeze(1)    # (draws, 1, n)
+    y = torch.func.vmap(lambda xs, w: linear(xs, w, 1, 1, k))(x, update).squeeze(1)
+    return float(y.square().mean()), float(y.square().std()) / draws ** 0.5
+
+
+def test_sign_response_identity_holds_off_the_gaussian_model():
+    """Conjunct (A) of `sign_update_coherence` has no Gaussian hypothesis: x uniform, G = x + R with R Laplace, pairs
+    independent across j; E y^2 = k^2 (n^2 mu^2 + n (1 - mu^2)) with mu = E[x sign G] from 4e6 held-out pairs. The
+    tolerance is 4 standard errors (the 2e5-draw mean's and mu's, propagated). One shared R (pairs dependent across j)
+    misses by more than 10 tolerances."""
+    n, k, held = 16, 0.3, 4_000_000
+    gen = torch.Generator().manual_seed(7)
+    x = _uniform_unit(gen, held)
+    z = x * torch.sign(x + _laplace(gen, held))
+    mu, mu_se = float(z.mean()), float(z.std()) / held ** 0.5
+    predicted = k ** 2 * (n ** 2 * mu ** 2 + n * (1 - mu ** 2))
+    second, se = _sign_row_second_moment(False, n, k)
+    tolerance = 4 * math.hypot(se, k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
+    assert abs(second - predicted) <= tolerance
+    assert abs(_sign_row_second_moment(True, n, k)[0] - predicted) > 10 * tolerance
 
 
 def test_newton_schulz_band_holds_for_the_scalar_quintic():
