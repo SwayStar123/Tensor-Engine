@@ -1999,34 +1999,19 @@ def exact_mixing(monkeypatch):
         None if (found := real(self, *args)) is None else replace(found, doubly_stochastic=True)))
 
 
-def _uniform_mixing() -> Graph:
-    """The hyper-residual conformance graph with its mixing's logits zero at init (a zero-initialised map and bias) and
-    no Sinkhorn eps: the executed mixing is exactly uniform, so every row and column sums to one."""
-    g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("d_ff", width=1)
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
-                 depth=Mono.of(depth=1))
-    xh = g.norm(X, "xh", gain=False)
-    A = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    C = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post"), "sigmoid", name="C")
-    B = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res", zero_init=True), "S_res"), n, n, "B", eps=0.0)
-    h = g.norm(g.mix(A, X, n, "read"), "ln")
-    X = g.hyper_residual(X, B, C, g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down"), "res")
-    g.loss(g.linear(g.norm(g.mix(C, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
-    return g
-
-
 def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubly_stochastic_mixing(request):
     """Copies of one embedding, written through a fresh map: under an exactly doubly stochastic mixing (here uniform:
     zero logits, no eps) the streams' mean keeps the start's moment, and a read whose sigmoid gates are symmetric given
-    the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of each is at
-    least that. The shipped Sinkhorn's bound declares no exactness: neither is derived (no producer declares it, so the
-    exact case is declared by `exact_mixing`)."""
+    the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of the read and
+    of the streams' mean over copies is at least that. The shipped Sinkhorn's bound declares no exactness: none is
+    derived (no producer declares it, so the exact case is declared by `exact_mixing`)."""
     from tensor_engine.validate import _backward_pass
-    assert declared_base(derive_for(_uniform_mixing(), ADAM).graph.tensors["read"]) is None
+    shipped = derive_for(_mhc(uniform_mixing=True), ADAM).graph
+    assert all(declared_base(shipped.tensors[name], shipped) is None for name in ("stream", "res", "read"))
     request.getfixturevalue("exact_mixing")
-    d = derive_for(_uniform_mixing(), ADAM)
+    d = derive_for(_mhc(uniform_mixing=True), ADAM)
     stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
+    n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
     for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
         base = declared_base(t, d.graph)
@@ -2036,8 +2021,9 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
         found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                base_depth={"stream": 4}, data=None, derivation=d, init_independent_of=())[-2]
         assert all(torch.equal(b.detach(), torch.full_like(b, 0.25)) for b in found["B"])      # exactly uniform
-        for name, values in squares.items():
-            values.append(_rms(_rows(found[name]).detach()) ** 2)
+        for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
+            axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
+            values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
     for name, values in squares.items():
         executed, band = _rms_band(values, len(squares))
         assert executed >= declared_base(d.graph.tensors[name], d.graph).value - band
@@ -2045,12 +2031,15 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
 
 def test_negative_control_a_copy_axis_renamed_onto_another_input_axis_keeps_no_mean():
     """A copy axis an expand moves onto another input axis's position (b -> a) carries no mean bound: the output's a
-    is b's entries, not copies (a zero-mean vector along b, read by a constant gate over a, averages to zero)."""
+    is b's entries, not copies (a zero-mean vector along b, read by a constant gate over a, averages to zero). Nor
+    does a dim the output holds twice, one of them the copies and one b's entries."""
     g = Graph()
     b, a, c = g.dim("b", base_size=4), g.dim("a", base_size=4), g.dim("c", base_size=4)
     copies = g.expand(g.input("v", b), (b, a), "copies", new=(1,))
     moved = g.expand(copies, (a, c), "moved", new=())
     assert a in declared_base(copies).mean_over and a not in declared_base(moved).mean_over
+    twice = g.expand(g.input("w", b), (a, a), "twice", new=(1,))     # copies along the second a, the first from b
+    assert a not in declared_base(twice).mean_over
 
 
 @pytest.mark.parametrize("plant", ["streams not copies", "random static biases"])
