@@ -3261,19 +3261,6 @@ def _rng_kept() -> Iterator[None]:
         _set_rng_state(state)
 
 
-def _node_eps(gm, position, stacks) -> float | str | None:
-    """The epsilon of the node at structural ``position`` in ``gm`` (`_node_positions`): its module's ``eps`` or its
-    call's ``eps`` keyword ("default" for None, a dtype's); None: not one node, or no epsilon read."""
-    positions = _node_positions(gm, stacks)
-    nodes = [n for n in gm.graph.nodes if positions.get(n.name) == position]
-    if len({n.target for n in nodes}) != 1:
-        return None
-    node = nodes[0]
-    owner = gm.get_submodule(node.target) if node.op == "call_module" else None
-    eps = getattr(owner, "eps", ...) if owner is not None else node.kwargs.get("eps", ...)
-    return None if eps is ... else "default" if eps is None else float(eps)
-
-
 def _rng_state() -> tuple:
     """The global torch generators' states (CPU, CUDA): what a replay restores (not Python's, numpy's or a module's
     own generator)."""
@@ -4253,26 +4240,7 @@ class UserModule:
     scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
-    def undeclared(self, op) -> str | None:
-        """As `ShippedModel.undeclared`; off the base, also why a floored divisor's epsilon at the build is not the
-        traced one (`_eps_at_build`)."""
-        found = ShippedModel.undeclared(self, op)
-        if found is None and self.ratios and op.output.name in _floored(self.traced.graph):
-            return self._eps_at_build(op)
-        return found
-
-    def _eps_at_build(self, op) -> str | None:
-        """Why ``op``'s epsilon as the build executes it is not read equal to the base build's: each node at its
-        structural position, its module's ``eps`` or its call's ``eps`` keyword; None: equal."""
-        try:
-            position, _ = _structural_position(self.traced, self._base_positions, op.output.name)
-        except UnsupportedMeasurementError as error:
-            return f"{op.output.name}: its epsilon at the build is not read: {error}"
-        found = [_node_eps(gm, position, self.traced.stack_outside) for gm in (self._base_graph, self._build_graph)]
-        if None in found or found[0] != found[1]:
-            return (f"{op.output.name}: its epsilon at the build, {found[1]}, is not read equal to the traced one, "
-                    f"{found[0]}")
-        return None
+    undeclared = ShippedModel.undeclared
 
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the first returned value's declared
@@ -4341,17 +4309,9 @@ class UserModule:
             return canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0]
 
     @cached_property
-    def _base_graph(self) -> "torch.fx.GraphModule":
-        return self._graph_at(self.traced.bases)
-
-    @cached_property
-    def _build_graph(self) -> "torch.fx.GraphModule":
-        return self._graph_at(self._at)
-
-    @cached_property
     def _base_layout(self) -> tuple[dict, dict]:
         """The base build's `_node_layout`: its nodes' structural positions and what makes another build's correspond."""
-        return _node_layout(self._base_graph, self.traced.stack_outside)
+        return _node_layout(self._graph_at(self.traced.bases), self.traced.stack_outside)
 
     @property
     def _base_positions(self) -> dict:
@@ -4448,9 +4408,13 @@ class UserModule:
         return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
-        """As `ShippedModel.executions`."""
+        """As `ShippedModel.executions`, on the seed's own instance: one the frontend refuses as not the traced function
+        (`Traced.init_` compares it, every epsilon included) leaves every op unread, saying why."""
         located = {op: self._located(op.inputs) for op in ops}
-        _, recorder, _ = self._recorded(seed, backward=False)
+        try:
+            _, recorder, _ = self._recorded(seed, backward=False)
+        except FrontendError as error:
+            return {op: f"the build at seed {seed} is refused: {error}" for op in ops}
         out = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, op.inputs, found)
