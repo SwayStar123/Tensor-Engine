@@ -12,6 +12,7 @@ from .core import Claim, claim_exports
 
 AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Interleaved",
                                  "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
@@ -21,8 +22,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.OuterAS.complete_inputs_of_all_programs",
     "Programs.OuterAS.nexort_as_init_not_complete",
     "Programs.OuterAS.nexort_copy_product_diverges",
-    "Programs.OuterNG.replayPrefix_agrees",
-    "Programs.OuterNG.replayPrefix_smooth",
+    "Programs.OuterNG.Nexort.compile_exec",
     "Programs.OuterNG.logCopy_scaled_moments",
     "Programs.OuterNG.wasserstein_sampling_comparison",
 )
@@ -757,6 +757,47 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
 """,
 )
 
+_NEXORT_EXEC = "(N.exec (X n ω) (θ n ω)).2"
+
+NEXORT_MASTER_THEOREM = Claim(
+    name="nexort_master_theorem",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Thm 2.6.10 [TP4b:1219-1239] for a program in Def 2.6.1's syntax [TP4b:1020-1046] "
+        "(`Programs.OuterNG.Nexort`): V initial vectors, then any sequence of Avg x, MatMul W x or Wᵀx and "
+        "OuterNonlin y_α = n^(-r) Σ_(β ∈ [n]^r) ψ(x_α; x_β₁; …; x_β_r; c), ψ reading every current vector and "
+        "scalar (arity |x|(r+1)+|c|, the reading of tp4b 9a#7). `Nexort.exec` runs it at width n with W = G/√n; "
+        "its scalar tuple lists each Avg in front of the earlier scalars. "
+        "The draw at each width has the law of Setup 2.6.3 [TP4b:1058-1071] (Gaussian) or Setup 2.6.4 "
+        "[TP4b:1073-1090] (independent standardized entries with width- and entry-uniform moments), under any "
+        "coupling of the widths. The initial scalars are any functions on the space with θ → c₀ a.s. (the paper "
+        "takes c₀ = 0). c̊ is the compiled limit `(N.hist _).limit c₀`; `Nexort.compile_exec` proves the "
+        "compilation pathwise. Setup 2.6.3 with pseudo-Lipschitz ψ: the scalar tuple converges to c̊ a.s., and if "
+        "θ is a.e. measurable with a.s. Õ(n^-1/2) error (Def 1.2.5 [TP4b:433]) so is the scalar tuple. "
+        "Setup 2.6.4 with polynomially smooth ψ and no PL hypothesis: the same a.s. convergence and rate "
+        "transfer, and if θ is a.e. measurable with uniform moments of every order, every scalar is in L^p at "
+        "every positive width and converges in L^p for every real p ≥ 1."
+    ),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d a b : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}}
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}}
+    (N : Programs.OuterNG.Nexort M V d a b), {_SCALAR_AE_INPUT} →
+    (∀ hN : N.PL, (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 ((N.hist hN).limit c₀))) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - (N.hist hN).limit c₀‖))) ∧
+    (∀ (E : Programs.OuterNG.EntryLaws M) (hS : N.Smooth), {_NG_GIVEN_LAW} →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 ((N.hist hS.pl).limit c₀))) ∧
+      (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - (N.hist hS.pl).limit c₀‖)) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
+        ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => {_NEXORT_EXEC} i) (ENNReal.ofReal p) μ) ∧
+          Tendsto (fun n => eLpNorm (fun ω => {_NEXORT_EXEC} i - (N.hist hS.pl).limit c₀ i)
+            (ENNReal.ofReal p) μ) atTop (𝓝 0)))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -769,6 +810,7 @@ CLAIMS: tuple[Claim, ...] = (
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
     COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+    NEXORT_MASTER_THEOREM,
 )
 
 __all__ = claim_exports(globals())
