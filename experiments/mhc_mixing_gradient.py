@@ -74,7 +74,8 @@ def main() -> None:
         for q in ("D/X", "dg/g", "G", "G_cc"):
             v = np.array([[s[q] for s in by_ratio[r]] for r in sorted(by_ratio)])
             slopes = [np.polyfit(ratios, np.log(v[:, i]), 1)[0] for i in range(v.shape[1])]
-            line.append(f"{q} {np.mean(slopes):+.2f}±{np.std(slopes, ddof=1) / len(slopes) ** 0.5:.2f} ({v[0].mean():.2e})")
+            se = np.std(slopes, ddof=1) / len(slopes) ** 0.5
+            line.append(f"{q} {np.mean(slopes):+.2f}±{se:.2f} ({v[0].mean():.2e})")
         print(k, " | ".join(line))
 
 

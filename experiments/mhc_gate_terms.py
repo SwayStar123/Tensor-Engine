@@ -3,7 +3,8 @@ engine-parameterised Adam step, split exactly into du = alpha0 dm + m dalpha + d
 
 dm is split again into fn's own step on the gate's rows (`dm_own`, the input held) and the rest (the input's change).
 Slopes are fitted over every ratio given (seed mean and its standard error); the base build's value in brackets.
-``--steps T`` splits the T-th step, after T - 1 on the same batch (``--fresh``: fresh ones). ``--alpha0`` rescales every alpha's start (the replica's 0.01); ``--plant`` steps every alpha at width^(1/2) times its
+``--steps T`` splits the T-th step, after T - 1 on the same batch (``--fresh``: fresh ones). ``--alpha0`` rescales
+every alpha's start (the replica's 0.01); ``--plant`` steps every alpha at width^(1/2) times its
 derived lr (the planted fault). The routed W_down lr is an open envelope on master (PR #501): it is executed on the
 branch its derived P_eff = 64 selects (incoherent below 3.11x the base width, coherent above).
 
@@ -32,7 +33,8 @@ from tests.coverage_replica import _example, derived
 W_DOWN_MEETING = 3.11   # PR #501's derived meeting (P_eff = 64; master raises OpenBranchConstants here): drop on its merge
 ALPHAS = ("alpha_pre", "alpha_post", "alpha_res")
 DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collapse.fn.weight")   # #501's eps rows
-ROUTERS = tuple(f"{s}.{b}.moe.body.router" for s in ("enc", "dec") for b in (0, 1))     # a readout's change: own step against the input's
+# a readout's change: own step against the input's
+ROUTERS = tuple(f"{s}.{b}.moe.body.router" for s in ("enc", "dec") for b in (0, 1))
 
 
 def _executed(rules, ratio):
