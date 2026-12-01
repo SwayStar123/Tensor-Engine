@@ -911,3 +911,30 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
     for update, (m_hat, root) in zip(_update(c * grads, betas, eps), _moments(grads, betas)):
         bound = (c / eps) ** 2 * m_hat.abs() * root
         assert ((update - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("kappa", [0.05, 1.0, 4.0])
+def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
+    """`adam_damping`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) of the measured step keeps every
+    entry's update(eps) / update(0) in [1/(1 + kappa), 1], moving toward 1 as the gradients grow with eps fixed
+    (delta < gamma); an eps above kappa sqrt(v_hat) on some entry leaves the band."""
+    gen = torch.Generator().manual_seed(200 + seed)
+    grads = torch.randn(9, 6, generator=gen, dtype=torch.float64) * torch.logspace(-2, 2, 6, dtype=torch.float64)
+    betas, low = (0.9, 0.99), 1 / (1 + kappa)
+    eps = kappa * _moments(grads, betas)[-1][1].min().item()
+    ratios = [_update(c * grads, betas, eps)[-1] / _update(c * grads, betas, 0.0)[-1] for c in (1.0, 3.0, 10.0, 100.0)]
+    for ratio in ratios:
+        assert ((ratio >= low * (1 - 1e-12)) & (ratio <= 1 + 1e-12)).all()
+    assert all((later > earlier).all() for earlier, later in zip(ratios, ratios[1:]))
+    above = _update(grads, betas, (2 * kappa + 1) / kappa * eps)[-1] / _update(grads, betas, 0.0)[-1]
+    assert (above < low).any()
+
+
+def test_adam_damping_is_credited_and_the_step_bound_stays_conditional():
+    from tensor_engine.claims import credit
+    from tools import formalization_map as fm
+    assert credit.BRIDGES["adam_damping"] == "rule" and fm.conditions(ADAM_DAMPING) == ()
+    assert credit.BRIDGES["adam_step_bound"] == "conditional"
+    assert {"attained step magnitude", "factored second moment tracks g^2", "second-moment blocks are dense",
+            "moving-beta step bound"} <= set(fm.conditions(ADAM_STEP_BOUND))

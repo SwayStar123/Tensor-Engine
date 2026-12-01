@@ -1122,13 +1122,15 @@ FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
     "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for several "
     "uses the step D_r G D_c has O(1) entries unless a row or column holds a vanishing share of g^2 (a heuristic), and "
-    "the uses dilute its action as a sign step's.")
+    "the uses dilute its action as a sign step's.",
+    consequence=("adam_step_bound",))
 BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block, "
     "as the derived partition makes a rank-one gradient's (rows; columns where a use reads its input by lookup). The "
     "paper's per-head query and key blocks are not derived (the geometry has no score contraction axis): constants "
-    "only, for comparable signals within a head.")
+    "only, for comparable signals within a head.",
+    consequence=("adam_step_bound",))
 
 
 class SecondMoment(Choice):

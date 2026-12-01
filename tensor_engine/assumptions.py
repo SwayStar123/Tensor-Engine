@@ -1369,6 +1369,7 @@ MOVING_BETA_STEP_BOUND = Stated(
     "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
     "declared steps`). Elsewhere the worst case can be "
     "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
+    consequence=("adam_step_bound",),
     special_cases=("adam_clock_bound", "adam_horizon_bound"),
 )
 
