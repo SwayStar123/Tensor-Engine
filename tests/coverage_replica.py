@@ -13,6 +13,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
 from tests import cached
 from tests.child_process import REPO
+from tests import disk_cache
 from tests.disk_cache import default_sources, payload
 from tests.known_misses import RELEASE_MODELS
 
@@ -74,10 +75,10 @@ def build_conformance(capability: str, model: str) -> bytes:
 
 
 def _payload(model: str):
-    """``model``'s entry, after every earlier model's in `MODELS` (one measurement at a time on a machine: two would
-    not fit its memory together)."""
-    for earlier in MODELS[:MODELS.index(model)]:
-        _payload(earlier)
+    """``model``'s entry, after the previous model's in `MODELS` (one measurement at a time on a machine sharing a cache
+    root: two would not fit its memory together; without a root each call builds its own)."""
+    if disk_cache.ROOT is not None and (index := MODELS.index(model)):
+        _payload(MODELS[index - 1])
     sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
     inherited = {name: None for name in os.environ if name.startswith(THREADING) and name not in NUMERICS}
     return payload("replica-conformance", "tests.coverage_replica:build_conformance",

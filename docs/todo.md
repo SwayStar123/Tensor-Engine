@@ -130,6 +130,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
   misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
   write-back in `hyper_residual`.
+- **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
+  coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
+  second sweep is past every one and its run verifies it (O21, O30); until then it fails, not listed.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
