@@ -104,6 +104,7 @@ def test_a_dropped_built_share_read_at_1_bounds_the_crossover():
     assert split.conservative and split.stated == (CANONICAL_BUILT_PART,)
     (lead,) = {c for c in found["delta", "head"] if (c.claim, c.tensor) == (PROPAGATION_SPLIT.name, "head")}
     assert lead.unit == ("share",) and not lead.conservative and UNIT_CROSSOVER_CONSTANT in lead.stated
+    assert PROPAGATION_SPLIT.restricted((1,)).unit_bounded == ()       # the CLT term alone has no share
 
 
 def test_the_closure_over_includes_a_dominated_input():

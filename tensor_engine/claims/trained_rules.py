@@ -294,8 +294,9 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
                "independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: "
                "E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every "
                "hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not "
-               "degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second "
-               "moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met."),
+               "degenerate (neither part zero, the built part dependent on W). b is the canonical `Ops.linearT` k Z 1 "
+               "and e has mean zero, so the exact conjunct's hypotheses hold too (`propagation_split_exact`); this "
+               "claim is only that the hypotheses are met."),
     terms=(),
     lean_identity="""∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
@@ -304,7 +305,8 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) ∧ (∀ j, MemLp (b j) 2) ∧ (∀ j, MemLp (e j) 2) ∧
   IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) ∧
   (∀ j, ∫ ω, (b j ω) ^ 2 = k ^ 2 * p) ∧ (∀ j, ∫ ω, (e j ω) ^ 2 = 1) ∧
-  (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j))""",
+  (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j)) ∧
+  (∀ j ω, b j ω = Ops.linearT k (fun i' j' => Z i' j' ω) (fun _ => 1) j) ∧ (∀ j, ∫ ω, e j ω = 0)""",
 )
 
 TRAINED_PROPAGATION_GAIN = Claim(

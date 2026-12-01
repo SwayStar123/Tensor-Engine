@@ -2246,3 +2246,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Propagation split's share base (O16, 2026-12-01).** Lean states the canonical built part's exact identity
+  (`propagation_split_exact`): E ms(dx) = E ms(b) + E ms(e) and E ms(z) = t0 c (coherent)^2 + t1 (CLT)^2, pinning
+  `term_constants` (t0 = 1 + 1/m in [1, 2], t1 = 1) and the share base c <= 1 (`Claim.unit_bounded`). A crossover whose
+  dropped term carries the share reads it at 1 as an upper bound (conservative, no unit constant stated).

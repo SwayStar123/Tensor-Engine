@@ -105,7 +105,8 @@ theorem propagation_split_nonvacuous_identity_holds : propagation_split_nonvacuo
     Rules.Trained.Witness.bS k, Rules.Trained.Witness.eS, Rules.Trained.Witness.zS_measurable,
     Rules.Trained.Witness.zS_indep, Rules.Trained.Witness.zS_law, Rules.Trained.Witness.bS_memLp k,
     Rules.Trained.Witness.eS_memLp, Rules.Trained.Witness.zS_eS_indep, Rules.Trained.Witness.bS_sq k,
-    Rules.Trained.Witness.eS_sq, fun j i => Rules.Trained.Witness.zS_not_indep k hk i j⟩
+    Rules.Trained.Witness.eS_sq, fun j i => Rules.Trained.Witness.zS_not_indep k hk i j,
+    Rules.Trained.Witness.bS_canonical k, Rules.Trained.Witness.eS_mean⟩
 
 theorem trained_propagation_gain_identity_holds : trained_propagation_gain_identity :=
   fun _ _ _ _ h => Rules.Trained.propagationGain_ge h

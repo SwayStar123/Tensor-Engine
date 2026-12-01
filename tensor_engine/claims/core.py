@@ -599,7 +599,9 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     kept = {name for term in terms for name, _ in term}
     counts = None if claim.counts is None else tuple(name for name in claim.counts if name in kept)
     constants = None if claim.term_constants is None else tuple(claim.term_constants[i] for i in indices)
-    return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
+    bounded = tuple(name for name in claim.unit_bounded if name in kept)
+    return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants,
+                   unit_bounded=bounded)
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the
