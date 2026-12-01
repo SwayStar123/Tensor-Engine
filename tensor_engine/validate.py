@@ -2452,7 +2452,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
 
 def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
-             executed: "Executed"):
+             executed: "Executed") -> tuple | str:
     """Parameter ``name``'s own row's (derived exponent, `Bound`, crossovers, stated), or why it is unread."""
     first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
     gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
