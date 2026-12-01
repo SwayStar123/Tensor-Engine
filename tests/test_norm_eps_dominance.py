@@ -1229,10 +1229,10 @@ def test_a_graph_inputs_base_value_is_its_encodings(direct):
 @pytest.mark.parametrize("kind, clamp, head, at_mean", [
     ("rms", False, 1, 0.5 ** 0.5), ("rms", False, 2, 0.5 ** 0.5), ("l2", True, 1, 1.0)],
     ids=["rms_1", "rms_2", "clamped_l2"])
-def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, head, at_mean):
+def test_a_floored_norm_over_a_fixed_entry_count_has_only_an_upper_base_value(kind, clamp, head, at_mean):
     """A norm at eps 1 over ``head`` entries of unit rows: the row moment fluctuates at order 1 and m / D^2 is concave,
-    so the executed RMS is below ``at_mean``, its value at E m. The base value is not derived, and the next norm reads
-    its ratio to its eps at the unit reading only."""
+    so the executed RMS is below ``at_mean``, its value at E m, which bounds it from above; no lower side is premised
+    (the rows' moment does not concentrate), so the next norm reads its ratio to its eps as an upper bound only."""
     from tensor_engine.validate import _backward_pass
     g = Graph()
     vocab, heads, per = g.dim("vocab", base_size=64), g.dim("heads", base_size=32, width=1), g.dim("h", base_size=head)
@@ -1241,7 +1241,8 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     g.loss(g.linear(g.norm(a, "b", eps=0.42, gain=False), g.dim("out", base_size=8), "U"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     b = _norm(d, "b")
-    assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == UNIT
+    assert declared_base(a)[:3] == (pytest.approx(at_mean), AT_MOST, None)
+    assert of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == AT_MOST
     for seed in range(SEEDS):
         *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                    base_depth={}, data=None, derivation=d, init_independent_of=())
@@ -1410,17 +1411,19 @@ def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
 
 
-@pytest.mark.parametrize("side", [EXACT, AT_MOST, AT_LEAST, UNIT])
-def test_a_floored_norms_base_value_is_an_upper_bound_tightened_only_by_an_input_bounded_above(side):
-    """Its output's moment rises with its input's and m / (m + eps) <= 1: an input value exact or an upper bound gives
-    the upper bound at it; one bounded from below only, or on no side, gives the gain's (here 1). Under its rows above
-    eps the lower side is the gain's / sqrt 2 on every side."""
+@pytest.mark.parametrize("side", [EXACT, AT_MOST, AT_LEAST, UNIT, None])
+@pytest.mark.parametrize("kind, clamp", [("rms", False), ("l2", True)], ids=["eps", "clamp"])
+def test_a_floored_norms_base_value_is_an_upper_bound_tightened_only_by_an_input_bounded_above(side, kind, clamp):
+    """Its output's moment rises with its input's and its attenuation is at most 1: an input value exact or an upper
+    bound gives the upper bound at it (below the gain's c at a small input); one bounded from below only, on no side,
+    or not derived gives c. Under its rows above eps the lower side is c / sqrt 2 (a clamp's: c) on every side."""
     from tensor_engine.primitives.base import Base
-    d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
+    d = derive_for(_scaled_mlp(ONE, 1.0, kind=kind, clamp=clamp), ADAM)
     op = _norm(d, "norm")
-    found = of(op).base_value(op, [Base(1e-2, side)], d.graph)
-    tight = 1 / math.sqrt(1 + P402_EPS / 1e-4) if side in (EXACT, AT_MOST) else 1.0
-    assert found[:3] == (pytest.approx(tight), AT_MOST, pytest.approx(0.5 ** 0.5))
+    c = of(op).base_value(op, [None], d.graph).value
+    found = of(op).base_value(op, [None if side is None else Base(1e-8, side)], d.graph)
+    assert found.side == AT_MOST and found.lower == pytest.approx(c if clamp else c * 0.5 ** 0.5)
+    assert (found.value < 0.5 * c) if side in (EXACT, AT_MOST) else found.value == c
 
 
 def _onset_l2(base_size):
@@ -2087,29 +2090,74 @@ def _latent_after_stream() -> Graph:
 
 def test_a_norm_after_a_stream_places_the_next_divisors_location_under_its_rows_premise():
     """A stream is bounded below only, so h's base value is the gain's upper bound with its premised lower 1/sqrt 2:
-    kv's eps-free branch ends at a located width (not an underived ratio, which refused every width target), resting on
-    h's rows above eps. The executed kv input at the base build is at least the premised lower side (the seeds' mean
-    within 3 standard errors), and a build at 2x confirms the premise and applies every field."""
+    kv's eps-free branch ends where that lower side's moment, falling as n^-1, meets eps (it was an underived ratio,
+    which refused every width target), resting on h's rows above eps. The executed kv input at the base build lies
+    between the premised lower side and the upper one (the seeds' mean within 3 standard errors); a build at 2x is
+    refused without the premise's evidence and applies every field once it confirms it."""
+    from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     from tensor_engine.validate import _backward_pass, upstream_floor_rows
     d = derive_for(_latent_after_stream(), ADAM, init_independent_of=("depth",))
     assert declared_base(d.graph.tensors["res"], d.graph).side == AT_LEAST
     assert declared_base(d.graph.tensors["h"], d.graph)[:3] == (1.0, AT_MOST, pytest.approx(0.5 ** 0.5))
-    lower = declared_base(d.graph.tensors["W_kv"], d.graph).premised()
+    upper = declared_base(d.graph.tensors["W_kv"], d.graph)
+    lower = upper.premised()
     rules = parameterize(d, ADAM)
-    (past,) = {p for rule in rules.values() for p in rule.past_crossover}
-    assert (past.tensor, past.axis, past.side, past.premise) == ("kv", "width", "past", ("h",)) and past.at is not None
+    (past,) = {(p.tensor, p.axis, p.side, p.premise, p.at) for rule in rules.values() for p in rule.past_crossover}
+    assert past[:4] == ("kv", "width", "past", ("h",)) and d.forward["W_kv"].get("width") == Fraction(-1, 2)
+    assert past[4] == pytest.approx(lower.value ** 2 / P402_EPS)
     squares = []
     for seed in range(4 * SEEDS):
         recorded = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
                                  base_depth={"s": 4}, data=None, derivation=d, init_independent_of=("depth",))[-2]
         squares.append(_rows(recorded["W_kv"]).detach().pow(2).mean().item())
-    assert np.mean(squares) + 3 * np.std(squares, ddof=1) / np.sqrt(len(squares)) >= lower.value ** 2, squares
+    band = 3 * np.std(squares, ddof=1) / np.sqrt(len(squares))
+    assert lower.value ** 2 <= np.mean(squares) + band and np.mean(squares) - band <= upper.value ** 2, squares
+    with pytest.raises(DerivationError):
+        require_branch(rules["U"], {"width": 2}, STEP_FIELDS)
     reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 2), {"s": 4}, batch=4, seq=4,
                                                inputs_are_data=True), seeds=SEEDS)
     assert "h" in reading.held
     for rule in rules.values():
         require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
+
+
+class _TracedLatent(torch.nn.Module):
+    """`_latent_after_stream` as a module at PyTorch's own init (kaiming uniform: entry std 1 / sqrt(3 fan-in))."""
+
+    def __init__(self, width: int = 32):
+        super().__init__()
+        self.embed, self.w = torch.nn.Embedding(64, width), torch.nn.Linear(width, width, bias=False)
+        self.h, self.kv, self.u = torch.nn.RMSNorm(width), torch.nn.Linear(width, 16, bias=False), torch.nn.Linear(16, 64)
+        self.latent = torch.nn.RMSNorm(16)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+def test_a_traced_draws_std_scales_its_base_value():
+    """A traced weight's base value reads its recorded std (`Param.init_std`), not the CLT gain: kv's executed input
+    RMS at the module's own init (~3^-1/2 of h's) lies between its premised lower side and its upper one, where read at
+    the CLT gain the premised lower side 2^-1/2 sits above it."""
+    torch.manual_seed(0)
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(lambda width: _TracedLatent(width), example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    kv = next(op for op in d.graph.ops if op.param is not None and op.param.name == "kv.weight")
+    upper = declared_base(kv.output, d.graph)
+    lower = upper.premised()
+    found = []
+    for seed in range(4 * SEEDS):
+        torch.manual_seed(seed)
+        module, got = _TracedLatent().double(), {}
+        module.kv.register_forward_hook(lambda mod, inputs, out: got.setdefault("kv", out.detach().double()))
+        module(*example(module))
+        found.append(got["kv"].pow(2).mean().item())
+    band = 3 * np.std(found, ddof=1) / np.sqrt(len(found))
+    assert lower.value ** 2 <= np.mean(found) + band and np.mean(found) - band <= upper.value ** 2, found
+    assert np.mean(found) + band < 0.5     # the CLT gain's premised lower side, 2^-1/2 squared
 
 
 def test_the_derived_lower_sides_hold_on_the_shipped_executor():

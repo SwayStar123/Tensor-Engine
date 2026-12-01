@@ -522,24 +522,24 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
         (`unit_start`) times the constant one; exact without a floor. Floored, an upper bound: E m / D^2 is at most
         its value at E m (concave), equal only where the rows' moment concentrates, which no rule derives (a row
-        moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5); at c where the input has no
-        upper side (m / (m + eps) <= 1). Not derived for a centred statistic or a floored one over a fixed entry
-        count."""
+        moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5); the gain c where the input gives
+        no upper bound (the attenuation is at most 1). Its premised lower side (rows above eps) only over a growing
+        entry count, where the row moment concentrates. Not derived for a centred statistic."""
         entries = _summed_entries(op)
         if entries is None or op.attrs["norm_kind"] == "layer" or not (op.param is None or unit_start(op)):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
             return Base(gain, EXACT)
-        if not provenance.count_grows(op.attrs["over"].size):
-            return None
         if bases[0] is None or bases[0].side not in (EXACT, AT_MOST):
             passed = 1.0
         else:
             ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
             passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
         # every row above eps (`FLOOR_ROWS_ABOVE_EPS`) keeps m / D^2 >= 1/2 (a clamp: 1)
-        return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)))
+        lower = gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5))
+        return Base(gain * math.sqrt(passed), AT_MOST,
+                    lower if provenance.count_grows(op.attrs["over"].size) else None)
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

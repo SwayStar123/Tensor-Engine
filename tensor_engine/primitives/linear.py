@@ -704,14 +704,22 @@ class Linear(BaseValue, InitRows, MatrixUse):
         gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
         zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
         initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
-        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
+        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's). A traced
+        draw (`Param.init_std`) scales it by its std over that gain."""
         fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
                  and not op.value_mapped)
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
         init = op.param.init_use or op
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
         drawn = init is op or plain and _same_gain(init, op)
-        return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and drawn and found is not None else None
+        if not (fresh and drawn and found is not None):
+            return None
+        if op.param.init_std is not None:
+            sizes = [] if _selects(op) else [d.base_size for d in summed_side(op)]
+            if None in sizes:
+                return None
+            found = found.scaled(op.param.init_std * math.sqrt(math.prod(sizes)))
+        return found._replace(centred=frozenset(fan_dims(op)[1]))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

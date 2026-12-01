@@ -291,14 +291,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
-    HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
-    lead 84705abf's mix moments, PR #427 comment), and the compressed-KV Pool's base value: DeepSeek-V4.1's c norm and
-    the decoder kv / global-kv norms past it stay underived and its width targets refuse (its encoder kv norm is
-    located behind its pre-norm's upper bound, findings 2026-12-01); (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
-    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
-    1 + 2 / n), which retires `upstream floored rows above eps`. (c) Locations read the open init constants at 1
-    (`declared_base`): a traced module's own base init (kaiming uniform, variance 1 / (3 fan_in)) moves K3's KV-norm
-    crossover from the located ~4.2e6x to ~2.7e6x; read the trace's recorded base stds (`Traced.base_init`).
+    HDiT norms' locations are derived. Open: (a) the compressed-KV Pool's base value: DeepSeek-V4.1's c norm and the
+    decoder kv / global-kv norms past it stay underived and its width targets refuse (its encoder kv norm is located
+    behind its pre-norm, findings 2026-12-01); the mHC stream's moment (`hyper_residual` has no
+    `keeps_stream_moment`; lead 84705abf's mix moments, PR #427 comment) for the unit gauge's init moments; (b) a
+    norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m),
+    kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
+    1 + 2 / n), which retires `upstream floored rows above eps`.
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks

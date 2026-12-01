@@ -5128,6 +5128,8 @@ class _Builder:
         self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
         if law[0] == "const":
             self.g.init_constants[name] = law[1]       # a stream map's gain (`roles.maps_stream`)
+        elif law[0] == "normal":
+            self.g.init_stds[name] = law[1]             # its base value's draw (`Linear.base_value`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer

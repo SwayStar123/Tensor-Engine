@@ -1639,7 +1639,8 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
     eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
     target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
-    target the routed rules are refused only by the mHC norms' underived ends (the refusal test below); at the
+    target the routed rules are refused only by the attention norms' crossovers (the refusal test below: the c, decoder
+    kv and global kv norms' underived ends, the encoder kv norm's premise unconfirmed at that build); at the
     reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
     region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
@@ -1653,10 +1654,10 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     assert (tuned["experts"], at["experts"]) == (2, 1)
     routed = {name: rule for name, rule in rules.items() if any(p.tail is not None for p in rule.past_crossover)}
     assert len(routed) == 8
-    mhc = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
-           "dec.0.attn.body.kv_norm.weight"}
+    norms = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
+             "dec.0.attn.body.kv_norm.weight"}
     steps = arms.reference_run(cfg)
-    assert all({p.tensor for p in rule.past_crossover if p.excludes(at, reference=tuned, steps=steps)} == mhc
+    assert all({p.tensor for p in rule.past_crossover if p.excludes(at, reference=tuned, steps=steps)} == norms
                for rule in routed.values())
     params = {name: torch.zeros(1, requires_grad=True) for name in routed}
 

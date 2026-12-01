@@ -3,22 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-01 — A pre-norm's base value is its gain's upper bound whatever its input: MLA's KV norm is located
+## 2026-12-01 — A pre-norm's base value bounds the next norm's location; traced draws at their own std
 
-Kimi K3's width targets all refused: the Gated-MLA layer's KV-latent norm (RMS over a fixed rank 16 behind the
-layer's pre-norm and `wkv_a`) had an eps crossover along width (its input moment falls as n^-1) with no location.
-Cause: `Norm.base_value` gave nothing for a floored norm whose input is bounded from below only (a residual or AttnRes
-stream), though m / (m + eps) <= 1 bounds its output by its gain c for any input, and its rows above eps
-(`upstream floored rows above eps`) give c / sqrt 2 below, as on an input bounded above. Now it gives (c, at most,
-lower c / sqrt 2): the KV norm's crossover sits at ~4.2e6x the base width under the pre-norm's rows above eps
-(refused, as before, where a build does not confirm them). Measured on the reduced K3 replica at the engine's init
-(8 seeds): the KV input's mean square 0.324, 0.159, 0.0778, 0.0393, 0.0202 at widths 64 .. 1024 (slope -1.00, the
-derived order), the pre-norm's smallest input row moment 0.18 .. 0.31 against eps 1.2e-7. The location is per unit of
-the open init constants (`declared_base`): the module's kaiming-uniform base init (variance 1 / (3 fan_in)) puts the
-executed moment at 0.32, inside [c^2 / 6, c^2 / 3], so at the module's own init the crossover sits at ~2.7e6x, before
-the located 4.2e6x (todo O26 (c)); the engine's unit-gain build (`_latent_after_stream`) sits above its premised
-c^2 / 2. DeepSeek-V4.1's encoder kv norm is located the same way; its compressed-KV norm (behind a Pool,
-which has no base-value rule) and the decoder kv and global kv norms past it stay underived and refuse.
+Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fixed rank 16 behind the pre-norm and
+`wkv_a`; input moment falling as n^-1) had an eps crossover with no location. Two gaps, both general: `Norm.base_value`
+gave nothing on an input bounded below only (a residual or AttnRes stream), though the attenuation is at most 1, so
+the gain c bounds the output and rows above eps give c / sqrt 2 below; and `Linear.base_value` read every weight at
+its CLT gain, while a traced module draws at its own std (PyTorch's kaiming uniform: 3^-1/2 of it), which put a
+location past the executed crossover. Now the pre-norm gives (c, at most, premised c / sqrt 2) and a traced weight its
+recorded std (`Param.init_std`): the KV norm's branch ends at ~1.3e6x the base width under the pre-norm's rows above
+eps. Measured on the reduced K3 replica at the engine's init from the module's (8 seeds, widths 64 .. 1024): the KV
+input's mean square 0.324 at the base, slope -1.00 (the derived order), so the executed crossover is ~2.7e6x, past the
+located one; the pre-norm's smallest input row moment is 0.18 .. 0.31 against eps 1.2e-7. DeepSeek-V4.1's encoder kv
+norm is located the same way; its compressed-KV norm (behind a Pool, which has no base-value rule) and the decoder
+kv and global kv norms past it stay underived. A premised location still refuses where no build confirms the premise.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
