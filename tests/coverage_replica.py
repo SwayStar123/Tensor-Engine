@@ -1,5 +1,7 @@
-"""The DeepSeek-V4.1 replica's width conformance (`tests/test_conformance_coverage_replica.py`): its derivation, and
-its `module_conformance` measured once per run and shared by the per-parameter coverage tests (`replica_conformance`)."""
+"""The release replicas' width conformance (`tests/test_conformance_coverage_replica.py`): each release model that is a
+frontier replica (`MODELS`) at its reduced form (`experiments.models.frontier.REDUCED`: every sublayer kind of a block
+once), its derivation, and its `module_conformance` measured once per run and shared by its per-parameter coverage
+tests (`replica_conformance`)."""
 import hashlib
 import os
 import pickle
@@ -12,6 +14,7 @@ from tensor_engine.validate import module_conformance
 from tests import cached
 from tests.child_process import REPO
 from tests.disk_cache import default_sources, payload
+from tests.known_misses import RELEASE_MODELS
 
 DEPTH = {"depth": (2, 4, 8)}     # the stacks held at 2 blocks while width is measured
 # the measurement's numerical configuration, set in its build process, checked there and keyed with the CPU
@@ -25,63 +28,70 @@ NUMERICS = {"OMP_NUM_THREADS": "4", "OMP_THREAD_LIMIT": "4", "OMP_DYNAMIC": "FAL
 THREADING = ("OMP_", "GOMP_", "KMP_", "MKL_", "OPENBLAS_", "GOTO_", "ONEDNN_", "DNNL_")
 
 
-def _example(model):
-    from experiments.models.frontier import REPLICAS
-    return (torch.randint(0, 256, (2, REPLICAS["deepseek_v41"].seq)),)
+def _replicas() -> dict:
+    from experiments.models.frontier import REDUCED
+    return REDUCED
+
+
+MODELS = tuple(model for model in RELEASE_MODELS if model in _replicas())  # the release models the gate measures
+
+
+def _example_of(model: str):
+    return lambda module: (torch.randint(0, 256, (2, _replicas()[model].seq)),)
 
 
 @cached.cache
-def derived():
-    """The replica's trace, derivation and rules (deterministic: every process derives the same)."""
-    from experiments.models.frontier import REPLICAS
-    replica = REPLICAS["deepseek_v41"]
-    traced = trace(replica.build, _example, None, {"idx": "BT"}, axes=replica.trace_axes)
+def derived(model: str):
+    """``model``'s trace, derivation and rules (deterministic: every process derives the same)."""
+    replica = _replicas()[model]
+    traced = trace(replica.build, _example_of(model), None, {"idx": "BT"}, axes=replica.trace_axes)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
 @cached.cache
-def declared():
-    """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
+def declared(model: str):
+    """``model``'s derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
     from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
     the routed law's stated premises (`effective_positions.routed`)."""
-    _, derivation, _ = derived()
+    _, derivation, _ = derived(model)
     return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
 
 
-def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds on its `declared` derivation, with the run past its routed
-    down-projections' meeting (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
-    is keyed on."""
-    from experiments.models.frontier import REPLICAS
+def build_conformance(capability: str, model: str) -> bytes:
+    """``model``'s width conformance at 8 seeds on its `declared` derivation, with the run past its open coefficients'
+    meetings (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry is keyed
+    on."""
     torch.set_num_interop_threads(1)
     found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,
              {name: value for name, value in os.environ.items() if name.startswith(THREADING)})
     if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), True, NUMERICS):
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
-    traced, _, rules = derived()
-    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, declared(), rules, ADAM,
-                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True))
+    traced, _, rules = derived(model)
+    return pickle.dumps(module_conformance(_replicas()[model].build, _example_of(model), traced, declared(model), rules,
+                                           ADAM, ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",),
+                                           past=True))
 
 
-def _payload():
+def _payload(model: str):
     sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
     inherited = {name: None for name in os.environ if name.startswith(THREADING) and name not in NUMERICS}
     return payload("replica-conformance", "tests.coverage_replica:build_conformance",
-                   (torch.backends.cpu.get_cpu_capability(),), sources, {**NUMERICS, **inherited})
+                   (torch.backends.cpu.get_cpu_capability(), model), sources, {**NUMERICS, **inherited})
 
 
 def prebuild() -> None:
-    """Build (or read) the shared conformance: the run's background build (`tests.prebuild`)."""
-    _payload()
+    """Build (or read) every model's shared conformance, one at a time: the run's background build (`tests.prebuild`)."""
+    for model in MODELS:
+        _payload(model)
 
 
-def conformance():
-    return pickle.loads(_payload())
+def conformance(model: str):
+    return pickle.loads(_payload(model))
 
 
-DIGEST = "replica_conformance_sha256"   # its JUnit property: equal on every machine (`tools/replica_digests.py`)
+DIGEST = "replica_conformance_sha256"   # its JUnit properties, one per model: equal on every machine (`tools/replica_digests.py`)
 
 
-def digest() -> str:
-    return hashlib.sha256(_payload()).hexdigest()
+def digest(model: str) -> str:
+    return hashlib.sha256(_payload(model)).hexdigest()
