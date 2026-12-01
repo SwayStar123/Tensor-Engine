@@ -107,12 +107,10 @@ def prebuild() -> None:
     _payload(MODELS[-1])
 
 
-def conformance(model: str):
-    return pickle.loads(_payload(model))
-
-
 DIGEST = "replica_conformance_sha256"   # its JUnit property per model, equal on every machine (`tools/replica_digests`)
 
 
-def digest(model: str) -> str:
-    return hashlib.sha256(_payload(model)).hexdigest()
+def measured(model: str) -> tuple:
+    """``model``'s conformance and the sha256 of the one payload it was read from."""
+    data = _payload(model)
+    return pickle.loads(data), hashlib.sha256(data).hexdigest()

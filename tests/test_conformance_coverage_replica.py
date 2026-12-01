@@ -22,7 +22,7 @@ from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import DEPTH, DIGEST, MODELS, conformance, declared, derived, digest
+from tests.coverage_replica import DEPTH, DIGEST, MODELS, declared, derived, measured
 from tests.known_misses import listed, replica_group
 
 pytestmark = pytest.mark.release
@@ -186,8 +186,8 @@ def test_the_tests_cover_every_parameter_and_every_listed_cell(model):
 
 @pytest.mark.parametrize("model, index", CASES)
 def test_a_parameter_fails_along_width_only_its_listed_cells(model, index, replica_conformance, record_property):
-    result = conformance(model)     # first: a worker waiting on the run's measurement holds no derivation
-    record_property(f"{DIGEST} {model}", digest(model))
+    result, digest = measured(model)    # first: a worker waiting on the run's measurement holds no derivation
+    record_property(f"{DIGEST} {model}", digest)
     _, _, rules = derived(model)
     name = list(rules)[index]
     cells = coverage(declared(model), {name: rules[name]}, result, ("width",))
@@ -204,21 +204,28 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(model, index, repli
 
 @pytest.mark.parametrize("model", MODELS)
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conformance, record_property):
-    """An unlisted parameter's decided update row, its cells failing nothing as measured, moved a full exponent off its
-    derivation fails a cell reading it, and the gate names it as an unlisted miss."""
-    result = conformance(model)
-    record_property(f"{DIGEST} {model}", digest(model))
+    """An unlisted parameter's decided update row, its cells passing the gate as measured, moved a full exponent off its
+    derivation fails a cell reading it, and the gate names that cell as an unlisted miss."""
+    result, digest = measured(model)
+    record_property(f"{DIGEST} {model}", digest)
     _, _, rules = derived(model)
     opened = result.opened["width"]
+
+    def cells(name):
+        return coverage(declared(model), {name: rules[name]}, result, ("width",))
+
     target = next(c for c in result["width"] if isinstance(c, Check) and c.quantity == "update"
                   and c.undetermined is None and math.isfinite(c.engine) and c.name in rules
                   and c.name not in {name for name, _ in _listed(model)} and ("update", c.name) not in opened
-                  and not any(by_axis["width"].status is Outcome.FAILED for by_axis in coverage(
-                      declared(model), {c.name: rules[c.name]}, result, ("width",))[c.name].values()))
+                  and _gate(model, c.name, cells(c.name), result) == [])
     result["width"] = [dataclasses.replace(c, measured=c.engine + 1.0) if c is target else c for c in result["width"]]
-    cells = coverage(declared(model), {target.name: rules[target.name]}, result, ("width",))
-    assert any(by_axis["width"].status is Outcome.FAILED for by_axis in cells[target.name].values())
-    assert any(p.startswith(f"unlisted miss: {target.name} ") for p in _gate(model, target.name, cells, result))
+    planted = cells(target.name)
+    failed = {coefficient for coefficient, by_axis in planted[target.name].items()
+              if by_axis["width"].status is Outcome.FAILED}
+    assert failed, planted
+    problems = _gate(model, target.name, planted, result)
+    named = {c for c in planted[target.name] if any(p.startswith(f"unlisted miss: {target.name} {c}: ") for p in problems)}
+    assert named == failed, problems
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -250,10 +257,12 @@ def test_width_targets_apply_on_their_builds_evidence(model):
 
 @pytest.mark.parametrize("model", MODELS)
 def test_the_open_lrs_are_the_runs_branched_lrs(model, replica_conformance, record_property):
-    """The lrs whose branches move apart at the run's own second-sweep ratios are the ones it executed on a branch
-    (none for a replica with no open lr: then no second sweep reads one)."""
-    result = conformance(model)
-    record_property(f"{DIGEST} {model}", digest(model))
+    """The lrs whose branches move apart at the run's own second-sweep ratios are the ones it executed on a branch; a
+    first sweep reaching an open lr runs a second sweep."""
+    result, digest = measured(model)
+    record_property(f"{DIGEST} {model}", digest)
+    if open_lrs(model, tuple(result.ratios["width"])):
+        assert "width" in result.past, f"{model}'s first sweep reaches an open lr but runs no second sweep"
     past = result.past.get("width")
     widths = () if past is None else tuple(past.ratios["width"])
     assert set(open_lrs(model, widths)) == _branched(result)

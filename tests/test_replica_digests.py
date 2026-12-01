@@ -44,11 +44,10 @@ def test_a_junit_passed_twice_counts_once(tmp_path):
 
 def test_a_replica_test_records_the_digest_it_read(monkeypatch):
     recorded = []
-    monkeypatch.setattr(replica, "conformance", lambda model: SimpleNamespace(past={}))
+    monkeypatch.setattr(replica, "measured", lambda model: (SimpleNamespace(past={}), f"d {model}"))
     monkeypatch.setattr(replica, "derived", lambda model: (None, "derivation", {"p": "rule"}))
     monkeypatch.setattr(replica, "declared", lambda model: "declared")
     monkeypatch.setattr(replica, "coverage", lambda d, rules, result, axes: {name: {} for name in rules})
-    monkeypatch.setattr(replica, "digest", lambda model: f"d {model}")
     replica.test_a_parameter_fails_along_width_only_its_listed_cells("m", 0, None, lambda *a: recorded.append(a))
     assert recorded == [(f"{DIGEST} m", "d m")]
 
