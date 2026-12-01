@@ -116,7 +116,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
 
 def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
     """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
-    monkeypatch.setattr(validate, "_slices_cancel", lambda *args: False)
+    monkeypatch.setattr(validate, "_slices_unrecorded", lambda *args: frozenset({"forced"}))
     d, (data, _, unchecked, *_) = _module_run()
     rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)) if k[0] == "delta"}
     assert rows and all("records no training gradient" in unchecked[k] for k in rows)
@@ -125,12 +125,12 @@ def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_p
 
 def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
     """Null blocks left out at one pass and not at a later one would mix in one row: it raises instead (forced)."""
-    real, passes = validate._slices_cancel, []
+    real, passes = validate._slices_unrecorded, []
 
     def once(*args):
         passes.append(None)
-        return real(*args) if len(passes) == 1 else False
-    monkeypatch.setattr(validate, "_slices_cancel", once)
+        return real(*args) if len(passes) == 1 else frozenset({"forced"})
+    monkeypatch.setattr(validate, "_slices_unrecorded", once)
     with pytest.raises(ValueError, match="recorded at an earlier pass"):
         _module_run()
 

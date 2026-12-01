@@ -610,17 +610,19 @@ def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
     return (math.sqrt(float(np.mean(live))), len(live)) if live else None
 
 
-def _slices_cancel(stepper, positions: Mapping, changed_null: dict, residues: dict) -> bool:
-    """Whether the training backward the step is built from records every row slice ``changed_null`` rests on; if so,
-    each slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose every block is
-    null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
+def _slices_unrecorded(stepper, positions: Mapping, changed_null: dict, residues: dict) -> frozenset[str]:
+    """The row slices ``changed_null`` rests on whose gradient the training backward the step is built from does not
+    record; if none, each slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose
+    every block is null has no live scale to check against, and the rows resting on it have no live block
+    (`_change_rms`)."""
     found = {key: _recorded_values(stepper, key[1], *positions[key[1]]) for key in changed_null if key[0] == "grad"}
-    if any(x.grad is None for xs in found.values() for x in xs):
-        return False
+    missing = frozenset(key[1] for key, xs in found.items() if any(x.grad is None for x in xs))
+    if missing:
+        return missing
     for key, xs in found.items():
         if not all(changed_null[key][min(b, len(changed_null[key]) - 1)] for b in range(len(xs))):
             _live_blocks(key, {b: _rms([x.grad], [x]) ** 2 for b, x in enumerate(xs)}, changed_null, residues)
-    return True
+    return missing
 
 
 def _rows_on_slices(changed_null: dict, why: str) -> dict:
@@ -2897,7 +2899,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
-                            if not _slices_cancel(stepper, positions, changed_null, residues):
+                            if _slices_unrecorded(stepper, positions, changed_null, residues):
                                 if slices_read:
                                     raise ValueError("a row slice's training gradient recorded at an earlier pass "
                                                      "is missing at this one")
