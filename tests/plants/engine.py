@@ -33,6 +33,7 @@ from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
+from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
@@ -828,7 +829,7 @@ def _counted_reads(exposures: tuple | None) -> dict:
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     if exposures is not None:
         result = d.params["down"]
-        routed = tuple(Share(None, Fraction(e)) for e in exposures)
+        routed = tuple(Share(ONE, Fraction(e)) for e in exposures)
         d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
     return finite_width.counted(d)
 
@@ -852,7 +853,13 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                     lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
                 "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
-                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)])}
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
+                "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
+                                                                    [(16, 1), (0, 3)]),
+                # a build's whole count, then half a block, none
+                "tensor_engine.primitives.depth_read:_whole": guards(_whole, (2.0, "blocks"),
+                                                                     [(1.5, "blocks"), (0.0, "blocks")])}
 
 PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 

@@ -247,8 +247,7 @@ class DepthRead(Primitive):
     def base_counts(self, op, graph):
         """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
         (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
-        not derived (its cotangents are centred over the sources, U (S - 1) terms for independent keys; correlated
-        keys can raise it past the terms; a read of one source has no gradient), so no meeting is placed from it."""
+        not its use count's (`positions_law`)."""
         blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
         return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
                           None if blocks is None else blocks + 1),
@@ -260,6 +259,19 @@ class DepthRead(Primitive):
         """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
         return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
                          linear._base_size(op.output.dims))
+
+    def positions_law(self, op, graph, ratios):
+        """`effective_positions.mixture` over the query's uses per step and the sources its copy mixing the most reads
+        at the build ``ratios`` (`most_sources`); None where a count is unknown at the base or no copy mixes two
+        sources (one source: an exactly zero gradient, no update). Its lr is one over its copies, so each row behind
+        it pools copies whose counts lie in the bracket. `DELTA`'s positions (depth^0) are not this count: they read
+        the earliest moving copy's coherent gain, the largest, an upper reading of a later copy's by
+        (S - 1)^1/2 on rays where width and depth both grow."""
+        from ..effective_positions import mixture
+        uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
+        if uses is None or sources is None or sources < 2:
+            return None
+        return mixture(_whole(uses * op.attrs["uses"].factor(ratios), f"{op.output.name}'s uses"), sources)
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
@@ -423,6 +435,30 @@ class DepthRead(Primitive):
 
     def conformance_case(self):
         return attnres_case(axes=("width",))
+
+
+def _whole(count: float, what: str) -> int:
+    if count < 1 or not math.isclose(count, round(count), rel_tol=1e-9):
+        raise ValueError(f"{what} at the build: {count:g} is no positive whole count")
+    return round(count)
+
+
+def most_sources(op, graph: Graph, ratios) -> int | None:
+    """The sources the read ``op``'s copy in its stack's last block mixes at the build ``ratios`` (to the base's), its
+    most: the start, the entries pushed before it ((blocks - 1) x the block's pushes, plus the pushes its stack input
+    is behind in the block: all of them for a read after the blocks) and its partial sum. None: the stack's base depth
+    is unknown."""
+    from . import of
+    start = stack_start(op.inputs[0])
+    base = graph.base_depths.get(start.output.name)
+    if base is None:
+        return None
+    blocks = _whole(base * stack_depth(op.inputs[0]).factor(ratios), f"{start.output.name}'s blocks")
+    behind, stack = 0, op.inputs[0]
+    while stack.producer is not start:
+        behind, stack = behind + 1, stack.producer.inputs[0]
+    pushes = sum(1 for o in graph.ops if of(o).stream_role == "update" and stack_start(o.output) is start)
+    return 1 + (blocks - 1) * pushes + behind + (len(op.inputs) - 1)
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):

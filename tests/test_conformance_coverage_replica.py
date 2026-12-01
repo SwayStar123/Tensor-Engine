@@ -22,7 +22,7 @@ from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import DEPTH, DIGEST, MODELS, conformance, declared, derived, digest
+from tests.coverage_replica import DEPTH, DIGEST, MODELS, conformance, counted, declared, derived, digest
 from tests.known_misses import listed, replica_group
 
 pytestmark = pytest.mark.release
@@ -269,10 +269,10 @@ def _open(model: str) -> tuple[str, ...]:
 @pytest.mark.parametrize("model", MODELS)
 def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
     """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
-    crossover; at the replica's own P_eff (`finite_width.counted`, as `declared`) both width builds sit on the side
-    `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
+    crossover; at the replica's own P_eff (`tests.coverage_replica.counted`, as `declared`) both width builds sit on
+    the side `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
     _, derivation, rules = derived(model)
-    positions = finite_width.counted(derivation)
+    positions = counted(model)
     sides = {r.param: {w.side for w in r.widths}
              for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
     declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)

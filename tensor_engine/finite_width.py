@@ -364,18 +364,25 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
     return first, replace(c, regime="past step one")
 
 
-def counted(d) -> dict[str, EffectivePositions]:
-    """Every sign read's P_eff from its own counts (`effective_positions.routed`), for `declare`: over the uses per step
-    its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense read's is 1). A read
-    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
-    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
+def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, EffectivePositions]:
+    """Every sign read's P_eff at the build ``ratios`` (to the base's; an axis left out at its base), for `declare`:
+    its primitive's own law (`Primitive.positions_law`), else from its own counts (`effective_positions.routed`): over
+    the uses per step its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense
+    read's is 1). A read with an unknown count at the base build, or whose route recorded no exposure, is left out
+    (`declare` then records it as undeclared); one whose crossovers count differently, or whose uses carry several
+    exposures, is refused."""
+    ratios = ratios or {}
     out = {}
     for op in d.graph.ops:
         if op.param is None or op.param.name not in d.params:
             continue
-        counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
-                  and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-        shares = {1 if share is None else share.constant for share in d.params[op.param.name].geometry.routed} or {1}
+        if (own := primitives.of(op).positions_law(op, d.graph, ratios)) is not None:
+            out[op.output.name] = own
+            continue
+        counts = {_count_at(b.base, b.size, ratios) for cs in d.crossovers.values() for c in cs
+                  if c.tensor == op.output.name and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
+        shares = {1 if share is None else _count_at(share.constant, share.scale, ratios)
+                  for share in d.params[op.param.name].geometry.routed} or {1}
         if len(counts - {None}) > 1 or len(shares) > 1:
             raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
                                   f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
@@ -383,6 +390,12 @@ def counted(d) -> dict[str, EffectivePositions]:
             (count,), (share,) = counts, shares
             out[op.output.name] = routed(count, float(share))
     return out
+
+
+def _count_at(base, size: Mono, ratios: Mapping[str, float]):
+    """A count of base value ``base`` (None: unknown) and scale ``size`` at the build ``ratios``."""
+    factor = None if base is None else size.factor(ratios)
+    return base if factor in (None, 1) else base * factor
 
 
 def unlocated(c: Crossover, d) -> str | None:
@@ -399,8 +412,9 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     input (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along`
     then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
     or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
-    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard
-    count's crossover stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
+    crossed at every ratio, each with why in the stated "undetermined finite-width reads"; so has the own row of a read
+    whose law counts only the rows behind it (`EffectivePositions.own_row`). Past step one the hard count's crossover
+    stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
     grows along an axis with no crossover to read there (`_check`)."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
@@ -411,20 +425,24 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
         else:
             missed[op.output.name] = (law or SignAction, fan_in, why)
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
+    behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
-        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor]))))
+        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
+        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
+        for name in behind]
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(whys))
 
-    def read(c):
+    def read(key, c):
         if c in hard and c.tensor in laws:
             law, fan_in = laws[c.tensor]
-            return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
+            own = key == (c.quantity, c.tensor) and not law.positions.own_row
+            return _undetermined(c, law, record) if own or _along(c, law, fan_in) else _declared(c, law, fan_in)
         if c in hard and c.tensor in missed:
             undeclared = isinstance(declared, Mapping) and c.tensor not in declared     # no P_eff given for it
             return _undetermined(c, missed[c.tensor][0], record, undeclared)
         return (c,)
-    crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(c)))
+    crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(key, c)))
                   for key, found in d.crossovers.items()}
     added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
     return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})

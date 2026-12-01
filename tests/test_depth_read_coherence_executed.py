@@ -1,0 +1,160 @@
+"""A depth read's pseudo-query sign step against the derivation's bracket on its P_eff, executed on a traced AttnRes
+stack (`tests/depth_read_coherence.py`: the shipped `depth_read`, autograd, `Traced.param_groups` and
+`EngineOptimizer` at the sign limit).
+
+The engine derives 1 <= P_eff <= U (S - 1) for the tensor behind the read's normaliser (`finite_width.counted`), with
+meeting fan-ins pi P_eff / 2 - 1 (`finite_width.report`). Measured per width N: 1/P_meas = (A^2 / own - 1) /
+((2/pi)(N - 1)), the own term the same action of data-independent sign steps. Asserted: the bound at every width and
+the coherent term at every width the derivation puts after the meeting, on a model holding the flat premises and on
+a control breaking them; on the clean model the population count (the intercept of 1/P_meas on 1/N: the keys' own
+coordinate lowers P_eff by O(1/N) relative, its coefficient not derived) equals U (S - 1) and not U S, the control's is
+below it. The intercept's null is calibrated on exact premises (`null_ratio`) and shown able to fire. Bands: Student
+t over seeds at LEVEL, Bonferroni over the checks of a test; nothing is fitted."""
+from functools import cache
+
+import numpy as np
+import pytest
+
+from tensor_engine import ADAM, finite_width
+from tensor_engine.primitives.depth_read import most_sources
+from tests import depth_read_coherence as D
+
+pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
+
+SEEDS = range(40)
+RATIOS = (1, 2, 4, 8, 16, 32)       # to the base width
+WIDTHS = tuple(D.BASE_WIDTH * r for r in RATIOS)
+CHECKS = 6                          # comparisons per family (the Bonferroni factor)
+
+
+@cache
+def _parts(flavour):
+    return D.derived(flavour)
+
+
+@cache
+def _predicted(flavour):
+    """The final read's `finite_width.Read`, its uses per step U and sources S, and the derived sides by width."""
+    _, d, _ = _parts(flavour)
+    counted = finite_width.counted(d)
+    (read,) = [r for r in finite_width.report(d, ADAM, counted, "width", RATIOS, damping=0.0) if r.param == "query"]
+    (op,) = [o for o in d.graph.ops if o.output.name == read.tensor]
+    uses, sources = d.graph.base_uses[read.tensor], most_sources(op, d.graph, {})
+    return read, uses, sources, {w.fan_in: w.side for w in read.widths}
+
+
+def _inverse_high(flavour) -> float:
+    read = _predicted(flavour)[0]
+    return read.law.ends[1].positions.inverse
+
+
+@cache
+def _ratios(flavour):
+    return {n: D.first_steps(flavour, _parts(flavour), n, (WIDTHS[0], WIDTHS[-1]), SEEDS) for n in WIDTHS}
+
+
+@cache
+def _null(shared_mean):
+    _, uses, sources, _ = _predicted(D.CLEAN)
+    return {n: np.array([D.null_ratio(n, s, uses, sources, shared_mean) for s in SEEDS]) for n in WIDTHS}
+
+
+def _curve(ratios) -> D.Curve:
+    return D.Curve({n: D.inverse_positions(r, n) for n, r in ratios.items()})
+
+
+def _after(flavour) -> list[int]:
+    return [int(n) for n, side in _predicted(flavour)[3].items() if side == finite_width.AFTER]
+
+
+def _minimum() -> int:
+    """The intercept's fit starts at the first width the derivation puts after the clean model's meeting."""
+    return min(_after(D.CLEAN))
+
+
+def _count_us(flavour) -> float:
+    """The known-wrong count: uses x sources."""
+    _, uses, sources, _ = _predicted(flavour)
+    return uses * sources
+
+
+def _report(record_property, flavour, ratios):
+    name = flavour.name
+    read, _, _, sides = _predicted(flavour)
+    low, high = (end.meeting for end in read.law.ends)
+    found = D.meeting(ratios)
+    record_property(f"{name} measured meeting", found)
+    print(f"{name}: derived meeting {low:.4g} to {high:.4g}, measured {found}")
+    for n in WIDTHS:
+        m, se = _curve(ratios).mean(n)
+        print(f"  N={n:4d} side={sides.get(n)} A2/own={ratios[n].mean():.3f} "
+              f"1/P_meas={m:.5f} +- {se:.5f} (P_meas {1 / m:.2f})")
+
+
+def test_the_derivation_brackets_p_eff_by_uses_times_sources_less_one():
+    read, uses, sources, _ = _predicted(D.CLEAN)
+    low, high = read.law.ends
+    assert (low.positions.inverse, high.positions.inverse) == (1.0, 1 / (uses * (sources - 1)))
+    assert _count_us(D.CLEAN) != uses * (sources - 1)
+    assert _after(D.CLEAN), "the derivation puts no measured width after its meeting: the coherent check is vacuous"
+
+
+@pytest.mark.parametrize("flavour", [D.CLEAN, D.CONTROL], ids=lambda f: f.name)
+def test_the_bound_and_the_after_verdicts_hold_executed(flavour, record_property):
+    ratios = _ratios(flavour)
+    _report(record_property, flavour, ratios)
+    assert not D.above_upper_end(_curve(ratios), _inverse_high(flavour), CHECKS)
+    assert not D.coherence_missing(ratios, _after(flavour), CHECKS)
+
+
+def test_the_clean_models_population_count_is_the_bound_and_not_uses_times_sources(record_property):
+    curve = _curve(_ratios(D.CLEAN))
+    high = _inverse_high(D.CLEAN)
+    value, se, df = D.intercept(curve, _minimum())
+    record_property("clean intercept", (value, se, high, 1 / _count_us(D.CLEAN)))
+    print(f"clean intercept {value:.5f} +- {se:.5f} (df {df}), band {D.two_sided(se, df, CHECKS):.5f}; "
+          f"derived 1/P_hi {high:.5f}; 1/(U S) {1 / _count_us(D.CLEAN):.5f}")
+    assert not D.rejects_hypothesis(curve, high, _minimum(), CHECKS)
+    assert D.rejects_hypothesis(curve, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+
+
+def test_the_controls_population_count_is_below_the_bound(record_property):
+    curve = _curve(_ratios(D.CONTROL))
+    value, se, df = D.intercept(curve, _minimum())
+    record_property("control intercept", (value, se, _inverse_high(D.CONTROL)))
+    print(f"control intercept {value:.5f} +- {se:.5f} (df {df}), one-sided band {D.one_sided(se, df, CHECKS):.5f}; "
+          f"derived 1/P_hi {_inverse_high(D.CONTROL):.5f}")
+    assert D.population_below(curve, _inverse_high(D.CONTROL), _minimum(), CHECKS)
+
+
+def test_the_estimator_passes_its_null_and_fires_off_it():
+    """Exact premises: the intercept sits at 1/P_hi, rejects U S, and a shared per-source mean pushes it above."""
+    flat, shared = _curve(_null(False)), _curve(_null(True))
+    high = _inverse_high(D.CLEAN)
+    value, se, df = D.intercept(flat, _minimum())
+    print(f"null intercept {value:.5f} +- {se:.5f} (df {df}), band {D.two_sided(se, df, CHECKS):.5f}; "
+          f"derived 1/P_hi {high:.5f}; shared-mean intercept {D.intercept(shared, _minimum())[0]:.5f}")
+    assert not D.rejects_hypothesis(flat, high, _minimum(), CHECKS)
+    assert not D.above_upper_end(flat, high, CHECKS)
+    assert D.rejects_hypothesis(flat, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+    assert D.rejects_hypothesis(shared, high, _minimum(), CHECKS)
+    assert D.population_below(shared, high, _minimum(), CHECKS)
+
+
+def test_each_check_fires_on_its_planted_fault_and_is_silent_on_the_clean_case():
+    ratios = _ratios(D.CLEAN)
+    curve = _curve(ratios)
+    high, uses = _inverse_high(D.CLEAN), _predicted(D.CLEAN)[1]
+    # a bound that is the use count alone (P <= U < U (S - 1)) is exceeded by the measured P_meas
+    assert D.above_upper_end(curve, 1 / uses, CHECKS)
+    assert not D.above_upper_end(curve, high, CHECKS)
+    # a model with no coherence (A^2 = own) after the meeting
+    flat = {n: np.random.default_rng(n).normal(1.0, 0.1, len(SEEDS)) for n in WIDTHS}
+    assert D.coherence_missing(flat, _after(D.CLEAN), CHECKS)
+    assert not D.coherence_missing(ratios, _after(D.CLEAN), CHECKS)
+    # the count U S is not the population count; the bound's is
+    assert D.rejects_hypothesis(curve, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+    assert not D.rejects_hypothesis(curve, high, _minimum(), CHECKS)
+    # a model whose count is below the bound (the control) fires; the clean one does not
+    assert D.population_below(_curve(_ratios(D.CONTROL)), high, _minimum(), CHECKS)
+    assert not D.population_below(curve, high, _minimum(), CHECKS)

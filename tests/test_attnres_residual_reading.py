@@ -91,22 +91,81 @@ def _reads(d) -> list:
     return [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
 
 
-def test_a_pseudo_querys_p_eff_is_not_counted_so_its_meeting_is_left_undeclared():
-    """A traced read records its query's uses per step (batch x positions, `Graph.base_uses`), but its sign read's
-    P_eff is not derived (its cotangents are centred over the sources; a read of one source, the first block's, has
-    an exactly zero query gradient): `finite_width.counted` declares none, and the declared derivation's step-one
-    meeting stays unlocated (P_eff undeclared), never placed from the use count."""
+def _step_one(declared, row: str, read) -> list:
+    """``read``'s step-one sign-coherence crossovers along width on the row ``row``."""
+    return [c for c in declared.crossovers[("delta", row)] if c.tensor == read.output.name
+            and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
+
+
+@pytest.mark.parametrize("blocks", [1, 2, 4])
+def test_a_pseudo_querys_p_eff_is_bracketed_by_the_sources_its_last_copy_mixes(blocks):
+    """A read's query has 1 <= P_eff <= uses x (sources - 1) (`effective_positions.mixture`) at the sources its copy
+    in the last block mixes at the build: a block's first read the start and the blocks - 1 entries before it, the
+    final read every entry. One source (the only block's read) has no gradient: no law, its meeting undeclared."""
+    from tensor_engine import finite_width
+    from tensor_engine.effective_positions import mixture
+    d = _derived(True)
+    inside, final = _reads(d)
+    uses = BATCH * SEQ
+    assert all(d.graph.base_uses[op.output.name] == uses for op in (inside, final))
+    counted = finite_width.counted(d, {"depth": blocks})
+    assert counted[final.output.name] == mixture(uses, blocks + 1)
+    assert counted.get(inside.output.name) == (mixture(uses, blocks) if blocks > 1 else None)
+    declared = finite_width.declare(d, ADAM, counted, damping=0.0)
+    assert all(finite_width.unlocated(c, declared) for c in _step_one(declared, inside.output.name, inside)) == (
+        blocks == 1)
+
+
+def test_a_pseudo_querys_meeting_is_placed_behind_its_normaliser_and_never_before():
+    """The rows behind a read's normaliser get its meeting's span, from fan-in pi / 2 - 1 (P_eff 1) to
+    pi U (S - 1) / 2 - 1 over the features; the read's own row, which keeps the part of its change along its output,
+    stays undetermined, stated. No build is called before the meeting: after from its upper end, else undetermined."""
+    import math
     from tensor_engine import finite_width
     d = _derived(True)
-    reads = _reads(d)
-    assert reads and all(d.graph.base_uses[op.output.name] == BATCH * SEQ for op in reads)
-    counted = finite_width.counted(d)
-    assert not {op.output.name for op in reads} & counted.keys()
+    inside, final = _reads(d)
+    uses, features = BATCH * SEQ, d.graph.dims[final.output.dims[-1].name].base_size
+    counted = finite_width.counted(d, {"depth": 2})
     declared = finite_width.declare(d, ADAM, counted, damping=0.0)
-    for op in reads:
-        steps = [c for c in declared.crossovers[("delta", op.output.name)] if c.tensor == op.output.name
-                 and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
-        assert steps and all(finite_width.unlocated(c, declared) for c in steps), op.output.name
+    (norm,) = (op for op in d.graph.ops if final.output in op.inputs)
+    for read, sources in ((inside, 2), (final, 3)):
+        (own,) = _step_one(declared, read.output.name, read)
+        assert own.span == (0.0, math.inf) and not finite_width.unlocated(own, declared)
+        (behind,) = _step_one(declared, norm.output.name, read)
+        assert behind.span == pytest.approx(((math.pi / 2 - 1) / features,
+                                             (math.pi * uses * (sources - 1) / 2 - 1) / features), rel=1e-12)
+    (record,) = (s for s in declared.stated if s.name == "undetermined finite-width reads")
+    assert all(f"{op.output.name}: its own row's crossover is undetermined" in record.statement for op in (inside, final))
+    ratios = (1, 2, 4, 8)
+    sides = {read.tensor: (read.crossover[1], [w.side for w in read.widths])
+             for read in finite_width.report(d, ADAM, counted, "width", ratios, damping=0.0)}
+    for read in (inside, final):
+        upper, found = sides[read.output.name]
+        assert found == [finite_width.AFTER if ratio >= upper else finite_width.UNDETERMINED_SIDE for ratio in ratios]
+    assert set(sides[final.output.name][1]) == {finite_width.AFTER, finite_width.UNDETERMINED_SIDE}
+
+
+def test_a_pseudo_query_read_without_a_normaliser_has_no_law():
+    """The mixture's bracket counts what a normaliser after the read passes: where the loss sees the read's scale
+    (the head reads it directly) its crossover is undetermined, saying so."""
+    from tensor_engine import finite_width
+
+    class Bare(Net):
+        def forward(self, idx):
+            x = depth_stack(self.embed(idx))
+            for block in self.blocks:
+                x = block(x)
+            return self.head(depth_read(x, self.query))
+    torch.manual_seed(0)
+    traced = trace(lambda width, depth: Bare(width, depth, True), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
+                   None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    final = _reads(d)[-1]
+    counted = finite_width.counted(d, {"depth": 2})
+    assert not counted[final.output.name].own_row
+    (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2), damping=0.0)
+               if r.tensor == final.output.name)
+    assert "no normaliser after it" in read.undetermined
 
 
 def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features():

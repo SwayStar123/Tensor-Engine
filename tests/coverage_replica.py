@@ -53,10 +53,16 @@ def derived(model: str):
 @cached.cache
 def declared(model: str):
     """``model``'s derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
-    from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
-    the routed law's stated premises (`effective_positions.routed`)."""
+    from its own counts at the measured builds (`counted`), under their laws' stated premises."""
     _, derivation, _ = derived(model)
-    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
+    return finite_width.declare(derivation, ADAM, counted(model), damping=0.0)
+
+
+def counted(model: str) -> dict:
+    """``model``'s sign reads' P_eff (`finite_width.counted`) at the builds width is measured on: each stack at
+    `DEPTH`'s smallest."""
+    _, derivation, _ = derived(model)
+    return finite_width.counted(derivation, {axis: ratios[0] for axis, ratios in DEPTH.items()})
 
 
 def build_conformance(capability: str, model: str) -> bytes:

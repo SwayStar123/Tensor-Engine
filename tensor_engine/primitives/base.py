@@ -81,6 +81,7 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
+    from ..effective_positions import EffectivePositions
     from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
@@ -570,6 +571,12 @@ class Primitive:
         Top: None leaves its step-one crossover undetermined (`finite_width._laws`)."""
         counts = [c for c in self.base_counts(op, graph) if c.input == "fan_in"]
         return counts[0] if len(counts) == 1 else None
+
+    def positions_law(self, op: Op, graph, ratios: Mapping[str, float]) -> "EffectivePositions | None":
+        """Its parameter's sign read's P_eff law at the build ``ratios`` (to the base's), where that is not its use
+        count's (`finite_width.counted`).
+        Top: None reads the use count."""
+        return None
 
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
