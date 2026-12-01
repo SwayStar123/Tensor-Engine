@@ -1999,23 +1999,6 @@ def exact_mixing(monkeypatch):
         None if (found := real(self, *args)) is None else replace(found, doubly_stochastic=True)))
 
 
-def _uniform_mixing() -> Graph:
-    """The hyper-residual conformance graph with its mixing's logits zero at init (a zero-initialised map and bias) and
-    no Sinkhorn eps: the executed mixing is exactly uniform, so every row and column sums to one."""
-    g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("d_ff", width=1)
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
-                 depth=Mono.of(depth=1))
-    xh = g.norm(X, "xh", gain=False)
-    A = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    C = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post"), "sigmoid", name="C")
-    B = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res", zero_init=True), "S_res"), n, n, "B", eps=0.0)
-    h = g.norm(g.mix(A, X, n, "read"), "ln")
-    X = g.hyper_residual(X, B, C, g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down"), "res")
-    g.loss(g.linear(g.norm(g.mix(C, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
-    return g
-
-
 def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubly_stochastic_mixing(request):
     """Copies of one embedding, written through a fresh map: under an exactly doubly stochastic mixing (here uniform:
     zero logits, no eps) the streams' mean keeps the start's moment, and a read whose sigmoid gates are symmetric given
@@ -2023,9 +2006,9 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
     least that. The shipped Sinkhorn's bound declares no exactness: neither is derived (no producer declares it, so the
     exact case is declared by `exact_mixing`)."""
     from tensor_engine.validate import _backward_pass
-    assert declared_base(derive_for(_uniform_mixing(), ADAM).graph.tensors["read"]) is None
+    assert declared_base(derive_for(_mhc(uniform_mixing=True), ADAM).graph.tensors["read"]) is None
     request.getfixturevalue("exact_mixing")
-    d = derive_for(_uniform_mixing(), ADAM)
+    d = derive_for(_mhc(uniform_mixing=True), ADAM)
     stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
     start = declared_base(stream.producer.inputs[0], d.graph)
     for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
