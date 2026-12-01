@@ -88,13 +88,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
     zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
     at Θ(1) scores is refused earlier, with no gate branch.
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
-  done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
-  "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
-  random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
-  One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
-  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
-  → `cloud_leads/136.md`
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Contract: `formalization.md` "Master Theorem
+  coverage". Done: G2, G3, G4 (the VarDim bridge is unnecessary: rank-free), G5a (#273), G7, G8, G9a (#282), G1's scalar
+  part, Thm 2.6.10's three conclusions with random initial scalars (G10), the square `MomBdd` through
+  `ClipMom.momBdd_of_clippable`; G5b refuted (P70). Open in Lean:
+  - limit identifications: TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, no master claim states it), TP3 Borel Ż
+    (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit` (G1), TP4b Def 2.6.5 and the Def 2.6.1 syntax (G10);
+  - non-PL test modes (G6); VarDim⁺ a.s. with Gaussian 𝒱, VarDim input C-vars, VarDim Ż for local feedback and 𝒱;
+    feedback a.s. beyond proportional schedules (G9);
+  - one clipping proof: P71 Lemma 8 is proved twice (`VardimPL/ClipGap`, `ClipError` vs `ClipMom`).
+  Open in mathematics: non-PL VarDim (P76 at rectangular widths), shared innovations on the profile lattice (P72
+  Prop 20). → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
