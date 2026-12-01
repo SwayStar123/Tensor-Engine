@@ -478,10 +478,10 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None, copied: bool = True) -> Graph:
+                      streams: int | None = None, copied: bool = True, uniform_mixing: bool = False) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
-    graph input per stream."""
+    graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform)."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
@@ -490,7 +490,8 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
-        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=not random_biases)
+        zero = uniform_mixing and name == "res"
+        return g.bias(g.linear(xh, dims, "W_" + name, zero_init=zero), "S_" + name, zero_init=not random_biases)
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
