@@ -135,6 +135,32 @@ def test_the_first_jump_is_the_double_loops(seed):
     assert _first_jump(cells, random_values) is not None and _first_jump(cells, largest) is None
 
 
+def _face(face: tuple[int, ...], cell: tuple[int, ...]) -> bool:
+    return all(f in (c, 0) for f, c in zip(face, cell))
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_jump_check_at_each_cell_is_the_direct_one(seed):
+    """`_Cells.jumps_at` (its walk pruned to the values differing on the last cell, `_Cells._differing`) after each
+    cell found, with random values: whether a found cell's value differs from the last's on a face of both, by the
+    definition over every pair."""
+    rng = random.Random(seed)
+    axes = AXES[:rng.randint(2, 4)]
+    picks = _forms(rng, axes, 3)
+    forms = picks + [a - b for a in picks for b in picks] + _forms(rng, axes, 2)
+    cells, values, fired = _Cells(axes, forms), [], set()
+    while cells.more():
+        values.append(rng.choice(picks))
+        last, face = len(values) - 1, cells.signs[-1]
+        direct = (any(_face(face, cells.signs[i]) and cells._differ(values[i], values[last], face)
+                      for i in range(last))
+                  or any(_face(cells.signs[j], face) and cells._differ(values[last], values[j], cells.signs[j])
+                         for j in range(last)))
+        assert cells.jumps_at(values) == direct
+        fired.add(direct)
+    assert fired == {True, False}
+
+
 def _outcome(run):
     """(what ``run`` returned or raised, with the text; the search steps it charged)."""
     taken = exponents._steps()

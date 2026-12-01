@@ -28,6 +28,9 @@ from __future__ import annotations
 
 import itertools
 import math
+import multiprocessing
+import os
+import pickle
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -35,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache, cached_property, partial, reduce
 from types import MappingProxyType
 from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
@@ -44,7 +48,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import finite_width, roles
+from . import finite_width, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
@@ -57,7 +61,7 @@ from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR
-from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
+from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, search_steps_remaining
 from .graph import Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -2300,6 +2304,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step) for name in damped}
+    own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
+                         axis, ratios, step, executed)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2358,29 +2364,15 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             probes = readings[True][0]
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
-            first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
-            gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
-            scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
-            if gain != Mono() and not isinstance(gain, Undetermined):
-                own_stated = (FIRST_STEP_ROW_SPACE,)
-            if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
-                own_stated += (FIRST_STEP_ALIGNMENT,)
-            try:
-                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
-                if unread is None:
-                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
-                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
-                                                             executed=executed)
-                    if first_step is not None:
-                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
-            except UNSOLVED as error:
-                unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
-                          f"{type(error).__name__}: {error}")
-            if unread is not None:
-                checks.append(undetermined(unread))
+            if (found := own_rows.get(name)) is not None:
+                found, logs = found
+                logs.replay()
+            else:
+                found = _own_row(name, derived, grads, rules, axis, ratios, step, executed)
+            if isinstance(found, str):
+                checks.append(undetermined(found))
                 continue
+            m, own_bound, own_crossed, own_stated = found
         elif quantity == "init":
             m = d.scales[name].sigma
         else:
@@ -2455,6 +2447,65 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
             for c in checks]
+
+
+def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
+             executed: "Executed"):
+    """Parameter ``name``'s own row's (derived exponent, `Bound`, crossovers, stated), or why it is unread."""
+    first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
+    gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
+    scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
+        derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
+    if gain != Mono() and not isinstance(gain, Undetermined):
+        own_stated = (FIRST_STEP_ROW_SPACE,)
+    if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
+        own_stated += (FIRST_STEP_ALIGNMENT,)
+    if isinstance(scales, Undetermined):
+        return f"its first update is {scales}"
+    try:
+        # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the use counts
+        # the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+        m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
+                                                 executed=executed)
+        if first_step is not None:
+            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
+    except UNSOLVED as error:
+        return (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
+                f"{type(error).__name__}: {error}")
+    return m, own_bound, own_crossed, own_stated
+
+
+_OWN_JOB: ContextVar[tuple | None] = ContextVar("own_job", default=None)     # `_own_rows`' arguments, in workers
+
+
+def _own_job(name: str) -> bytes | None:
+    """`_own_row` in a forked worker with its logs (`rule_memo.recorded`), pickled; None where it raises or does not
+    pickle (the caller reads it itself)."""
+    try:
+        return pickle.dumps(rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get())))
+    except Exception:
+        return None
+
+
+def _own_rows(names: list[str], *args) -> dict:
+    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU, each with the logs a replay at
+    its row gives (as a memo hit's): each reading is a function of its inputs alone (the memos replay what they skip),
+    so a worker's result is the serial one. Empty where the platform cannot fork, there is one CPU, or a recording
+    must run, not replay (`rule_memo.must_run`) or a search budget is open (its row reads it); a row missing (its worker
+    raised, or its logs do not replay here) is read at its place."""
+    names = list(dict.fromkeys(names))
+    workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1)
+    if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or rule_memo.must_run()
+            or search_steps_remaining() is not None):
+        return {}
+    token = _OWN_JOB.set(args)
+    try:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            found = dict(zip(names, pool.map(_own_job, names, chunksize=1)))
+    finally:
+        _OWN_JOB.reset(token)
+    return {name: read for name, data in found.items()
+            if data is not None and (read := pickle.loads(data))[1].replayable()}
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change

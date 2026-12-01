@@ -260,7 +260,7 @@ def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
             pool.clear()
 
 
-def _live() -> bool:
+def must_run() -> bool:
     """Whether a call must run, not replay: a replay would skip the backward regimes read (by gradient index), the
     shift of the readings, or an attribution's tags and reported maxes (`claims.attainment.Symbolic`)."""
     return regimes_active() or shifting() or attribution() is not None or maxes_hooked()
@@ -276,7 +276,7 @@ class OnceMemo:
 
     def call(self, key: tuple, kept, compute, *, remaining_steps: int | None = None):
         self.calls += 1
-        if _live():
+        if must_run():
             return compute()
         _restart_at(MAX_ONCE, self.entries)
         entry = self.entries.get(key)
@@ -354,7 +354,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
     memo = _MEMO.get()
-    if memo is None or _live():
+    if memo is None or must_run():
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
@@ -369,7 +369,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
     memo = _MEMO.get()
-    if memo is None or _live():
+    if memo is None or must_run():
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
     key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))

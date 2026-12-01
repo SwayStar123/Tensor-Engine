@@ -427,6 +427,9 @@ def _holds_names(node: dict, sign: tuple[int, ...]) -> bool:
                                for k, by in node.items())
 
 
+_VALUES = "values"      # a cell trie node's key: the bits of the values of the found cells below it
+
+
 class _Cells:
     """The cells of the arrangement of ``forms`` (monomials read as linear forms in the rays over ``axes``) on the
     simplex of nonnegative rays: each a sign per form, nonempty by an exact LP feasibility check, found in order (each
@@ -450,6 +453,9 @@ class _Cells:
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
         self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
+        self._bits: dict[Mono, int] = {}        # a found cell's value -> its bit, by first appearance (`_mark`)
+        self._marked = 0        # the cells whose value bits are in the trie
+        self._differences: dict[tuple[Mono, Mono], tuple[int, int]] = {}     # `index` of a difference of two values
         # the parts still to split: (rows, the signs so far, a point in them), the next last; the barycentre is in all
         self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))]
 
@@ -540,17 +546,44 @@ class _Cells:
         mins = [next(m for m in g if all(self.sign(sign, m - o) <= 0 for o in g)) for g in _groups(x)]
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
-    def _holding(self, sign: tuple[int, ...], faces: bool = False):
-        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces."""
-        def walk(node: dict, depth: int):
+    def _holding(self, sign: tuple[int, ...], faces: bool = False, among: int = -1):
+        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces; only those whose value's bit
+        (`_mark`) is in ``among`` (default: every cell)."""
+        stack = [(self._trie, 0)]
+        while stack:
+            node, depth = stack.pop()
+            if not node.get(_VALUES, -1) & among:
+                continue
             if depth == len(sign):
-                yield from (node[None],) if None in node else ()
-                return
+                if None in node:
+                    yield node[None]
+                continue
             s = sign[depth]
-            for t in ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,):
-                if t in node:
-                    yield from walk(node[t], depth + 1)
-        return walk(self._trie, 0)
+            ts = ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,)
+            stack += [(node[t], depth + 1) for t in reversed(ts) if t in node]
+
+    def _mark(self, values: list) -> None:
+        """Or each newly valued cell's value bit into the nodes on its trie path (`_VALUES`)."""
+        for cell in range(self._marked, len(values)):
+            bit = self._bits.setdefault(values[cell], 1 << len(self._bits))
+            node = self._trie
+            for s in self.signs[cell]:
+                node[_VALUES] = node.get(_VALUES, 0) | bit
+                node = node[s]
+            node[_VALUES] = bit
+        self._marked = len(values)
+
+    def _differing(self, values: list, at: int, face: tuple[int, ...]) -> int:
+        """The bits of the found cells' values that differ on ``face`` from cell ``at``'s (`_differ`): a cell whose
+        value has none of them differs from it on no face of ``face``, since a face's nonzero signs are ``face``'s."""
+        self._mark(values)
+        value, found = values[at], 0
+        for other, bit in self._bits.items():
+            if other != value:
+                if (other, value) not in self._differences:
+                    self._differences[other, value] = self.index(other - value)
+                found |= bit if self.signed(face, self._differences[other, value]) else 0
+        return found
 
     def _differ(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
         """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
@@ -583,14 +616,15 @@ class _Cells:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
         last = len(values) - 1
         face = self.signs[last]
-        return (any(self._differ(values[i], values[last], face) for i in self._holding(face))
-                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True)))
+        among = self._differing(values, last, face)
+        return (any(self._differ(values[i], values[last], face) for i in self._holding(face, among=among))
+                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True, among)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
         best = None
         for j, face in enumerate(self.signs):
-            for i in self._holding(face):
+            for i in self._holding(face, among=self._differing(values, j, face)):
                 if best is not None and i >= best[0]:
                     break
                 if self._differ(values[i], values[j], self.signs[j]):
