@@ -1929,8 +1929,9 @@ def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its
     filtered mean above sqrt(S2) / S1; the refusal says so."""
     rule = schedule(Orthogonal(), WEAK)
     (dominance,) = assumption(rule, "filtered first-moment dominance")
-    assert rule.lr == Undetermined(f"{sde.UNREAD_DURATION_EXPONENT}: the per-step noise dominates, but its filter "
-                                   f"lifts the mean above it ({dominance.statement})")
+    assert rule.lr == Undetermined(f"{sde.UNREAD_DURATION_EXPONENT}: the per-step noise dominates, but its fixed filter "
+                                   f"lifts A/sigma by {1 / threshold(Orthogonal()):.4g}, above 1 "
+                                   f"(`{dominance.name}`)")
     assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
     asserted = replace(SIGNAL, duration_exponent=MATCHED)    # mean-dominated per step too: nothing to add
     assert schedule(Orthogonal(), asserted).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT)

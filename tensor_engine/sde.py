@@ -957,21 +957,22 @@ def _filter_sums(data: TransformRuleData, betas) -> tuple[Fraction, Fraction] | 
 
 
 def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono,
-                   step_noise: Mono) -> tuple[bool | None, Stated, str | None]:
+                   step_noise: Mono) -> tuple[bool | None, Stated, float | None, str | None]:
     """Whether a fixed filter's readout sees a mean-dominated first moment, its mean S1 A against its noise
     sqrt(S2) sigma B^-1/2 at the corners of the stated ranges with S1, S2 exact (`_filter_sums`; where they are not
-    available, b's per-step side), the premise saying which, and why neither side holds (None: one does)."""
+    available, b's per-step side), the premise saying which, the lift |S1| / sqrt(S2) (None: not available), and why
+    neither side holds (None: one does)."""
     sums = _filter_sums(data, betas)
     if isinstance(sums, str):
         return b != step_noise, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is read on the per-step "
                                        f"side (A against sigma B^-1/2): its constant |S1| / sqrt(S2) is not checked "
-                                       f"({sums})."), None
+                                       f"({sums})."), None, None
     s1, s2 = sums
     at = f"the executed base betas {betas}" if betas is not None else "every base beta (its filter reads none)"
     head = f"A fixed filter's readout sees its first moment's mean S1 A against its noise sqrt(S2) sigma B^-1/2, " \
            f"S1 = {float(s1):.6g} (its DC gain) and S2 = {float(s2):.6g} (its squared weights) exact at {at}"
     if not s1:
-        return False, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels, so its noise dominates."), None
+        return False, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels, so its noise dominates."), 0.0, None
     factors = ((abs(s1), Fraction(1)), (s2, Fraction(-1, 2)))
     lift = certified.product(factors)
     base = "" if scale.mean_noise_ratio is None else \
@@ -980,7 +981,7 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     return None if error else side == scale.mean_gradient, Stated(FILTERED_DOMINANCE, (
         f"{head}: averaging S1^2 / S2 = {float(s1 * s1 / s2):.4g} steps lifts the per-step A/sigma by |S1| / sqrt(S2) "
         f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}{base}, compared exactly at the corners "
-        "of the stated ranges.")), error
+        "of the stated ranges.")), lift, error
 
 
 def _filtered_state(b: Mono, gain: Mono, v: Mono) -> Mono:
@@ -1276,7 +1277,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # Gamma read the same expressions); noise-dominated under a dominant per-step mean (cancelling taps), no limit
     first_mean = filtered_dominance = None
     if memory is MemoryClass.FIXED and not declared_response:
-        first_mean, filtered_dominance, side_error = _filtered_side(scale, data, betas, b, step_noise)
+        first_mean, filtered_dominance, lift, side_error = _filtered_side(scale, data, betas, b, step_noise)
         assumptions.append(filtered_dominance)
         if side_error or (b != step_noise and not first_mean):
             moment_error = moment_error or side_error or (
@@ -1424,8 +1425,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = NO_ISO_HORIZON_FAMILY if off_family else NO_JOINT_DRIFT_DIFFUSION_SCALING
     if scale.duration_exponent is not None and (declared_response or drift_only):
         # a fixed step mean-dominated only through its filter says so (`_filtered_side`)
-        lifted = (f": the per-step noise dominates, but its filter lifts the mean above it "
-                  f"({filtered_dominance.statement})" if deterministic and b == step_noise else "")
+        lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by {lift:.4g}, above 1 "
+                  f"(`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
         moment_error = moment_error or UNREAD_DURATION_EXPONENT + lifted
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
