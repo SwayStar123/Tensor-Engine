@@ -261,10 +261,10 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
 
 
 def test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step():
-    """The equilibrium law's premise <W_t, u_t> = 0 (`weight_decay_equilibrium`, `assumptions.DECAY_EQUILIBRIUM`)
-    fails at the first SGD step of a linear readout through the shipped ops: input 1, logits (1, 0), cross-entropy at
-    target 0 give the gradient g = (-q, q), q = 1 / (1 + e), and the update u = -lr g has <W, u> = lr q != 0, so the
-    exact declaration is conditional in the map, on each linked premise (without bounds: undeclared)."""
+    """Part (a)'s premise <W_t, u_t> = 0 (`weight_decay_equilibrium`) fails at the first SGD step of a linear readout
+    through the shipped ops: input 1, logits (1, 0), cross-entropy at target 0 give the gradient g = (-q, q),
+    q = 1 / (1 + e), and the update u = -lr g has <W, u> = lr q != 0. So the reading rests on part (e) under the three
+    linked premises: the exact declaration is conditional in the map (without bounds: undeclared)."""
     import math
     from dataclasses import replace
 

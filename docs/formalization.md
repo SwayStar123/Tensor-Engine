@@ -422,8 +422,8 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size; part (e) puts any squared radius whose operational K_a is in [k0, k1] in
-  [k0 eta U^2/(2 wd), k1 eta U^2/wd], and (d)'s limit there when (d)'s K_a is.
+  `U sqrt(K)` step size; part (e), for 0 < eta wd <= 1, puts any squared radius whose operational K_a is in
+  [k0, k1] in [k0 eta U^2/(2 wd), k1 eta U^2/wd], and (d)'s limit there when (d)'s K_a is.
   `Optimizer.weight_decay` reads it, conditional on decay equilibrium + decay step stationarity (+ relative step
   weight scale for weight-relative steps)
 - [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
