@@ -2126,6 +2126,9 @@ The memory: one desiderata case split (4659 LPs of ~5400 rows on a coupled ray o
 node's memo key and certificate with private copies of rows, names and pins (~1 MB, plus 2 MB per certificate copy),
 and every completed leaf's certificate, which its caller then discards. Shared, read-only row data bounds it: peak
 over 12 GB (killed at 11.7 GB after 30 min) -> 4.5 GB in 60 min, no rule changed.
+## 2026-11-17 — Exact validation nulls cannot cover realistic samples
+
+The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model: a cap that reports unmeasured there leaves 117 of 117 parameters unmeasured. `coherence_p_value` and `collision_p_value` are therefore exact within `EXACT_NULL_STATES` / `EXACT_NULL_WORK` and otherwise the drawn p-value (1 + K) / (1 + N), exact in level for any N. A certified Chernoff bound in its place was valid but lost power (112 of 117 not shown, dense ReLU MLP's `W_in` unconfirmed); the drawn p-value reads 70 not shown, 47 confirmed, 0 unmeasured.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

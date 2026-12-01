@@ -10,6 +10,7 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import pytest
 import torch
 
@@ -25,14 +26,16 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
-                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
+                                    ShippedModel, _TooLarge, _checks, _contradicted, _exact_coherence_tails,
+                                    _exact_collision_tail, _zero_inputs, bounded_radial_share, coherence_p_values,
+                                    collision_p_value,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
@@ -47,6 +50,12 @@ BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
 
 def _stale(measured: float) -> list:
     return stale([expect([replace(AT, measured=measured)], [BELOW], "width")], [BELOW], MODULE_SIZES)
+
+
+def _random_grams(examples: int, units: int) -> list:
+    """Gram matrices of ``units`` generic vectors per example: no two sign patterns tie."""
+    rng = np.random.default_rng(0)
+    return [g @ g.T for g in rng.standard_normal((examples, units, 5))]
 
 
 def _mlp_fired(checks) -> bool:
@@ -389,6 +398,18 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
+    "tensor_engine.validate:collision_p_value": guards(
+        collision_p_value, ([0, 1], 3), [([0], 0), ([-1], 3), ([3], 3), ([0.5], 3), ([np.nan], 3)]),
+    "tensor_engine.validate:coherence_p_values": guards(
+        coherence_p_values, ([np.ones((1, 1))],), [([np.ones(3)],), ([np.ones((2, 3))],), ([np.array([[np.nan]])],),
+                                                   ([np.array([[np.inf]])],)]),
+    "tensor_engine.validate:_exact_collision_tail": guards(
+        _exact_collision_tail, (np.array([0, 1]), 3), [(np.zeros(2 ** 20, dtype=int), 2), (np.arange(200) % 66, 100)],
+        raises=_TooLarge),
+    "tensor_engine.validate:_exact_coherence_tails": guards(
+        _exact_coherence_tails, ([np.ones((2, 2))],), [([np.ones((40, 40))],), ([np.ones((2, 2))] * 4000,),
+                                                       (_random_grams(1, 17),), (_random_grams(2, 18),)],
+        raises=_TooLarge),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),

@@ -4527,8 +4527,55 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
-NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
+NULL_DRAWS = 20000          # fixed-seed draws of the null beyond an exact tail's budget (`_p_values`)
+EXACT_NULL_WORK = 10 ** 6   # counting steps of an exact collision tail, beyond which it is drawn
+EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-flip tail, likewise
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
+
+
+def _rounded_up(p: Fraction) -> float:
+    """``p`` as a float at least ``p`` and at least the smallest normal (a p-value of 0 would not bound its tail)."""
+    x = float(p)
+    return max(x if x >= p else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny))
+
+
+class _TooLarge(Exception):
+    """An exact null's support is past its budget."""
+
+
+def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
+    """Inclusive uniform-occupancy tail, counted as integers via A F' = size A' F, F = A**size,
+    A(z, w) = sum_m z**m w**choose(m, 2) / m!; coefficients above the observed count are unnecessary. Refuses past
+    `EXACT_NULL_WORK` counting steps, each charged per 64 bits of the integers it adds."""
+    n = ids.size
+    _, occupancy = np.unique(ids, return_counts=True)
+    observed = sum(math.comb(int(count), 2) for count in occupancy)
+    if observed == 0:
+        return Fraction(1)
+    if n * size.bit_length() > 2 ** 20:       # the integers alone would be megabytes
+        raise _TooLarge
+    if observed == math.comb(n, 2):
+        return Fraction(1, size ** (n - 1))
+    counts, work = {0: {0: 1}}, 0
+    longest = min(n, (1 + math.isqrt(1 + 8 * (observed - 1))) // 2)       # the largest m with choose(m, 2) < observed
+    for balls in range(1, n + 1):
+        row = {}
+        for m in range(1, balls + 1):
+            pairs = math.comb(m, 2)
+            if pairs >= observed:
+                break
+            factor = size * math.comb(balls - 1, m - 1) - math.comb(balls - 1, m)
+            work += len(counts[balls - m]) * (1 + balls * size.bit_length() // 64)
+            if work > EXACT_NULL_WORK:
+                raise _TooLarge
+            for collisions, ways in counts[balls - m].items():
+                if collisions + pairs < observed:
+                    at = collisions + pairs
+                    row[at] = row.get(at, 0) + factor * ways
+        counts[balls] = {c: ways for c, ways in row.items() if ways}
+        counts.pop(balls - longest, None)   # rows older than the longest term are never read again
+    total = size ** n
+    return Fraction(total - sum(counts[n].values()), total)
 
 
 def _collisions(ids: np.ndarray) -> np.ndarray:
@@ -4540,24 +4587,34 @@ def _collisions(ids: np.ndarray) -> np.ndarray:
     return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
 
 
-def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[float, float]:
-    """The upper and lower one-sided p-values of ``observed`` among ``draws`` null statistics, ``draw(rng, n)`` giving
-    n of them over ``units`` entries each: fixed-seed Monte Carlo, drawn in chunks."""
+def _p_values(observed: float, draw: Callable, units: int, draws: int, slack: float = 0.0) -> tuple[float, float]:
+    """The upper and lower one-sided p-values, (1 + #{null statistic >= observed}) / (1 + draws) and its mirror, over
+    ``draws`` null statistics, ``draw(rng, n)`` giving n of them over ``units`` entries each, in chunks (``slack``:
+    float rounding allowed past ``observed``). Their level is exact for any draw count and data-independent seed:
+    under the null the observed statistic and the draws are exchangeable, so P(p <= k / (1 + draws)) <= k / (1 + draws)."""
     rng, above, below = np.random.default_rng(0), 0, 0
     chunk = max(1, 2 ** 22 // max(units, 1))
     for start in range(0, draws, chunk):
         found = draw(rng, min(chunk, draws - start))
-        above += int((found >= observed).sum())
-        below += int((found <= observed).sum())
+        above += int((found >= observed - slack).sum())
+        below += int((found <= observed + slack).sum())
     return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
 def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (or by ``law``, a probability per id) (`_p_values`' upper)."""
+    uniform over ``size`` (or by ``law``, a probability per id): exact for the uniform law where the count is
+    affordable (`_exact_collision_tail`), else drawn (`_p_values`' upper)."""
     ids = np.asarray(ids).ravel()
-    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(size, (n, ids.size), p=law)), ids.size,
-                     draws)[0]
+    if not math.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+        raise ValueError("ids must be integers in a nonempty vocabulary")
+    if law is None:
+        try:
+            return _rounded_up(_exact_collision_tail(ids, int(size)))
+        except _TooLarge:
+            pass
+    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(int(size), (n, ids.size), p=law)),
+                     ids.size, draws)[0]
 
 
 def _lookup_reads(d) -> dict:
@@ -4801,16 +4858,67 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
     return grams or "its gradient is zero at every unit read"
 
 
-def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float, float]:
-    """The (aligned, cancelling) one-sided p-values (`_p_values`) of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b
-    of per-example Gram matrices ``grams`` under independent sign flips of every unit, the randomisation null of
-    independent sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower
-    it."""
-    grams = [np.asarray(g, dtype=np.float64) for g in grams]
+def _exact_coherence_tails(grams: list[np.ndarray]) -> tuple[Fraction, Fraction]:
+    """Inclusive upper and lower sign-flip tails of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
+    Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
+    Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
+    terms in total, an example of over `EXACT_NULL_STATES.bit_length() + 1` units (each state holds one integer per
+    later unit), or more than `EXACT_NULL_STATES` Gram entries in all (the edges are built first).
+    """
+    if (any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams)
+            or sum(len(g) ** 2 for g in grams) > EXACT_NULL_STATES):
+        raise _TooLarge
+    edges = [[[Fraction(float(g[i, j])) + Fraction(float(g[j, i])) for j in range(i + 1, len(g))]
+              for i in range(len(g))] for g in grams]
+    denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
+    edges = [[[x.numerator * (denominator // x.denominator) for x in row] for row in g] for g in edges]
+    observed = sum(x for g in edges for row in g for x in row)
+    pooled, terms, states_seen = {0: 1}, 0, 0
+    for g in edges:
+        if not g:
+            continue
+        states = {(0, *g[0]): 1}
+        for row in g[1:]:
+            following = {}
+            for (energy, interaction, *pending), ways in states.items():
+                for sign in (-1, 1):
+                    state = (energy + sign * interaction, *(a + sign * b for a, b in zip(pending, row)))
+                    following[state] = following.get(state, 0) + ways
+                    if len(following) > EXACT_NULL_STATES:
+                        raise _TooLarge
+            states = following
+            states_seen += len(states)
+            if states_seen > EXACT_NULL_STATES * len(grams):
+                raise _TooLarge
+        energies = {state[0]: ways for state, ways in states.items()}
+        terms += len(pooled) * len(energies)
+        if terms > EXACT_NULL_STATES:
+            raise _TooLarge
+        following = {}
+        for a, count_a in pooled.items():
+            for b, count_b in energies.items():
+                following[a + b] = following.get(a + b, 0) + count_a * count_b
+        pooled = following
+    total = sum(pooled.values())
+    return (Fraction(sum(ways for value, ways in pooled.items() if value >= observed), total),
+            Fraction(sum(ways for value, ways in pooled.items() if value <= observed), total))
 
-    def draw(rng, n) -> np.ndarray:
-        return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
-    return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
+
+def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float, float]:
+    """The (aligned, cancelling) one-sided p-values of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of
+    per-example Gram matrices ``grams`` under independent sign flips of every unit, the randomisation null of
+    independent sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower
+    it. Exact where the support is affordable (`_exact_coherence_tails`), else drawn (`_p_values`)."""
+    grams = [np.asarray(g, dtype=np.float64) for g in grams]
+    if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
+        raise ValueError("sign-flip null requires finite square Gram matrices")
+    try:
+        return tuple(_rounded_up(tail) for tail in _exact_coherence_tails(grams))
+    except _TooLarge:
+        def draw(rng, n):
+            return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
+        return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws,
+                         1e-12 * sum(np.abs(g).sum() for g in grams))
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
