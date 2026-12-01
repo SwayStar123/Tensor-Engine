@@ -540,7 +540,7 @@ ADAM_STEP_BOUND = Claim(
                "coherence of Adam's update is a separate matter, see the update-coherence item). It is about "
                "the per-entry recursion. The factored (Adafactor) and block (Adam-mini) second "
                "moments are not covered by the bound, only by the degree-2 homogeneity of their estimators "
-               "(`adam_damping`'s estimator conjuncts); their O(1) reading rests on the stated `factored second "
+               "(`moment_estimator_damping`); their O(1) reading rests on the stated `factored second "
                "moment tracks g^2` / `second-moment blocks are dense`, and under moving betas on `moving-beta step "
                "bound`. "
                "Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its "
@@ -637,47 +637,26 @@ SGD_MOMENTUM = Claim(
 ADAM_DAMPING = Claim(
     name="adam_damping",
     bounds=Bounds.EXACT,
-    used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
-             "eps1 added to g^2, twice that)"),
-    statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised EMA v_t "
-               "= b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradients: scaling every gradient by c = "
-               "N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment "
-               "under the root, v_t/(1 - b2^t), is homogeneous of degree 2, and so are the other executed estimators "
-               "when eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of row / column sums of g^2 + "
-               "eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
-               "`Elementwise.eps` multiplies Adafactor's eps1 exponent by `power` = 2. So eps must be of the same "
-               "order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On "
-               "the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c "
-               "> 0 is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the "
-               "update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected "
-               "moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps. An eps at the "
-               "run's smallest gradient exponent (`solve.size_eps`), at most kappa sqrt(v_hat) per entry at base "
-               "scale, makes the executed per-entry step at a fixed step count (not duration) the undamped one times "
-               "a factor in [1/(1 + kappa), 1]. Every estimator's mean over the parameter is the EMA of mean(g^2 + "
-               "eps1), so the damped scale is the gradient's; entries below it are the step's attainment "
-               "(`adam_step_bound`). The factored and block estimators (`SecondMoment.update`) have no Lean op."),
+    used_by=("calculus.Elementwise.eps (the per-entry estimator: Adam's eps is added to sqrt(v), exponent = the "
+             "gradient's; eps on g^2 at power 2, twice that)"),
+    statement=("The per-entry second moment, the executed zero-initialised EMA v_t = b2 v + (1 - b2) (g^2 + eps1) "
+               "(eps1 = 0 unless eps sits on g^2, `SecondMoment.update`), bias-corrected v_t/(1 - b2^t), is "
+               "homogeneous of degree 2 in the gradients when eps1 scales as g^2: its root, what Adam's eps is added "
+               "to, has the gradient's exponent and eps1 twice that (`Elementwise.eps` multiplies by `power`). So eps "
+               "must be of the gradient's order for the damped ratio to be scale-free (`adam_step_bound`'s scaling "
+               "reading). On the executed update (`Ops.adamUpdate`, eps on sqrt(v)) scaling every gradient by c > 0 "
+               "is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the update "
+               "on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of "
+               "g: an eps too large for the gradient makes Adam momentum SGD with lr / eps. An eps at the run's "
+               "smallest gradient exponent (`solve.size_eps`), at most kappa sqrt(v_hat) per entry at base scale, "
+               "makes the executed step at a fixed step count (not duration) the undamped one times a factor in "
+               "[1/(1 + kappa), 1]."),
     terms=((("grad", F(1)),),),
     lean_identity="""
-(∀ (b2 c : ℝ) (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-  (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-  (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
+(∀ (b2 c e : ℝ) (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+  (∀ t, v (t + 1) = b2 * v t + (1 - b2) * (g t ^ 2 + e)) →
+  (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * ((c * g t) ^ 2 + c ^ 2 * e)) →
   ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
-  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
-    (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
-    (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
-    (∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
-    (∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, (g t i j ^ 2 + e)) →
-    (∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
-    ∀ (t : ℕ) (i : Fin m) (j : Fin n),
-      (R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t) = c ^ 2 * ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t))) ∧
-  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ) (w w' : ℕ → Fin n → ℝ),
-    (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) → (∀ j, w 0 j = 0) → (∀ j, w' 0 j = 0) →
-    (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, (g t i j ^ 2 + e)) / n)) →
-    (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n)) →
-    (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m)) →
-    (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)) →
-    ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
-      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
   (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
   (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
@@ -686,7 +665,54 @@ ADAM_DAMPING = Claim(
   (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+""",
+    lean_scaling="""
+(∀ (b2 N γ : ℝ), 0 < N →
+  ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
+    ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))) ∧
+  (∀ (b1 b2 ε₀ κ N δ : ℝ) (γ a : ℕ → ℝ) (t : ℕ), 1 ≤ N → 0 ≤ b2 → b2 < 1 →
+    (∀ k, δ ≤ γ k) → 0 ≤ ε₀ → 0 ≤ κ →
+    ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) →
+    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
+      Ops.adamUpdate b1 b2 (N ^ ({c0_grad} * δ) * ε₀) (fun k => N ^ γ k * a k) t
+        = θ * Ops.adamUpdate b1 b2 0 (fun k => N ^ γ k * a k) t)
+""",
+)
+
+MOMENT_ESTIMATOR_DAMPING = Claim(
+    name="moment_estimator_damping",
+    bounds=Bounds.EXACT,
+    used_by=("calculus.Elementwise.eps (the factored (Adafactor) and row / column block (Adam-mini) estimators: the "
+             "damped quantity's exponent is the gradient's, times `power`)"),
+    statement=("Adafactor's V = R C^T / sum R (R, C the EMAs of row / column sums of g^2 + eps1; V = 0 while R = 0) "
+               "and Adam-mini's row and column EMAs of mean(g^2 + eps1), bias-corrected, are homogeneous of degree 2 "
+               "in the gradients when eps1 scales as g^2 (scaling reading: a row block's root has the gradient's "
+               "exponent; `Elementwise.eps` multiplies by the transform's own `power`). The mean over the matrix of "
+               "every estimator is the EMA of mean(g^2 + eps1), so on a dense parameter the damped quantity is at "
+               "the gradient's scale. On a lookup the unread columns dilute each row block's mean by read / fan_in "
+               "(`SecondMoment.statistics`): there the stated `second-moment blocks are dense` fails and the reading "
+               "is not derived. No Lean op: these estimators are executed in torch (`SecondMoment.update`)."),
+    terms=((("grad", F(1)),),),
+    lean_identity="""
+(∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
+  (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
+  (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
+  (∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
+  (∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, (g t i j ^ 2 + e)) →
+  (∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
+  ∀ (t : ℕ) (i : Fin m) (j : Fin n),
+    (R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t) = c ^ 2 * ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t))) ∧
+  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ) (w w' : ℕ → Fin n → ℝ),
+    (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) → (∀ j, w 0 j = 0) → (∀ j, w' 0 j = 0) →
+    (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, (g t i j ^ 2 + e)) / n)) →
+    (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n)) →
+    (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m)) →
+    (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)) →
+    ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
+      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
   (∀ (b2 : ℝ) (m n : ℕ) (e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (s : ℕ → ℝ) (v : ℕ → Fin m → ℝ) (w : ℕ → Fin n → ℝ),
     s 0 = 0 → (∀ i, v 0 i = 0) → (∀ j, w 0 j = 0) →
     (∀ t, s (t + 1) = b2 * s t + (1 - b2) * ∑ i, ∑ j, (g t i j ^ 2 + e)) →
@@ -701,17 +727,11 @@ ADAM_DAMPING = Claim(
     ∀ t, ∑ i, R t i = s t ∧ ∑ j, C t j = s t ∧ ∑ i, ∑ j, (R t i / ∑ k, R t k) * C t j = s t)
 """,
     lean_scaling="""
-(∀ (b2 N γ : ℝ), 0 < N →
-  ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-    ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))) ∧
-  (∀ (b1 b2 ε₀ κ N δ : ℝ) (γ a : ℕ → ℝ) (t : ℕ), 1 ≤ N → 0 ≤ b2 → b2 < 1 →
-    (∀ k, δ ≤ γ k) → 0 ≤ ε₀ → 0 ≤ κ →
-    ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) →
-    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
-      Ops.adamUpdate b1 b2 (N ^ ({c0_grad} * δ) * ε₀) (fun k => N ^ γ k * a k) t
-        = θ * Ops.adamUpdate b1 b2 0 (fun k => N ^ γ k * a k) t)
+∀ (b2 N γ : ℝ) (m n : ℕ), 0 < N →
+  ∀ (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ), (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) →
+    (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, g t i j ^ 2) / n)) →
+    (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, (N ^ γ * g t i j) ^ 2) / n)) →
+    ∀ t i, Real.sqrt (v' t i / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t i / (1 - b2 ^ t))
 """,
 )
 
@@ -953,7 +973,7 @@ ROTATED_DAMPING = Claim(
 CLAIMS: tuple[Claim, ...] = (
     RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, MAX_NORM_STEP, TANGENT_DUALITY, FLAT_SINGULAR_VALUE,
     GRAM_EIGENVALUE, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING,
-    ORTHOGONAL_DAMPING, KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
+    MOMENT_ESTIMATOR_DAMPING, ORTHOGONAL_DAMPING, KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

@@ -587,9 +587,10 @@ KNOWN_DISAGREEMENTS.update({
         "and 64k steps and 0.9999 at 128k and 256k: B/D 8x larger moves 1 - beta3 from 1e-4 toward 8e-4, the engine's "
         "direction and size. We believe the engine; the constant holds at fixed B/D."),
     **{("ADAFACTOR_HP", role, "eps1"): (
-        "eps1 is added to g^2, so the engine scales it as g^2 (`claims` adam_damping, degree 2); the paper's 1e-30 is "
-        "a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the same step until "
-        "g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's relative role fixed.")
+        "eps1 is added to g^2, so the engine scales it as g^2 (`claims` moment_estimator_damping, degree 2); the "
+        "paper's 1e-30 is a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the "
+        "same step until g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's "
+        "relative role fixed.")
        for role in ("input", "hidden")},
     ("ADAFACTOR_BOX", "one_minus_beta1"): (
         "A differing choice: the box turns momentum off to save its accumulator [main:223]; the shipped Adafactor runs "

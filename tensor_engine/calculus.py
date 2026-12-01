@@ -49,9 +49,9 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
-                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
-                     WEIGHT_DECAY_EQUILIBRIUM)
+                     MOMENT_ESTIMATOR_DAMPING, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS,
+                     RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP,
+                     SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -1130,7 +1130,7 @@ BLOCK_SECOND_MOMENT = Stated(
     "as the derived partition makes a rank-one gradient's (rows; columns where a use reads its input by lookup). The "
     "paper's per-head query and key blocks are not derived (the geometry has no score contraction axis): constants "
     "only, for comparable signals within a head.",
-    consequence=("adam_step_bound",))
+    consequence=("adam_step_bound", "moment_estimator_damping"))
 
 
 class SecondMoment(Choice):
@@ -1498,8 +1498,8 @@ class Elementwise(Transform):
     def eps(self, g, fi, fo):
         if not self.damped:
             return None
-        # the exponent of sqrt(V) (for a block: of the root mean square over it, a degree-1 sequence); eps1 tracks g^2
-        (root,) = ADAM_DAMPING.exponent(grad=g)
+        # the exponent of sqrt(V) (a row or column block's: when dense, `BLOCK_SECOND_MOMENT`); eps1 tracks g^2
+        (root,) = (ADAM_DAMPING if self.moment.entrywise else MOMENT_ESTIMATOR_DAMPING).exponent(grad=g)
         return root * self.power
 
     def below_damping_degree(self):

@@ -18,7 +18,8 @@ from tensor_engine.exponents import Envelope, mono_min
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS,
+                                  MAX_NORM_STEP, MOMENT_ESTIMATOR_DAMPING, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING,
+                                  RANK_ONE_FROBENIUS,
                                   ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
@@ -55,8 +56,8 @@ def test_every_claim_of_the_area_is_covered_here():
     assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
-                     "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
-                     "rotated_damping"}
+                     "adam_damping", "moment_estimator_damping", "orthogonal_damping", "kronecker_damping",
+                     "graft_norm", "rotated_rank_one", "rotated_damping"}
 
 
 # ---------------------------------------------------------------- (a) the claims' readings equal the transforms'
@@ -66,6 +67,7 @@ def test_normalising_transforms_have_gradient_degree_zero_and_sgd_one():
     assert ADAM_STEP_BOUND.coef(0, "grad") == 0 and SIGN_STEP.coef(0, "grad") == 0
     assert SGD_MOMENTUM.coef(0, "grad") == 1
     assert ADAM_DAMPING.coef(0, "grad") == 1                                   # eps sits next to sqrt(v): degree 1
+    assert MOMENT_ESTIMATOR_DAMPING.coef(0, "grad") == 1                       # a block's root mean square: degree 1
 
 
 @pytest.mark.parametrize("g", GRADS)
@@ -75,8 +77,9 @@ def test_identity_and_elementwise_entries(g):
     assert Elementwise(damped=False).entry(g, N, N) == _scalar(SIGN_STEP, grad=g) == ONE
     assert Elementwise().eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) == g
     assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # eps1 added to g^2
-    assert Elementwise(power=2, moment="factored").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2   # Adafactor
-    assert Elementwise(moment="block").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g)                   # Adam-mini
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == _scalar(MOMENT_ESTIMATOR_DAMPING, grad=g) * 2
+    for moment in ("block", "rows", "columns"):                                                          # Adam-mini
+        assert Elementwise(moment=moment).eps(g, N, N) == _scalar(MOMENT_ESTIMATOR_DAMPING, grad=g)
     assert Elementwise(moment="factored").entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).eps(g, N, N) is None
 
@@ -463,7 +466,11 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     _patch(monkeypatch, "ADAM_DAMPING", ADAM_DAMPING, grad=3)
     assert Elementwise().eps(g, N, N) == g * 3
     assert Elementwise(power=2).eps(g, N, N) == g * 6
-    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 6
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 2      # the estimators' claim is separate
+    _patch(monkeypatch, "MOMENT_ESTIMATOR_DAMPING", MOMENT_ESTIMATOR_DAMPING, grad=5)
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 10
+    assert Elementwise(moment="block").eps(g, N, N) == Elementwise(moment="rows").eps(g, N, N) == g * 5
+    assert Elementwise().eps(g, N, N) == g * 3
 
 
 def test_dual_comes_from_its_claim(monkeypatch):
@@ -938,13 +945,14 @@ def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
 @pytest.mark.parametrize("seed", range(3))
 @pytest.mark.parametrize("moment", [m for m in calculus.SecondMoment if m.executable])
 def test_every_estimators_parameter_mean_is_the_ema_of_the_mean_square(seed, moment):
-    """`adam_damping`'s estimator-mean conjuncts on the shipped `SecondMoment.update`: the mean over the parameter of
-    the uncorrected V is the EMA of mean(g^2 + eps1); the EMA of the steps in reverse order does not match."""
+    """`moment_estimator_damping`'s estimator-mean conjuncts on the shipped `SecondMoment.update`: the mean over the
+    parameter of the uncorrected V is the EMA of mean(g^2 + eps1); neither the EMA of the steps in reverse order nor the
+    EMA of mean(g^2) without eps1 matches."""
     gen = torch.Generator().manual_seed(300 + seed)
     grads = torch.randn(7, 5, 3, generator=gen, dtype=torch.float64) * torch.logspace(-1, 1, 3, dtype=torch.float64)
     b2, eps1 = 0.95, 0.3
 
-    def ema(sequence):
+    def ema(sequence, eps1=eps1):
         s = 0.0
         for g in sequence:
             s = b2 * s + (1 - b2) * (g * g + eps1).mean().item()
@@ -955,12 +963,34 @@ def test_every_estimators_parameter_mean_is_the_ema_of_the_mean_square(seed, mom
         means = torch.broadcast_to(moment.update(grads[t - 1], state, b2, lambda square: eps1), grads[0].shape).mean()
         assert means.item() == pytest.approx(ema(grads[:t]), rel=1e-12)
     assert means.item() != pytest.approx(ema(grads.flip(0)), rel=1e-3)
+    assert means.item() != pytest.approx(ema(grads, eps1=0.0), rel=1e-3)
 
 
-def test_adam_damping_is_credited_and_the_step_bound_stays_conditional():
+@pytest.mark.parametrize("read", [1, 2, 4])
+def test_a_lookups_unread_columns_dilute_the_row_blocks_not_the_column_blocks(read):
+    """`moment_estimator_damping`'s lookup caveat on the shipped `SecondMoment.update`: with only ``read`` of ``cols``
+    columns nonzero, each row block's V is read / cols times its read entries' mean square, while each read column's
+    block is its own mean square."""
+    gen = torch.Generator().manual_seed(400 + read)
+    rows, cols, b2 = 5, 7, 0.9
+    g = torch.zeros(rows, cols, dtype=torch.float64)
+    g[:, :read] = torch.randn(rows, read, generator=gen, dtype=torch.float64)
+    square = g[:, :read] ** 2
+    for moment, expected in ((calculus.SecondMoment.ROWS, read / cols * square.mean(1, keepdim=True)),
+                             (calculus.SecondMoment.COLUMNS, square.mean(0, keepdim=True))):
+        state = {}
+        moment.new_state(g, state)
+        v = moment.update(g, state, b2, None) / (1 - b2)
+        v = v if moment is calculus.SecondMoment.ROWS else v[:, :read]
+        assert torch.allclose(v, expected, rtol=1e-12, atol=0)
+
+
+def test_adam_damping_is_credited_and_the_estimators_and_step_bound_stay_conditional():
     from tensor_engine.claims import credit
     from tools import formalization_map as fm
     assert credit.BRIDGES["adam_damping"] == "rule" and fm.conditions(ADAM_DAMPING) == ()
+    assert credit.BRIDGES["moment_estimator_damping"] == "conditional"
+    assert "second-moment blocks are dense" in fm.conditions(MOMENT_ESTIMATOR_DAMPING)
     assert credit.BRIDGES["adam_step_bound"] == "conditional"
     assert {"attained step magnitude", "factored second moment tracks g^2", "second-moment blocks are dense",
             "moving-beta step bound"} <= set(fm.conditions(ADAM_STEP_BOUND))

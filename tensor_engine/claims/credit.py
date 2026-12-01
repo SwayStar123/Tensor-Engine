@@ -111,6 +111,7 @@ BRIDGES = {
     'max_norm_step': 'undeclared',
     'mlp_init_rate': 'one-sided',
     'mlp_init_rate_homogeneous': 'one-sided',
+    'moment_estimator_damping': 'conditional',
     'mul_backward': 'conditional',
     'mul_delta': 'conditional',
     'mul_forward': 'rule',

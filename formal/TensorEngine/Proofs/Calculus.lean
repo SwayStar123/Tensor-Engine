@@ -365,9 +365,20 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient, ?_, ?_⟩
-  · intro b2 c g v v' hv0 hv0' hv hv' t
-    rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
+  refine ⟨?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
+  intro b2 c e g v v' hv0 hv0' hv hv' t
+  rw [block_ema_scale b2 (c ^ 2) (fun t => g t ^ 2 + e) (fun t => (c * g t) ^ 2 + c ^ 2 * e) v v' hv0 hv0'
+    (fun t => by ring) hv hv' t, mul_div_assoc]
+
+theorem adam_damping_scaling_holds : adam_damping_scaling := by
+  refine ⟨fun b2 N γ hN g v v' hv0 hv0' hv hv' t => ?_, fun b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle => ?_⟩
+  · have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+    rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  · rw [one_mul]
+    exact adamUpdate_eps_below b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle
+
+theorem moment_estimator_damping_identity_holds : moment_estimator_damping_identity := by
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
       block_ema_scale b2 (c ^ 2) (fun t => ∑ j, (g t i j ^ 2 + e)) (fun t => ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e))
@@ -398,12 +409,13 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
   · intro b2 m n e g s R C hs0 hR0 hC0 hs hR hC
     exact factored_sum_ema b2 (fun t i j => g t i j ^ 2 + e) s R C hs0 hR0 hC0 hs hR hC
 
-theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  refine ⟨fun b2 N γ hN g v v' hv0 hv0' hv hv' t => ?_, fun b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle => ?_⟩
-  · have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-    rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
-  · rw [one_mul]
-    exact adamUpdate_eps_below b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle
+theorem moment_estimator_damping_scaling_holds : moment_estimator_damping_scaling := by
+  intro b2 N γ m n hN g v v' hv0 hv0' hv hv' t i
+  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+  rw [block_ema_scale b2 ((N ^ γ) ^ 2) (fun t => (∑ j, g t i j ^ 2) / n)
+    (fun t => (∑ j, (N ^ γ * g t i j) ^ 2) / n) (fun t => v t i) (fun t => v' t i) (hv0 i) (hv0' i)
+    (fun t => by simp only [mul_pow, ← Finset.mul_sum, mul_div_assoc]) (fun t => hv t i) (fun t => hv' t i) t,
+    mul_div_assoc, sqrt_sq_mul hc, one_mul]
 
 theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
   intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n

@@ -31,6 +31,8 @@ namespace TensorEngine
 #print axioms sgd_momentum_scaling_holds
 #print axioms adam_damping_identity_holds
 #print axioms adam_damping_scaling_holds
+#print axioms moment_estimator_damping_identity_holds
+#print axioms moment_estimator_damping_scaling_holds
 #print axioms orthogonal_damping_identity_holds
 #print axioms orthogonal_damping_scaling_holds
 #print axioms kronecker_damping_identity_holds

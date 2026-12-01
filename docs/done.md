@@ -2246,7 +2246,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
-- **O6 Adam claims (2026-12-01).** `adam_damping` is credited: EXACT; on `Ops.adamUpdate` (`adamUpdate_eps_below`) an ε
-  whose exponent is at most every step's gradient exponent scales the step by a factor in [1/(1+κ), 1]; every
-  estimator's mean over the parameter is the EMA of mean(g² + ε₁). The factored, block and moving-beta Stateds now
-  name `adam_step_bound`, which stays conditional.
+- **O6 Adam claims (2026-12-01).** `adam_damping` is credited for the per-entry estimator: EXACT; on `Ops.adamUpdate`
+  an ε at most every step's gradient exponent scales the step by a factor in [1/(1+κ), 1]. The factored / block
+  estimators read `moment_estimator_damping`, conditional on `second-moment blocks are dense`; `adam_step_bound` stays
+  conditional.

@@ -267,7 +267,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
     any bases; one-sided SOAP on rank one: (a/|a|) sign(b)ᵀ. The measured (0.75, 0.2) with EMA statistics is not fixed
     by this theory and stays a structural input (engine finding 5)
   - [x] Grafted: ‖(‖A‖/‖B‖) B‖_F = ‖A‖_F (`graft_norm`; spectral = Frobenius needs low stable rank, assumed)
-- [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2, + executed `Ops.adamUpdate` scaling), Muon
+- [x] calculus eps: Adam per entry (`adam_damping`, degree 1 / 2, + executed `Ops.adamUpdate` scaling), Adafactor /
+  Adam-mini estimators (`moment_estimator_damping`, conditional on dense blocks), Muon
   (`orthogonal_damping`), Shampoo (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and
   one-sided on a rank-one G, step 1; matches the executed `torch_optim` SOAP; routes `calculus.Rotated.eps`; the
   spread reduction is an assumption); Adam: an ε whose exponent is at most every step's gradient exponent costs a
