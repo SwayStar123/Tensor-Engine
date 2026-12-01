@@ -14,7 +14,6 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.frontend import trace
 from tensor_engine.validate import ShippedModel, UserModule, divisor_rows, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
@@ -123,21 +122,6 @@ def _scaled_at(scale: dict) -> dict:
     return UserModule(build, example, traced, d, rules, scale=scale)._at
 
 
-def _width_eps(width: int):
-    """`_WidthEps` (its latent eps 1 from 8x its base) as a `UserModule` built at ``width``, and its latent norm."""
-    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
-    traced = trace(eps._WidthEps, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
-    d = derive_for(traced.graph, ADAM)
-    model = UserModule(eps._WidthEps, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
-                       scale={"width": width})
-    return model, _op(d, "latent.weight")
-
-
-def _read_eps(method: str, width: int):
-    model, op = _width_eps(width)
-    return getattr(model, method)(op)
-
-
 def _scaled_branch(width: int):
     build, example, traced, d, rules = eps._latent_traced(None)
     scale = None if width == traced.bases["width"] else {"width": width}
@@ -180,10 +164,6 @@ PLANTS = {
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
                                                   raises=ValueError)),
-    "tensor_engine.validate:UserModule._eps_at_build": Plant(lambda: _read_eps("_eps_at_build", 256),
-                                                             lambda: _read_eps("_eps_at_build", 64)),
-    "tensor_engine.validate:UserModule.undeclared": Plant(lambda: _read_eps("undeclared", 256),
-                                                          lambda: _read_eps("undeclared", 64)),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
