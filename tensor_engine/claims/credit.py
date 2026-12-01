@@ -103,7 +103,7 @@ BRIDGES = {
     'linear_init_coherent': 'conditional',
     'linear_init_forward': 'conditional',
     'linear_lookup': 'rule',
-    'linear_lookup_rows': 'one-sided',
+    'linear_lookup_rows': 'conditional',
     'linear_zero_init_grown': 'conditional',
     'lipschitz_composition': 'one-sided',
     'lipschitz_growth_algebra': 'undeclared',

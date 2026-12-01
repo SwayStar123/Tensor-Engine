@@ -1520,7 +1520,8 @@ USE_SUM_NONCANCELLATION = Stated(
     "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check="use_sum_noncancellation",
-    remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
+    remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE,
+    consequence=("linear_lookup_rows",))     # a lookup row's one-use floor where several uses hold its id
 
 USE_EFFECTIVE_POSITIONS = Stated(
     "use effective positions",

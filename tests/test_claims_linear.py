@@ -783,6 +783,68 @@ def test_lookup_rows_identity_on_the_executed_vjp(ids, injective):
             assert counts[t] / U <= 1 / U
 
 
+def _lookup_rows_grad(ids, g, V=9, k=0.41):
+    """The executed table gradient (torch autograd of torch_ops.linear, float64) under the mean loss over the uses."""
+    import torch
+    from tensor_engine.torch_ops import ENCODINGS, linear
+    x = ENCODINGS["one_hot"].build(torch.tensor(ids), V).to(torch.float64)
+    W = torch.zeros(g.shape[1], V, dtype=torch.float64, requires_grad=True)
+    (linear(x, W, 1, 1, k) * g).sum(-1).mean().backward()
+    return W.grad
+
+
+def test_lookup_rows_floor_is_exact_for_a_row_held_once():
+    """`linear_lookup_rows_exact_term_1` on the executed VJP: a row held by one use u is k g_u / U, so its mean square
+    is the floor (1 / U)^2 k^2 ms(g_u) exactly."""
+    import torch
+    ids, k = (2, 7, 2, 0, 4), 0.41
+    U = len(ids)
+    g = torch.randn(U, 6, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
+    grad = _lookup_rows_grad(ids, g, k=k)
+    once = [(u, t) for u, t in enumerate(ids) if ids.count(t) == 1]
+    assert once
+    for u, t in once:
+        assert torch.allclose(grad[:, t], k * g[u] / U, rtol=1e-12, atol=0)
+        assert grad[:, t].pow(2).mean().item() == pytest.approx((1 / U) ** 2 * k ** 2 * g[u].pow(2).mean().item(),
+                                                                rel=1e-12)
+
+
+def test_lookup_rows_floor_is_not_attained_where_two_holders_cancel():
+    """The executed negative control (`linear_lookup_rows_two_holders_cancel`): two uses holding one id with opposite
+    gradients leave its row exactly zero, below the one-use floor, so the floor needs the holders' noncancellation."""
+    import torch
+    ids, k = (3, 1, 3), 0.41
+    g = torch.randn(len(ids), 6, generator=torch.Generator().manual_seed(4), dtype=torch.float64)
+    g[2] = -g[0]
+    grad = _lookup_rows_grad(ids, g, k=k)
+    floor = (1 / len(ids)) ** 2 * k ** 2 * g[0].pow(2).mean().item()
+    assert (grad[:, 3] == 0).all() and floor > 0
+
+
+def test_the_attainment_table_reads_the_floor_attained_only_under_its_premise():
+    """Every ATTAINS entry of `linear_lookup_rows`: a term the claim declares exact (its one-holder fact) reads attained
+    only conditionally, on a premise naming the claim, charged where a column lookup reads it; any other reads
+    upper_only. A dense linear op does not meet the entries' structure: they read upper_only there."""
+    from tensor_engine.claims import positivity
+    from tensor_engine.claims.attainment import InitStructure, attains_table, gated
+    from tensor_engine.onset import zero_at_init
+    keys = {key: value for key, value in attains_table().items() if key[2] == LINEAR_LOOKUP_ROWS.name}
+    assert {key[3] for key in keys} == set(range(len(LINEAR_LOOKUP_ROWS.terms)))
+    for key, (how, detail) in keys.items():
+        if key[3] in LINEAR_LOOKUP_ROWS.exact_terms:
+            premise = positivity.READINGS[key]
+            assert how == "conditional" and detail.endswith(f"given {premise.name}")
+            assert LINEAR_LOOKUP_ROWS.name in premise.consequence
+        else:
+            assert how == "upper_only"
+    graph, op = _lookup_op()
+    init = InitStructure(graph, *zero_at_init(graph, set()))
+    premises = {positivity.READINGS[key] for key in keys if key in positivity.READINGS}
+    assert premises and premises <= set(init.readings())
+    dense = next(o for o in graph.ops if o.kind == "linear" and o is not op)
+    assert all(gated(key, value, lambda: init.met(dense))[0] == "upper_only" for key, value in keys.items())
+
+
 def _lookup_with_uses(uses):
     g = Graph()
     x = g.linear(g.input("tokens", g.dim("vocab", width=1)), g.dim("hidden", width=1), "embed", uses=uses)
@@ -798,7 +860,7 @@ def test_lookup_rows_claim_drives_read_share(monkeypatch):
     assert read_share(_lookup_with_uses(Mono.of(width=F(1, 2)))) == Mono.of(width=F(-1, 2))   # -uses beats -vocab
     assert read_share(_lookup_with_uses(Mono.of(width=2))) == Mono.of(width=-1)               # -vocab beats -uses
     changed = LINEAR_LOOKUP_ROWS.__class__(**{**LINEAR_LOOKUP_ROWS.__dict__, "terms": ((("share", F(1, 2)),),),
-                                              "counts": (), "terms_kind": None})
+                                              "counts": (), "terms_kind": None, "exact_terms": None})
     patch_claim(monkeypatch, claims, "LINEAR_LOOKUP_ROWS", changed)
     assert read_share(op) == -op.inputs[0].size / 2
 
