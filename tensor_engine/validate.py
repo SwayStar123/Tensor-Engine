@@ -26,6 +26,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import ctypes
 import gc
 import itertools
 import math
@@ -2486,11 +2487,14 @@ def _own_job(name: str) -> tuple:
 
 
 def _forks_fitting() -> int:
-    """How many forked copies of this process the memory available holds besides it (a worker can come to copy every
-    page it shares): the host's available memory, bounded by this cgroup's limit less its use; 1 where Linux's /proc
-    does not say."""
+    """How many forked copies of this process the memory available holds (a worker can come to copy every page it
+    shares): the host's available memory, bounded by this cgroup's limit less its use, over this process's live
+    footprint (its freed heap returned to the system first); 1 where Linux's /proc does not say."""
     if not os.path.exists("/proc/meminfo"):
         return 1
+    libc = ctypes.CDLL(None)
+    if hasattr(libc, "malloc_trim"):        # glibc keeps freed heap resident until asked
+        libc.malloc_trim(0)
     with open("/proc/meminfo") as info:
         available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
     with open("/proc/self/statm") as statm:
@@ -2503,7 +2507,16 @@ def _forks_fitting() -> int:
                 top, used = top.read().strip(), used.read().strip()
             if top.isdigit():       # else "max": unbounded
                 available = min(available, (int(top) - int(used)) // 1024)
-    return max(1, available // max(resident, 1) - 1)
+    return max(1, available // max(resident, 1))
+
+
+def _own_worker() -> None:
+    """A forked worker's setup: torch on one thread (its thread pool does not survive a fork), and the first process
+    the kernel kills for memory, so a squeeze ends a worker (every row then read here), not this process."""
+    torch.set_num_threads(1)
+    if os.path.exists("/proc/self/oom_score_adj"):
+        with open("/proc/self/oom_score_adj", "w") as score:
+            score.write("1000")
 
 
 def _own_rows(names: list[str], *args) -> dict:
@@ -2513,8 +2526,7 @@ def _own_rows(names: list[str], *args) -> dict:
     process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
     Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
     (`rule_memo.must_run`), or a search budget is open (its row reads it), or where a worker dies; a row
-    missing (its worker raised or died, or its logs do not replay here) is read at its place. Workers run torch on
-    one thread: its thread pool does not survive a fork."""
+    missing (its worker raised or died, or its logs do not replay here) is read at its place (`_own_worker`)."""
     names = list(dict.fromkeys(names))
     workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                   _forks_fitting())
@@ -2525,7 +2537,7 @@ def _own_rows(names: list[str], *args) -> dict:
     gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
     try:
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"),
-                                 initializer=torch.set_num_threads, initargs=(1,)) as pool:
+                                 initializer=_own_worker) as pool:
             found = {name: pool.submit(_own_job, name) for name in names}
             # a row whose worker raised (its error, or its result not pickling) is read at its place
             found = {name: read.result() for name, read in found.items() if read.exception() is None}
