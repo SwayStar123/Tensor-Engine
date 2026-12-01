@@ -19,7 +19,7 @@ init, widths 64 .. 1024): the KV input's mean square 0.324 .. 0.0202, slope -1.0
 pre-norm's upper bound (gain c, premised c / sqrt 2): base values read init constants at their CLT or unit value
 while a traced module executes its own (kaiming uniform: 1/3 of the variance) and a unit gauge the CLT gain, so such
 a location sits past the executed crossover (~4.2e6x against ~2.7e6x here; todo O26 (c)).
-## 2026-12-01 — A depth read's pseudo-query counted no gradient terms: its sign meeting was unlocated
+
 ## 2026-12-01 — A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared
 
 On Kimi K3's reduced replica (8 seeds) the release gate failed no cell but lost coverage on 400 rows of 53 of its 60
