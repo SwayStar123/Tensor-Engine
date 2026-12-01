@@ -775,3 +775,7 @@ Rows `cl-d6-t14-phase1` (817d303): 672 of 672, `complete`, corpus `b92220c0111bc
 2.75 / 2.11 / 1.25 / −2.0 (the last a concave curve). **lr* is at the grid's edge (−7)**: by the rule, one extension at
 log2 lr −8, same seeds (5200–5223) and k grid (−2…4): `experiments/d6_test14_runs_phase1_ext.txt` (168 lines). lr* and K
 are then read from all five lrs; still at the edge, −8 is used and reported as such.
+- **Extension executed** (`cl-d6-t14-phase1-ext`, bf32af9; 168 of 168 `complete`, same box and gate): F* = 2.1792 at
+  log2 lr −8, k* = 2.57. `lrtune` on all five lrs: **lr* = −6.79, interior** [−6.83, −6.74], rounded to **−6.75**;
+  k*(4) at lr* = 2.62 [2.44, 2.76] (2.59 at −6.75), **K = 3**. Phase 2: `experiments/d6_test14_runs_phase2.txt` (720
+  lines): L = 4 at k 0…6 (336), L = 64 at k 0…7 (384), log2 lr −6.75, seeds 5300–5347, 1000 steps.
