@@ -694,6 +694,40 @@ KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH_QUINTIC_MUON", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
 })
 
+# Batch and duration claims about the fixed-memory normalised steps (Muon, sign, Lion, Scion, HyperP's MuonH) that carry an
+# exponent. Their `docs/papers` notes transcribe no `% [prefix:N]` TeX lines, so these sit outside PAPER_CLAIM_RECORDS'
+# source check; each cites its note line. Exponents over batch (tokens fixed) or tokens (batch fixed).
+LITERATURE_BATCH_DURATION = {
+    # HyperP, MuonH (momentum 0.95, no decay), measured fits: lr ~ B^0.558 over 256K-2M tokens, which the paper places between the
+    # linear rule and the SDE's sqrt rule (`docs/papers/hyperp.md:65,126`), and lr ~ T^-0.32 at batch 2M (:64, :113); the
+    # note does not record the batch sweep's token budget.
+    "HYPERP_MUONH": {"lr_batch": Mono.of(batch="0.558"), "lr_tokens": Mono.of(tokens="-0.32")},
+    # nuGPT (Adam, beta1 = 0.9, beta2 = 0.95, treated as signGD-like, `docs/papers/normalized_lr_transfer.md:9,132,165,177`):
+    # lr ~ (iteration count)^-1/3 at batch 64, which the paper calls the SDE's T^-1/2 "too large".
+    "NUGPT_SIGN": {"lr_tokens": Mono.of(tokens="-1/3")},
+    # Scion's uSCG at constant momentum alpha: gamma = 1/sqrt(n) for n steps gives E||grad f|| <= O(L rho / sqrt(n) + sigma)
+    # (`docs/papers/scion.md:141,151`); steps n = D / B. A bound-balancing choice, with a noise floor sigma it leaves.
+    "SCION_USCG_CONSTANT_MOMENTUM": {"lr": Mono.of(batch="1/2", tokens="-1/2")},
+    # AdamW critical batch size (`docs/papers/critical_batch.md:13,80`: B* ~ D^0.47 fitted; `docs/papers/power_lines.md:60`:
+    # B_crit ~ D^0.5 fitted, 0.462 on the converted comparison).
+    "ADAMW_CRITICAL_BATCH_FITS": {"zhang_bstar": Mono.of(tokens="0.47"), "power_lines_bcrit": Mono.of(tokens="0.5")},
+}
+KNOWN_DISAGREEMENTS.update({
+    ("HYPERP_MUONH", "lr_batch"): (
+        "A differing assumption: a four-point fit on measured optima against the engine's weak-force B^1/2 (noise-dominated, "
+        "fixed memory); the paper itself calls 0.5 the SDE prediction and reads 0.558 as between it and linear, the engine's "
+        "mean-dominated B / D at fixed D. Neither the regime nor the spread of the fit is recorded."),
+    ("HYPERP_MUONH", "lr_tokens"): (
+        "A differing assumption: the engine's D^-1/2 is the asserted matched-horizon exponent gamma_D, the paper's -0.32 a "
+        "fitted power law at one width (10.4B-166.4B tokens, leave-one-out error 1.5%) with no theory. The sphere changes "
+        "the decay's role, not the step's clock."),
+    ("NUGPT_SIGN", "lr_tokens"): (
+        "A differing assumption: -1/3 is measured (matching Bjorck et al.'s 0.32 for AdamW at beta2 = 0.95, "
+        "`docs/papers/token_horizons.md:81`) and the paper rejects the SDE's -1/2 as too large; the engine's -1/2 is "
+        "asserted, and its Adam is a slow-memory class, here read as fixed-memory sign as the paper's own signGD-like "
+        "approximation does."),
+})
+
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
     ("ADEMAMIX_CLOCKS", "warmup"): (
@@ -708,6 +742,9 @@ NOT_ENGINE_COEFFICIENTS = {
     ("SCG_BATCH", "sqrt_batch"): (
         "the same: an input axis, and a heuristic baseline of the paper's (matching the optimisation error to a "
         "1/sqrt(T) excess risk [main:1295-1302]) that the engine does not derive"),
+    **{("ADAMW_CRITICAL_BATCH_FITS", field): (
+        "the batch is an input axis of the engine's schedule, never an output, and the fit is for AdamW at tuned betas")
+       for field in ("zhang_bstar", "power_lines_bcrit")},
     ("ADAFACTOR_BOX", "clip_threshold"): (
         "the engine executes d as the constant `Clipped.d` (1.0) and emits no coefficient for it; it clips "
         "m_hat / sqrt(V) after the group's momentum, where the box clips the unfiltered U_t = G_t / sqrt(V_t) [main:457]"),
