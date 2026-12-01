@@ -12,8 +12,8 @@ Sinkhorn is.
   from (`centred_write`, which now takes every tensor a write must be centred against, and sums of centred terms), so
   E ms(mean Y) = E ms(mean X) + s^2 E[c_bar^2 ms(b)], and Jensen gives ms(vec Y) >= ms(mean Y): from a copy start
   (`Base.mean_over`) the stream is at least the start's. The executed Sinkhorn is not doubly stochastic: with eps > 0
-  every sum is below one at any iteration count (the mean shrinks like (1 - gamma)^L, block 0 included), and 20
-  iterations leave the other sums inexact; the forward rule bounds only eps L's exponent. So the rule applies only
+  every final column sum (over sources) is below one at any iteration count, and the row sums the mean reads are
+  inexact (individual ones can exceed one); the forward rule bounds only eps L's exponent. So the rule applies only
   where the mixing's producer declares exactness (`MixingBound.doubly_stochastic`), which none does: derived for no
   executed model yet.
 - **Read (`Mix.base_value`).** y = sum_k a_k X_k with E[a_k | X] = c for every k (`conditional_mean`): E[y | X] =
