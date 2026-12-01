@@ -80,8 +80,9 @@ N, H1, H2 = Mono.of(n=1), Mono.of(h1=1), Mono.of(h2=1)
 
 
 def _ray(lies: bool):
-    """`_positive_ray` of n, uncached; ``lies``: every row's value on a ray read as 0, its LP's answer contradicted."""
-    with mock.patch.object(Mono, "at", lambda self, ray: Fraction(0)) if lies else contextlib.nullcontext():
+    """`_positive_ray` of n, uncached; ``lies``: every row read as not positive on its LP's ray, the answer
+    contradicted."""
+    with mock.patch.object(exponents, "_positive_on", lambda rows, ray: False) if lies else contextlib.nullcontext():
         return exponents._positive_ray.__wrapped__((N,))
 
 

@@ -888,10 +888,10 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
 
 
 # Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`) as its rows' ids
-# (`_ROW_IDS`: set tests on ints, not on monomials), keyed by one of its rows: a set of rows holding one has no ray
-# either (exact; cleared past the cap, a memo only)
+# (`_ROW_IDS`, by their powers as integers: set tests on ints, not on monomials), keyed by one of its rows: a set of
+# rows holding one has no ray either (exact; cleared past the cap, a memo only)
 _EMPTY_CONES: dict[int, list[frozenset[int]]] = {}
-_ROW_IDS: dict[Mono, int] = {}       # cleared with the sets, past four times their cap
+_ROW_IDS: dict[tuple, int] = {}       # cleared with the sets, past four times their cap
 _EMPTY_CONES_HELD = 0           # the sets held
 _EMPTY_CONES_CAP = 1 << 16
 
@@ -910,7 +910,8 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
         _EMPTY_CONES.clear()
         _ROW_IDS.clear()
         _EMPTY_CONES_HELD = 0
-    ids = [_ROW_IDS.setdefault(r, len(_ROW_IDS)) for r in rows]
+    ids = [_ROW_IDS.setdefault(tuple((a, x.numerator, x.denominator) for a, x in r._powers), len(_ROW_IDS))
+           for r in rows]
     held = set(ids)
     if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
         return None
@@ -945,15 +946,19 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
         divisor = pivot
         basis[leave] = enter
     duals = table[n][m:m + n]
-    w = {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
-    if all(r.at(w) > 0 for r in rows):
-        return w
+    if _positive_on(ints, duals):
+        return {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
     y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m and table[i][-1]}
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
     _EMPTY_CONES.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
     _EMPTY_CONES_HELD += 1
     return None
+
+
+def _positive_on(rows: list[list[int]], ray: list[int]) -> bool:
+    """Whether every row (integers over the axes) is positive on the ray (nonnegative integers over them)."""
+    return all(sum(a * x for a, x in zip(row, ray)) > 0 for row in rows)
 
 
 @_cached_hash
