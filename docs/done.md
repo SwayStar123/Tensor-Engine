@@ -2246,3 +2246,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **O6 sign_update_coherence (2026-12-01).** Its Lean identity is distribution-free (`SignStein.response_sum` on the
+  executed linear map; the Gaussian model an instance supplying 2/π); the scaling reads any two-sided order of μ².
+  Stays conditional on the response reading; the multi-step EMA reading is stated in the Stated.
