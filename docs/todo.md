@@ -255,14 +255,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-12-01).** No coefficient is wrong: alpha's lr n^0 is
-    the largest stable one (a 30-step run: shipped cumulative alpha and u width-flat, lr x width^1/2 +1/2). Open:
+  - **O21 The replica's lr misses along width (findings 2026-12-01).** alpha_post's lr n^0 is right under stated
+    premises (fixed horizon, m trained to Theta(1) without cancellation, alpha's cumulative movement O(t lr)): a
+    30-step run keeps the shipped cumulative alpha and u width-flat, lr x width^1/2 grows them +1/2. Open:
     (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
     term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
-    multi-step check (fault lr x width^1/2); (b) the mixing's and collapse read's gradients: read the Sinkhorn logits'
-    doubly centred part and the streams' copy spread (n^-1/2, the gates' logits' init spread), which retires PR #501's
-    three eps-dominated rows; (c) the router: -0.34 re-measured against the listed -0.43, the routed W_down branch
-    ruled out.
+    multi-step check (fault lr x width^1/2); (b) PR #501's base_res and enc_collapse rows: derive the mixing logits'
+    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured -1.35 ..
+    -1.64 and -0.95 .. -1.05 against the engine's width-flat L^-1), the copy spreads at the gates' init spread
+    (n^-1/2); the MoE rows' float32 rounding share (to 46% at alpha0 = 0.01) is a precision floor for the gate to state;
+    (c) the router: -0.33 / -0.34 (dec.0 / dec.1) re-measured against the listed -0.43 and derived 0, the routed
+    W_down branch ruled out, undiagnosed; (d) alpha_pre's cells: undiagnosed.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

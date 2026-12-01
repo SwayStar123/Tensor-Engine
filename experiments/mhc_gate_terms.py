@@ -5,8 +5,8 @@ dm is split again into fn's own step on the gate's rows (`dm_own`, the input hel
 Slopes are fitted over every ratio given (seed mean and its standard error); the base build's value in brackets.
 ``--steps T`` splits the T-th step, after T - 1 on the same batch (``--fresh``: fresh ones). ``--alpha0`` rescales
 every alpha's start (the replica's 0.01); ``--plant`` steps every alpha at width^(1/2) times its
-derived lr (the planted fault). The routed W_down lr is an open envelope on master (PR #501): it is executed on the
-branch its derived P_eff = 64 selects (incoherent below 3.11x the base width, coherent above).
+derived lr (the planted fault). Every run, clean and planted, executes the open lr envelopes by an intervention
+(`W_DOWN_MEETING`), not by an engine path.
 
     PYTHONPATH=. python experiments/mhc_gate_terms.py --alpha0 0.01 --seeds 4 --ratios 1 2 4 8
 """
@@ -30,7 +30,11 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _initialised
 from tests.coverage_replica import _example, derived
 
-W_DOWN_MEETING = 3.11   # PR #501's derived meeting (P_eff = 64; master raises OpenBranchConstants here): drop on its merge
+# an intervention, not the engine's application: master leaves an open lr envelope unapplied (OpenBranchConstants) and
+# PR #501's `finite_width.branch` leaves a straddling transfer unresolved; this executes each envelope on the branch
+# #501's derived meeting (P_eff = 64, 3.11x the base width) selects, so the routed W_down lr jumps ~1.76x between the
+# ratios 2 and 4. The router measures the same with the coherent branch at every ratio (findings 2026-12-01).
+W_DOWN_MEETING = 3.11
 ALPHAS = ("alpha_pre", "alpha_post", "alpha_res")
 DAMPED = ("hc.base_res", "hc.alpha_res", "hc.base_pre", "hc.fn.weight", "collapse.fn.weight")   # #501's eps rows
 # a readout's change: own step against the input's
@@ -106,6 +110,8 @@ def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fres
                 opt.zero_grad()
                 F.cross_entropy(model(idx).reshape(-1, 256), targets.reshape(-1)).backward()
                 opt.step()
+            if fresh and steps > 1:         # the split step on a batch of its own too
+                idx, targets = (torch.randint(0, 256, idx.shape, generator=draws) for _ in range(2))
             logits = model(idx)
             before = dict(seen)
             params0 = {n: p.detach().clone() for n, p in model.named_parameters()}
@@ -125,8 +131,8 @@ def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fres
                 model(idx)
                 for k, m in hcs.items():
                     after = {g: getattr(m, f"alpha_{g}") for g in ("pre", "post", "res")}
-                    lr = next(g["lr"] for g in groups if g["name"] == f"{k}.alpha_pre")
                     for gate, row in _terms(m, before[k], seen[k], *start[k], after).items():
+                        lr = next(g["lr"] for g in groups if g["name"] == f"{k}.alpha_{gate}")
                         moved = abs((after[gate] - initial[k][gate]).item())    # cumulative, and the step's regime
                         found.setdefault((k, gate), {}).setdefault(ratio, []).append(
                             {**row, "alpha_moved": moved, "u": row["u"], "dalpha/lr": row["dalpha"] / lr})

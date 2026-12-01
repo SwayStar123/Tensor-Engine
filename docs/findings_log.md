@@ -14,9 +14,13 @@ W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the tra
   first-step reading, as muP's zero-init readout's. lr n^1/2 is no abc image: alpha ~ n^1/2 after a step makes
   alpha W_0 an SP readout (alpha_t W_0 dx ~ n^1/2); the image raises alpha's init and lowers W's init and lr together.
 - **Discriminating measurement** (`experiments/mhc_gate_terms.py --steps 30`, one batch (learnable), 4 seeds, widths
-  x1..8, the 8 post gates): regime check |dalpha| / lr = 0.99 .. 1.21 (coherent steps); m grown to RMS 1.0 .. 1.3,
-  slopes -0.04 .. -0.20 (init: 0.6, -0.5). Shipped: cumulative alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T)
-  -0.18 .. 0.00. Planted alpha lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
+  x1..8, the 8 post gates; open lr envelopes executed by the script's `W_DOWN_MEETING` intervention, clean and planted
+  alike): sign coherence from the cumulative |alpha_T - alpha_0| / (T lr) = 0.83 .. 1.06 at every width (the last
+  step's |dalpha| / lr, 0.99 .. 1.21, shows only that Adam is undamped); m grown to RMS 1.0 .. 1.3, slopes -0.04 ..
+  -0.20 (init: 0.6, -0.5). Shipped: alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T) -0.18 .. 0.00. Planted alpha
+  lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
+- **Scope.** alpha_post's lr n^0 is right under the premises above: a fixed horizon, m trained to Theta(1) without
+  cancellation, alpha's cumulative movement O(t lr). Nothing here bears on alpha_pre, the router or the base_res rows.
 - **The first-step check misreads.** Its alpha_post cells (-0.36 .. -0.43 against 0) compare the use's step-one
   change with the trained-scale exponent: m_0 dalpha is -1/2 there (measured -0.51), and the total crosses with
   alpha0 dm at a ratio alpha0 = 0.01 sets. The plant lr x width^1/2 improves step one, so it is the multi-step
@@ -24,22 +28,34 @@ W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the tra
   (dalpha 2e-5 .. 2e-4 of lr 1e-3: no longer coherent) and fresh random batches (no signal: m stays at init)
   discriminate nothing.
 
-## 2026-12-01 — PR #501's eps-dominated mHC steps: a Sinkhorn logit's gradient is the product of two copy spreads, each n^-1/2
+## 2026-12-01 — PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding
 
-PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_collapse.fn.weight eps), todo O21.
-`experiments/mhc_mixing_gradient.py` (engine init and rules, one backward, 3 seeds, widths x1..8):
-- The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k fall like
-  n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55), at alpha0 = 0.01 and 1 alike (alpha0 sets
-  their size, x100, not their slope): the gates' logits spread as fn's rows read n^-1/2 at init (fn init n^-1).
-- A Sinkhorn's output ignores constant shifts of its logits' rows and columns, so the logit gradient keeps only the
-  doubly centred part of G_jk = <g_k, X_j>, which is <dg_k, D_j>: measured n^-1.35 .. n^-1.65, against the whole
-  G's n^-0.4 .. n^-1.2 and the engine's L^-1 (width-flat) gradient reading for base_res. Its Adam step is then
-  eps-dominated (grad / eps 4e-4 .. 4e-3 at the base) and inherits the gradient's slope (dec.0.attn update -1.04).
-  enc_collapse's read gate sees <g_y, D_k> alone (the normalised read's gradient is orthogonal to the mean): -1.05.
-- The engine reads the mixing's gradient over one spread (the sources', `HyperResidual.copy_backward`) and the
-  stream's spread at the generic size; the doubly centred reading and the spreads' n^-1/2 are not derived (todo O21).
-- dec.0.moe.hc.base_res: its own parameter measures -0.49 ± 0.07 (8 seeds, x1..4), #501's -0.44; pooled with
-  dec.1's (-0.85, 5x the amplitude) -0.82 ± 0.09, #501's -0.83: #501's row merges the two decoder blocks.
+PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_collapse.fn.weight eps), todo O21(b).
+`experiments/mhc_mixing_gradient.py` (engine init and rules, one backward, 3 seeds, widths x1..8; slopes mean ± SE):
+- **Spreads.** The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k
+  fall like n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55; block 0's D is exactly 0), at alpha0
+  = 0.01 and 1 alike (alpha0 sets their size, not their slope).
+- **Mixing logits, executed.** The matrix cotangent G_t = dL/dM_t splits into its doubly centred part cc_t = <dg_k,
+  D_j> and a part constant along rows or columns; pulled back through each token's own Sinkhorn Jacobian (autograd)
+  the latter vanishes (float64, init logits, one seed x1: 1e-22 .. 1e-40 against cotangents 3e-4 .. 6e-4: the output's row and
+  column sums are fixed to that precision there; not shown for trained logits). In float64 base_res's gradient is
+  J^T cc alone (cos 1.00; float64 run, 1 seed x1, 2: rest 3e-19). Its slope: -1.35 .. -1.57 at alpha0 = 0.01, -1.36
+  .. -1.64 at alpha0 = 1; summing cc over tokens first gives the same slopes (within 0.06): at init the per-token
+  Jacobian is near 1/n on the centred part.
+- **float32.** cc_t is ~1e-7 of G_t at alpha0 = 0.01 (two spreads of 3e-4 .. 7e-4), float32's resolution: the
+  executed float32 gradient carries G's rounding through J^T (not row / column structured), 1.1e-10 .. 2.2e-10 per
+  row, width-slow (-0.06 .. -0.45), the same when that rest is pulled back in float64 (it is in G's float32 values).
+  Its share at the base: attention rows 5 .. 8%, MoE rows 29 .. 46%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46),
+  enc.0.moe -1.05 (-1.55), enc.1.moe -0.83 (-1.35). At alpha0 = 1 the share is 3e-5 .. 1e-3 and every row reads
+  J^T cc. #501's dec.0.moe row (-0.83) pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the
+  amplitude).
+- **Collapse read.** enc_collapse's and the final collapse's fn.weight gradients come from <g_y, D_k> (the share from
+  <g_y, mean X> is 1e-3 at the base, slope -1.15 .. -1.6): -1.04 ± 0.04 / -0.98 ± 0.06 (alpha0 = 1: -0.99, -0.97),
+  measured, not derived.
+- The engine reads both gradients L^-1 (width-flat): it reads the mixing's gradient over one spread
+  (`HyperResidual.copy_backward`) and the stream's spread at the generic size. Deriving cc's exponent and the
+  collapse's from the spreads (n^-1/2 each, the gates' logits' init spread) is todo O21(b); the float32 share is a
+  precision floor, not an exponent.
 
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 
@@ -79,8 +95,11 @@ m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input
   `onset.first_block_null` finds whole parameters, not a parameter's rows.
 - **alpha_pre, enc.0.moe / dec.0.moe:** both terms comparable (m dalpha 3.3e-4 against alpha0 dm 0.85e-4 / 3.6e-4),
   totals -0.39 / -0.40; dalpha is 0.57 .. 0.61 of lr (alpha_pre's own step part-damped). Not separated further.
-- **Router (dec.0.moe):** at alpha0 = 0.01, total -0.29 ± 0.04 (own -0.23, input -0.30), not the listed -0.43
-  (8 seeds, conformance's reading): not reproduced, not diagnosed.
+- **Router (dec.0.moe):** at alpha0 = 0.01, total -0.29 ± 0.04 (own -0.23, input -0.30; 4 seeds, x1..8), not the
+  listed -0.43 (conformance's reading): not reproduced, not diagnosed. Re-measured (`mhc_gate_terms.py --seeds 8
+  --ratios 1 2 4`, every router): dec.0 -0.33 ± 0.08, dec.1 -0.34 ± 0.05 (own -0.26 / -0.23, input -0.34 / -0.35),
+  enc.0 -0.30, enc.1 -0.28; the same to two digits with the routed W_down on its coherent branch at every ratio
+  (`W_DOWN_MEETING = 0`), so that branch's jump is not the cause. Still against derived 0, still undiagnosed.
 - **PR #501's misses:** dec.0.attn.hc.base_res and enc_collapse.fn.weight step with grad / eps 3.7e-3, 7.3e-3 (RMS
   against the group's eps), update slopes -0.90, -2.04 (#501: -0.92; damped -0.97, -1.00): their steps are
   eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05; at alpha0 = 1 still about
