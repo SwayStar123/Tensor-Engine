@@ -1,5 +1,6 @@
 """A depth stack read at a zero query is its state (start + entries, a residual stream) over n: one-layer Block AttnRes
 derives the coefficients of the pre-norm network it equals up to the reads' 1/n, whose norms then read fading inputs."""
+import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -86,22 +87,44 @@ def test_the_reads_fade_along_depth_and_their_norms_report_it():
     assert not stream.unresolved
 
 
-def test_a_traced_pseudo_querys_sign_read_counts_its_terms_and_is_located_once_declared():
-    """A traced read records its query's uses per step at the base build (batch x positions, `Graph.base_uses`); its
-    sign read's P_eff is bounded by its gradient terms (a use per source mixed), so `finite_width.counted` declares it
-    and the declared derivation locates its step-one sign-coherence meeting along width, where its fan-in is the
-    features (`DepthRead.update_fan_in`; undeclared, no row read across it has an exponent)."""
+def _reads(d) -> list:
+    return [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
+
+
+def test_a_pseudo_querys_p_eff_is_not_counted_so_its_meeting_is_left_undeclared():
+    """A traced read records its query's uses per step (batch x positions, `Graph.base_uses`), but its sign read's
+    P_eff is not derived (its cotangents are centred over the sources; a read of one source, the first block's, has
+    an exactly zero query gradient): `finite_width.counted` declares none, and the declared derivation's step-one
+    meeting stays unlocated (P_eff undeclared), never placed from the use count."""
     from tensor_engine import finite_width
     d = _derived(True)
-    reads = [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
+    reads = _reads(d)
     assert reads and all(d.graph.base_uses[op.output.name] == BATCH * SEQ for op in reads)
     counted = finite_width.counted(d)
-    (blocks,) = d.graph.base_depths.values()       # one stack, its base blocks
+    assert not {op.output.name for op in reads} & counted.keys()
     declared = finite_width.declare(d, ADAM, counted, damping=0.0)
     for op in reads:
-        sources = blocks + len(op.inputs)        # its entries (start and blocks), and the partial sum if any
-        assert counted[op.output.name].inverse == 1 / (BATCH * SEQ * sources), op.output.name
-        (step_one,) = [c for c in declared.crossovers[("delta", op.output.name)] if c.tensor == op.output.name
-                       and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
-        assert step_one.crossover is not None and finite_width.unlocated(step_one, declared) is None
-        assert step_one.span[1] == step_one.crossover < float("inf")
+        steps = [c for c in declared.crossovers[("delta", op.output.name)] if c.tensor == op.output.name
+                 and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
+        assert steps and all(finite_width.unlocated(c, declared) for c in steps), op.output.name
+
+
+def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features():
+    """Under an explicit law (a user's declared P_eff) the query's update fan-in is its features
+    (`DepthRead.update_fan_in`): in the sign limit its step-one meeting sits where the features reach pi P_eff / 2 - 1,
+    at (pi P_eff / 2 - 1) / N_base along width. Its past-step-one copy keeps the hard count, unknown here: the
+    positions, not the fan-in, is what it lacks."""
+    import math
+    from tensor_engine import finite_width
+    from tensor_engine.effective_positions import declared
+    d = _derived(True)
+    p_eff, features = 256.0, d.graph.dims[_reads(d)[0].output.dims[-1].name].base_size
+    found = finite_width.declare(d, ADAM, {op.output.name: declared(p_eff, "a test's law") for op in _reads(d)},
+                                 damping=0.0)
+    for op in _reads(d):
+        assert finite_width.fan_in(op, d.graph).base == features
+        signs = {c.regime: c for c in found.crossovers[("delta", op.output.name)]
+                 if c.tensor == op.output.name and c.claim == "sign_update_coherence" and c.axis == "width"}
+        assert signs["step one"].crossover == pytest.approx((math.pi * p_eff / 2 - 1) / features, rel=1e-9)
+        later = signs["past step one"]
+        assert later.crossover is None and [(b.input, b.base) for b in later.base] == [("positions", None)]
