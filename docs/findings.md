@@ -450,7 +450,7 @@ before they are relied on.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
-    step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
+    step past the first is gated untrimmed). A copy deviation with no fixed point, or one the exact solve refuses, unsettles the derivation. The
     fuzzer's calibration band is 0.18 (master's calibration, Linux and Windows alike); on train v43 the bands re-select at 0.49 and over 0.54, open (findings log 2026-11-22)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Stream loops without counts: the caps were never reached, a counter could loop, mHC's deviation map is not extractable](findings_log.md#2026-12-01--stream-loops-without-counts-the-caps-were-never-reached-a-counter-could-loop-mhcs-deviation-map-is-not-extractable)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
 - [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)

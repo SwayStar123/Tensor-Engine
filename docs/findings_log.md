@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — Stream loops without counts: the caps were never reached, a counter could loop, mHC's deviation map is not extractable
+
+Todo O14. Every stream loop now sweeps `SOLVE_AFTER` counted times and then asks the exact solve
+(`solve.least_swept`); `MAX_STREAM_ITERATIONS`, `PROBE_SWEEPS`, the 4x free-pass budget and the constant-growth
+extrapolation are gone.
+- **The caps decided nothing real.** Instrumented master (v54) over the 27 golden shards and the 16 reduced replica
+  derivations: copy-deviation rounds <= 2, deviation sweeps <= 3, no noise loop, and the gradients' plain-sweep
+  fallback never ran (every refused gradient solve was a derived divergence). Goldens and replica digests are
+  unchanged.
+- **O14's numbers were stale.** DeepSeek-V4 / Adam (full replica, one cloud core): 223-227 CPU-s on master, built
+  sweeps 20 s, free passes at most 22 monomials with `step_damping`'s (the 4x budget, 128, was never approached);
+  the todo said ~45 CPU-min, 1,475 s and 36-72. After the change: 217 CPU-s, the same rules and report.
+- **A sweep counter can loop.** Master's gradient loop did not count a sweep whose leaf set changed. A non-monotone
+  map whose leaves appear and disappear resets it forever. Counting every sweep that reaches no leaf never seen
+  before bounds the phase by `SOLVE_AFTER` (n + 1) sweeps for any map (Lean `sweep_phase_terminates`).
+- **Not extractable.** `copies.init_meets_own` finds a deviation rule's products as a multiset difference of terms:
+  a read of which terms coincide, so the deviation map of a flow through a fixed-sum mixing (mHC) is refused by the
+  solve. Such flows settle by sweeps in every graph of the suite; one that did not is refused where the counted
+  sweeps end (the count decides there). The rule language emitting the cross terms would make the map extractable.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
