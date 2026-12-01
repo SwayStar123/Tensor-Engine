@@ -46,6 +46,29 @@ def _sample():
 
 
 threading.Thread(target=_sample, daemon=True).start()
+
+
+def _timed(module, name):
+    """Print each call's wall time of ``module.name`` (a phase of module_conformance)."""
+    import functools
+    f = getattr(module, name, None)
+    if f is None:
+        return
+
+    @functools.wraps(f)
+    def run(*args, **kwargs):
+        t = time.time()
+        try:
+            return f(*args, **kwargs)
+        finally:
+            print(f"PHASE {name} {time.time() - t:.1f}s", flush=True)
+    setattr(module, name, run)
+
+
+import tensor_engine.validate as _V
+for _name in ("_module_measure", "_checks", "_own_rows", "_eps_checks", "aligned_rows", "_update_checks",
+              "damped_bounds", "first_step_reading", "held_reading", "gradient_reading", "bounds"):
+    _timed(_V, _name)
 model, axis, out = sys.argv[1:4]
 seeds = int(sys.argv[4]) if len(sys.argv) > 4 else 48
 start = time.time()
