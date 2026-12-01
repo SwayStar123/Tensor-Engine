@@ -48,6 +48,19 @@ def _misses(ids: int, sign: bool = False):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
+def _unnormalised(normed: bool):
+    """`_unnormalised` of a depth stack's final read, read by a normaliser (``normed``) or by the head itself."""
+    from tensor_engine import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
+    stack = g.depth_push(stack, g.linear(g.norm(g.depth_read(stack, "read"), "ln"), d, "W"), "push")
+    out = g.depth_read(stack, "read_out")
+    g.loss(g.linear(g.norm(out, "ln_f") if normed else out, vocab, "unembed"), CROSS_ENTROPY)
+    return ep._unnormalised(g, out.producer)
+
+
 def _op(d, tensor: str = "W1"):
     return next(op for op in d.graph.ops if op.output.name == tensor)
 
@@ -85,6 +98,7 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    "tensor_engine.effective_positions:_unnormalised": Plant(lambda: _unnormalised(False), lambda: _unnormalised(True)),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

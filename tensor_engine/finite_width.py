@@ -204,9 +204,9 @@ class Read:
         premises = ", ".join(s.name for s in self.law.positions.stated)
         rows = "" if self.law.positions.own_row else " on the rows behind its normalisers (its own row undetermined)"
         return (f"{self.param} lr ({self.tensor}), a step-one prediction{rows} conditional on {premises} and the "
-                f"declared damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
-                f"from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x the base "
-                f"{self.axis}; lr within {self.tolerance:g} from fan-in "
+                f"declared damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, "
+                f"coherent from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x "
+                f"the base {self.axis}; lr within {self.tolerance:g} from fan-in "
                 f"{_shown(tuple(o.lr for o in self.onsets), '.4g')}); {at}")
 
 
