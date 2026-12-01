@@ -633,6 +633,7 @@ SGD_MOMENTUM = Claim(
 
 ADAM_DAMPING = Claim(
     name="adam_damping",
+    bounds=Bounds.EXACT,
     used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
              "eps1 added to g^2, twice that)"),
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
@@ -648,15 +649,18 @@ ADAM_DAMPING = Claim(
                "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
                "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
-               "gradient makes Adam momentum SGD with lr / eps."),
+               "gradient makes Adam momentum SGD with lr / eps. An eps at or below the damped quantity "
+               "(eps = N^delta eps0 on gradients N^gamma a, delta <= gamma, eps0 <= kappa sqrt(v) at N = 1) gives the "
+               "undamped step times a factor in [1/(1 + kappa), 1] for every N >= 1, so an eps sized at the smallest "
+               "gradient of its run (`solve.size_eps`) changes no exponent; the factored (Adafactor) and block "
+               "(Adam-mini) estimators have no executed op, so for them only the degree-2 conjuncts apply."),
     terms=((("grad", F(1)),),),
     lean_identity="""
-(∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-  ∀ (c : ℝ), 0 < c →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
-      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
+(∀ (b2 c : ℝ), 0 < c →
+  ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
+    ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
   (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
     (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
     (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
@@ -681,15 +685,18 @@ ADAM_DAMPING = Claim(
   (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+  (∀ (b1 b2 ε₀ κ N γ δ : ℝ) (a : ℕ → ℝ) (t : ℕ), 1 ≤ N → δ ≤ γ → 0 ≤ ε₀ → 0 ≤ κ →
+    ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) →
+    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
+      Ops.adamUpdate b1 b2 (N ^ δ * ε₀) (fun k => N ^ γ * a k) t = θ * Ops.adamUpdate b1 b2 0 a t)
 """,
     lean_scaling="""
-∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-  ∀ (N γ : ℝ), 0 < N →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+∀ (b2 N γ : ℝ), 0 < N →
+  ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
+    ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 """,
 )
 

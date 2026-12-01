@@ -365,8 +365,8 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient, adamUpdate_eps_below⟩
+  · intro b2 c hc g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
@@ -394,7 +394,7 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
         (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
+  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
   rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
 
