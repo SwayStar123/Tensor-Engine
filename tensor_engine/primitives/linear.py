@@ -709,7 +709,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return None
         # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
         # rows are independent draws
-        kept = found.mean_over & set(op.output.dims) - {*op.param.out_dims, *op.param.in_dims}
+        kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
         return found._replace(centred=frozenset(op.param.out_dims), mean_over=kept)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
