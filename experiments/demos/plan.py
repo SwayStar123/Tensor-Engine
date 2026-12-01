@@ -161,7 +161,7 @@ def registered(rows, variant, arm, width):
     POINTS["width"] around the proxy optimum, its zero-shot transfer."""
     if width == PROXY:
         return sweep.half_grid(sweep.PROTOCOL["centres"]["llama"][run_arm(arm, width)], POINTS["proxy"])
-    return sweep.half_grid(proxy_optimum(rows, variant, arm), POINTS["width"])
+    return sweep.half_grid(optimum(rows, variant, arm, PROXY), POINTS["width"])
 
 
 def seed_one(rows, variant, arm, width):
@@ -205,10 +205,11 @@ def curve(rows, variant, arm, width):
     return lrs, values
 
 
-def proxy_optimum(rows, variant, arm):
-    """Seed 1's best lr at the proxy, its extension included: the base constant every width receives zero-shot."""
-    lrs, values = curve(rows, variant, arm, PROXY)
-    return lrs[best(values, f"{variant} {arm} proxy seed 1")]
+def optimum(rows, variant, arm, width):
+    """Seed 1's best lr at ``width``, its extension included: at the proxy the base constant every width receives
+    zero-shot, elsewhere a baseline's tuned point (`analyze.headline`; seed 1 is no compared seed)."""
+    lrs, values = curve(rows, variant, arm, width)
+    return lrs[best(values, f"{variant} {arm} d{width} seed 1")]
 
 
 def block(rows, variant, arm, width):
@@ -352,7 +353,7 @@ def _phase_runs(phase, rows, variant, arm):
         return [config(variant, arm, width, lr, 1)
                 for width, lrs in _per_width(extension, rows, variant, arm, WIDTHS[1:]).items() for lr in lrs]
     if phase == "W2":    # the Engine also at its proxy optimum at every width, its zero-shot point (`demos.analyze.headline`)
-        zero_shot = [proxy_optimum(rows, variant, arm)] if arm == "engine" else []
+        zero_shot = [optimum(rows, variant, arm, PROXY)] if arm == "engine" else []
         seeds = compared(rows, variant, arm)
         return [config(variant, arm, width, lr, seed)
                 for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items()
@@ -384,10 +385,10 @@ def phase_configs(phase, rows):
     return list(configs.values()), notes
 
 
-def curvature_interval(rows, variant):
-    """(κ_lcb, κ_ucb): one-sided (1 − `verdicts.LEVEL`) bounds on ``variant``'s Engine curvature from its
-    `fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`, a symmetric t interval); None where
-    the compared seeds' block lacks a neighbour of the best or a seed diverged there."""
+def curvature_lcb(rows, variant):
+    """κ_lcb: the one-sided (1 − `verdicts.LEVEL`) lower bound on ``variant``'s Engine curvature from its `fixed_seeds`
+    at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None where the compared seeds' block lacks a
+    neighbour of the best or a seed diverged there."""
     lrs, values = curve(rows, variant, "engine", PROXY)
     i = best(values, f"{variant} engine proxy seed 1")
     anchor = lrs[i - 1:i + 2]
@@ -400,8 +401,7 @@ def curvature_interval(rows, variant):
     table = [[found[lr, seed] for lr in anchor] for seed in seeds]
     if not all(math.isfinite(x) for row in table for x in row):
         return None
-    estimate, low = verdicts.curvature_bound(table, verdicts.LEVEL)
-    return low, 2 * estimate - low
+    return verdicts.curvature_bound(table, verdicts.LEVEL)[1]
 
 
 def registered_runs(root):

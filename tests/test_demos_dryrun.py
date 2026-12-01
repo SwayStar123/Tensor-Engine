@@ -577,20 +577,29 @@ def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(o
 
 
 def test_headline_reads_the_engine_zero_shot_from_its_own_proxy_against_the_tuned_baseline(one_variant):
-    """Engine at its proxy optimum minus SP tuned at each width above the proxy, Δ ≈ κh²/8 = 1/64: SP 0.01 worse is
-    "superior"; 0.005 better "non-inferior"; with the Engine's optimum drifting half an octave per doubling, its proxy
-    optimum costs (k/2)²/4 more k doublings up, "not shown". The losses' noise (1e-6) leaves each interval at the true
-    excess to round-off."""
+    """Engine at its proxy optimum minus SP at seed 1's best at each width above the proxy, noiseless, Δ = κh²/8 = 1/64:
+    SP 0.01 worse is "superior"; 0.005 better "non-inferior"; with the Engine's optimum drifting half an octave per
+    doubling, its proxy optimum costs (k/2)²/4 more k doublings up, "not shown"."""
     for slope, shift, verdict in ((0.0, 0.01, "superior"), (0.0, -0.005, "non-inferior"), (0.5, -0.005, "not shown")):
-        rows = (_curves("dense", "engine", _drifting(slope), noise=1e-6)
-                + _curves("dense", "sp", _fixed(-9.0), noise=1e-6, shift=shift))
+        rows = (_curves("dense", "engine", _drifting(slope), noise=0.0)
+                + _curves("dense", "sp", _fixed(-9.0), noise=0.0, shift=shift))
         found = analyze.headline(rows)
         assert found.keys() == {("dense", "sp", w) for w in plan.WIDTHS[1:]}
         for (_, _, width), record in found.items():
             assert record["verdict"] == verdict and record["diverged"] == []
-            assert record["margin"] == analyze.margin(rows, "dense") == pytest.approx(1 / 64, abs=1e-4)
+            assert record["margin"] == analyze.margin(rows, "dense") == pytest.approx(1 / 64, rel=1e-12)
             excess = (slope * math.log2(width / plan.PROXY)) ** 2 / 4 - shift
-            assert record["interval"] == pytest.approx([excess, excess], abs=1e-4)
+            assert record["interval"] == pytest.approx([excess, excess], rel=1e-12)
+
+
+def test_headline_tunes_the_baseline_on_seed_one_not_on_the_seeds_it_compares(one_variant):
+    """SP's seed 1 has its optimum at -9, its compared seeds at -8.5: the headline reads SP at seed 1's -9 (the
+    Engine there is 1/16 better), not at the compared seeds' own best (where the two would tie)."""
+    def sp(width, lr, seed):
+        return (lr - (-9.0 if seed == 1 else -8.5)) ** 2 / 4 + 3
+    rows = _curves("dense", "engine", _fixed(-9.0), noise=0.0) + _curves("dense", "sp", _fixed(-9.0), loss=sp)
+    for record in analyze.headline(rows).values():
+        assert record["interval"] == pytest.approx([-1 / 16, -1 / 16], rel=1e-12) and record["verdict"] == "superior"
 
 
 def test_headline_without_a_margin_has_no_verdict(one_variant, monkeypatch):

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import argparse
-import statistics
 from pathlib import Path
 import sys
 
@@ -33,19 +32,18 @@ def width_verdicts(rows):
 
 
 def margin(rows, variant):
-    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``, κ_lcb from `plan.curvature_interval`; None without a
-    positive bound or an interval."""
-    interval = plan.curvature_interval(rows, variant)
-    return verdicts.tolerance(interval[0]) if interval is not None and interval[0] > 0 else None
+    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``, κ_lcb from `plan.curvature_lcb`; None without a positive
+    bound."""
+    low = plan.curvature_lcb(rows, variant)
+    return verdicts.tolerance(low) if low is not None and low > 0 else None
 
 
 def headline(rows):
     """Per architecture, baseline arm and width above the proxy: the Engine zero-shot along width (its rules at its own
-    Engine proxy optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its
-    compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval (one-sided 0.05
-    bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
-    "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
-    baseline's best is chosen on the same seeds, which favours it."""
+    Engine proxy optimum) minus the baseline tuned on that architecture at that width (seed 1's best, `plan.optimum`),
+    paired over their common `plan.fixed_seeds` (`verdicts.paired`), which no selection read: its interval (one-sided
+    0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
+    "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive."""
     out = {}
     for variant, arm in plan.cells():
         if arm == "engine":
@@ -53,19 +51,18 @@ def headline(rows):
         seeds = sorted(set(plan.fixed_seeds("engine")) & set(plan.fixed_seeds(arm)))
         for width in plan.WIDTHS[1:]:
             try:
-                lr = plan.proxy_optimum(rows, variant, "engine")
-                block = plan.block(rows, variant, arm, width)
+                lr = plan.optimum(rows, variant, "engine", plan.PROXY)
+                tuned_lr = plan.optimum(rows, variant, arm, width)
                 delta = margin(rows, variant)
             except (plan.Diverged, plan.BeyondGrid) as undetermined:
                 out[variant, arm, width] = {"verdict": None, "why": str(undetermined)}
                 continue
             engine = plan.losses(rows, variant, "engine", width)
             tuned = plan.losses(rows, variant, arm, width)
-            if missing := [(key, at, seed) for key, found, lrs in (("engine", engine, [lr]), (arm, tuned, block))
-                           for at in lrs for seed in seeds if (at, seed) not in found]:
+            if missing := [(key, at, seed) for key, found, at in (("engine", engine, lr), (arm, tuned, tuned_lr))
+                           for seed in seeds if (at, seed) not in found]:
                 raise verdicts.Pending(f"headline {variant} {arm} d{width} lacks runs {missing}", missing)
-            best = min(block, key=lambda x: statistics.fmean(tuned[x, seed] for seed in seeds))
-            ours, theirs = {s: engine[lr, s] for s in seeds}, {s: tuned[best, s] for s in seeds}
+            ours, theirs = {s: engine[lr, s] for s in seeds}, {s: tuned[tuned_lr, s] for s in seeds}
             record = verdicts.paired(ours, theirs)
             verdict = (None if delta is None else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")

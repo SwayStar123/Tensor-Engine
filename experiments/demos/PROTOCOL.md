@@ -62,7 +62,7 @@ The release protocol's three arms (`experiments/release/PROTOCOL.md`, "Arms"; `e
 (N(0, 0.02), clip 1.0), μP (TP5 Table 3, width only, base width 256 = the proxy, clip 1.0) and Engine (`derive_for`
 under Adam, MultiplierFree gauge; ratios along width, batch and tokens; no clipping). AdamW β (0.9, 0.95), ε 1e-8, wd
 0.1, 2% warmup then cosine to 10%. Only the base lr is tuned: the Engine's at each architecture's proxy only (seed 1's
-best, `plan.proxy_optimum`), SP's and μP's per condition (architecture and width). Everything else (β, ε, weight
+best, `plan.optimum`), SP's and μP's per condition (architecture and width). Everything else (β, ε, weight
 decay, warmup, schedule, batch, tokens, init constants) is a fixed protocol constant. An engine run refuses to start
 on any unresolved issue or undetermined rule.
 
@@ -173,13 +173,15 @@ Ranges over the laws:
   "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
 - **Width-transfer headline** (`analyze.headline`; per architecture, baseline and width above the proxy): the Engine
   zero-shot along width (the architecture's engine rules at its own Engine proxy optimum) minus the baseline tuned on
-  that architecture at that width (the best seed-mean point of its compared block, chosen on the same seeds, which
-  favours it), paired over the first look's 8 compared seeds (μP's 3;
-  `plan.fixed_seeds`: fixed before any data, so no gate's stopping selects them). Verdict, one-sided at 0.05
-  (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below Δ) or "not shown"; Δ = κ_lcb h²/8,
-  the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the architecture's Engine on those seeds at
-  the proxy anchor; none without a positive bound). Δ's own bound holds at 0.05, so the level is ≤ 0.10. SP is gated;
-  μP descriptive.
+  that architecture at that width (seed 1's best there, `plan.optimum`), paired over the first look's 8 compared seeds
+  (μP's 3; `plan.fixed_seeds`: fixed before any data, so no gate's stopping selects them). Both lrs are selected on
+  seed 1 alone, which no comparison reads, so given the selection the paired test is exact at its level; the estimand is
+  the baseline at its seed-1-tuned lr, not at its true optimum (a selection by the compared seeds' mean would bound
+  neither). Verdict, one-sided at 0.05 (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown
+  below Δ) or "not shown"; Δ = κ_lcb h²/8, the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from
+  the architecture's Engine on those seeds at the proxy anchor; none without a positive bound). Δ's own bound holds at
+  0.05, so the level is ≤ 0.10 (union bound). No extra runs: seed 1's best lies in its block, where W2 runs the compared
+  seeds. SP is gated; μP descriptive.
 - A cell whose seed-1 grid diverged everywhere, or whose proxy optimum lies beyond its extended grid, is undetermined
   (`plan.Diverged`, `plan.BeyondGrid`): no later phase runs it.
 - **Prediction rule** (the stated reading that turns exponents into drift directions; not a theorem): for an arm, δ_p is
@@ -241,11 +243,12 @@ extensions:
 |---|---|---|---|
 | dense | `plan.config` | 202 / 92 | 405 / 185 |
 | DeepSeek-V4.1-Flash | the release's `DeepSeekV41` (arch `deepseek`, 8 experts, half Llama's assumed MFU) at the demos' shapes | 540 / 246 | 1,080 / 492 |
-| Kimi K3 | no FLOP model: the Llama skeleton with its 3:1 KDA / attention pattern, its MoE and MLA unpriced (indicative) | 217 / 99 | 434 / 198 |
+| Kimi K3 | not priced: no FLOP model for its MoE and MLA | — | — |
 
-DeepSeek's and K3's rows were priced on 2026-12-01 with `sweep.config_gpu_hours` at stand-in configs that are not in
-the plan; each is re-derived by `plan cost` once its gate passes. All three at 40 seeds: about 960 GPU-h, $1.9k at $2,
-inside the owner's budget of about $2.5k.
+DeepSeek's row was priced on 2026-12-01 with `sweep.config_gpu_hours` at a stand-in config that is not in the plan; it
+is re-derived by `plan cost` once its gate passes. Priced subtotal (dense and DeepSeek) at 40 seeds: about 740 GPU-h,
+$1.5k at $2 (at 16: 340 GPU-h, $680). Whether all three fit the owner's budget of about $2.5k stays open until K3 is
+priced.
 
 ## Change log
 
@@ -297,3 +300,6 @@ inside the owner's budget of about $2.5k.
   dense, DeepSeek-V4.1-Flash and Kimi K3 (reduced), each behind its readiness gate ("Architectures and readiness"):
   dense ready, the other two not. Predictions regenerated for dense alone (its entry unchanged); compute re-derived per
   architecture.
+- 2026-12-01, before any run (independent reviews of #521): the headline's baseline lr is selected on seed 1 (its best
+  at that width), not on the compared seeds' mean, which gave no bound on the following t-test; level ≤ 0.10 for that
+  estimand, no extra runs. Δ keeps κ's lower bound only (its upper bound served arm (d)). K3's cost is left unpriced.

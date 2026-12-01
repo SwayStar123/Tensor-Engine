@@ -54,6 +54,10 @@ def config(name: str, cpu: bool = False):
 
 def release(name: str, cpu: bool = False) -> Release:
     """``name``'s model traced, derived and rendered as released (expensive at full size: minutes, gigabytes)."""
+    return built(config(name, cpu))
+
+
+def built(cfg) -> Release:
+    """A run config's model traced, derived and rendered by the engine arm."""
     from experiments.release import arms
-    cfg = config(name, cpu)
     return Release(*arms._builders(arms._engine_key(cfg)), *arms.derived(cfg))

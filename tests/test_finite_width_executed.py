@@ -50,10 +50,16 @@ SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fe
 READS = range(64)       # kernel-read seeds: their 1/P_eff is skewed (~1 at 12 seeds), the bootstrap's minimum
 
 
+KDA = ("kda", "kda", "kda", "attention")    # Kimi K3's 3:1 delta-rule block on the release Llama (no release model)
+
+
 @cache
 def _release(name):
-    from experiments.release_models import CPU, release
+    """A release model at CPU sizes; "llama kda": the dense one with K3's `KDA` layer pattern."""
+    from experiments.release_models import CPU, built, config, release
     assert CPU["vocab"] == VOCAB
+    if name == "llama kda":
+        return built(replace(config("llama dense", cpu=True), mixers=KDA))
     return release(name, cpu=True)
 
 
@@ -65,7 +71,7 @@ def _steps(name, batch, ratios):
                    for q in ratios}
 
 
-@pytest.fixture(params=["llama dense"])
+@pytest.fixture(params=["llama dense", "llama kda"])
 def crossing(request):
     return request.param, *_steps(request.param, BATCH, CROSSING)
 
@@ -234,7 +240,7 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
     assert not steep, f"no less drift past the meeting: {steep}"
 
 
-@pytest.mark.parametrize("model", ["llama dense"])
+@pytest.mark.parametrize("model", ["llama dense", "llama kda"])
 def test_block_zero_p_eff_is_the_collision_count(model):
     """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over READS seeds, is the
     collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
