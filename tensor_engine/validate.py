@@ -610,18 +610,23 @@ def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
     return (math.sqrt(float(np.mean(live))), len(live)) if live else None
 
 
-def _slices_cancel(stepper, positions: Mapping, changed_null: dict, residues: dict) -> dict:
-    """``changed_null`` where the training backward the step is built from records every row slice it rests on: each
-    slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`); a slice without a recorded gradient
-    leaves no block out (its graph's structure is every pass's, so this is decided at the first). A slice whose every
-    block is null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
+def _slices_cancel(stepper, positions: Mapping, changed_null: dict, residues: dict) -> bool:
+    """Whether the training backward the step is built from records every row slice ``changed_null`` rests on; if so,
+    each slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose every block is
+    null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
     found = {key: _recorded_values(stepper, key[1], *positions[key[1]]) for key in changed_null if key[0] == "grad"}
     if any(x.grad is None for xs in found.values() for x in xs):
-        return {}
+        return False
     for key, xs in found.items():
         if not all(changed_null[key][min(b, len(changed_null[key]) - 1)] for b in range(len(xs))):
             _live_blocks(key, {b: _rms([x.grad], [x]) ** 2 for b, x in enumerate(xs)}, changed_null, residues)
-    return changed_null
+    return True
+
+
+def _rows_on_slices(changed_null: dict, why: str) -> dict:
+    """The change rows of ``changed_null``, each with why its null blocks cannot be left out (they are unchecked)."""
+    return {key: f"some executed block's change is the propagated one alone, and {why}" for key in changed_null
+            if key[0] == "delta"}
 
 
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
@@ -2815,7 +2820,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     changed_null = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
         d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else {})
     if any(key[0] == "grad" and (key[1] not in positions or key in traced.unobservable) for key in changed_null):
-        changed_null = {}       # a slice not recorded: its cancellation is unchecked, so no block is left out
+        unchecked.update(_rows_on_slices(changed_null, "a row slice it rests on is not recorded"))
+        changed_null = {}
+    slices_read = False         # whether a pass has left null blocks out (every later pass must too)
     earliest = earliest_on(gradient_reading(d, gradient_scale, True)[0], axis, ratios)       # measured at init
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
@@ -2890,7 +2897,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
-                            changed_null = _slices_cancel(stepper, positions, changed_null, residues)
+                            if not _slices_cancel(stepper, positions, changed_null, residues):
+                                if slices_read:
+                                    raise ValueError("a row slice's training gradient recorded at an earlier pass "
+                                                     "is missing at this one")
+                                unchecked.update(_rows_on_slices(
+                                    changed_null, "a row slice it rests on records no training gradient"))
+                                changed_null = {}
+                            slices_read = slices_read or bool(changed_null)
                             _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
                                 stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
                                 _built_size(traced, model, scale))

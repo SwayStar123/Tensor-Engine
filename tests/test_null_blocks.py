@@ -79,12 +79,18 @@ def test_a_live_block_called_null_fails(monkeypatch):
         _graph_measure()
 
 
-def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
+def _module_run():
     torch.manual_seed(0)
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    return d, validate._module_measure(
+        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM),
+        ADAM, "depth", (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
+        seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2})
+
+
+def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
     calls, pooled, pooled_changes, real = _spied(monkeypatch), [], [], validate._change_rms
 
     def spy(key, changes, flags):
@@ -93,10 +99,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
         pooled_changes.append((key, list(changes), found))
         return found
     monkeypatch.setattr(validate, "_change_rms", spy)
-    data, executed, *_ = validate._module_measure(
-        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules, ADAM, "depth",
-        (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
-        device="cpu", stack_sizes={"depth": 2})
+    d, (data, executed, *_) = _module_run()
     # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
     # cancels at block 0 on the training backward
     changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d))
@@ -109,6 +112,27 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls, slices)
     assert executed.nulls.seeds == (0,), executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
+
+
+def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
+    """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
+    monkeypatch.setattr(validate, "_slices_cancel", lambda *args: False)
+    d, (data, _, unchecked, *_) = _module_run()
+    rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)) if k[0] == "delta"}
+    assert rows and all("records no training gradient" in unchecked[k] for k in rows)
+    assert not any(k in by_key for by_key in data.values() for k in rows)
+
+
+def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
+    """Null blocks left out at one pass and not at a later one would mix in one row: it raises instead (forced)."""
+    real, passes = validate._slices_cancel, []
+
+    def once(*args):
+        passes.append(None)
+        return real(*args) if len(passes) == 1 else False
+    monkeypatch.setattr(validate, "_slices_cancel", once)
+    with pytest.raises(ValueError, match="recorded at an earlier pass"):
+        _module_run()
 
 
 def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
