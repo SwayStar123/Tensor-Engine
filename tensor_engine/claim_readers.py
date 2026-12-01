@@ -2,7 +2,8 @@
 `claims/`. A function naming a claim (or a dataclass field a call fills with its name,
 ``Activation.second_moment_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
-message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
+message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate, the attainment
+table's decisions the claims its attained entries name (`claims.attainment.gated`). A nested function
 counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
 mentions. `used_by_references` / `resolves` check the claims' `used_by` links."""
 from __future__ import annotations
@@ -817,6 +818,7 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
     """Claim (its `Claim.name`) -> the engine functions that read it, -> those that only mention it; `evaluator_claims`;
     and -> the functions whose reading of it only the relaxed search follows (`unresolved`)."""
     from . import claims, rulelang
+    from .claims.attainment import attains_table, named as attained_claim
     from .primitives import PRIMITIVES
     read, named, flow, labels, unresolved = _function_readings(
         {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()})
@@ -836,6 +838,12 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
                 own |= evaluated
         for claim in set(cls.claims) - own:           # listed: a mention
             named.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
+    # an attained `positivity.ATTAINS` entry is a decision on the claim it names (`attainment.gated`; its source's own
+    # reading is the rule's)
+    python = {getattr(claims, name).name: name for name in claim_names()}
+    for key, value in attains_table().items():
+        if (claim := attained_claim(value)) not in (None, key[2]):
+            read.setdefault(python[claim], []).append("claims.attainment.gated")
 
     def by_name(found: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
         out: dict[str, list[str]] = {}          # keyed by the claim's own (Lean) name

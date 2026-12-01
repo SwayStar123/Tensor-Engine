@@ -10,7 +10,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.sde import Undetermined
 from tensor_engine.verification import Level
-from tests import known_misses
+from tests import attainment_charge_audit, known_misses
 
 
 @pytest.fixture(scope="module")
@@ -56,6 +56,27 @@ def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
         with claims_computed() as replayed:
             rule_memo.once(("test",), (), lambda: None)
     assert EQUICORRELATED_SUM.name in replayed
+
+
+@pytest.mark.parametrize("name, optimizer", [("mlp3_tanh_nobias", "adam"), ("transformer", "adam"), ("deep", "sgd")])
+def test_every_claim_an_attained_entry_decides_on_is_read(name, optimizer):
+    """An attained `positivity.ATTAINS` entry (`attainment.gated`) decides on the claim it names: every such claim of a
+    grid derivation is in its `claims_read`, which every coefficient is charged with."""
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS
+    found, read = attainment_charge_audit.decided(GRAPHS[name](), OPTIMIZERS[optimizer])
+    assert found and not found - read, sorted(found - read)
+
+
+def test_a_replayed_derivation_reads_the_claims_its_attained_entries_decided_on():
+    """A derivation whose decisions a rule memo replays (`rule_memo.once`) reads what the run that recorded them did."""
+    from tensor_engine import rule_memo
+    graph = M.mlp(3, "tanh", biases=False)
+    with rule_memo.scope():
+        found, first = attainment_charge_audit.decided(graph, ADAM)
+        memo = rule_memo._ONCE.get()
+        hits = memo.hits
+        replayed = derive_for(graph, ADAM).claims_read
+    assert memo.hits > hits and found <= replayed == first
 
 
 def test_the_record_does_not_depend_on_what_ran_before(mlp):

@@ -1149,8 +1149,6 @@ RESEARCH_AREA_REASONS = {
     "ProgramsModes": "TP3's mean, conditional-mean and distributional modes of the NETSOR⊤ limit, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
-    "Positivity": ("nondegeneracy lower bounds cited by `positivity.ATTAINS` behind a \"lower\" status; the solver reads "
-                   "the status only (`claims.attainment.attained`), never the claim's constants: a table citation"),
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
@@ -1218,9 +1216,6 @@ RESEARCH_AREA_REASONS = {
                         "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
                         "are the triangle inequality, evidence for neither; not a shipped rule"),
-    "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
-                 "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
-                 "scaling theorems, so no claim is wholly read"),
 }
 
 

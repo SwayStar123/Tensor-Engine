@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
-from .core import Bounds, attributing, requirement_read, unlogged
+from .core import Bounds, attributing, log_computed, requirement_read, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
@@ -148,16 +148,28 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
     return all(covered(form) for form in forms)
 
 
+def named(value: tuple[str, str]) -> str | None:
+    """The claim an attained entry rests on: a lower entry's lower-bound claim, a conditional one's (before
+    ``given``); None for an exact or upper_only entry."""
+    how, detail = value
+    if how == "lower":
+        return detail
+    return detail.partition(" given ")[0] if how == "conditional" else None
+
+
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
     """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
-    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry).
+    One that stays attained is a decision resting on the claim it names (`named`): a computing read
+    (`claims_computed`)."""
     required = STRUCTURAL.get(key, {})
-    if value[0] not in ("lower", "conditional") or not required:
-        return value
-    met = holds()
-    missing = [condition for condition in required if condition not in met]
-    if missing:
-        return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
+    if value[0] in ("lower", "conditional") and required:
+        met = holds()
+        missing = [condition for condition in required if condition not in met]
+        if missing:
+            return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
+    if (claim := named(value)) is not None:
+        log_computed((claim,))
     return value
 
 
