@@ -2246,3 +2246,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **The cross-architecture claim dropped (owner, 2026-11-27 / 12-01).** The demos test width transfer per architecture
+  (dense Llama ready; DeepSeek-V4.1-Flash and Kimi K3 behind readiness gates, todo R8 / R9): removed phase X, the
+  cross-architecture headline and cost, arm (d) with its export and phase D (demos and release), the GDN / KDA hybrids
+  as demo and release models, `cross_arch.architecture_part`, the roles helpers only it read (`role_writes`' writes,
+  `shares`, `factor_chains`), `FACTORISED_RATE_SPLIT` and the runner's `group_lr`. Role keys unchanged.

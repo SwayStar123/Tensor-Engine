@@ -353,8 +353,6 @@ ASSUMPTION_DISPOSITIONS = {
                            "fixed-gain producer, read for an input affine in the step, refused otherwise",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
-    "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
-                             "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
     "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
     "polylogarithmically",
@@ -2191,9 +2189,8 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 def release_rules() -> dict[str, dict]:
     """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
-    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
-    GDN / KDA hybrids at the proxy (as their predictions trace them), and the DeepSeek-V4.1 replica along its trace
-    axes. Expensive (minutes, gigabytes)."""
+    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama at the
+    proxy (as its predictions trace it), and the DeepSeek-V4.1 replica along its trace axes. Expensive (minutes, gigabytes)."""
     import torch
     from experiments.demos.predictions import TRACE_SEQ, proxy_config
     from experiments.demos.plan import VARIANTS

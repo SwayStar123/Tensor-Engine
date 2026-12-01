@@ -281,8 +281,6 @@ BENIGN: tuple[Site, ...] = (
          'except (solve.DerivationError, KeyError): return None', 1, PROBE),
     Site('xfail-not-strict', 'tests/slope_null.py', 'expected_miss', "pytest.xfail(f'{reason}: {missed}')", 1,
          KNOWN_MISS),
-    Site('xfail-not-strict', 'tests/test_demos_dryrun.py', 'test_arm_d_inputs_are_current',
-         'pytest.xfail("listed in tests/known_misses.py (\'arm d inputs\'): owned by pool ta', 1, KNOWN_MISS),
     Site('xfail-not-strict', 'tests/test_release_train.py',
          'test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants',
          'pytest.xfail(f"listed in tests/known_misses.py (\'unit gauge refusals\'): {error}"', 1, KNOWN_MISS),

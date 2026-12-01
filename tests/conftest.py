@@ -440,12 +440,6 @@ def replica_conformance():  # test-select: tests.coverage_replica (the builder i
     pinned numerical configuration (`tests.coverage_replica.NUMERICS`; `tools/replica_digests.py` checks the copies)."""
 
 
-@shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
-def cross_arch_gpt_setup():
-    from tests.cross_arch_gpt import gpt_setup
-    return gpt_setup
-
-
 @shared_build("tests.primcheck_replay:build_replays", ("primcheck-replays",), on_demand=True)
 def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it declares)
     def read(args, sources):

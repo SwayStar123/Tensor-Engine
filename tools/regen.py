@@ -26,7 +26,6 @@ GENERATORS = (
     ("window certificate", ["-m", "tools.order_one_cert.generate"]),
     ("derivation golden", ["tools/behaviour_dump.py", "derivation", "--update"]),
     ("demos predictions", ["-m", "experiments.demos.predictions", "--write"]),
-    ("arm (d) inputs", ["-m", "experiments.demos.architecture_part", "--write"]),
     ("seed designs", ["-m", "experiments.demos.seed_design", "rekey"]),     # refuses where the numbers changed
 )
 # generated elsewhere (arguments after the interpreter), with the reason

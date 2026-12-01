@@ -5,14 +5,13 @@
 from __future__ import annotations
 
 import argparse
-import math
 import statistics
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
-from experiments.demos import arm_d, plan
+from experiments.demos import plan
 
 
 def _gated(arm, verdict):
@@ -41,22 +40,20 @@ def margin(rows, variant):
 
 
 def headline(rows):
-    """Per architecture, baseline arm and width: the Engine zero-shot from dense (its rules at dense's Engine proxy
-    optimum; dense itself above the proxy) minus the baseline tuned on that architecture at that width (the best
-    seed-mean point of its compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval
-    (one-sided 0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
+    """Per architecture, baseline arm and width above the proxy: the Engine zero-shot along width (its rules at its own
+    Engine proxy optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its
+    compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval (one-sided 0.05
+    bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
     "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
-    baseline's best is chosen on the same seeds, which favours it. None where dense is refused (no source)."""
+    baseline's best is chosen on the same seeds, which favours it."""
     out = {}
-    if plan.SOURCE in plan.refused():
-        return out
     for variant, arm in plan.cells():
         if arm == "engine":
             continue
         seeds = sorted(set(plan.fixed_seeds("engine")) & set(plan.fixed_seeds(arm)))
-        for width in plan.WIDTHS[variant == plan.SOURCE:]:
+        for width in plan.WIDTHS[1:]:
             try:
-                lr = plan.proxy_optimum(rows, plan.SOURCE, "engine")
+                lr = plan.proxy_optimum(rows, variant, "engine")
                 block = plan.block(rows, variant, arm, width)
                 delta = margin(rows, variant)
             except (plan.Diverged, plan.BeyondGrid) as undetermined:
@@ -74,66 +71,6 @@ def headline(rows):
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")
             out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"], "margin": delta,
                                         "verdict": verdict and _gated(arm, verdict)}
-    return out
-
-
-def cross_costs(rows):
-    """Per hybrid and width: the Engine at dense's proxy optimum minus the Engine at the hybrid's own (the price of
-    transferring dense's base lr in place of tuning it on the hybrid), paired over `plan.fixed_seeds`:
-    (`verdicts.interval` of the finite differences, the non-finite count), and the octaves from dense's optimum to the
-    hybrid's own. Reported, not a gate."""
-    out = {}
-    for name, (a, b) in plan.PAIRS.items():
-        if {a, b} & plan.refused().keys():
-            continue
-        try:
-            lrs = plan.proxy_optimum(rows, a, "engine"), plan.proxy_optimum(rows, b, "engine")
-        except (plan.Diverged, plan.BeyondGrid) as undetermined:
-            out[name] = {"why": str(undetermined)}
-            continue
-        seeds = plan.fixed_seeds("engine")
-        costs = {}
-        for width in plan.WIDTHS:
-            found = plan.losses(rows, b, "engine", width)
-            if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
-                raise verdicts.Pending(f"{name} d{width} lacks the hybrid's runs (lr, seed) {missing}", missing)
-            d = verdicts.differences({s: found[lrs[0], s] for s in seeds}, {s: found[lrs[1], s] for s in seeds})
-            finite = [x for x in d if math.isfinite(x)]
-            costs[width] = (verdicts.interval(finite) if len(finite) >= 2 else None, len(d) - len(finite))
-        out[name] = {"shift": lrs[1] - lrs[0], "costs": costs}
-    return out
-
-
-def arm_d_verdicts(rows):
-    """Per exported pair that can fire (`plan.arm_d_blockers`): arm (d)'s verdict (`arm_d.verdict`), per converted
-    group log₂(c_B,h / c*_B,h) and the groups where it exceeds the runs' τ (reported: an error beyond the estimated
-    band, a displaced centre, either scan's vertex error, or a non-additive loss); "undetermined" where a scan or the d1
-    grid diverged or a scan's optimum lies beyond its grid; `verdicts.Pending` while a run is absent."""
-    out, pending = {}, []
-    for name, pair in arm_d.inputs().items():
-        try:
-            blocked, tau = plan.arm_d_blockers(rows, pair)
-            if blocked:
-                continue
-            planned = plan.arm_d_plan(rows, pair)
-            if planned["missing"]:
-                raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
-        except verdicts.Pending as wait:
-            pending.append(wait)
-            continue
-        except (plan.Diverged, plan.BeyondGrid) as undetermined:
-            out[name] = {"verdict": "undetermined", "why": str(undetermined)}
-            continue
-        found = {row["name"]: plan.loss(row) for row in rows if row["stage"] == "armd"}
-        runs = planned["runs"]
-        records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
-                       "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
-                   for s in plan.ARM_D_SEEDS}
-        signature = {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}
-        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))), "signature": signature,
-                     "beyond τ": sorted(h for h, x in signature.items() if abs(x) > tau)}
-    if pending:
-        raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
     return out
 
 
@@ -156,31 +93,13 @@ def _headline_lines(rows):
             for (variant, arm, width), found in headline(rows).items()]
 
 
-def _cost_lines(rows):
-    return [f"| {name} | {found.get('shift', found.get('why'))} | " + ", ".join(
-        f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in found.get("costs", {}).items()) + " |"
-        for name, found in cross_costs(rows).items()]
-
-
-def _arm_d_lines(rows):
-    return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
-                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1"))
-            + f" | {result.get('signature', '')} | {result.get('beyond τ', '')} |"
-            for name, result in arm_d_verdicts(rows).items()]
-
-
 def report(root):
     """Every section's table; a section waiting for runs prints what it waits for."""
     rows = plan.finished(root)
     lines = _section(["| variant | arm | seeds | predicted | verdict | slope | bounds |",
                       "|---|---|---|---|---|---|---|"], lambda: _width_lines(rows))
-    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from dense − baseline tuned | "
+    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from its proxy − baseline tuned | "
                               "diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"], lambda: _headline_lines(rows))
-    lines = _section(lines + ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |",
-                              "|---|---|---|"], lambda: _cost_lines(rows))
-    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | "
-                              "log₂(c_B,h / c*_B,h) | beyond τ |", "|---|---|---|---|---|---|---|---|---|"],
-                     lambda: _arm_d_lines(rows))
     return "\n".join(lines)
 
 

@@ -431,7 +431,7 @@ VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader
 
 _FIELDS = {field.name: field for field in fields(RunConfig)}
 _DEFAULTS = {name: field.default for name, field in _FIELDS.items() if field.default is not MISSING}
-_EMPTY_AS = {"role_lr": {}, "group_lr": {}}    # `RunConfig` reads an empty control as {}
+_EMPTY_AS = {"role_lr": {}}    # `RunConfig` reads an empty control as {}
 
 
 def _content(config, dropped):

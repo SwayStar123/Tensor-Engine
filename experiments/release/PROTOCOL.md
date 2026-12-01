@@ -522,7 +522,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
   both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.52 / 0.75 GPU-h per
   Llama / DeepSeek P run (`sweep.run_gpu_hours`); the exploratory arm's n-dependent DeepSeek P-shape runs are 3n
-  (own, zero-shot and retuned seeds), 3n + 32 in all (arms (d) and d-init add about 42). From r ≈ 0.25 the budget is
+  (own, zero-shot and retuned seeds), 3n + 32 in all. From r ≈ 0.25 the budget is
   far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is
   measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
   target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
@@ -603,8 +603,6 @@ other base constant (init, ε, wd, betas) stays as in the Engine arm.
    - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2..n_ds + 1 at its best.
    - (a), (b) and the best of (c) use seeds 2..n_ds + 1, n_ds DeepSeek's count ("Paired verdicts"; seed 1 chose (c)'s
      point and the role scans' m*).
-   - (d) Theory-converted constants: the recipe of `docs/research/cross_arch_conversion.md` §6, specified below,
-     with its variant d-init. It is pre-registered here before any exploratory run.
 4. Report:
    - the paired gaps (b − a) and (c − a) in val loss, with their TOST verdicts at DeepSeek's Δ;
    - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves.
@@ -613,95 +611,11 @@ other base constant (init, ε, wd, betas) stays as in the Engine arm.
    DeepSeek target run.
    This runs in Stage 3 for MEDIUM.
 
-**Arm (d): theory-converted constants** (`docs/research/cross_arch_conversion.md` §2 and §6; its JUPITER statements
-are hypotheses). Groups are the engine roles above, split by exposure. A matched group h on DeepSeek gets
-c_B,h = c*_A,g · (κ_g / κ_h) · e_h^(1/(α̂+1)) (Theorem S, second form).
-
-The inputs:
-- **c*_A,g:** Llama's per-role constants m*, times its global optimum (procedure step 2).
-- **α̂:** one global value, from the Llama Engine optima of Stage D at 1× and 4× proxy tokens, using
-  c*_T ∝ T^(−α/(α+1)). Its horizon schedule is reported.
-- **e_h:** the exposure, k/N for routed experts and 1 otherwise, read from the engine's rule output, never from
-  names or configs.
-- **κ:** measured on both models at corresponding checkpoints: step 200 of the seed-1 P run at each architecture's
-  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = b / a, the loss's
-  curvature over its decrease along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
-  optimizer state; the note's §2), from finite differences of the loss L on a fixed probe batch of 16 val windows,
-  in float64 (change log 2026-11-14, confirmed by the owner):
-  - a(ε) = (L(θ − ε u_h) − L(θ + ε u_h)) / 2ε, b(ε) = (L(θ + ε u_h) − 2 L(θ) + L(θ − ε u_h)) / ε², D(ε) = b(ε) / a(ε),
-    with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
-  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return (4 D(ε_{i+1}) − D(ε_i)) / 3;
-  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any a(ε_i) or b(ε_i)
-    is non-positive or non-finite.
-  - The gradient-spectral probe of the note's §3 is refuted and is not used.
-
-The unconverted set U is each group counted once among:
-- the unmatched groups (role "other");
-- the gated groups (parameters whose output enters a multiplicative gate), from the engine's branch structure;
-- the matched groups whose κ is undefined (these keep their zero-shot constant).
-
-No taring is applied.
-
-Variants:
-- **d0:** U at the gauge default, multiplier 1.
-- **d1:** d0 plus one global scalar re-tuned on DeepSeek (7-point grid, seed 1, then seeds 2 and 3 at its best).
-
-d0, d1 and the replacement runs below use 3 seeds.
-
-Replacement regrets: for each group h, a DeepSeek run at (a)'s constants except h at its arm-(b) value gives
-reg_h(b) = R(that run) − R(a). From these, I_b = (b − a) − Σ_h reg_h(b), S = Σ_{h ∈ U} reg_h(b) and D = d0 − a,
-using the same R (P val loss) throughout. The rule, fixed now, uses pooled standard errors from the seed scatter:
-- **void** if |I_b| > 2 SE(I_b), because the additive premise fails;
-- otherwise **pass** if |D − S| ≤ 2 SE(D − S), and **fail** if it is larger.
-
-Secondary rule, with H = ½(b − a):
-- **substantial** if D − H < −2 SE(D − H);
-- **inconclusive** if |D − H| ≤ 2 SE(D − H);
-- **insufficient** if D − H > 2 SE(D − H).
-
-The theory predicts *substantial* when the matched non-gated replacement regrets exceed H.
-
-Reported signatures:
-- a matched group whose converted constant lies outside its own optimum by more than the α̂ error (a spectral-shape
-  change);
-- the routed-to-shared expert optimum ratio vs e_h^(1/(α̂+1)−1/2).
-
-Arm (d) runs only when the engine exports the role key with branch membership and gates, and each rule's exposure
-(the note's §5 "missing" column). Until then it stays registered but not run; nothing is computed ad hoc.
-
-**Variant d-init: engine init κ** (registered 2026-11-12). Arm (d) with κ_g and κ_h taken from the engine instead of
-measured. It tests whether the init-κ ratio predicts the conversion as well as the measured step-200 κ.
-- **Inputs:** `tensor_engine.architecture_part(llama, deepseek, ADAM, betas=…, batch=…, seq_len=…)`
-  (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
-  length. Per DeepSeek group h it gives the matched Llama groups g, each match's ratio κ_g / κ_h at init
-  (`KAPPA_AT_INIT`: b / a of the first step's quadratic model, given only where structure certifies a Jacobian-only
-  rescale, else undetermined with the reason, as where the engine refuses a primitive), the exposure ratios e_h / e_g,
-  the factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g and α̂ stay as in (d).
-- **Conversion** (the export's first-order rule, κ_h c_h = φ_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
-  c_B,h = φ_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with φ_h = 1/m for one of m factors of a composed
-  map and 1 otherwise. With one match, φ_h = 1 and e_g = 1 this is (d)'s formula.
-- **κ in one definition per arm:** (d) takes both sides' κ at step 200, d-init the engine's init ratio, so each ratio
-  κ_g / κ_h compares like with like.
-- **U:** (d)'s unmatched and gated groups, plus the matched groups with an undetermined engine ratio (these keep their
-  zero-shot constant).
-- **Runs:** d0-init and d1-init as (d)'s d0 and d1, 3 seeds; the replacement regrets are (d)'s (they do not depend on
-  κ), so D = d0-init − a.
-- **Rule:** (d)'s pass / fail / void rule and its secondary rule, unchanged. Reported next to (d): both verdicts and
-  the paired gap d0-init − d0.
-- It runs when at least one matched non-gated group has a determined engine ratio κ_g / κ_h; otherwise it stays
-  registered but not run, as (d) does. Llama → DeepSeek certifies no Jacobian-only rescale, so as registered it does
-  not run (change log 2026-11-14).
-
-Neither (d) nor d-init has runner code yet: no sweep phase, κ probe or conversion code exists.
-
 **Cost** (at the 3-seed pilot, n_ds = 3; 0.52 / 0.75 GPU-h per Llama / DeepSeek P run, `sweep.run_gpu_hours`):
 - steps 2–3, arms (a)–(c): 28 Llama runs (25 role scans, 3 at m*) and 3n_ds + 32 = 41 DeepSeek runs (25 role scans,
-  n_ds each for (a) and (b), 7 + n_ds for (c)), about 45 GPU-h;
-- arm (d): about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group), about 23 GPU-h, plus the κ
-  measurement;
-- d-init: 12 DeepSeek P runs (d0-init 3, d1-init 7 + 2), about 9 GPU-h; the export runs on CPU.
+  n_ds each for (a) and (b), 7 + n_ds for (c)), about 45 GPU-h.
 
-About 77 GPU-h in all. It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
+It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
 DeepSeek T run (33 GPU-h for medium, 6.2 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
@@ -820,7 +734,7 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
 - **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
-  exploratory arm, about 77 GPU-h in Stage 2 (including arm (d) and d-init) for every variant at the 3-seed pilot
+  exploratory arm, about 45 GPU-h in Stage 2 for every variant at the 3-seed pilot
   (its n-dependent DeepSeek P-shape runs are 3n at the chosen n), plus at most one DeepSeek T run in Stage 3.
 - **W's compared seeds:** each adds 103 / 205 / 410 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
   architectures).
@@ -1684,3 +1598,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
   it, so a reached look stays reached. Gate 2.5's FAIL stands whatever else is missing only when no run can change
   it ("Verdicts"); a seed average without an interior minimum waits, as later looks add seeds.
+- 2026-12-01, before any exploratory run (owner: the cross-architecture claim dropped): arm (d) and its variant d-init
+  removed with `cross_arch.architecture_part` (neither had runner code); the exploratory arm 77 → 45 GPU-h. Its arms
+  (a)–(c) stay registered pending the owner (todo R1).

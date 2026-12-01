@@ -2,7 +2,7 @@
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
-from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
@@ -62,6 +62,12 @@ def _zero_branch(factor: float | None) -> Graph:
     return g
 
 
+def paired_ratios(source, target, optimizer) -> dict:
+    """{group: `kappa.ratio`} of two `GraphModel`s' first steps on the same replicas (`LimitModel.stream`)."""
+    a, b = (first_steps(m, optimizer, **PROBE, replicas=REPLICAS) for m in (source, target))
+    return {name: kappa.ratio(a[name], b[name]) for name in b}
+
+
 def assert_jacobian_rescale(optimizer):
     """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere.
 
@@ -70,13 +76,11 @@ def assert_jacobian_rescale(optimizer):
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
-    part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             **PROBE, replicas=REPLICAS)
+    found = paired_ratios(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer)
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
-        (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
-        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
+        assert math.isclose(found[name].value, expected, rel_tol=1e-9), name
+        assert found[name].bounds[0] <= expected <= found[name].bounds[1], name
 
 
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:

@@ -18,7 +18,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_ROUNDING_ESTIMATE, KAPPA_LIMIT_READOUT,
                                       KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.graph import Dim, Reduction
+from tensor_engine.graph import POSITION_INDEX, Dim, Reduction
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
@@ -515,11 +515,30 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     assert first.replicas[0].abs().sum() == 0 and first.replicas[1:].abs().sum() > 0, found
 
 
+def _gpt(n_layers: int) -> Graph:
+    """`model_zoo.models.gpt` without biases."""
+    g = Graph()
+    vocab, ctx = g.dim("vocab"), g.dim("ctx")
+    d, heads, head_dim = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    d_ff = g.dim("d_ff", width=1)
+    x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
+              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    for i in range(n_layers):
+        a = g.norm(x, f"ln1_{i}")
+        q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
+        x = g.add(x, g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"res_attn{i}")
+        u = g.act(g.linear(g.norm(x, f"ln2_{i}"), d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
+        x = g.add(x, g.linear(u, d, f"W_down{i}"), f"res_mlp{i}")
+    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def test_an_attention_models_embedding_off_the_shared_id_event_is_the_zero_row():
     """`_unread` over a one-layer GPT (contractions, softmax, norms per token): the token embedding stepped alone at a
     seed whose held-out ids miss the step's gives the zero row."""
-    from .cross_arch_gpt import _gpt
-    base = {"vocab": 512, "ctx": 2, "rank": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
+    base = {"vocab": 512, "ctx": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
     model, law = _model(_gpt(1), ADAM, base), DataLaw.zipf(512)
 
     def shares(seed):

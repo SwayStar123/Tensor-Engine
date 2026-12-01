@@ -19,7 +19,7 @@ from experiments import coupled_optimum, verdicts
 from experiments.demos import plan
 
 LAWS = ("cubic", "edge", "quartic", "mnar", "diverge")
-VARIANT = plan.SOURCE    # the runs carry one variant's shape so `plan` reads them as one cell
+VARIANT = "dense"    # the runs carry one variant's shape so `plan` reads them as one cell
 EXTENSION = 2 * plan.EXTENSION_ROUNDS    # the most points `plan.extension` adds past an edge
 
 

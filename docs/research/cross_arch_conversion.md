@@ -1,5 +1,8 @@
 # Converting per-group base constants across architectures (internal analysis, 2026-10-22)
 
+Status (2026-12-01): the cross-architecture claim is dropped (owner); `cross_arch.architecture_part` and arm (d)
+are removed. §2 (κ) still documents `tp.kappa` (todo R10).
+
 Follows `cross_arch_constants.md` (same model (Q), notation, role matching $\pi$). Target: write each group's optimal
 constant as $c^*_{B,h}=F_h(\mathrm{arch}_A,\mathrm{arch}_B,\theta_{\rm data})$ with $\theta_{\rm data}$ a few data
 statistics measured once, so that B needs no sweep. Proved statements are in (Q); numbers come from

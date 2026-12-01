@@ -679,15 +679,6 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
-FACTORISED_RATE_SPLIT = Stated(
-    "factorised rate split",
-    "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
-    "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
-    "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
-    "the factors is a flat direction to first order only. A gain or norm weight between the factors is a separate "
-    "multiplier, matched on its own, outside the conserved sum.",
-)
-
 KAPPA_AT_INIT = Stated(
     "kappa at init",
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "

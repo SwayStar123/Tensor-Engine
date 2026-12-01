@@ -65,7 +65,7 @@ def _steps(name, batch, ratios):
                    for q in ratios}
 
 
-@pytest.fixture(params=["llama dense", "llama kda"])
+@pytest.fixture(params=["llama dense"])
 def crossing(request):
     return request.param, *_steps(request.param, BATCH, CROSSING)
 
@@ -234,7 +234,7 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
     assert not steep, f"no less drift past the meeting: {steep}"
 
 
-@pytest.mark.parametrize("model", ["llama dense", "llama kda"])
+@pytest.mark.parametrize("model", ["llama dense"])
 def test_block_zero_p_eff_is_the_collision_count(model):
     """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over READS seeds, is the
     collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
