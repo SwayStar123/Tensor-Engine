@@ -434,8 +434,13 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     return {key: null for key, null in flags.items() if not all(null)}
 
 
-def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable[str] = ()
-                 ) -> dict[tuple[str, str], tuple[bool, ...]]:
+class NullChanges(NamedTuple):
+    """`null_changes`' result."""
+    flags: dict[tuple[str, str], tuple[bool, ...]]      # per "delta" row and "grad" slice: null per block
+    rests: dict[str, frozenset[str]]                    # per "delta" row: the row slices its null blocks rest on
+
+
+def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable[str] = ()) -> NullChanges:
     """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
     upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
     a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero), whose rows
@@ -453,29 +458,33 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
 
     rows = {t: root for t, (root, tree) in row_slices(graph).items()
             if all(steps_rows(p) and not stepped(p) for p in tree)}
-    flags = {}
+    flags, rests = {}, {}
     for op in graph.ops:
         if id(op) in inside:
             walks = [_own_steps_null(op.output, f, inside, rows, stepped) for f in found]
             null = tuple(w is not None for w in walks)
             if any(null) and not all(null):
                 flags["delta", op.output.name] = null
-                for t in set().union(*filter(None, walks)):     # a slice several rows rest on: null where any is
+                rests[op.output.name] = frozenset().union(*filter(None, walks))
+                for t in rests[op.output.name]:     # a slice several rows rest on: null where any is
                     before = flags.get(("grad", t), (False,) * len(walks))
                     flags["grad", t] = tuple(a or t in (w or ()) for a, w in zip(before, walks))
-    return flags
+    return NullChanges(flags, rests)
 
 
 def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, Op], stepped: Callable[[str], bool]
                     ) -> frozenset[str] | None:
     """The row slices (``rows``: each -> the use it slices) ``t``'s null own steps rest on, where some block
     parameter's own step reaches ``t`` through the block and every one is null at ``found`` (its gradient cancels
-    there, or the path passes a row slice the loss ignores there, whose use's input is read on); else None."""
+    there, or the path passes a row slice the loss ignores there, whose use's input is read on); else None. The walk
+    stays in ``t``'s own streams' blocks: another stream's ops (an encoder a decoder reads) are read at that stream's
+    last block, not this block's, and step no parameter of this one."""
+    streams = set(inside[id(t.producer)])
     reached, slices, pending, seen = set(), set(), [t], set()
     while pending:
         x = pending.pop()
         op = x.producer
-        if op is None or id(op) not in inside or id(x) in seen:
+        if op is None or not streams & set(inside.get(id(op), ())) or id(x) in seen:
             continue
         seen.add(id(x))
         if x.name in rows and ANY in found.kinds[x.name]:     # its rows take no step: on to the projection's input

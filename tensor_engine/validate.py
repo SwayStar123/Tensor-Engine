@@ -611,24 +611,26 @@ def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
 
 
 def _slices_unrecorded(stepper, positions: Mapping, changed_null: dict, residues: dict) -> frozenset[str]:
-    """The row slices ``changed_null`` rests on whose gradient the training backward the step is built from does not
-    record; if none, each slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose
-    every block is null has no live scale to check against, and the rows resting on it have no live block
-    (`_change_rms`)."""
+    """The row slices of ``changed_null`` whose gradient the training backward the step is built from does not record;
+    every other slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose every
+    block is null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
     found = {key: _recorded_values(stepper, key[1], *positions[key[1]]) for key in changed_null if key[0] == "grad"}
     missing = frozenset(key[1] for key, xs in found.items() if any(x.grad is None for x in xs))
-    if missing:
-        return missing
     for key, xs in found.items():
-        if not all(changed_null[key][min(b, len(changed_null[key]) - 1)] for b in range(len(xs))):
+        if key[1] not in missing and not all(changed_null[key][min(b, len(changed_null[key]) - 1)]
+                                             for b in range(len(xs))):
             _live_blocks(key, {b: _rms([x.grad], [x]) ** 2 for b, x in enumerate(xs)}, changed_null, residues)
     return missing
 
 
-def _rows_on_slices(changed_null: dict, why: str) -> dict:
-    """The change rows of ``changed_null``, each with why its null blocks cannot be left out (they are unchecked)."""
-    return {key: f"some executed block's change is the propagated one alone, and {why}" for key in changed_null
-            if key[0] == "delta"}
+def _without_slices(changed_null: dict, rests: Mapping[str, frozenset[str]], missing: frozenset[str], why: str,
+                    unchecked: dict) -> dict:
+    """``changed_null`` without the ``missing`` row slices and the change rows resting on any of them, each of which
+    goes into ``unchecked`` with ``why`` (its null blocks cannot be left out); other rows keep theirs."""
+    lost = {("delta", t) for t, slices in rests.items() if slices & missing} & set(changed_null)
+    unchecked.update(dict.fromkeys(lost, f"some executed block's change is the propagated one alone, and {why}"))
+    return {key: null for key, null in changed_null.items()
+            if key not in lost and not (key[0] == "grad" and key[1] in missing)}
 
 
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
@@ -716,12 +718,16 @@ def _cancellations(residues: dict, seeds: tuple[int, ...], run: tuple[str, tuple
         return earlier
     torch.set_default_dtype(torch.float64)
     try:
-        return rerun().nulls
+        found = rerun().nulls
     except RuntimeError as error:       # e.g. a module fixing a float32 dtype
         raise UnsupportedMeasurementError(f"null blocks {sorted(residues)}: their float64 cancellation check does "
                                           f"not run: {error}") from error
     finally:
         torch.set_default_dtype(dtype)
+    if unread := sorted(set(residues) - set(found.residues)):
+        raise UnsupportedMeasurementError(f"null blocks {unread}: left out in float32, but the float64 rerun records "
+                                          "no cancellation of them")
+    return found
 
 
 def _change(after, before) -> torch.Tensor:
@@ -2819,12 +2825,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
     # here, no whole-matrix manifold); each row slice they rest on is checked to cancel there (``residues``)
-    changed_null = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
-        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else {})
-    if any(key[0] == "grad" and (key[1] not in positions or key in traced.unobservable) for key in changed_null):
-        unchecked.update(_rows_on_slices(changed_null, "a row slice it rests on is not recorded"))
-        changed_null = {}
-    slices_read = False         # whether a pass has left null blocks out (every later pass must too)
+    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
+        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else ({}, {}))
+    changed_null = _without_slices(changed_null, rests, frozenset(
+        key[1] for key in changed_null if key[0] == "grad" and (key[1] not in positions or key in traced.unobservable)),
+        "a row slice it rests on is not recorded", unchecked)
+    slices_read = set()         # the slices a pass has left null blocks out on (every later pass must read them too)
     earliest = earliest_on(gradient_reading(d, gradient_scale, True)[0], axis, ratios)       # measured at init
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
@@ -2899,14 +2905,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
-                            if _slices_unrecorded(stepper, positions, changed_null, residues):
-                                if slices_read:
-                                    raise ValueError("a row slice's training gradient recorded at an earlier pass "
-                                                     "is missing at this one")
-                                unchecked.update(_rows_on_slices(
-                                    changed_null, "a row slice it rests on records no training gradient"))
-                                changed_null = {}
-                            slices_read = slices_read or bool(changed_null)
+                            missing = _slices_unrecorded(stepper, positions, changed_null, residues)
+                            if missing & slices_read:
+                                raise ValueError(f"row slices {sorted(missing & slices_read)}: their training "
+                                                 "gradient recorded at an earlier pass is missing at this one")
+                            changed_null = _without_slices(changed_null, rests, missing, "a row slice it rests on "
+                                                           "records no training gradient", unchecked)
+                            slices_read |= {key[1] for key in changed_null if key[0] == "grad"}
                             _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
                                 stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
                                 _built_size(traced, model, scale))

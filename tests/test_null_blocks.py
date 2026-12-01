@@ -102,7 +102,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     d, (data, executed, *_) = _module_run()
     # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
     # cancels at block 0 on the training backward
-    changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d))
+    changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags
     slices = {(*key, b) for key, null in changed.items() if key[0] == "grad" for b in range(2) if null[min(b, 1)]}
     assert slices and {key for key, n, (_, count) in pooled if count < n} == {k for k in changed if k[0] == "delta"}
     for key, changes, (value, count) in pooled_changes:
@@ -114,13 +114,27 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
 
+def _every_slice(stepper, positions, changed_null, residues):
+    return frozenset(key[1] for key in changed_null if key[0] == "grad")
+
+
 def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
     """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
-    monkeypatch.setattr(validate, "_slices_unrecorded", lambda *args: frozenset({"forced"}))
+    monkeypatch.setattr(validate, "_slices_unrecorded", _every_slice)
     d, (data, _, unchecked, *_) = _module_run()
-    rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)) if k[0] == "delta"}
+    rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags if k[0] == "delta"}
     assert rows and all("records no training gradient" in unchecked[k] for k in rows)
     assert not any(k in by_key for by_key in data.values() for k in rows)
+
+
+def test_an_unrecorded_slice_unchecks_only_the_rows_resting_on_it():
+    """A row whose null blocks rest on whole-parameter cancellations alone keeps them when another row's slice is
+    unrecorded."""
+    flags = {("delta", "on_slice"): (True, False), ("grad", "s"): (True, False), ("delta", "on_params"): (True, False)}
+    unchecked = {}
+    kept = validate._without_slices(flags, {"on_slice": frozenset({"s"}), "on_params": frozenset()}, frozenset({"s"}),
+                                    "forced", unchecked)
+    assert kept == {("delta", "on_params"): (True, False)} and set(unchecked) == {("delta", "on_slice")}
 
 
 def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
@@ -129,9 +143,19 @@ def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monke
 
     def once(*args):
         passes.append(None)
-        return real(*args) if len(passes) == 1 else frozenset({"forced"})
+        return (real if len(passes) == 1 else _every_slice)(*args)
     monkeypatch.setattr(validate, "_slices_unrecorded", once)
     with pytest.raises(ValueError, match="recorded at an earlier pass"):
+        _module_run()
+
+
+def test_a_float32_omission_the_float64_rerun_does_not_check_refuses(monkeypatch):
+    """The float32 run leaves null blocks out; its float64 rerun loses their slice's gradient (forced in the rerun
+    alone), so it records no cancellation of them: the omission refuses, not accepted unchecked."""
+    real = validate._slices_unrecorded
+    monkeypatch.setattr(validate, "_slices_unrecorded", lambda *args: (
+        _every_slice if torch.get_default_dtype() == torch.float64 else real)(*args))
+    with pytest.raises(UnsupportedMeasurementError, match="float64 rerun records no cancellation"):
         _module_run()
 
 
@@ -234,19 +258,20 @@ def test_a_gate_whose_rows_the_loss_ignores_at_copies_changes_by_propagation_alo
     there: their change rows leave that block out (`onset.null_changes`); from distinct streams nothing is null, and
     tying them over depth (every block's gradient steps them) or a whole-matrix step leaves nothing null either."""
     names = {"W_pre", "S_pre", "A", "W_res", "S_res", "B", "read"}
-    flags = onset.null_changes(conformance_graph(streams=4), _everywhere)
+    flags = onset.null_changes(conformance_graph(streams=4), _everywhere).flags
     assert {name for _, name in flags} == names and set(flags.values()) == {(True, False)}
-    assert not onset.null_changes(conformance_graph(streams=4, copied=False), _everywhere)
+    assert not onset.null_changes(conformance_graph(streams=4, copied=False), _everywhere).flags
     tied = conformance_graph(streams=4)
     tied.tie_depth("W_pre", "S_pre", "W_res", "S_res")
-    assert not onset.null_changes(tied, _everywhere)
+    assert not onset.null_changes(tied, _everywhere).flags
 
 
 def _sliced_gate(variant: str | None = None):
     """The hyper-residual conformance graph with its read and write gates two halves of one projection's rows (mHC's
     fused coefficient projection). ``variant``: "overlapped", the branch also reads every row of it (live); "gain", a
     learned gain feeds the projection (live through the write gate's rows); "tied", a bias on the projection's rows
-    before the slices is tied over depth (every block's gradient steps it)."""
+    before the slices is tied over depth (every block's gradient steps it); "cross", a second stream of copies whose
+    read gate is the first's (as a decoder reads an encoder)."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
@@ -266,6 +291,14 @@ def _sliced_gate(variant: str | None = None):
     if variant == "overlapped":
         h = g.add(h, g.linear(proj, d, "all_rows"), "both")
     X = g.hyper_residual(X, B, C, g.linear(h, d, "W_down"), "res")
+    if variant == "cross":
+        start = g.linear(g.norm(g.mix(C, X, n, "enc_out"), "enc_ln"), d, "bridge")
+        Y = g.stream(g.expand(start, (n, d), "dec_copies", new=(0,)), "dec", depth=Mono.of(depth=1))
+        yh = g.norm(Y, "yh", gain=False)
+        Cd = g.act(g.linear(yh, (n,), "W_dpost"), "sigmoid", name="Cd")
+        Bd = g.sinkhorn(g.linear(yh, (n, n), "W_dres"), n, n, "Bd")
+        X = g.hyper_residual(Y, Bd, Cd, g.linear(g.norm(g.mix(A, Y, n, "cross"), "lnd"), d, "W_ddown"), "dres")
+        C = Cd
     g.loss(g.linear(g.norm(g.mix(C, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     if variant == "tied":
         g.tie_depth("b_rows")
@@ -278,11 +311,14 @@ def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
     own step (the read's norm gain); a live gain feeding the projection (its step reaches the rows through their input);
     a depth-tied bias on the projection's rows before the slices (every block's gradient steps it)."""
     assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(onset.null_changes(_sliced_gate(),
-                                                                                            _everywhere))
-    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(), _everywhere)
-    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(), lambda p: p != "W")
+                                                                                            _everywhere).flags)
+    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(), _everywhere).flags
+    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(), lambda p: p != "W").flags
     for variant in ("overlapped", "gain", "tied"):
-        assert ("delta", "pre") not in onset.null_changes(_sliced_gate(variant), _everywhere), variant
+        assert ("delta", "pre") not in onset.null_changes(_sliced_gate(variant), _everywhere).flags, variant
+    # a second stream reading the first's gate reads it at the first's last block, not at its own block 0
+    cross = onset.null_changes(_sliced_gate("cross"), _everywhere).flags
+    assert ("delta", "pre") in cross and ("delta", "cross") not in cross
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
@@ -292,7 +328,7 @@ def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
     from tests.coverage_replica import _example
     replica = REPLICAS["deepseek_v41"]
     graph = trace(replica.build, _example, None, {"idx": "BT"}, axes=replica.trace_axes).graph
-    flags = onset.null_changes(graph, _everywhere)
+    flags = onset.null_changes(graph, _everywhere).flags
     assert {name for kind, name in flags if kind == "delta"} == {"getitem_2", "mul", "enc.0.attn.hc.base_pre",
                                                                   "sigmoid", "add_1", "mix"}
     assert {name for kind, name in flags if kind == "grad"} == {"getitem_2"} and set(flags.values()) == {(True, False)}
