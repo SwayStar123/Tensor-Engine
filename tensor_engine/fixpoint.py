@@ -314,11 +314,15 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     # with parameters and no +oo cell, an edge's jump decides (the module docstring)
     jumped = bool(parameters) and finite and cells.jumps_on_edges(value)
     values = []     # the cells in order, up to one that decides: a +oo, or a jump with parameters and no +oo cell
+    stopped = False     # at a cell whose values differ from a found one's on a face: `jump` finds one
     while not jumped and cells.more():
         values.append(value(cells.signs[-1]))
-        if values[-1] is None or (parameters and finite and cells.jumps_at(values)):
+        if values[-1] is None:
             break
-    if parameters and (jumped or None in values or cells.jump(values)):
+        if parameters and finite and cells.jumps_at(values):
+            stopped = True
+            break
+    if parameters and (jumped or stopped or None in values or cells.jump(values)):
         # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
         least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
                          for g in _groups(scale))
