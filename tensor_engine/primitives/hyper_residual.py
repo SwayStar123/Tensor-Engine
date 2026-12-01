@@ -3,7 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
+                           Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -16,9 +17,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, Base, BaseValue, Dependence,
-                   DepthShare, KeepsStreamMoment, OwnGains, Primitive, Sums, backward_sum, buffers_differ,
-                   centred_write, gradient_formed, identical_share, mix, passes, rescaled, stream_depth_sums, same_axes)
+from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+                   BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   passes, rescaled, stream_depth_sums, same_axes)
 from .base import ForwardSum, forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -206,17 +208,43 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         the stream, the mixing and the write are not computed from (`centred_write`), so E ms(mean Y) = E ms(mean X) +
         s^2 E[c_bar^2 ms(b)]; the stream's mean square is at least its mean's (Jensen over the copies). Kept where the
         input's base bounds that mean (``mean_over``); centred nowhere. An executed Sinkhorn's eps and truncation
-        shrink the mean by a factor per block no structure bounds: not derived."""
-        stream, mixing, write, branch = op.inputs
-        axis = op.attrs["copy_axis"]
-        if (not op.attrs["doubly_stochastic"] or base.side not in (EXACT, AT_LEAST) or axis not in base.mean_over
-                or centred_write(branch, stream, mixing, write) is None):
+        shrink the mean by a factor per block only a premise on its logits bounds (`premised_retention`)."""
+        if not op.attrs["doubly_stochastic"] or not self._keeps_mean(op, base):
             return None
-        return Base(base.value, AT_LEAST, mean_over=frozenset({axis}))
+        return Base(base.value, AT_LEAST, mean_over=frozenset({op.attrs["copy_axis"]}))
+
+    def premised_retention(self, op, base):
+        """An executed mixing whose producer bounds the mean's per-block share by its logits' range
+        (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, with write
+        coefficients nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2)."""
+        from . import of
+        mixing, write = op.inputs[1], op.inputs[2]
+        bound = None if mixing.producer is None else of(mixing.producer).mixing_bound(
+            mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
+        if (bound is None or bound.retention is None or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
+                or not self._keeps_mean(op, base)):
+            return None
+        return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({op.attrs["copy_axis"]})),
+                         SINKHORN_RANGE_CHECK, mixing.producer.output.name, bound.retention)
+
+    @staticmethod
+    def _keeps_mean(op, base) -> bool:
+        """Whether the input's base bounds its mean over the copy axis from below and the write is centred given the
+        stream, the mixing and the write coefficients (`centred_write`)."""
+        stream, mixing, write, branch = op.inputs
+        return (base.side in (EXACT, AT_LEAST) and op.attrs["copy_axis"] in base.mean_over
+                and centred_write(branch, stream, mixing, write) is not None)
 
     def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`)."""
-        return None if bases[0] is None else self.keeps_stream_moment(op, bases[0])
+        """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
+        where the input rests on that share's premise: its stream's covers every block's (`Stream.base_value`)."""
+        base = bases[0]
+        kept = None if base is None else self.keeps_stream_moment(op, base)
+        if kept is not None or base is None:
+            return kept
+        share = self.premised_retention(op, base)
+        covered = share is not None and any((p.check, p.source) == (share.check, share.source) for p in base.premises)
+        return share.kept if covered else None
 
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
@@ -478,10 +506,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None, copied: bool = True, uniform_mixing: bool = False) -> Graph:
+                      streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
+                      logit_scale: float | None = None, final: str = "rms") -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
-    graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform)."""
+    graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
+    ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
@@ -495,12 +525,15 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
-    B = g.sinkhorn(gate((n, n), "res"), n, n, "B", eps=eps)
+    logits = gate((n, n), "res")
+    if logit_scale is not None:
+        logits = g.scale(logits, ONE, "alpha_res", base_factor=logit_scale)
+    B = g.sinkhorn(logits, n, n, "B", eps=eps)
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
-    y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
+    y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f", kind=final)
     g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g

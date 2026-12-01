@@ -45,7 +45,8 @@ from scipy import stats
 
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK,
+                          SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -68,7 +69,8 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
+from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps,
+                              weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
@@ -1828,9 +1830,9 @@ def _floored(graph) -> frozenset[str]:
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
-    """``d`` with the measured runs' evidence (`Executed`): a premised location whose floored sources had a row at or
-    below eps is unknown; an underived one whose divisor stayed on its branch at every run is read as outside the
-    measured sizes."""
+    """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its every premised
+    source is a floored divisor whose rows stayed above eps (the runs read no other premise); an underived one whose
+    divisor stayed on its branch at every run is read as outside the measured sizes."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
     crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
@@ -4255,21 +4257,55 @@ floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
 def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
-    """The floored divisors whose crossover location rests on `assumptions.floor_rows_above_eps`, with the floored
-    norms upstream it is about (`primitives.base.floored_sources`)."""
+    """The floored divisors whose crossover location rests on premised base values (`assumptions.lower_premise`), with
+    the ops those premises are about (`primitives.base.lower_premises`)."""
+    return {op: [d.graph.tensors[p.source].producer for p in premises] for op, premises in _premised(d).items()}
+
+
+def _premised(d: Derivation) -> dict[Op, list[Premise]]:
+    """Per floored divisor whose crossover location is premised, its premises (`primitives.base.lower_premises`)."""
     ops = {op.output.name: op for op in d.graph.ops}
-    return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if c.premised}
+    return {ops[c.tensor]: sorted(lower_premises(ops[c.tensor], d.graph))
+            for cs in d.crossovers.values() for c in cs if c.premised}
 
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
     one its run executes (`executed_eps`: a default one at the executed dtype's), at least 1: every row above both."""
-    sources = {op for found in premised_locations(model.derivation).values() for op in found}
+    graph = model.derivation.graph
+    sources = {graph.tensors[p.source].producer for found in _premised(model.derivation).values() for p in found
+               if p.check == FLOOR_ROWS_CHECK}
     return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
+
+
+def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.sinkhorn_logits_bounded` checked on the build ``model`` executes: per Sinkhorn it names, each
+    seed's ratio of its derived bound H* to the largest executed |logit| (inf for zero logits), at least 1: every
+    logit within H*. One whose inputs as executed are no evidence about the user's data (`model.undeclared`) is
+    unmeasured."""
+    graph = model.derivation.graph
+    bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
+              if p.check == SINKHORN_RANGE_CHECK}
+    unmeasured = {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
+    ops = [op for op in bounds if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        executed = model.executions(ops, seed)
+        for op in ops:
+            if isinstance(found := executed[op], str):
+                unmeasured.setdefault(op.output.name, found)
+                continue
+            for xs, *_ in found:
+                largest = xs[0].abs().max().item()
+                margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
+    return CheckReading({name: tuple(found) for name, found in margins.items()}, unmeasured)
+
+
+sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
 def param_uses(graph, name: str) -> list:

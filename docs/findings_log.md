@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
+
+Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which the executed Sinkhorn leaves inexact.
+- **Row sums (claims.SINKHORN_ROW_DEFECT).** |Z| <= H: softmax + eps cross ratios <= exp(4 H), so Birkhoff's contraction
+  (cited, not formalised) is q = tanh(H) (the brief's tanh(2 H) is valid but loose); each step's + eps moves its
+  scaling by at most log(1 + eps / m), m = 1 / (4 exp(8 H)); D_1 <= 4 H q. Row sums lie within delta of 1.
+- **Retention (claims.STREAM_MEAN_RETENTION).** M^T = (alpha / n) J + N, ||P M^T P|| <= tau; E S <= K E||mean||^2 is
+  invariant and a block keeps rho of E||mean||^2. Minimising over phi, theta gives rho = (1 - delta - 2 delta x)^2 with
+  tau + e / x <= that root, x = sqrt(K / n). K is fixed at n (n - 1) so mixings with different eps / iters compose.
+- **Premise.** H* = the largest H with prod rho^L >= 1/2 over the base blocks (0.52 at n = 4, eps 1e-6, 20 iterations,
+  L <= ~100); the stream's base is sqrt(1/2) its start's, `PREMISED` (`Base.premises`), placing crossovers only, checked
+  by `validate.sinkhorn_logit_range`. Premised readings now propagate through any base rule (`premised_base`).
+- **DeepSeek-V4.1.** The encoder's kv norm is located (2^22 x width, under the Sinkhorn and floor-rows premises);
+  c_norm (its compressor pool has no base rule) stays unlocated and keeps the decoder's kv and global-kv norms
+  unlocated downstream. Executed |Z| 0.004-0.024 against H* 0.52.
+
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 
 Todo O26a. DeepSeek-V4.1's kv / c / global-kv norms stay unlocated: the derivation below needs a mixing no executed

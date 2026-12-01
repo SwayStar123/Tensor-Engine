@@ -30,7 +30,8 @@ SLACK = 1 + 1e-12
 
 def test_area_and_claim_names():
     assert AREA == "HyperDepth"
-    assert [c.name for c in CLAIMS] == ["sinkhorn_leakage", "sinkhorn_stack_sup", "sinkhorn_stack_consensus"]
+    assert [c.name for c in CLAIMS] == ["sinkhorn_leakage", "sinkhorn_stack_sup", "sinkhorn_stack_consensus",
+                                        "sinkhorn_row_defect", "stream_mean_retention"]
     assert all(not c.terms and not c.facts for c in CLAIMS)
 
 

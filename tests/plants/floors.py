@@ -6,7 +6,7 @@ from functools import cache
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import floor_attained
+from tensor_engine.assumptions import FLOOR_ROWS_CHECK, floor_attained, lower_premise
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
@@ -109,6 +109,10 @@ def _upstream(input_factor: float):
                                seeds=eps.SEEDS)
 
 
+def _logit_range(**options):
+    return eps._logit_range(eps._premised_mhc(**options))
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -144,6 +148,9 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+    "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
+                                                      [("bogus",)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

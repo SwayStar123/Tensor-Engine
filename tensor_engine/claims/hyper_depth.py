@@ -3,7 +3,7 @@
 which, with an assumed contraction and stream radius, bounds disagreement and (given a derivative bound) feedback."""
 from __future__ import annotations
 
-from .core import Claim, claim_exports
+from .core import Bounds, Claim, claim_exports
 
 AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
@@ -108,6 +108,71 @@ SINKHORN_STACK_CONSENSUS = Claim(
 """,
 )
 
-CLAIMS = (SINKHORN_LEAKAGE, SINKHORN_STACK_SUP, SINKHORN_STACK_CONSENSUS)
+SINKHORN_ROW_DEFECT = Claim(
+    name="sinkhorn_row_defect",
+    bounds=Bounds.UPPER,
+    conditional_on=("each round's step on the row sums' Hilbert distance to 1, from Birkhoff's contraction of "
+                    "Hilbert's projective metric by tanh(Delta/4) (Birkhoff 1957, Bushell 1973), not formalised",),
+    used_by="primitives.sinkhorn.mean_retention, the row sums' defect delta it reads",
+    statement=("The executed Sinkhorn's row sums (`torch_ops.sinkhorn`: softmax + eps, column step, iters - 1 (row, "
+               "column) rounds, + eps in each denominator) under |Z| <= H with 4 exp(8 H) eps <= 1. Softmax + eps "
+               "entries' cross ratios are at most exp(4 H), so the projective diameter of the kernel, and of every "
+               "diagonal scaling of it, is Delta <= 4 H and positive maps by it contract Hilbert's metric d by "
+               "q = tanh(H) (Birkhoff 1957, Bushell 1973). With D_t = d(row sums after the t-th column step, 1), "
+               "D_1 <= 4 H q (the kernel's rows sum alike, its column sums lie within exp(+-2 H)), and each round "
+               "gives D_(t+1) <= q (q D_t + g) + g, g = log(1 + eps / m), m = 1 / (4 exp(8 H)) "
+               "(SINKHORN_EXECUTED's pre-step floor: a step's +eps moves its scaling by at most that factor, and "
+               "adding a constant to a positive vector never increases its distance to 1). Proved here: that "
+               "recursion gives D_t <= q^(2 t) D_1 + g (1 - q^(2 t)) / (1 - q); and positive r with every ratio "
+               "r_i / r_j <= exp(d) and sum in [(1 - e) n, n] (the final column sums, e = eps / (m + eps)) has "
+               "1 - e <= exp(d) r_j and r_j <= exp(d), so every row sum lies within delta = max(exp(d) - 1, "
+               "1 - (1 - e) exp(-d)) of 1."),
+    terms=(),
+    lean_identity="""
+(∀ (q g D1 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → D 0 ≤ D1 →
+    (∀ t, D (t + 1) ≤ q * (q * D t + g) + g) →
+    ∀ t, D t ≤ q ^ (2 * t) * D1 + g * (1 - q ^ (2 * t)) / (1 - q)) ∧
+  (∀ (n : ℕ) (r : Fin n → ℝ) (d e : ℝ), 0 < n →
+    (∀ i j, r i ≤ Real.exp d * r j) → (1 - e) * n ≤ ∑ i, r i → ∑ i, r i ≤ n →
+    ∀ j, 1 - e ≤ Real.exp d * r j ∧ r j ≤ Real.exp d)
+""",
+)
+
+STREAM_MEAN_RETENTION = Claim(
+    name="stream_mean_retention",
+    bounds=Bounds.LOWER,
+    conditional_on=("the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - "
+                    "2 delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's "
+                    "cross terms vanishing in expectation; their pointwise parts are not formalised",),
+    used_by="primitives.sinkhorn.mean_retention, the per-block share rho it returns",
+    statement=("One block Y_k = sum_j M_jk X_j + s c_k b of copy-started streams X = 1 mu^T + D (S = ||D||_F^2) "
+               "mixed by the executed Sinkhorn under |Z| <= H: its row sums are within delta of 1 "
+               "(SINKHORN_ROW_DEFECT), its column sums in [1 - e, 1), n times its least entry alpha >= m "
+               "(SINKHORN_EXECUTED), so M^T = (alpha / n) J + N with N >= 0 and the centring P has ||P M^T P|| <= "
+               "sqrt(||N||_1 ||N||_inf) <= tau = sqrt((1 - m) (1 + delta - m)). The mean reads the row sums: "
+               "||mean Y|| >= (1 - delta) ||mu|| - 2 delta sqrt(S / n), and ||D'|| <= sqrt(n) e ||mu|| + tau "
+               "sqrt(S). A write b odd in a fresh draw that X, M and c are not computed from, with c_k >= 0 "
+               "(sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2), adds W to E||mean||^2 and at most n (n - 1) W to E S. "
+               "Proved here: (1 - phi) a^2 - (1/phi - 1) b^2 <= y^2 for y >= a - b, y >= 0 (stated times phi); "
+               "and with E S <= K E||mu||^2, K >= n (n - 1), and (1 + theta) tau^2 K + (1 + 1/theta) n e^2 <= K rho, "
+               "rho = (1 - phi) (1 - delta)^2 - (1/phi - 1) 4 delta^2 K / n, the block keeps E||mean||^2 >= rho "
+               "times its input's and E S <= K E||mean||^2, so over L blocks from copies (S = 0) it keeps rho^L. "
+               "The engine takes K = n (n - 1) (one K for every mixing of a stream) and the best phi, theta: "
+               "rho = (1 - delta - 2 delta x)^2 where tau + e / x <= 1 - delta - 2 delta x, x = sqrt(K / n)."),
+    terms=(),
+    lean_identity="""
+(∀ (a b φ y : ℝ), 0 ≤ a → 0 ≤ b → 0 < φ → φ ≤ 1 → a - b ≤ y → 0 ≤ y →
+    φ * ((1 - φ) * a ^ 2) - (1 - φ) * b ^ 2 ≤ φ * y ^ 2) ∧
+  (∀ (n K τ e δ φ θ ρ a s a' s' W : ℝ), 1 ≤ n → 0 < φ → φ ≤ 1 → 0 < θ → 0 ≤ a → 0 ≤ s → 0 ≤ W →
+    n * (n - 1) ≤ K → s ≤ K * a →
+    ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (4 * δ ^ 2 * K / n) →
+    (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (4 * δ ^ 2 / n) * s ≤ a' →
+    s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s →
+    (1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2 ≤ K * ρ →
+    ρ * a ≤ a' + W ∧ s' + n * (n - 1) * W ≤ K * (a' + W))
+""",
+)
+
+CLAIMS = (SINKHORN_LEAKAGE, SINKHORN_STACK_SUP, SINKHORN_STACK_CONSENSUS, SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION)
 
 __all__ = claim_exports(globals())

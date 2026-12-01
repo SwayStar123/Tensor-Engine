@@ -87,9 +87,9 @@ class PastCrossover:
     "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
     attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
     (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
-    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose
-    rows its location assumes above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads
-    the location as not derived."""
+    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the ops whose premises its location
+    rests on (`assumptions.lower_premise`: floored norms' rows above eps, Sinkhorn logits within their bound); a build
+    that has not confirmed them reads the location as not derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -127,7 +127,7 @@ class PastCrossover:
 
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
-        under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
+        under = f", located under the premises of {', '.join(self.premise)}" if self.premise else ""
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
                 f"{self.branch} branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
 
@@ -148,7 +148,7 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
     from .primitives import of
-    from .primitives.base import floored_sources
+    from .primitives.base import lower_premises
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -159,8 +159,8 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
     def premise(c: Crossover) -> tuple[str, ...]:
         if not c.premised:
             return ()
-        sources = tuple(o.output.name for o in floored_sources(ops[c.tensor]))
-        assert sources, f"{c.tensor}: a premised location names no floored source"
+        sources = tuple(sorted({p.source for p in lower_premises(ops[c.tensor], d.graph)}))
+        assert sources, f"{c.tensor}: a premised location names no premised source"
         return sources
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
@@ -200,9 +200,10 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
-    `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
-    here): only these confirm a premised location (`PastCrossover.premise`)."""
+    ``confirmed``: the ops whose premises a build at ``ratios`` was shown to meet (`CheckReading.held` of
+    `validate.upstream_floor_rows` and `validate.sinkhorn_logit_range` on that build; the caller's obligation: a
+    reading of another build confirms nothing here): only these confirm a premised location
+    (`PastCrossover.premise`)."""
     off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")

@@ -2029,6 +2029,111 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
         assert executed >= declared_base(d.graph.tensors[name], d.graph).value - band
 
 
+BLOCKS = 4      # the premised mHC stream's base blocks
+
+
+def _premised_mhc(write: str = "sigmoid", **options):
+    """`_mhc` with eps 1e-6, `BLOCKS` base blocks (H* derived over them) and the collapse's norm an L2 one (moment order
+    +1 along the width: its onset is located from the collapse's base); ``write``: the write gate's activation."""
+    g = _mhc(eps=1e-6, final="l2", **options)
+    g.base_depths["stream"] = BLOCKS
+    g.tensors["C"].producer.attrs["fn"] = write
+    return derive_for(g, ADAM)
+
+
+def _logit_range(d):
+    from tensor_engine.validate import sinkhorn_logit_range
+    return sinkhorn_logit_range(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
+                                seeds=SEEDS)
+
+
+def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sinkhorn_logit_bound():
+    """The executed Sinkhorn (eps 1e-6, 20 iterations) with logits scaled by mHC's alpha: the streams' mean has no
+    unconditional bound, but under every logit within H* (the largest range keeping prod rho^L >= 1/2 over the base
+    blocks, claims.STREAM_MEAN_RETENTION) it keeps sqrt(1/2) of the start's RMS, and the read n / 2 times that. The
+    check confirms the executed logits within H*, and the executed RMS of the streams' mean over copies (and of the
+    read) is at least the premised value."""
+    from functools import partial
+
+    from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.primitives.base import Premise, premised_base
+    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.primitives.stream import _largest_bound
+    from tensor_engine.validate import _backward_pass
+    d = _premised_mhc(logit_scale=0.05)
+    bound = _largest_bound([partial(mean_retention, 4, 1e-6, 20)], BLOCKS)
+    stream = d.graph.tensors["stream"]
+    n = stream.dims[-2]
+    start = declared_base(stream.producer.inputs[0], d.graph)
+    for name, factor in (("stream", 1.0), ("res", 1.0), ("read", 2.0)):
+        t = d.graph.tensors[name]
+        found = premised_base(t, d.graph)
+        assert declared_base(t, d.graph) is None and found.side == AT_LEAST
+        assert found.value == pytest.approx(factor * math.sqrt(0.5) * start.value)
+        assert found.premises == {Premise(SINKHORN_RANGE_CHECK, "B", bound)}
+    (onset,) = [c for c in d.crossovers[("forward", "ln_f")] if c.claim == FLOORED_DIVISOR and c.tensor == "ln_f"]
+    assert onset.crossover is not None and [s.name for s in onset.under] == [
+        "sinkhorn logits within the retention bound"]
+    assert _logit_range(d).confirmed
+    squares = {name: [] for name in ("stream", "read", "res")}
+    for seed in range(BAND_SEEDS):
+        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                               base_depth={"stream": BLOCKS}, data=None, derivation=d, init_independent_of=())[-2]
+        for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
+            axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
+            values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
+    for name, values in squares.items():
+        executed, band = _rms_band(values, len(squares))
+        assert executed >= premised_base(d.graph.tensors[name], d.graph).value - band
+
+
+@pytest.mark.parametrize("h", [0.1, 0.5])
+def test_the_executed_sinkhorn_meets_its_retention_terms_and_rho_is_its_claims_at_the_best_phi_and_theta(h):
+    """At logits within +-h (uniform, and at the corners +-h), the executed Sinkhorn's row sums lie within delta of 1,
+    its column sums in [1 - e, 1) and ||P M^T P|| <= tau (`retention_terms`); `mean_retention` is
+    claims.STREAM_MEAN_RETENTION's rho at K = n (n - 1) and phi = 2 delta x / (1 - delta), whose invariant holds at
+    theta = e / (tau x); and copies mixed by 50 executed blocks keep at least rho^50 of their mean square."""
+    from tensor_engine.primitives.sinkhorn import mean_retention, retention_terms
+    n, eps, iters, blocks = 4, 1e-6, 20, 50
+    e, delta, tau = retention_terms(n, eps, iters, h)
+    generator = torch.Generator().manual_seed(0)
+    uniform = (torch.rand(4096, n, n, generator=generator, dtype=torch.float64) * 2 - 1) * h
+    centring = torch.eye(n, dtype=torch.float64) - 1 / n
+    for logits in (uniform, uniform.sign() * h):
+        mixing = torch_ops.sinkhorn(logits, iters, eps)
+        assert (mixing.sum(-1) - 1).abs().max() <= delta
+        assert ((mixing.sum(-2) >= 1 - e) & (mixing.sum(-2) < 1)).all()
+        assert torch.linalg.matrix_norm(centring @ mixing.transpose(-1, -2) @ centring, ord=2).max() <= tau
+    K, x = n * (n - 1), math.sqrt(n - 1)
+    phi, theta = 2 * delta * x / (1 - delta), e / (tau * x)
+    rho = (1 - phi) * (1 - delta) ** 2 - (1 / phi - 1) * 4 * delta ** 2 * K / n
+    assert mean_retention(n, eps, iters, h) == pytest.approx(rho, rel=1e-12)
+    assert (1 + theta) * tau ** 2 * K + (1 + 1 / theta) * n * e ** 2 <= K * rho * (1 + 1e-12)
+    streams = torch.randn(2048, 1, 32, generator=generator, dtype=torch.float64).expand(-1, n, -1)
+    start = streams.mean(1).pow(2).sum(-1).mean()
+    for _ in range(blocks):
+        logits = (torch.rand(2048, n, n, generator=generator, dtype=torch.float64) * 2 - 1).sign() * h
+        streams = torch_ops.mix_streams(torch_ops.sinkhorn(logits, iters, eps), streams)
+    assert streams.mean(1).pow(2).sum(-1).mean() >= rho ** blocks * start
+
+
+@pytest.mark.parametrize("plant", ["tanh write", "streams not copies"])
+def test_negative_control_an_mhc_stream_without_a_nonnegative_write_or_a_copy_start_has_no_premised_base(plant):
+    """A write gate that is not nonnegative by structure (tanh: sum_k (c_k - c_bar)^2 is not bounded by c_bar^2) or
+    streams that start as independent inputs give the streams' mean no premised lower bound."""
+    from tensor_engine.primitives.base import premised_base
+    d = (_premised_mhc("tanh", logit_scale=0.05) if plant == "tanh write"
+         else _premised_mhc(logit_scale=0.05, copied=False))
+    assert all(premised_base(d.graph.tensors[name], d.graph) is None for name in ("stream", "res", "read"))
+
+
+def test_negative_control_logits_beyond_the_retention_bound_refute_the_sinkhorn_premise():
+    """The shipped gate (no alpha: fresh logits of unit RMS) exceeds H*: the check refutes the premise."""
+    found = _logit_range(_premised_mhc())
+    assert found.refuted == ("B",) and not found.confirmed
+
+
 def test_negative_control_a_copy_axis_renamed_onto_another_input_axis_keeps_no_mean():
     """A copy axis an expand moves onto another input axis's position (b -> a) carries no mean bound: the output's a
     is b's entries, not copies (a zero-mean vector along b, read by a constant gate over a, averages to zero). Nor

@@ -277,10 +277,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write, gated reads (`Mix.base_value`), and an mHC stream under an exactly doubly
-    stochastic mixing (findings 2026-12-01). Open: (a) DeepSeek-V4.1's kv / c / global-kv norms stay unlocated, its width
-    targets refused: bound the executed Sinkhorn's row and column defects (eps and truncation) accumulated over depth,
-    e.g. a contraction bound from the logits' range checked on the executed weights, then its compressor pool's bounds
-    on the positions it keeps; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
+    stochastic mixing, and under a checked logit bound for the executed Sinkhorn (findings 2026-12-01). Open: (a)
+    DeepSeek-V4.1's c norm, and the decoder's kv / global-kv norms below it, stay unlocated: a base rule for its
+    compressor pool on the positions it keeps; the measured runs' evidence (`validate._evidenced`) reads no Sinkhorn
+    premise; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
     1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
     1 + 2 / n), which retires `upstream floored rows above eps`.
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
