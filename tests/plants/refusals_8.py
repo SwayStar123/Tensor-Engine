@@ -20,7 +20,7 @@ from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
 from tensor_engine.claims import clt
 from tensor_engine.claims.coefficients import _smooth_readout_bracket_claim
-from tensor_engine.claims.core import Claim, regimes_read
+from tensor_engine.claims.core import Bounds, Claim, regimes_read
 from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
@@ -205,7 +205,9 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)}, {"exact_terms": ()},
+                {"exact_terms": (1,), "bounds": Bounds.UPPER, "facts": {"exact_term_1": "True"}},
+                {"exact_terms": (0,), "bounds": Bounds.UPPER})
 
 
 def _coef(gated: bool):

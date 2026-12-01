@@ -136,6 +136,49 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted, total=NO_TOTAL) == ("serves demoted", True)
 
 
+def test_an_upper_claim_keeps_its_bridge_only_when_its_declared_exact_terms_cover_every_attained_read(monkeypatch):
+    """`Claim.exact_terms` against the ATTAINS tables (`_sides_proved`): credited when every term an entry reads
+    attained is declared exact; one-sided when one is not, or nothing is declared (None: the per-claim rule)."""
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_LOOKUP_ROWS as claim
+    read = claim_readers.readers()[claim.name]
+    assert fm._table_terms()[claim.name] == ({0, 1}, {1}) and not fm.conditions(claim)
+
+    def declared(terms):
+        return replace(claim, exact_terms=terms, facts={**claim.facts, **{f"exact_term_{i}": "True" for i in terms}})
+
+    assert fm.claim_category(declared((1,)), "Linear", read, total=NO_TOTAL) == "rule"
+    assert fm.claim_category(declared((0, 1)), "Linear", read, total=NO_TOTAL) == "rule"
+    assert fm.claim_category(declared(()), "Linear", read, total=NO_TOTAL) == fm.ONE_SIDED
+    assert fm.claim_category(replace(claim, exact_terms=None), "Linear", read, total=NO_TOTAL) == fm.ONE_SIDED
+    unlisted = replace(declared((1,)), name="unlisted_rows")      # no table lists a term: nothing read per term
+    assert fm.claim_category(unlisted, "Linear", read, total=NO_TOTAL) == fm.ONE_SIDED
+    monkeypatch.setattr(fm, "_table_terms", lambda: {claim.name: ({0, 1}, {0, 1})})   # a table reading term 0 too
+    assert fm.claim_category(declared((1,)), "Linear", read, total=NO_TOTAL) == fm.ONE_SIDED
+    assert fm.claim_category(declared((0, 1)), "Linear", read, total=NO_TOTAL) == "rule"
+
+
+def test_per_term_credit_is_opt_in():
+    """An UPPER claim declaring no `exact_terms` keeps the per-claim rule, also where every entry reads upper_only
+    (such a claim would be credited by declaring ``()``)."""
+    from dataclasses import replace
+    undeclared = [c for c in fm.CLAIMS.values() if c.bounds is Bounds.UPPER and c.exact_terms is None
+                  and fm.TERMS_BOUNDS.get(c.terms_kind) is not c.bounds and not fm.conditions(c)]
+    assert all(fm._demoted(c, "rule", NO_TOTAL) == fm.ONE_SIDED for c in undeclared)
+    assert [c.name for c in undeclared if fm._sides_proved(replace(c, exact_terms=()))]
+
+
+def test_a_declared_exact_term_must_conclude_exactly(monkeypatch):
+    """The map's check that an `exact_terms` fact concludes an equation or equivalence (`inexact_terms`)."""
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_LOOKUP_ROWS
+    claim = replace(LINEAR_LOOKUP_ROWS, exact_terms=(1,), facts={"exact_term_1": "True"})
+    root = f"TensorEngine.{claim.name}_exact_term_1_holds"
+    monkeypatch.setattr(fm, "CLAIMS", {claim.name: claim})
+    assert fm.inexact_terms({root: ([("input", "c = 1")], ["Eq"])}) == []
+    assert fm.inexact_terms({root: ([], ["LE.le"])}) == [claim.name]
+
+
 def test_use_credit_prefers_engine_roots_then_applied_lemmas_then_demoted_roots():
     """A theorem a demoted root uses still takes the rule credit of the area lemma its proof applies; a claim mixing
     an engine-credited and a demoted-only theorem takes the worse (serves demoted); a TP claim keeps TP."""
