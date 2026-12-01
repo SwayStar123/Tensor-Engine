@@ -434,6 +434,42 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     return {key: null for key, null in flags.items() if not all(null)}
 
 
+def null_changes(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str], tuple[bool, ...]]:
+    """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
+    upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
+    row slices the loss ignores there (`parts.row_slices`: a slice reads its rows' whole gradient, zero, so no step
+    moves them), so the change there is the propagated one only, not the typical layer's. Keyed as its "delta" row,
+    per block as `null_blocks`."""
+    from .parts import row_slices       # cycle: parts imports solve, which imports this module's callers
+    found, inside, rows = _block_invariances(graph, zero), roles.containing(graph), row_slices(graph)
+    flags = {}
+    for op in graph.ops:
+        if id(op) in inside:
+            null = tuple(_own_steps_null(op.output, f, inside, rows) for f in found)
+            if any(null) and not all(null):
+                flags["delta", op.output.name] = null
+    return flags
+
+
+def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, str]) -> bool:
+    """Whether some block parameter's own step reaches ``t`` through the block and every one is null at ``found``: its
+    gradient cancels there, or the path passes a row slice (``rows``) the loss ignores there."""
+    reached, pending, seen = set(), [t], set()
+    while pending:
+        x = pending.pop()
+        op = x.producer
+        if op is None or id(op) not in inside or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if x.name in rows and ANY in found.kinds[x.name]:
+            reached.add(False)
+            continue
+        if op.param is not None:
+            reached.add(not found.null.get(op.param.name, False))
+        pending += op.inputs
+    return reached == {False}
+
+
 class Ignored(NamedTuple):
     """`invariant_layers`' entry."""
     layers: tuple[bool, ...]        # per layer whether the loss ignores the parameter there; the last: every later one

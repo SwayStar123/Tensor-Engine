@@ -183,3 +183,55 @@ def test_coord_check_axes_reads_varying_exactly_the_modules_whose_block_count_va
               for name in {c.canonical(n, ["down"]) for record in records for n in record["delta"]}}
     assert c.varying_copies(records, "delta") == {name for name, found in counts.items() if len(found) > 1} \
         == {"down.*.attn"}
+
+
+def test_a_gate_whose_rows_the_loss_ignores_at_copies_changes_by_propagation_alone_there():
+    """The read gate's rows of the coefficient projection get no gradient in the first block of copies, so they take
+    no step there: the gate chain's change rows leave that block out (`onset.null_changes`); from distinct streams (no
+    copy start) nothing is null."""
+    flags = onset.null_changes(conformance_graph(streams=4))
+    assert {name for (_, name), null in flags.items() if null == (True, False)} >= {"A", "read"}
+    assert all(null[0] and not null[-1] for null in flags.values())
+    assert not onset.null_changes(conformance_graph(streams=4, copied=False))
+
+
+def _sliced_gate(overlapped: bool):
+    """The hyper-residual conformance graph with its read and write gates two halves of one projection's rows (mHC's
+    fused coefficient projection); ``overlapped``: the branch also reads every row of it (live)."""
+    from fractions import Fraction
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    vocab, d, n, rows = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("rows", base_size=8)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
+                 depth=Mono.of(depth=1))
+    xh = g.norm(X, "xh", gain=False)
+    proj = g.linear(xh, rows, "W")
+    A = g.act(g.slice(proj, (n,), "pre", select={0: (Fraction(0), Fraction(1, 2))}), "sigmoid", name="A")
+    C = g.act(g.slice(proj, (n,), "post", select={0: (Fraction(1, 2), Fraction(1))}), "sigmoid", name="C")
+    B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
+    h = g.norm(g.mix(A, X, n, "read"), "ln")
+    if overlapped:
+        h = g.add(h, g.linear(proj, d, "all_rows"), "both")
+    X = g.hyper_residual(X, B, C, g.linear(h, d, "W_down"), "res")
+    g.loss(g.linear(g.norm(g.mix(C, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
+    """The gate's rows alone are ignored at the copies: null; a live reader of every row overlaps them: not null."""
+    assert ("delta", "pre") in onset.null_changes(_sliced_gate(False))
+    assert ("delta", "pre") not in onset.null_changes(_sliced_gate(True))
+
+
+def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
+    """DeepSeek-V4.1's enc.0.attn read gate (todo O21): block 0's streams are copies, so its pre rows of hc.fn take no
+    step there; the gate use's change row reads block 1 alone."""
+    from experiments.models.frontier import REPLICAS
+    from tests.coverage_replica import _example
+    replica = REPLICAS["deepseek_v41"]
+    graph = trace(replica.build, _example, None, {"idx": "BT"}, axes=replica.trace_axes).graph
+    flags = onset.null_changes(graph)
+    assert {name for _, name in flags} == {"getitem_2", "mul", "enc.0.attn.hc.base_pre", "sigmoid", "add_1", "mix"}
+    assert set(flags.values()) == {(True, False)}
