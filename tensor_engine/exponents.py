@@ -887,9 +887,11 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     return None
 
 
-# Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`), keyed by one of its rows: a
-# set of rows holding one has no ray either (exact; cleared past the cap, a memo only)
-_EMPTY_CONES: dict[Mono, list[frozenset[Mono]]] = {}
+# Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`) as its rows' ids
+# (`_ROW_IDS`: set tests on ints, not on monomials), keyed by one of its rows: a set of rows holding one has no ray
+# either (exact; cleared past the cap, a memo only)
+_EMPTY_CONES: dict[int, list[frozenset[int]]] = {}
+_ROW_IDS: dict[Mono, int] = {}       # cleared with the sets, past four times their cap
 _EMPTY_CONES_HELD = 0           # the sets held
 _EMPTY_CONES_CAP = 1 << 16
 
@@ -903,7 +905,13 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     if not rows:
         return {}
     axes = sorted({a for r in rows for a in r.axes})
-    held = set(rows)
+    global _EMPTY_CONES_HELD
+    if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP or len(_ROW_IDS) > 4 * _EMPTY_CONES_CAP:
+        _EMPTY_CONES.clear()
+        _ROW_IDS.clear()
+        _EMPTY_CONES_HELD = 0
+    ids = [_ROW_IDS.setdefault(r, len(_ROW_IDS)) for r in rows]
+    held = set(ids)
     if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
         return None
     n, m = len(axes), len(rows)
@@ -943,12 +951,8 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m and table[i][-1]}
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
-    global _EMPTY_CONES_HELD
-    _EMPTY_CONES.setdefault(rows[max(y)], []).append(frozenset(rows[i] for i in y))
+    _EMPTY_CONES.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
     _EMPTY_CONES_HELD += 1
-    if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP:
-        _EMPTY_CONES.clear()
-        _EMPTY_CONES_HELD = 0
     return None
 
 

@@ -33,6 +33,8 @@ import os
 import pickle
 from bisect import bisect_left
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -2492,7 +2494,7 @@ def _own_rows(names: list[str], *args) -> dict:
     its row gives (as a memo hit's): each reading is a function of its inputs alone (the memos replay what they skip),
     so a worker's result is the serial one. Empty where the platform cannot fork, there is one CPU, or a recording
     must run, not replay (`rule_memo.must_run`) or a search budget is open (its row reads it); a row missing (its worker
-    raised, or its logs do not replay here) is read at its place."""
+    raised or died, or its logs do not replay here) is read at its place."""
     names = list(dict.fromkeys(names))
     workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1)
     if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or rule_memo.must_run()
@@ -2500,8 +2502,10 @@ def _own_rows(names: list[str], *args) -> dict:
         return {}
     token = _OWN_JOB.set(args)
     try:
-        with multiprocessing.get_context("fork").Pool(workers) as pool:
-            found = dict(zip(names, pool.map(_own_job, names, chunksize=1)))
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
+            found = dict(zip(names, pool.map(_own_job, names)))
+    except BrokenProcessPool:       # a worker died (e.g. out of memory): every row is read at its place
+        return {}
     finally:
         _OWN_JOB.reset(token)
     return {name: read for name, data in found.items()
