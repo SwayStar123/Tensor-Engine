@@ -117,8 +117,9 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where that build ``confirmed`` its premise; never where the divisor's own rows were shown above eps at this
-        build (``confirmed`` holds it `at_build` these ratios, `validate.divisor_rows`) on an eps-free base branch.
+        where that build ``confirmed`` its premise; where no location is derived, never where the divisor's own rows
+        were shown above eps at this build at init (``confirmed`` holds it `at_build` these ratios,
+        `validate.divisor_rows`, `assumptions.DIVISOR_ROWS_AT_BUILD`) on an eps-free base branch.
         A selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build),
         of a run ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
@@ -128,11 +129,12 @@ class PastCrossover:
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
                              "name every axis of the build")
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
-        if certified.product_is_one(moved) or (self.branch == "eps-dominated"
-                                               and at_build(self.tensor, ratios) in confirmed):
-            return False        # the base build (the branch's own), or one whose rows show the eps-free base branch
+        if certified.product_is_one(moved):
+            return False        # the base build: the branch's own
         at = self.at if set(self.premise) <= confirmed else None
-        if at is None:
+        if at is None:      # no derived location: only this build's own rows at init place it (`DIVISOR_ROWS_AT_BUILD`)
+            if self.branch == "eps-dominated" and at_build(self.tensor, ratios) in confirmed:
+                return False
             return self.side != "past" or certified.sign_of_log(moved) > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
             return (self.side == "past") == (at <= 0)

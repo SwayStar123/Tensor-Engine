@@ -173,6 +173,7 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
+          "divisor_rows": ("divisor rows above eps at the build",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1909,6 +1910,13 @@ def floor_attained(side: str, name: str) -> Stated:
         return Stated("floored divisor gradient at its mean moment at init", f"{name}: {_FLOOR_GRADIENT}, {init}",
                       remainder=trained)
     raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
+
+
+DIVISOR_ROWS_AT_BUILD = Stated(
+    "divisor rows above eps at the build",
+    "A floored divisor whose crossover has no derived location is on its eps-free base branch at a build where every "
+    "row of it, read at init on the user's module built there and its example inputs, has its normalising moment above "
+    "its epsilon: rows after an update, in training mode or on unseen inputs are not read.", check="divisor_rows")
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
