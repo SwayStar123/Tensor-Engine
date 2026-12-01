@@ -685,9 +685,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
   stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
   structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve
-  has no sweep count and decides a slow stream exactly after `SOLVE_AFTER` sweeps. The cap is a parameter: a converged run is unchanged by a larger cap
-  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the model's default is 20 and the differential test passes its own
-  sweep count (200; engine finding 3). Runs past a violated require_le: sound upstream of every violation
+  has no sweep count and decides a slow stream exactly after `SOLVE_AFTER` sweeps. The cap is a parameter: a converged
+  run is unchanged by a larger cap (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the model's default is 20 and
+  the differential test passes its own sweep count (200; engine finding 3). Runs past a violated require_le: sound upstream of every violation
   (`evaluate_lax_sound_upto`), not a bound downstream in general (`residual_violated_not_bound`)
 - [x] Round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, LinkActions, LinkContract,
   LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops): `rule_model_mlp2_real`, a
