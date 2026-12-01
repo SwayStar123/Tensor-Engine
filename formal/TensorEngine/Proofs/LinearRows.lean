@@ -115,8 +115,10 @@ theorem linear_lookup_rows_exact_term_1_holds : linear_lookup_rows_exact_term_1 
         (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) =
       (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ))) := fun t u h => by
     simp only [linearWeightVjp_one_holder k ids g t u h]
-    rw [Finset.mul_sum, Finset.sum_div, Finset.mul_sum, Finset.sum_div]
-    exact Finset.sum_congr rfl fun i _ => by ring
+    rw [show ∑ i, (k * g u i / (U : ℝ)) ^ 2 = (1 / (U : ℝ)) ^ 2 * k ^ 2 * ∑ i, g u i ^ 2 by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun i _ => by ring]
+    ring
   refine ⟨fun t u h => ⟨linearWeightVjp_one_holder k ids g t u h, ms t u h⟩, fun hinj u => ms _ u ?_⟩
   ext w
   simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
