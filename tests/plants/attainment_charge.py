@@ -21,3 +21,7 @@ PLANTS = {
     "tests.attainment_charge_audit:attainment_uncharged": Plant(
         _unlogged, lambda: audit.attainment_uncharged(mlp(3, "tanh", biases=False), ADAM), slow=True),
 }
+
+NOT_CHECKS = {
+    "tensor_engine.claims.attainment:named": "the claim an attained entry names, or None",
+}
