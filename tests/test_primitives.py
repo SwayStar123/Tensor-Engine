@@ -50,6 +50,21 @@ def test_declared_oddness_matches_the_executed_function(fn):
 
 
 @pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
+def test_a_declared_reflection_constant_matches_the_executed_function(fn):
+    """f(x) + f(-x) is the declared constant where one is declared, and is not constant where none is (an odd function
+    declares none: its 0 is `odd`'s)."""
+    import torch
+    x = torch.randn(64, dtype=torch.float64, generator=torch.Generator().manual_seed(0)) * 4
+    a = activations.ACTIVATIONS[fn]
+    f = activations.resolve(a.torch)
+    found = f(x) + f(-x)
+    constant = torch.allclose(found, found[:1].expand_as(found))
+    assert (a.reflection is not None) == (constant and not a.odd)
+    if a.reflection is not None:
+        assert torch.allclose(found, torch.full_like(found, a.reflection))
+
+
+@pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
 def test_declared_monotonicity_and_sign_match_the_executed_function(fn):
     """On the function's domain (where its executed value is not NaN: sqrt's x >= 0)."""
     import torch

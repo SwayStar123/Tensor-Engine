@@ -8184,20 +8184,22 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
+        bases = [declared_base(t, graph) for t in op.inputs]
+        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], bases)
         if found is None:
             continue
         moment, eps, side = found
         bound = floor_bound(op)
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
-        premise = ()
+        # the premises its base value rests on (`Base.stated`)
+        premise = tuple(dict.fromkeys(p for b in bases if b is not None for p in b.stated))
         if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
+            premised = [None if b is None else b.premised() for b in bases]
             lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
-                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+                premise += (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
         known = side in sides
 
         def record(axis, order, leading, dropped, holds):

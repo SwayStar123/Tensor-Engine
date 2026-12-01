@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — The mHC stream keeps its mean's moment; its reads, the compressor pool and the norms after them get base values
+
+Todo O26a (DeepSeek-V4.1's kv / c / global-kv norms had no located eps-free end, so its width targets refused).
+- **Stream (`HyperResidual.keeps_stream_moment`).** Engine coordinates Y_k = sum_j M_jk X_j + s c_k b. With M's row
+  sums one, mean(Y) = mean(X) + s c_bar b; at init b is odd in a fresh draw that X, M and c are not computed from
+  (`centred_write` now takes every tensor the write must be centred against, and sums of centred terms), so
+  E ms(mean Y) = E ms(mean X) + s^2 E[c_bar^2 ms(b)]. Jensen over the copies: ms(vec Y) >= ms(mean Y). From a copy
+  start (`Base.mean_over`, set by `expand`'s new copy axes) the stream is at least the start's. M's row sums are the
+  executed Sinkhorn's inexact side (it ends in the column step): stated, `MEAN_PRESERVING_MIXING`; with a copy start
+  the deviation term vanishes exactly in the first block.
+- **Read (`Mix.base_value`).** y = sum_k a_k X_k with E[a_k | X] = c for every k (`conditional_mean`): E[y | X] =
+  c n mean X, so RMS(y) >= |c| n RMS(mean X), exact. The gates' c: an odd fresh read through a known gain and a
+  zero-initialised bias (`_passes_at_init`) is symmetric given X, sigmoid(z) + sigmoid(-z) = 1 (`Activation.reflection`)
+  gives c = 1/2 (+ the offset's 1e-6). No independence premise; a random static bias leaves c underived.
+- **Pool (`Pool.base_value`).** Convex weights over n entries: at most sqrt(n) times the values' (exact), at least
+  n^-1/2 their lower one where positions are uncorrelated (`POOLED_UNCORRELATED_VALUES`, stated).
+- **Floored norm after an input bounded below only:** at most its gain (m / (m + eps) <= 1), its lower side under
+  `FLOOR_ROWS_ABOVE_EPS` as before. A located crossover now states the premises its base values rest on (`Base.stated`).
+- **Replica:** the four norms' eps-free ends are located at ~4.2e6x the base width (premised on the gated norms' rows
+  above eps). Reviewer (independent): corrected the draft's claim that mean preservation is exact (it needs the
+  inexact row sums) and supplied the exact conditional-mean route for the read, replacing an independence premise.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

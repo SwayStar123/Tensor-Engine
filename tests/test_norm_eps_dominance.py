@@ -1536,7 +1536,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         return
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.initialize(cfg, model)
-    info = {"traced": traced, "derivation": derivation, "rules": edited}
+    info = {"traced": traced, "derivation": derivation, "rules": edited, "confirmed": frozenset()}
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.make_groups(cfg, arms.construct(cfg), info)
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
@@ -1978,3 +1978,93 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     for name, bound in (("s", 1.0), ("res", 1.0), ("var", 1 - 1 / 32)):
         values = np.array(found[name])
         assert values.mean() + 3 * values.std(ddof=1) / np.sqrt(len(values)) >= bound, (name, values)
+
+
+# ----- the mHC stream (`HyperResidual.keeps_stream_moment`) and its reads (`Mix.base_value`) -------------------------
+
+def _mhc(**options) -> Graph:
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    return conformance_graph(streams=4, **options)
+
+
+def test_an_mhc_streams_mean_keeps_its_starts_moment_and_a_symmetric_read_reads_it():
+    """Copies of one embedding mixed by a Sinkhorn matrix and written through a fresh map: the streams' mean keeps the
+    start's moment (`MEAN_PRESERVING_MIXING`), and a read whose sigmoid gates are symmetric given the streams has
+    E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of both is at least that."""
+    from tensor_engine.primitives.hyper_residual import MEAN_PRESERVING_MIXING
+    from tensor_engine.validate import _backward_pass
+    d = derive_for(_mhc(), ADAM)
+    stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
+    start = declared_base(stream.producer.inputs[0], d.graph)
+    for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
+        base = declared_base(t, d.graph)
+        assert base.side == AT_LEAST and base.value == pytest.approx(factor * start.value)
+    assert declared_base(res, d.graph).stated == (MEAN_PRESERVING_MIXING,)
+    squares = {name: [] for name in ("stream", "read", "res")}
+    for seed in range(BAND_SEEDS):
+        found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                               base_depth={"stream": 4}, data=None, derivation=d, init_independent_of=())[-2]
+        for name, values in squares.items():
+            values.append(_rms(_rows(found[name]).detach()) ** 2)
+    for name, values in squares.items():
+        executed, band = _rms_band(values, len(squares))
+        assert executed >= declared_base(d.graph.tensors[name], d.graph).value - band
+
+
+@pytest.mark.parametrize("plant", ["streams not copies", "random static biases"])
+def test_negative_control_an_mhc_read_without_a_copy_start_or_a_symmetric_gate_has_no_base_value(plant):
+    """Streams that start as independent inputs give their mean no lower bound; a read gate with a random static bias
+    has no known conditional mean: the read is not derived (the stream still is, its write being centred)."""
+    d = derive_for(_mhc(copied=False) if plant == "streams not copies" else _mhc(random_biases=True), ADAM)
+    assert declared_base(d.graph.tensors["read"], d.graph) is None
+    assert (declared_base(d.graph.tensors["stream"], d.graph) is None) is (plant == "streams not copies")
+
+
+def test_negative_control_a_branch_computed_from_the_mixings_draw_does_not_keep_the_streams_mean():
+    """A write odd in the very map the mixing's logits read is not centred given the mixing (`centred_write` with the
+    mixing given): no stream base value."""
+    from tensor_engine.primitives.base import centred_write
+    g = _mhc()
+    op = next(o for o in g.ops if o.kind == "hyper_residual")
+    stream, mixing, write, branch = op.inputs
+    assert centred_write(branch, stream, mixing, write) is not None
+    assert centred_write(g.tensors["W_res"], stream) is not None and centred_write(g.tensors["W_res"], mixing) is None
+
+
+def test_a_zero_initialised_write_after_a_nonlinearity_is_zero_and_keeps_the_stream():
+    """A zero-initialised projection is the zero source a walk through odd ops stops at (`zero_write`), not an odd
+    pass-through: the stream behind it keeps its start's base value."""
+    from tensor_engine.primitives.base import zero_write
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
+    s = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
+    h = g.act(g.linear(g.norm(s, "pre", gain=False), d, "up"), "gelu", name="act")
+    write = g.linear(h, d, "down", zero_init=True)
+    g.loss(g.linear(g.residual(s, write, "res", scale=ONE), vocab, "head"), CROSS_ENTROPY)
+    assert zero_write(write) and declared_base(s, g).side == AT_LEAST
+
+
+def test_a_sum_is_centred_where_every_term_is_given_the_others():
+    """A sum of terms each odd in its own fresh draw is centred; a term not odd in any draw (A x + relu(A x)) leaves the
+    sum not centred, and a term is read given its siblings (`centred_write`)."""
+    from tensor_engine.primitives.base import centred_write
+    g = Graph()
+    d = g.dim("d", base_size=32, width=1)
+    x = g.input("x", d)
+    a = g.linear(x, d, "A")
+    plain = g.add(g.linear(g.act(x, "relu", name="rx"), d, "C"), g.linear(x, d, "D"), "plain")
+    mixed = g.add(g.linear(x, d, "E"), g.add(a, g.act(a, "relu", name="ra"), "a_ra"), "mixed")
+    assert centred_write(plain, x) is not None and centred_write(mixed, x) is None
+
+
+def test_a_pools_base_value_is_its_convex_bounds():
+    """Convex weights over n entries: at most sqrt(n) times the values' (exact), at least n^-1/2 their lower one, under
+    `POOLED_UNCORRELATED_VALUES`; the executed RMS lies between."""
+    from tensor_engine.primitives.pool import POOLED_UNCORRELATED_VALUES
+    g = Graph()
+    d_in, d, block = g.dim("in", base_size=16), g.dim("d", base_size=32, width=1), g.dim("block", base_size=4)
+    x = g.input("x", d_in)
+    pooled = g.pool(g.linear(x, d, "Wv"), g.linear(x, d, "Wz"), block, "pool", bias=False)
+    base = declared_base(pooled, g)
+    assert base.side == AT_MOST and base.value == pytest.approx(2.0) and base.lower == pytest.approx(0.5)
+    assert POOLED_UNCORRELATED_VALUES in base.stated

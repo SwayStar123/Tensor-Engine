@@ -36,7 +36,7 @@ from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import UserModule, module_conformance, premised_locations, upstream_floor_rows
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -62,7 +62,7 @@ def construct(cfg, *, fast=True, indexer_loss=False):
     )
 
 
-def initialize(cfg, model):
+def initialize(cfg, model, data=None):
     from experiments.nested_init import nest_    # nested_init uses this module's init stds
     info = {}
     if cfg.arm in {"sp", "mup"}:
@@ -79,20 +79,35 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
+    confirmed = confirmed_premises(cfg, traced, derivation, rules, data)
     with reference_executors(model):
-        traced.init_(model, rules, scale)
+        traced.init_(model, rules, scale, confirmed=confirmed)
     info = {
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
         "stated": [str(item) for item in derivation.stated],
+        "confirmed": confirmed,
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
-                                 seq_len=cfg.seq)
+                                 seq_len=cfg.seq, confirmed=confirmed)
     return info
+
+
+def confirmed_premises(cfg, traced, derivation, rules, data=None) -> frozenset[str]:
+    """The floored norms whose rows the target build shows above eps on ``data`` (a batch of the run's token ids;
+    `validate.upstream_floor_rows` at that build): only these confirm a premised crossover location
+    (`PastCrossover.premise`) there. Without the run's data the traced example has no data law: none. The check runs
+    the same rules with their refusal dropped (`validate._past_crossovers`), and a derived factor resting on a floored
+    divisor's branch at that branch: where such a factor feeds a premised norm, the check reads that branch's build."""
+    if not premised_locations(derivation) or data is None:
+        return frozenset()
+    builder, _ = _builders(_engine_key(cfg))
+    return upstream_floor_rows(UserModule(builder, lambda model: (data,), traced, derivation, rules,
+                                          scale=target_scale(cfg), inputs_are_data=True)).held
 
 
 @contextlib.contextmanager
@@ -120,7 +135,8 @@ def make_groups(cfg, model, info):
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
-                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
+                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
+                                     confirmed=info["confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)
@@ -155,9 +171,9 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, fast=True, indexer_loss=False):
+def build(cfg, *, fast=True, indexer_loss=False, data=None):
     model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
-    info = initialize(cfg, model)
+    info = initialize(cfg, model, data)
     return model, make_groups(cfg, model, info), info
 
 

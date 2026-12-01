@@ -13,11 +13,12 @@ from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes, NONPOSITIVE)
+from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
+                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first, passes,
+                   same_axes, NONPOSITIVE)
 
 
-class Offset(Primitive):
+class Offset(ConditionalMean, Primitive):
     kind = "offset"
     assumes = ()
     sums_operands = False
@@ -33,6 +34,11 @@ class Offset(Primitive):
         return same_axes(op, [0])
 
     builders = ("offset",)
+
+    def conditional_mean(self, op, given):
+        """Its input's plus its constant (a table's entries differ: none)."""
+        found = conditional_mean(op.inputs[0], *given) if "value" in op.attrs else None
+        return None if found is None else found + op.attrs["value"]
 
     sums = Sums.NONE  # adds a fixed table elementwise
 

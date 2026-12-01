@@ -705,7 +705,10 @@ class Linear(BaseValue, InitRows, MatrixUse):
         without a kernel's padded edges; centred and uncorrelated over its output dims (independent zero-mean rows)."""
         fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        return found._replace(centred=frozenset(op.param.out_dims)) if fresh and found is not None else None
+        if not fresh or found is None:
+            return None
+        # a copy axis it keeps: the mean's rows map alike (mean_k W x_k = W mean_k x_k)
+        return found._replace(centred=frozenset(op.param.out_dims), mean_over=found.mean_over & set(op.output.dims))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

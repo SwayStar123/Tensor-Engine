@@ -44,8 +44,13 @@ class Expand(BaseValue, Gather, Primitive):
     builders = ("expand",)
 
     def base_value(self, op, bases, graph):
-        """Its input's: every entry is copied equally often (the copies correlated)."""
-        return None if bases[0] is None else bases[0]._replace(centred=frozenset())
+        """Its input's: every entry is copied equally often (the copies correlated); along a new axis of copies their
+        mean is the input itself."""
+        if bases[0] is None:
+            return None
+        new = {d for d, i in zip(op.output.dims, op.attrs["sources"]) if i is None}
+        kept = {d for d in bases[0].mean_over if d in op.output.dims}
+        return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def index_map(self, op):
         return position_wise(op)  # copies features within a position

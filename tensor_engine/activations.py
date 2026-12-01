@@ -281,6 +281,7 @@ class Activation:
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
+    reflection: float | None = None          # f(x) + f(-x) for every x, where constant and the function not odd
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -419,7 +420,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
                               derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0),
-                              flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, lipschitz=1 / 6,
+                              flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, reflection=1.0,
+                              lipschitz=1 / 6,
                               magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
@@ -460,7 +462,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
-                          gaussian_mean_nonzero=True,
+                          gaussian_mean_nonzero=True, reflection=1.0,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0

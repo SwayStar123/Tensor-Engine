@@ -457,6 +457,8 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
+    # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
+    adds_param: bool = False    # Top: no pass-through is derived
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -1618,10 +1620,20 @@ class BaseValue:
 class KeepsStreamMoment:
     """A stream update's rule for keeping the stream's mean square (`Stream.base_value`)."""
 
-    def keeps_stream_moment(self, op: Op) -> bool:
-        """For a stream update: whether at init its output's mean square is at least its stream input's, so the stream
-        keeps its start's as a lower bound (`Stream.base_value`)."""
+    def keeps_stream_moment(self, op: Op, base: "Base") -> "Base | None":
+        """For a stream update: its output's base value from its stream input's ``base`` where at init its mean square
+        (and, over ``base.mean_over``, its mean's) is at least the input's, so the stream keeps its start's as a lower
+        bound (`Stream.base_value`); None: not derived."""
         raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
+
+
+class ConditionalMean:
+    """A rule for its entries' conditional mean at init (`conditional_mean`)."""
+
+    def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> float | None:
+        """The constant E[y_i | given] of every output entry at init, from its inputs' (`conditional_mean`); None: not
+        derived."""
+        raise NotImplementedError(f"{type(self).__name__} inherits conditional_mean without its rule")
 
 
 class FloorRows:
@@ -1656,11 +1668,15 @@ class Base(NamedTuple):
     `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
     places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
     and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
-    entry's share of the moment."""
+    entry's share of the moment. ``mean_over``: dims over which the entries' mean has an RMS bounded like the value too
+    (exact copies along them, and stream updates that keep that mean's moment, `KeepsStreamMoment`). ``stated``: the
+    premises the value rests on (`Stated`), which a crossover it locates states."""
     value: float
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
+    mean_over: frozenset = frozenset()
+    stated: tuple = ()
 
     def scaled(self, factor: float) -> "Base":
         return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
@@ -1669,7 +1685,7 @@ class Base(NamedTuple):
         """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
         if self.side != AT_MOST:
             return self
-        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred, stated=self.stated)
 
 
 def bounding(*sides: str) -> str:
@@ -2002,17 +2018,31 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
-def _write_source(b: Tensor) -> tuple[Op | None, bool]:
-    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
-    whether those ops keep its entries' dims."""
+def _passes_at_init(op: Op) -> bool:
+    """Whether at init ``op``'s output is odd in its one input, its parameter (if any) held: an op odd in that slot
+    whose parameter is no random draw it is odd in, or a zero-initialised added parameter (x + 0)."""
     from . import of
+    rule = of(op)
+    if len(op.inputs) != 1:
+        return False
+    if op.param is None:
+        return 0 in rule.odd_slots(op)
+    if ((PARAM in rule.odd_slots(op) and sign_symmetric_draw(op))
+            or (op.param.zero_init and PARAM in rule.linear_inputs(op))):
+        return False                    # odd in its own draw, or zero in its own parameter: the source
+    return 0 in rule.odd_slots(op) or (rule.adds_param and op.param.zero_init)
+
+
+def _write_source(b: Tensor) -> tuple[Op | None, bool]:
+    """The parameter use ``b`` is odd in at init through ops that pass it (`_passes_at_init`; None: not one), and
+    whether those ops keep its entries' dims."""
     kept = True
-    while b.producer is not None and b.producer.param is None:
+    while b.producer is not None and _passes_at_init(b.producer):
         op = b.producer
-        if len(op.inputs) != 1 or 0 not in of(op).odd_slots(op):
-            return None, kept
         kept = kept and op.output.dims == op.inputs[0].dims
         b = op.inputs[0]
+    if b.producer is not None and b.producer.param is None:
+        return None, kept
     return b.producer, kept
 
 
@@ -2036,19 +2066,45 @@ def _upstream_params(t: Tensor) -> set[str]:
     return found
 
 
-def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
-    """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
-    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries
-    are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops); else
-    None."""
+def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
+    """Where ``b`` is zero at init (`zero_write`) or a sum of terms each odd in a fresh zero-mean draw used nowhere else
+    (`sign_symmetric_draw`, untied) that none of ``given`` (nor the term's other operands) is computed from, so
+    flipping a term's draw negates it and fixes them (E[f(given) b] = 0, linear in b): the dims over which its entries
+    are centred and uncorrelated (every dim of a zero write; the draws' output dims through dim-keeping ops, shared
+    by every term); else None."""
     from . import of
     if zero_write(b):
         return frozenset(b.dims)
-    op, kept = _write_source(b)
-    if (op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op))
-            or op.param.name in _upstream_params(x)):
+    op = b.producer
+    if op is None:
         return None
-    return frozenset(op.param.out_dims) if kept else frozenset()
+    rule = of(op)
+    if op.param is not None and PARAM in rule.odd_slots(op) and sign_symmetric_draw(op) and not op.param.tied:
+        if any(op.param.name in _upstream_params(x) for x in (*given, *op.inputs)):
+            return None
+        return frozenset(op.param.out_dims) & frozenset(b.dims)
+    if rule.sums_operands and op.param is None and all(x.dims == b.dims for x in op.inputs):
+        terms = [centred_write(x, *given, *op.inputs[:i], *op.inputs[i + 1:]) for i, x in enumerate(op.inputs)]
+        return None if None in terms else frozenset(b.dims).intersection(*terms)
+    if op.param is None or _passes_at_init(op):
+        slots = (0,) if op.param is not None else [i for i in rule.odd_slots(op) if i != PARAM]
+        if len(slots) != 1:
+            return None
+        (i,) = slots
+        found = centred_write(op.inputs[i], *given, *(x for j, x in enumerate(op.inputs) if j != i))
+        return None if found is None else found if op.inputs[i].dims == b.dims else frozenset()
+    return None
+
+
+def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
+    """The constant E[t_i | given] of every entry of ``t`` at init: 0 where ``t`` is zero or odd in a fresh draw none of
+    ``given`` is computed from (`centred_write`: the flip fixes them and negates ``t``); else its producer's rule
+    (`ConditionalMean`); None: not derived."""
+    from . import of
+    if centred_write(t, *given) is not None:
+        return 0.0
+    rule = None if t.producer is None else of(t.producer)
+    return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
 
 
 def sign_symmetric_draw(op: Op) -> bool:

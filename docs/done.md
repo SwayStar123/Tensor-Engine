@@ -2246,3 +2246,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **O26a: the mHC stream's moment (2026-12-01).** `hyper_residual` keeps its stream mean's moment, a gated read's base
+  is |E[a | X]| n times it (`conditional_mean`), the compressor pool and a norm after an input bounded below have base
+  values: DeepSeek-V4.1's kv / c / global-kv norms are located and its width targets apply (findings 2026-12-01).

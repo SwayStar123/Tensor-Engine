@@ -1620,14 +1620,17 @@ def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(mo
     assert seen == {"backend": "gloo", "timeout": timedelta(minutes=60)}
 
 
-def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
-    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
-    updates' moments (`keeps_stream_moment`, todo O26): their eps-free ends are underived, so a width target past the
-    base build refuses rather than apply a coefficient whose branch is not established there."""
-    cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
+def test_deepseek_locates_its_mhc_read_norms_crossovers_and_applies_its_width_targets(tmp_path):
+    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream through gated reads: the stream keeps its mean's
+    moment (`HyperResidual.keeps_stream_moment`) and a read's base value is n / 2 of it (`Mix.base_value`), so their
+    eps-free ends are located (under the gated norms' rows above eps), far past the base build, and a width target
+    applies where the target build shows those rows above eps on the run's data (todo O26a)."""
+    cfg, _ = _tiny_config(tmp_path, "deepseek-located", "deepseek", width=128)
     _, _, rules = arms.engine(cfg)
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None}
-    assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
-                     "dec.0.attn.body.kv_norm.weight"}
-    with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
-        build(cfg)
+    found = {p.tensor: p for rule in rules.values() for p in rule.past_crossover}
+    norms = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
+             "dec.0.attn.body.kv_norm.weight"}
+    assert norms <= set(found) and all(found[name].at is not None and found[name].at > 1e3 for name in norms)
+    with pytest.raises(DerivationError, match="located under rows of enc.0.attn.norm.weight above eps"):
+        build(cfg)      # no data: the premise is unchecked at the target build
+    build(cfg, data=torch.randint(0, cfg.vocab, (cfg.micro_seqs, cfg.seq), generator=torch.Generator().manual_seed(0)))
