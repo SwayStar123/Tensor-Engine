@@ -2889,9 +2889,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
-                        if steps == 1:
-                            changed_null = _slices_cancel(stepper, positions, changed_null, residues)
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
+                            changed_null = _slices_cancel(stepper, positions, changed_null, residues)
                             _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
                                 stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
                                 _built_size(traced, model, scale))
