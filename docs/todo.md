@@ -272,7 +272,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
-  - **O30 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
+  - **O31 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
     on a pseudo-query's lr loses coverage (Kimi K3: 394 rows). Derive a joint law or a certified bracket: the
     cotangents are centred over the sources (U (S - 1) for independent keys), correlated keys raise it (2 / (1 - rho)
     for two), each read mixes its own sources (one at the first block: no gradient), and its dependence along depth

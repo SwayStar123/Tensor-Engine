@@ -11,7 +11,7 @@ pseudo-queries' sign-coherence crossovers, unlocated (P_eff undeclared). Countin
 sources) as its P_eff was refuted in review: the softmax's cotangents are centred over the sources (U (S - 1) terms
 for independent keys), correlated keys can raise it past the terms (2 / (1 - rho) for two), an earlier read mixes
 fewer sources and the first block's one (an exactly zero query gradient). So no P_eff is counted for it and its
-meeting stays undeclared (todo O30); what changed: the trace records the read's uses, its update's fan-in is the
+meeting stays undeclared (todo O31); what changed: the trace records the read's uses, its update's fan-in is the
 features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
 claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
 other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
