@@ -17,13 +17,12 @@ from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
-from tensor_engine.effective_positions import declared as declared_positions
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DEPTH, DIGEST, MODELS, conformance, declared, derived, digest
-from tests.known_misses import listed, replica_group
+from tests.known_misses import WIDTH_TARGETS, listed, replica_group
 
 pytestmark = pytest.mark.release
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: one test each
@@ -218,6 +217,35 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
     assert any(p.startswith(f"unlisted miss: {target.name} ") for p in _gate(model, target.name, cells, result))
 
 
+@pytest.mark.parametrize("model", MODELS)
+def test_width_targets_apply_where_their_premises_are_confirmed(model):
+    """At 2x and 4x the base width (every other axis at its base) every rule applies every coefficient
+    (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the premises its
+    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`), but for the crossovers the
+    model's listed refusal names."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, require_branch
+    from tensor_engine.validate import UserModule, divisor_rows, upstream_floor_rows
+    from tests.coverage_replica import _example_of, _replicas
+    traced, derivation, rules = derived(model)
+    refusing = set()
+    for ratio in (2, 4):
+        scale = {axis: traced.bases[axis] * (ratio if axis == "width" else 1) for axis in traced.build_axes}
+        ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+        target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
+                            inputs_are_data=True, scale=scale)
+        held = upstream_floor_rows(target).held | divisor_rows(target).held
+        for rule in rules.values():
+            found = {p.tensor for p in rule.past_crossover if p.excludes(ratios, held)}
+            refusing |= found
+            if not found:
+                require_branch(rule, ratios, COEFFICIENTS, held)
+            else:
+                with pytest.raises(DerivationError):
+                    require_branch(rule, ratios, COEFFICIENTS, held)
+    assert refusing == listed(WIDTH_TARGETS).get(model, set()), sorted(refusing)
+
+
 def _open(model: str) -> tuple[str, ...]:
     """``model``'s open lrs, skipping a model without one (visibly: its run has no past sweep to check)."""
     if not (found := open_lrs(model)):
@@ -228,10 +256,10 @@ def _open(model: str) -> tuple[str, ...]:
 @pytest.mark.parametrize("model", MODELS)
 def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
     """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
-    crossover; at a declared P_eff (`finite_width.declare`) both width builds sit on the side `finite_width.report`
-    reads, and that side's branch is the one executed (`finite_width.branch`)."""
+    crossover; at the replica's own P_eff (`finite_width.counted`, as `declared`) both width builds sit on the side
+    `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
     _, derivation, rules = derived(model)
-    positions = declared_positions(16.0, "a test's declared P_eff")
+    positions = finite_width.counted(derivation)
     sides = {r.param: {w.side for w in r.widths}
              for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
     declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)

@@ -15,6 +15,9 @@ from tests.slope_null import Mean
 RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")  # `formalization_map.release_rules`
 
 
+WIDTH_TARGETS = "release replica width target refusals"
+
+
 def replica_group(model: str) -> str:
     """The group of a release replica's failed width coverage cells (`tests/test_conformance_coverage_replica.py`)."""
     return f"{model} replica width coverage"
@@ -672,6 +675,12 @@ MISSES += (
          "across positions) only, not second moments along a fixed axis",
          "todo O26 (the mHC mix moments) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
+    # tests/test_conformance_coverage_replica.py: the floored norms whose crossovers refuse a release replica's width
+    # targets (2x, 4x) with its premises confirmed at the target build
+    Miss(WIDTH_TARGETS, "deepseek_v41", "refused at 2x and 4x the base width: every rule, by these norms' underived "
+         "crossover locations", "the compressed-KV norm reads a Pool, which has no base-value rule; the decoder kv and "
+         "global kv norms read past it, where no branch region is derived", "todo O26 (a)",
+         {"enc.0.attn.body.c_norm.weight", "dec.0.attn.body.kv_norm.weight", "kv_global_norm.weight"}),
 )
 
 
