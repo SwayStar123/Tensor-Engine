@@ -19,7 +19,7 @@ PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)
-_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
+_PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+(?:_lo|_hi)?)\}")
 
 
 # (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
@@ -340,8 +340,8 @@ DEFAULT_LIBRARY = "TensorEngine"
 
 @dataclass(frozen=True)
 class Enclosure:
-    """An irrational term constant Python cannot hold (2/pi), as exact rational bounds lo < c < hi: a reader takes the
-    end that keeps its conclusion conservative (`crossover._pair`)."""
+    """A term constant no one rational holds (2/pi; 1 + 1/m over the counts m), as exact rational bounds lo <= c <= hi:
+    a reader takes the end that keeps its conclusion conservative (`crossover._pair`)."""
     lo: Fraction
     hi: Fraction
 
@@ -380,7 +380,8 @@ class Claim:
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived); a
-    template's ``{t<i>}`` is term i's constant, so a Lean statement that fixes them reads them from here.
+    template's ``{t<i>}`` is term i's constant (``{t<i>_lo}``, ``{t<i>_hi}``: an enclosure's ends), so a Lean statement
+    that fixes them reads them from here. ``unit_bounded``: non-count arguments whose base value its Lean bounds by 1.
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
@@ -410,6 +411,7 @@ class Claim:
     power: int = 2
     term_constants: tuple[Fraction | Enclosure, ...] | None = None      # exact (a float is refused)
     identity_under: Stated | None = None
+    unit_bounded: tuple[str, ...] = ()
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
@@ -431,6 +433,8 @@ class Claim:
             raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
+        if bad := sorted(set(self.unit_bounded) - (arguments - set(self.counts or ()))):
+            raise ValueError(f"claim {self.name}: unit_bounded {bad} are not non-count exponent arguments")
         if {name for name, _ in self.constant_terms} - {name for name, _ in self.constants}:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
@@ -524,8 +528,11 @@ class Claim:
     def _fill(self, template: str) -> str:
         values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
         values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
-        values.update({f"t{i}": None if isinstance(c, Enclosure) else lean_real(c)    # an enclosure: no Lean value
-                       for i, c in enumerate(self.term_constants or ())})
+        for i, c in enumerate(self.term_constants or ()):
+            if isinstance(c, Enclosure):        # no Lean value, only its ends
+                values.update({f"t{i}": None, f"t{i}_lo": lean_real(c.lo), f"t{i}_hi": lean_real(c.hi)})
+            else:
+                values[f"t{i}"] = lean_real(c)
         naturals = ((name, Fraction(v)) for name, v in self.constants)
         values.update({f"n_{name}": str(v.numerator) for name, v in naturals if v.denominator == 1 and v >= 0})
 
@@ -534,7 +541,8 @@ class Claim:
             if key not in values:
                 raise KeyError(f"claim {self.name}: no value for placeholder {{{key}}}")
             if values[key] is None:
-                raise ValueError(f"claim {self.name}: {{{key}}} is an enclosed irrational, which Lean is not given")
+                raise ValueError(f"claim {self.name}: {{{key}}} is an enclosure, which Lean is given by its ends "
+                                 f"{{{key}_lo}}, {{{key}_hi}}")
             return values[key]
         return _PLACEHOLDER.sub(sub, template)
 

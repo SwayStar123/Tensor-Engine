@@ -38,20 +38,31 @@ def trained_gaussian_event_identity : Prop :=
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def propagation_split_identity : Prop :=
   ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+    (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) →
     iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
     (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-    (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
-    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
-    (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
-        ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
-          + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
-    volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
+    (∀ (b e : Fin m → Ω → ℝ), (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
+      IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
+      (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
+          ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
+            + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
+      volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))) ∧
+    (∀ (v : Fin p → ℝ) (e : Fin m → Ω → ℝ), (∀ j, MemLp (e j) 2) →
+      IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) → (∀ j, ∫ ω, e j ω = 0) →
+      (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m
+          = (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m + (∑ j, ∫ ω, (e j ω) ^ 2) / m ∧
+      (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m
+          ≤ (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m ∧
+      (∑ i, ∫ ω, (Ops.linear k (fun i' j => Z i' j ω)
+            (fun j => Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) i) ^ 2) / p
+        = k ^ 2 * ((1 + 1 / (m : ℝ)) * ((m : ℝ) ^ 2 / p)
+              * ((∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m)
+            + (m : ℝ) * ((∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m)))
 
 /-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
 def propagation_split_scaling : Prop :=
-  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+  (∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
     (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
         + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
       ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
@@ -60,7 +71,15 @@ def propagation_split_scaling : Prop :=
           + 2 * (N ^ fi * (N ^ ε) ^ 2))
       ≤ 130 * ((N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
             + (1 : ℝ) * ς)) ^ 2
-        + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2)
+        + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2)) ∧
+  (∀ (N κ σ fi fo ε ς c : ℝ), 1 ≤ N → 1 ≤ N ^ fi →
+    (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * ((1 + 1 / N ^ fi) * (N ^ fi * N ^ fi / N ^ fo) * (c * (N ^ (ε + ς)) ^ 2)
+        + N ^ fi * (N ^ ε) ^ 2)
+      = (1 + 1 / N ^ fi) * c
+          * (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
+            + (1 : ℝ) * ς)) ^ 2
+        + (1 : ℝ) * (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2 ∧
+    (1 : ℝ) ≤ 1 + 1 / N ^ fi ∧ 1 + 1 / N ^ fi ≤ (2 : ℝ))
 
 /-- For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met.
     Used by: `propagation_split`: its hypotheses are satisfiable by a built part that depends on W. -/
