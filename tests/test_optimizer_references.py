@@ -16,6 +16,7 @@ from tensor_engine.sde import H, schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
+from tests.test_batch_duration import filtered_noise
 
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
@@ -196,8 +197,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     lion, muon = (_scg_engine(ref.at_matched_horizon(transform, SCALE))
                   for transform in (LION.transform, MUON.transform))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
-    assert isinstance(muon["fw_stepsize"], Undetermined)
-    assert "fixed-beta stationary response" in muon["fw_stepsize"].reason   # the quintic is not monotone: A10
+    assert muon == lion     # the quintic, not monotone, derives by its invariant descent: A10 closed
     _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
@@ -216,12 +216,13 @@ P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogona
 
 def _weak_force_lr(readout, gamma):
     """The engine's lr for `readout` after an EMA on the clock (B/D)^gamma, at the weak force: fixed memory at gamma = 0,
-    the slow class else."""
+    the slow class else; a fixed filter's first moment noise-dominated as well (`filtered_noise`)."""
     clock = H * gamma
     memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
     data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
                                memory_clocks=MemoryClocks(clock, clock))
-    return ref.at_matched_horizon(data, TrainingScale.noise_dominated(duration_exponent=None)).lr
+    return ref.at_matched_horizon(data, filtered_noise(data, scale=TrainingScale.noise_dominated(
+        duration_exponent=None))).lr
 
 
 def _duration(scale):

@@ -13,7 +13,7 @@ import torch
 from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
-from tensor_engine import calculus
+from tensor_engine import calculus, sde
 from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
@@ -29,10 +29,12 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
+                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FIXED_MEAN_DRIFT,
+                               FORGETTING_CONDITION, ISOTROPIC_INNOVATIONS,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
+                               _filter_sums,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
                                eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -53,6 +55,20 @@ def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
 
 SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                        mean_noise_ratio=100)      # mean-dominated on the family: gamma_D unasserted, lr drift-only
+
+
+def threshold(transform, betas=None) -> float | None:
+    """sqrt(S2) / |S1|: the per-step A/sigma above which ``transform``'s fixed filter is mean-dominated (`sde`'s exact
+    sums at ``betas``); None where they are not available."""
+    sums = _filter_sums(transform_rule_data(transform) if isinstance(transform, calculus.Transform) else transform,
+                        betas)
+    return None if isinstance(sums, str) else float(sums[1]) ** 0.5 / abs(float(sums[0]))
+
+
+def filtered_noise(transform, betas=None, scale=WEAK) -> TrainingScale:
+    """``scale`` at half ``transform``'s threshold: its fixed filter's first moment noise-dominated as well."""
+    below = threshold(transform, betas)
+    return scale if below is None else replace(scale, mean_noise_ratio=below / 2)
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -501,12 +517,13 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
 
 def test_fixed_response_sources():
     transform = Identity(memory_class="fixed")
-    derived = schedule(transform, ranged())
+    derived = schedule(transform, WEAK)
     stated = schedule(transform, TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                                                 mean_noise_ratio=1,
                                                 stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
                                                 integrated_covariance=Mono()))
-    underived = schedule(LION.transform, ranged())
+    undeclared = replace(transform_rule_data(Orthogonal()), invariant_descent=None)
+    underived = schedule(undeclared, filtered_noise(Orthogonal()))
     assert derived.response_source == "transform_declared"
     assert stated.response_source == "stated"
     assert isinstance(underived.lr, Undetermined)
@@ -537,8 +554,10 @@ def test_explicitly_undetermined_stationary_response_forces_underived():
 
 
 def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response():
-    passing = ranged(rho3=1e-9, eps_bias=1, stationary_response="centred", innovations=None)
-    failing = ranged(rho3=1, eps_bias=1e-9, stationary_response="centred", innovations=None)
+    # noise-dominated over the ranges (A / sigma_B <= 1/8), also through each filter read (`threshold` > 1/8)
+    assert all(threshold(t, betas=(0.9, 0.99)) > 1 / 8 for t in (Identity(memory_class="fixed"), Orthogonal()))
+    passing = ranged(Mono.of(tokens="-1/2"), rho3=1e-9, eps_bias=1, stationary_response="centred", innovations=None)
+    failing = ranged(Mono.of(tokens="-1/2"), rho3=1, eps_bias=1e-9, stationary_response="centred", innovations=None)
     passed = schedule(Identity(memory_class="fixed"), passing, betas=(0.9, 0.99))
     failed = schedule(Identity(memory_class="fixed"), failing, betas=(0.9, 0.99))
     assert passed.offset_certificate_status.value == "passed"
@@ -548,12 +567,12 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
     assert "passes over the stated ranges" in passed_text
     assert "fails over the stated ranges" in failed_text
 
-    unchecked = schedule(Identity(memory_class="fixed"), ranged(stationary_response="centred"))
+    unchecked = schedule(Identity(memory_class="fixed"), ranged(Mono.of(tokens="-1/2"), stationary_response="centred"))
     assert unchecked.offset_certificate_status.value == "unchecked"
     unchecked_text = next(a.statement for a in unchecked.assumes if a.name == "fixed-memory offset condition")
     assert "unchecked because the executed filter is not known" in unchecked_text
 
-    joint = schedule(Orthogonal(), ranged(stationary_response="centred"), betas=(0.9, 0.99))
+    joint = schedule(Orthogonal(), ranged(Mono.of(tokens="-1/2"), stationary_response="centred"), betas=(0.9, 0.99))
     joint_text = next(a.statement for a in joint.assumes if a.name == "fixed-memory offset condition")
     assert joint_text.endswith("control of joint third cumulants is required.")
 
@@ -649,15 +668,13 @@ def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
     assert result.offset_certificate_status.value == "passed"
 
 
-UNDETERMINED_FIXED_SCALES = [
-    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                  mean_noise_ratio=0.25),
-    TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2),      # strong force
-]
+UNDETERMINED_FIXED_SCALE = TrainingScale(Mono.of(tokens="-1/4"), mean_noise_ratio=0.25,
+                                         axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)))
+STRONG_FORCE = TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2)
 
 
-@pytest.mark.parametrize("scale", UNDETERMINED_FIXED_SCALES)
-def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scale):
+def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
+    scale = UNDETERMINED_FIXED_SCALE
     result = schedule(FIXED_ADAM, scale)
     stated_only = schedule(FIXED_ADAM, with_innovations(scale, None))
     assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)       # off the family: the joint scaling fails with it
@@ -668,6 +685,14 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scal
     (stays,) = assumption(result, "Gaussian response not derived")
     assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
     assert "proved weak-force class does not apply" in stays.statement
+
+
+def test_a_strong_force_reads_the_deterministic_step_off_the_family():
+    """A fixed force dominates the per-step noise: the mean-dominated drift-only reading, refused off the family."""
+    result = schedule(FIXED_ADAM, STRONG_FORCE)
+    assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)
+    assert result.response_source == "transform" and FIXED_MEAN_DRIFT in result.assumes
+    assert not assumption(result, "Gaussian response not derived")
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
@@ -1006,19 +1031,52 @@ def test_parameterize_passes_transform_data():
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
 def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
-    convention (`TrainingScale.noise_dominated`)."""
+    convention (`TrainingScale.noise_dominated`); its schedule is its rule data's."""
     optimizer = Sphere(inner)
-    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rule = parameterize(derivation, optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
-    assert rule.response_source == "underived"
+    r = derivation.params["W_h1"]
+    data = optimizer.rule_data_for(r.param, r.geometry)
+    assert rule.response_source == schedule(data, training(), exposure=rule.exposure).response_source
+
+
+def _sphere_data(inner, per="matrix", step="normalized"):
+    optimizer = Sphere(inner, per=per, step=step)
+    r = derive_for(mlp(biases=False), optimizer).params["W_h1"]
+    return optimizer.rule_data_for(r.param, r.geometry)
+
+
+@pytest.mark.parametrize("per", ["matrix", "row"])
+def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
+    """Muon over its own norm per matrix or per row keeps the quintic's equivariance and positivity: it derives at the
+    weak force below its filter's threshold and at a dominant mean; a tangent step is no function of its state alone."""
+    data = _sphere_data(MUON, per)
+    assert data.monotonicity is None
+    assert data.invariant_descent == MUON.transform.invariant_descent.normalised(per == "row")
+    for scale in (filtered_noise(data), SIGNAL):     # the unconstrained step's rules
+        assert schedule(data, scale).lr == schedule(MUON.transform, scale).lr
+    weak = schedule(data, filtered_noise(data))
+    assert is_mono(weak.lr) and data.invariant_descent.why in weak.assumes and ISOTROPIC_INNOVATIONS in weak.assumes
+    assert _sphere_data(MUON, step="tangent").invariant_descent is None
+
+
+def test_a_sphere_normalised_adam_is_refused_at_the_weak_force_and_derives_at_a_dominant_mean():
+    data = _sphere_data(ADAM)
+    assert data.invariant_descent is None
+    weak = schedule(data, filtered_noise(data))
+    assert isinstance(weak.lr, Undetermined) and "reads a running second moment of its own" in weak.lr.reason
+    assert schedule(data, SIGNAL).lr == schedule(transform_rule_data(Elementwise(damped=False, memory_class="slow")),
+                                                 SIGNAL).lr     # degree 0 at a dominant mean: the drift-only rule
 
 
 def test_innovations_do_not_reach_a_sphere_normalised_step():
     optimizer = Sphere(ADAM)
     derivation = derive_for(mlp(biases=False), optimizer)
-    training = [ranged(stationary_response="centred", innovations=law) for law in (None, "gaussian")]
+    training = [ranged(Mono.of(tokens="-1/2"), stationary_response="centred", innovations=law)
+                for law in (None, "gaussian")]
     rules = [parameterize(derivation, optimizer, training=scale)["W_h1"] for scale in training]
     assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
     assert rules[0].assumes == rules[1].assumes
@@ -1680,8 +1738,10 @@ DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), 
 @pytest.mark.parametrize("transform", DEGREE_ZERO, ids=lambda t: getattr(t, "kind", t.name))
 def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
     """lr = (1 + alpha)/2 in B/D (claim post_filter_joint_clock_algebra at kappa = alpha), alpha = min(a, 1) for the
-    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified)."""
-    rule = ref.at_matched_horizon(_clocked(transform, a), WEAK)
+    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified). A fixed filter
+    is read below its threshold, its first moment noise-dominated."""
+    scale = filtered_noise(_clocked(transform, a))
+    rule = ref.at_matched_horizon(_clocked(transform, a), scale)
     kappa = DRIFT * min(a, 1)
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
     assert rule.weight_decay == DRIFT - rule.lr
@@ -1690,7 +1750,7 @@ def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
         # Gamma / 2 = -v / 2 for a degree-0 readout, no lifetime gain; the coupled-L2 balance is for slow memory only
         response = kappa * Fraction(-1, 2)
         assert rule.step_diffusion == SDE_STEP_DIFFUSION.exponent(lr=rule.lr, response=response, gain=Mono())[0]
-        coupled = schedule(_clocked(transform, a), WEAK, parameter_scale=Mono()).weight_decay_gradient_coupled
+        coupled = schedule(_clocked(transform, a), scale, parameter_scale=Mono()).weight_decay_gradient_coupled
         assert isinstance(coupled, Undetermined) and "fast-clock" in coupled.reason
 
 
@@ -1715,14 +1775,14 @@ def test_a_nonlinear_hybrid_readout_needs_the_certificate(transform):
 
 
 def test_a_fixed_memory_sign_rests_on_its_certificate():
-    rule = schedule(LION.transform, WEAK, betas=(0.9, 0.99))
+    rule = schedule(LION.transform, filtered_noise(LION.transform, (0.9, 0.99)), betas=(0.9, 0.99))
     assert rule.response_source == "transform_declared"
     names = {s.name for s in rule.assumes}
     assert {FAST_STATE_DIFFUSION_LIMIT, NONDEGENERATE_INNOVATIONS, SIGN_SUSCEPTIBILITY,
             SIGN_MONOTONICITY.why} <= set(rule.assumes)
     assert "Mehler covariance sandwich" in names and "fixed-memory offset condition" in names
     for transform in (Dual(kind="rows"), Orthogonal(orthogonaliser="exact_polar")):
-        rule = schedule(transform, WEAK)
+        rule = schedule(transform, filtered_noise(transform))
         assert NORM_GRADIENT_SUSCEPTIBILITY in rule.assumes and SIGN_SUSCEPTIBILITY not in rule.assumes
 
 
@@ -1735,7 +1795,7 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
     # MARS-Lion's corrected argument at base betas (0.9, 0.99): its second tap is negative
     mars = Corrected(Elementwise(damped=False))
     assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
-    fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
+    fixed = schedule(mars, filtered_noise(mars, (0.9, 0.99)), betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
     assert "a negative weight at the executed base betas (0.9, 0.99)" in _long_run(fixed)
     assert "depends on base betas not given" in _long_run(schedule(mars, WEAK))
@@ -1776,18 +1836,22 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
 
 
 @pytest.mark.parametrize("data, refutation", [
-    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
-    (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
-    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
-    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
-        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
+    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness), here
+    # without its invariant descent
+    (dataclasses.replace(transform_rule_data(Orthogonal()), invariant_descent=None),
+     "newton-schulz quintic not monotone"),
+    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone and of no invariant descent
+    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), invariant_descent=None,
+                         monotonicity=Monotonicity(False, Stated(
+                             "even readout",
+                             "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
      "even readout"),
 ], ids=["quintic", "even"])
 def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation):
-    """Refused as underived, its refutation (`Monotonicity.why`) stated."""
-    rule = schedule(data, WEAK)
-    assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived" in \
-        rule.lr.reason
+    """Refused as underived, its refutation (`Monotonicity.why`) stated, and what is missing named."""
+    rule = schedule(data, filtered_noise(data))
+    assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived: its " \
+        "readout is not declared monotone, and it declares no invariant descent" in rule.lr.reason
     assert rule.response_source == "underived"
     assert data.monotonicity.why in rule.assumes and data.monotonicity.why.name == refutation
 
@@ -1823,3 +1887,83 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
     assert not isinstance(derived.lr, Undetermined)
     assert derived.lr == executed.lr
     assert DECLARED_MOMENTUM_FILTER in derived.assumes and DECLARED_MOMENTUM_FILTER not in executed.assumes
+
+
+UNASSERTED = replace(WEAK, duration_exponent=None)
+REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"), None),
+                (Orthogonal(branch="linear"), None), (LION.transform, (0.9, 0.99))]
+
+
+@pytest.mark.parametrize("transform, betas", REGIME_CASES, ids=str)
+def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(transform, betas):
+    """Below the filter's threshold sqrt(S2) / |S1| the joint weak-force law; between it and 1 (per-step noise, the
+    filtered mean dominant) and at a dominant mean the deterministic step, the slow-memory drift-only rule of its
+    grade."""
+    below = threshold(transform, betas)
+    assert below < 1
+    noise, lifted = (schedule(transform, replace(UNASSERTED, mean_noise_ratio=x), betas=betas)
+                     for x in (below / 2, below ** 0.5))
+    mean = schedule(transform, SIGNAL, betas=betas)
+    drift = schedule(replace(transform, memory_class="slow"), SIGNAL, betas=betas)
+    assert noise.response_source == "transform_declared" and sde.matched_horizon(noise.lr) == MATCHED
+    assert FIXED_MEAN_DRIFT not in noise.assumes
+    for rule in (lifted, mean):
+        assert FIXED_MEAN_DRIFT in rule.assumes and is_mono(rule.lr) and rule.lr == drift.lr
+        assert isinstance(rule.step_diffusion, Undetermined) and "not linear" in rule.step_diffusion.reason
+    assert mean.weight_decay == drift.weight_decay      # eps differs where the slow filter's gain moves it
+
+
+def test_unread_filter_sums_keep_the_per_step_side():
+    """Lion's filter reads its betas: without them its constant is not checked, and the per-step side is read."""
+    lion = LION.transform
+    scale = replace(UNASSERTED, mean_noise_ratio=threshold(lion, (0.9, 0.99)) ** 0.5)
+    rule = schedule(lion, scale)
+    assert FIXED_MEAN_DRIFT not in rule.assumes and rule.response_source == "transform_declared"
+    (dominance,) = assumption(rule, "filtered first-moment dominance")
+    assert "not checked (base betas not given, and its filter reads them)" in dominance.statement
+    assert FIXED_MEAN_DRIFT in schedule(lion, scale, betas=(0.9, 0.99)).assumes
+
+
+def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its_filter():
+    """`TrainingScale.noise_dominated` with Muon's momentum 0.95: the per-step noise dominates at A/sigma = 1/2, the
+    filtered mean above sqrt(S2) / S1; the refusal says so."""
+    rule = schedule(Orthogonal(), WEAK)
+    (dominance,) = assumption(rule, "filtered first-moment dominance")
+    assert rule.lr == Undetermined(f"{sde.UNREAD_DURATION_EXPONENT}: the per-step noise dominates, but its filter "
+                                   f"lifts the mean above it ({dominance.statement})")
+    assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
+    asserted = replace(SIGNAL, duration_exponent=MATCHED)    # mean-dominated per step too: nothing to add
+    assert schedule(Orthogonal(), asserted).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT)
+
+
+def test_a_linear_readout_keeps_the_joint_law_when_its_filter_lifts_the_mean():
+    betas = (0.9, 0.99)
+    below = threshold(FIXED_ADAM, betas)
+    quiet, lifted = (schedule(FIXED_ADAM, replace(WEAK, mean_noise_ratio=x), betas=betas)
+                     for x in (below / 2, below ** 0.5))
+    assert exponents(lifted) == exponents(quiet) and is_mono(lifted.lr)
+    assert (lifted.update, lifted.step_diffusion, lifted.response_source) == \
+        (quiet.update, quiet.step_diffusion, quiet.response_source)
+    assert FIXED_MEAN_DRIFT not in lifted.assumes
+    mean, drift = (schedule(t, SIGNAL, betas=betas) for t in (FIXED_ADAM, Elementwise()))
+    assert FIXED_MEAN_DRIFT in mean.assumes
+    assert (mean.lr, mean.eps, mean.weight_decay, mean.step_diffusion) == \
+        (drift.lr, drift.eps, drift.weight_decay, drift.step_diffusion)
+
+
+def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        @dataclasses.dataclass(frozen=True)
+        class Cancelling(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter((1.0, -0.9))
+
+        cancelling = Cancelling(damped=False, memory_class="fixed")
+    assert threshold(cancelling) > 1
+    rule = schedule(cancelling, SIGNAL)
+    assert isinstance(rule.lr, Undetermined) and "its filtered first moment is noise-dominated" in rule.lr.reason
+    # Muon's filtered ratio crosses 1 between the corners (B/D)^1/2 = 1/32 .. 1/8 while the per-step one stays below
+    scale = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None),
+                    mean_noise_ratio=16 * threshold(Orthogonal()))
+    crossing = schedule(Orthogonal(), scale)
+    assert crossing.lr == Undetermined("filtered first moment: A and noise cross inside the stated axis ranges")
