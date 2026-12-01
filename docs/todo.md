@@ -132,7 +132,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   write-back in `hyper_residual`.
 - **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
   coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
-  second sweep is past every one and its run verifies it (O21, O30); until then it fails, not listed.
+  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -276,9 +276,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
     gate (reduced replica, 8 seeds) lists no miss, but 53 of its 60 parameter tests fail the same way (coverage
-    lost): 394 rows rest on its pseudo-queries' undeclared meetings (O30), 6 on the dense meetings (6.25x) inside its
+    lost): 394 rows rest on its pseudo-queries' undeclared meetings (O31), 6 on the dense meetings (6.25x) inside its
     past sweep (4x .. 16x, 12.7 GB) (findings 2026-12-01).
-  - **O30 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
+  - **O31 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
     on a pseudo-query's lr loses coverage (Kimi K3: 394 rows). Derive a joint law or a certified bracket: the
     cotangents are centred over the sources (U (S - 1) for independent keys), correlated keys raise it (2 / (1 - rho)
     for two), each read mixes its own sources (one at the first block: no gradient), and its dependence along depth
