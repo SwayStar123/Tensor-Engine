@@ -119,9 +119,8 @@ class PastCrossover:
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
         where that build ``confirmed`` its premise; never where the divisor's own rows were shown above eps at this
         build (``confirmed`` holds it `at_build` these ratios, `validate.divisor_rows`) on an eps-free base branch.
-        A selection's, a transfer to it from ``reference``, the build the
-        base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
-        (`SelectionTail.refusal`)."""
+        A selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build),
+        of a run ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
