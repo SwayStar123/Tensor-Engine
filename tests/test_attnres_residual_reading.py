@@ -10,7 +10,7 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
-VOCAB, SEQ = 64, 8
+VOCAB, SEQ, BATCH = 64, 8, 2
 
 
 class MLP(nn.Module):
@@ -55,7 +55,7 @@ class Net(nn.Module):
 
 def _derived(attnres):
     torch.manual_seed(0)
-    traced = trace(lambda width, depth: Net(width, depth, attnres), lambda m: (torch.randint(0, VOCAB, (2, SEQ)),),
+    traced = trace(lambda width, depth: Net(width, depth, attnres), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
                    None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
     return derive_for(traced.graph, ADAM)
 
@@ -84,3 +84,24 @@ def test_the_reads_fade_along_depth_and_their_norms_report_it():
     assert faded == norms and norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}
     assert stack.unresolved == stack.degenerate_issues() and len(stack.unresolved) == len(norms)
     assert not stream.unresolved
+
+
+def test_a_traced_pseudo_querys_sign_read_counts_its_terms_and_is_located_once_declared():
+    """A traced read records its query's uses per step at the base build (batch x positions, `Graph.base_uses`); its
+    sign read's P_eff is bounded by its gradient terms (a use per source mixed), so `finite_width.counted` declares it
+    and the declared derivation locates its step-one sign-coherence meeting along width, where its fan-in is the
+    features (`DepthRead.update_fan_in`; undeclared, no row read across it has an exponent)."""
+    from tensor_engine import finite_width
+    d = _derived(True)
+    reads = [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
+    assert reads and all(d.graph.base_uses[op.output.name] == BATCH * SEQ for op in reads)
+    counted = finite_width.counted(d)
+    (blocks,) = d.graph.base_depths.values()       # one stack, its base blocks
+    declared = finite_width.declare(d, ADAM, counted, damping=0.0)
+    for op in reads:
+        sources = blocks + len(op.inputs)        # its entries (start and blocks), and the partial sum if any
+        assert counted[op.output.name].inverse == 1 / (BATCH * SEQ * sources), op.output.name
+        (step_one,) = [c for c in declared.crossovers[("delta", op.output.name)] if c.tensor == op.output.name
+                       and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
+        assert step_one.crossover is not None and finite_width.unlocated(step_one, declared) is None
+        assert step_one.span[1] == step_one.crossover < float("inf")

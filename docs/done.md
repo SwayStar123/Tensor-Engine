@@ -2293,3 +2293,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
   target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
   Kimi K3's width targets apply (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
