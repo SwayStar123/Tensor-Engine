@@ -77,6 +77,7 @@ import TensorEngine.Rules.Claims.LerpForward
 import TensorEngine.Rules.Claims.LinearBackwardAligned
 import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.LinearInitCoherent
+import TensorEngine.Rules.Claims.LinearInitForward
 import TensorEngine.Rules.Claims.LinearLookup
 import TensorEngine.Rules.Claims.LinearZeroInitGrown
 import TensorEngine.Rules.Claims.MulBackward

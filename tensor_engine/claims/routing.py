@@ -532,8 +532,7 @@ def _grouped_entries() -> dict:
     # a zero-init member's forward is its grown part alone
     keys += [("forward", c, i, "factor+gain+grown+x0") for c, i in updates + (("linear_zero_init_grown", 0),)]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
-        keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
-                                                     ("propagation_split", 1))]
+        keys += [("delta", "propagation_split", i, role) for i in (0, 1)]
     emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
     # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's

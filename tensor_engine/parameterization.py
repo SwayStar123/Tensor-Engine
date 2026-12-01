@@ -20,7 +20,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
-from .claims.core import claims_computed
+from .claims.core import claims_computed, per_use_reads
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
@@ -371,9 +371,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
-    with claims_computed() as read:
+    with claims_computed() as read, per_use_reads() as uses:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
-    for name, found in statuses(d, rules, read).items():
+    for name, found in statuses(d, rules, read, uses).items():
         rules[name].verification = found
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():

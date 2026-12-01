@@ -239,9 +239,8 @@ class MatrixUse(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
         undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
-        return self.assumes + forward + undrawn + update + rows
+        return self.assumes + (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + undrawn + update + rows
 
     def certificates(self, op):
         return {s: measurable.independent_of_weight for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}

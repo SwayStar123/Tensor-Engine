@@ -36,8 +36,8 @@ from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATO
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                     LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
-                     PROPAGATION_SPLIT)
+                     SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE, PROPAGATION_SPLIT)
+from .claims.core import reading_at
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import AVERAGED, COUNT, Op, Tensor, total_size
@@ -77,7 +77,7 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     of its own for it.
 
     A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight (CLT,
-    nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
+    nothing built through any W^T, `Propagation(default=None)`: claims.PROPAGATION_SPLIT's CLT term) and the noises
     of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask
     (``NOISE``) is also independent of every grown part and every other activation, so every update structure and
     activation contraction is read as independent: even a sum aligned with the signal adds the noise incoherently
@@ -439,7 +439,7 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
     if share is None:
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
+        return fi * PROPAGATION_SPLIT.coef(1, "fan_in")       # claims.PROPAGATION_SPLIT's CLT term: nothing built
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 
@@ -562,11 +562,13 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
-    terms = primitive.forward(op, xs, p, forward_ctx)
+    with reading_at(op, "forward"):
+        terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         grown, channel, ctx.channel = _Emitted(ctx), ctx.channel, Channel.SHARED
         try:
-            terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), grown)
+            with reading_at(op, "delta"):
+                terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), grown)
         finally:
             ctx.channel = channel
         terms = terms + grown.terms
@@ -630,20 +632,23 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     channel. A rule sends a term to
     another channel with ``ctx.emit``.
     """
-    return primitives.of(op).delta(op, xs, dxs, p, ctx)
+    with reading_at(op, "delta"):
+        return primitives.of(op).delta(op, xs, dxs, p, ctx)
 
 
 def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None,
              a: Assumptions) -> list[Mono]:
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output (`Primitive.backward`)."""
-    return primitives.of(op).backward(op, xs, g, p, factor, a)
+    with reading_at(op, "backward"):
+        return primitives.of(op).backward(op, xs, g, p, factor, a)
 
 
 def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
                   sym) -> tuple[list, list]:
     """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
     (`copies.OpSymmetry`; `Primitive.copy_backward`)."""
-    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
+    with reading_at(op, "backward"):
+        return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
 
 
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:
@@ -658,12 +663,13 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     per output entry). The mean's coherent part is one use's (the aligned reading, `USE_SUM_NONCANCELLATION_BEYOND_SAMPLE`
     where the uses grow), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
     """
-    return primitives.of(op).param_activation(op, xs, a, factor)
+    with reading_at(op, "param_activation"):
+        return primitives.of(op).param_activation(op, xs, a, factor)
 
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT")
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "PROPAGATION_SPLIT")
 
 
 def bind_claims(names) -> None:
