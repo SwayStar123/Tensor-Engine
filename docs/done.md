@@ -2293,3 +2293,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **A pre-norm's base value and traced draws' stds (2026-12-01).** `Norm.base_value` bounds a floored norm by its
   gain whatever its input (premised lower c / sqrt 2 over a growing count); `Linear.base_value` reads a traced draw's
   recorded std: Kimi K3's MLA KV norm and V4.1's encoder kv norm are located (findings 2026-12-01).
+- **A premise checked on the user's module at the target build (2026-12-01).** `UserModule(scale=...)` runs the user's
+  module at a target build (rules past their crossovers, as `module_conformance` runs its sizes), so
+  `upstream_floor_rows` confirms a premised location where it is applied: Kimi K3's width targets apply.

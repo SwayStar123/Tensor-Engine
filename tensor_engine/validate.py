@@ -4139,10 +4139,12 @@ class ShippedModel:
 
 @dataclass(frozen=True)
 class UserModule:
-    """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
-    example inputs: an op's tensors are read at the FX nodes the trace maps them to (`module_conformance`'s), each
-    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing
-    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    """The user's module at the trace's base build (``scale``: at that build's axis sizes, as `Traced.init_` takes
+    them), initialised by ``rules`` (a fresh instance per seed), on its own example inputs: an op's tensors are read at
+    the FX nodes the trace maps them to (`module_conformance`'s), each permuted into the executor's layout
+    (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing example is no data law:
+    ``inputs_are_data`` as `ShippedModel`'s. Off the base it runs past every crossover its rules rest on: executing
+    there is the check (as `module_conformance`'s sizes)."""
     build: Callable
     example: Callable
     traced: object
@@ -4152,6 +4154,7 @@ class UserModule:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
+    scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -4165,14 +4168,26 @@ class UserModule:
         return None if self.traced.graph.objectives[boundary].law is not None else \
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
 
+    @cached_property
+    def _scale(self) -> dict:
+        return {axis: (self.traced.bases if self.scale is None else self.scale)[axis] for axis in self.traced.build_axes}
+
+    @cached_property
+    def _sizes(self) -> dict:
+        """Each dim's size at the build the checks execute."""
+        if self.scale is None:
+            return dict(self.traced.base_sizes)
+        size = _built_size(self.traced, self._build(), self._scale)
+        return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
+
     def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the trace's base build the checks execute."""
-        return self.traced.base_sizes[d.name]
+        """Dim ``d``'s size at the build the checks execute."""
+        return self._sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced._engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
+        model = self.traced._engine_model(self._scale, self.rules, self.derivation, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
@@ -4183,8 +4198,7 @@ class UserModule:
         return found
 
     def _build(self) -> torch.nn.Module:
-        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
-        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
+        return self.build(**self._scale) if self.traced.build_with_keywords else self.build(self._scale["width"])
 
     @cached_property
     def _base_positions(self) -> dict:
@@ -4221,8 +4235,10 @@ class UserModule:
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
         with _held_multipliers():
             torch.manual_seed(seed)
+            rules = self.rules if self.scale is None else {name: replace(rule, past_crossover=())
+                                                            for name, rule in self.rules.items()}
             model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
-                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+                                         rules, self._scale, self.device, self.init_law)
             if dtype is not None:
                 model = model.to(dtype)
                 inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
@@ -4274,7 +4290,7 @@ class UserModule:
         if layout is not None:
             return _executed(recorder.values[node], layout)
         from .torch_ops import ENCODINGS
-        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.traced.base_sizes[t.dims[0].name])
+        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
         """As `ShippedModel.executions`."""
@@ -4315,13 +4331,13 @@ class UserModule:
         return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
 
     def live(self) -> Liveness | str:
-        """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
+        """`liveness` of the trace's graph on the executor at the build's sizes, its graph inputs generic (standard
         normal) at the executed shapes the module's example gives them (a position axis the trace does not record
         included; an input no FX node records at the executor's own), or why there is none."""
         graph = self.derivation.graph
         reading = {op: found for op in graph.ops
                    if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
-        model, inputs = executed(graph, self.traced.base_sizes)
+        model, inputs = executed(graph, self._sizes)
         shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
         for op, runs in self.executions(list(reading), 0).items():
             if not isinstance(runs, str):

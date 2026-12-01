@@ -2160,6 +2160,30 @@ def test_a_traced_draws_std_scales_its_base_value():
     assert np.mean(found) + band < 0.5     # the CLT gain's premised lower side, 2^-1/2 squared
 
 
+def test_the_users_module_at_a_target_build_confirms_the_premise_its_location_rests_on():
+    """At 2x the base width the KV norm's location under h's rows above eps refuses without evidence; the user's module
+    built there (`UserModule` ``scale``: executed at the target's sizes, its rules past their crossovers) confirms h's
+    rows, and every field applies."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, require_branch
+    from tensor_engine.validate import UserModule, upstream_floor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(lambda width: _TracedLatent(width), example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    with pytest.raises(DerivationError):
+        require_branch(rules["u.weight"], {"width": 2}, COEFFICIENTS)
+    target = UserModule(lambda width: _TracedLatent(width), example, traced, d, rules, inputs_are_data=True,
+                        scale={"width": 64})
+    h = next(op for op in d.graph.ops if op.param is not None and op.param.name == "h.weight")
+    (((x,), *_),) = target.executions([h], 0)[h][:1]
+    assert x.shape[-1] == 64 and target.dim_size(h.output.dims[-1]) == 64
+    reading = upstream_floor_rows(target)
+    assert set(reading.held) == {"h.weight"}
+    for rule in rules.values():
+        require_branch(rule, {"width": 2}, COEFFICIENTS, reading.held)
+
+
 def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     """Over 4 blocks of fresh writes, at the base build, in expectation (the seeds' mean within 3 standard errors): the
     stream's and the update's mean square are at least the embedding's (1), and the LayerNorm's centred moment at
