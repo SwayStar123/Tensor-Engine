@@ -147,6 +147,18 @@ def floor_bound_graph() -> Graph:
     return g
 
 
+def repeated_selection_graph() -> Graph:
+    """Two position selections, one table distinct and one naming a position twice: the backward reads the scatter's
+    identity and the repeated table's bound (`reshape.repeats_positions`)."""
+    g = Graph()
+    width = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    picked = [g.slice(h, (width,), name, position_index=(1, index))
+              for name, index in (("distinct", [0, 2, 1]), ("repeated", [0, 2, 0]))]
+    g.loss(g.linear(g.add(*picked, "picked"), g.dim("out"), "W_out"))
+    return g
+
+
 def random_bias_pool_graph() -> Graph:
     """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
     g = Graph()
@@ -514,6 +526,7 @@ GRAPHS = {
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
     "frontier_floor_bound": floor_bound_graph,
+    "frontier_repeated_selection": repeated_selection_graph,
     # post-norm: the map's own gains' and biases' writes beside the matrices' changes passing through it
     "frontier_stream_map": lambda: stream_map_graph(weights=True),
     **SHARED_GRAPHS,
@@ -692,6 +705,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
+         "repeated_selection": "1" if vocabulary.FLAGS["repeated_selection"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -1830,6 +1844,23 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 
 
 @requires_lean
+def test_lean_takes_the_repeated_selection_arms_python_takes():
+    """Lean reads `repeated_selection` as Python does, true and false (`repeated_selection_graph`); the field sent as 0
+    fails."""
+    graphs = ("frontier_repeated_selection",)
+    queries = _flag_queries(graphs)
+    seen = {(rule, read["repeated_selection"]) for rule, read in queries.values() if "repeated_selection" in read}
+    assert seen == {("backward", False), ("backward", True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "repeated_selection": "0"})
+        assert _flag_mismatches(_flag_queries(graphs))
+
+
+@requires_lean
 def test_lean_takes_the_floor_bound_arms_python_takes():
     """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
     sent as 0 fails."""
@@ -2836,7 +2867,8 @@ def _attribute_accesses(active_reads):
 
     def unrecorded(flag):
         # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
+        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`,
+        # `test_lean_takes_the_repeated_selection_arms_python_takes`)
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:
@@ -2857,7 +2889,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
+        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "repeated_selection"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield

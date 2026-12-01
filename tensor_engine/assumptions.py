@@ -813,10 +813,10 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 REPEATED_SELECTION = Stated(
     "repeated selection",
     "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
-    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
-    "as not cancelling.",
-    consequence=("reshape_backward_scatter",),
+    "the executed backward): at most r times the injective scatter's mean square (claims.RESHAPE_BACKWARD_REPEATED, "
+    "Cauchy-Schwarz; r the table's largest multiplicity, at most its length, fixed), so the scatter's exponent is an "
+    "upper bound, read as attained: the copies' gradients are read as not cancelling.",
+    consequence=("reshape_backward_repeated",),
 )
 
 UNDERIVED_DEPTH_SUM = Stated(

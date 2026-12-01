@@ -125,8 +125,9 @@ theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residu
 
 /-! ### softmax delta; shape-op backward -/
 
-/-- `backward` of an injective selection scatters into the input, diluting mean square by the support ratio;
-    `bwdHyp_reshape_of_claim` derives `hid` from the concrete scatter identity and cardinality scales. -/
+/-- `backward` of a selection scatters into the input, diluting mean square by the support ratio;
+    `bwdHyp_reshape_of_claim` (injective) and `bwdHyp_reshape_repeated_of_claim` (a repeated table) derive `hid`
+    from the concrete scatter's claim and cardinality scales. -/
 theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : Exp)
     (hin : op.inputSizes = [xin])
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
@@ -140,12 +141,15 @@ theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : E
   swap
   · simp [backward, hk, hin, hle, nth, need] at h
     cases h
-  simp [backward, hk, hin, hle, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
-    (nonneg_mul nr h0)) ?_⟩
-  simp only [val_add, val_smul]
-  norm_num <;> ring
+  -- a repeated table reads RESHAPE_BACKWARD_REPEATED, whose term is the scatter's
+  cases hrep : op.repeatedSelection <;>
+  · simp [backward, hk, hin, hle, hrep, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER,
+      RESHAPE_BACKWARD_REPEATED] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
+      (nonneg_mul nr h0)) ?_⟩
+    simp only [val_add, val_smul]
+    norm_num <;> ring
 
 /-- `backward` of rope / stream preserves the gradient scale. -/
 theorem backward_shape_passthrough_sound (op : OpInfo) (hk : op.kind = "rope" ∨ op.kind = "stream")

@@ -613,7 +613,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_act_exp_subgaussian_of_claim", "deltaHyp_act_exp_subgaussian_of_claim",
     "bwdHyp_act_exp_subgaussian_of_claim", "fwdHyp_act_exp_nonpositive_of_claim",
     "deltaHyp_act_exp_nonpositive_of_claim", "bwdHyp_act_exp_nonpositive_of_claim", "bwdHyp_identity_of_claim", "bwdHyp_add_of_claim",
-    "bwdHyp_residual_of_claim", "bwdHyp_reshape_of_claim", "bwdHyp_mul_of_claim",
+    "bwdHyp_residual_of_claim", "bwdHyp_reshape_of_claim", "bwdHyp_reshape_repeated_of_claim", "bwdHyp_mul_of_claim",
     "lowHyp_linearInit_of_claim", "lowHyp_relu_of_claim", "lowHyp_normRms_of_claim", "lowHyp_gain_of_claim",
     "lowHyp_add_of_claim", "lowHyp_residual_of_claim",
     "nodeHyp_linear_real", "nodeHyp_biasZero_real", "nodeHyp_relu_real", "mlp2_relu_adam_bounds_real",

@@ -737,6 +737,23 @@ def reshape_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
+/-- The backward of a selection of m output entries from n input entries whose table names each input at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is named exactly r times and dy is constant; r = 1 is the injective case (`reshape_backward_scatter`). The table is fixed, so r (at most its length) is a constant, exponent 0: the input gradient's RMS exponent is at most g + (output_size - input_size) / 2.
+    Used by: rules.backward (a position selection whose fixed table may repeat a position: `reshape.repeats_positions`).
+    Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
+def reshape_backward_repeated_identity : Prop :=
+  (∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
+    (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ r * m * Ops.meanSquare m dy) ∧
+    ∀ (m n r : ℕ) (σ : Fin m → Fin n) (c : ℝ),
+      (∀ j, (Finset.univ.filter fun i => σ i = j).card = r) →
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ fun _ => c) = r * m * Ops.meanSquare m fun _ => c
+
+/-- Exponent reading of `reshape_backward_repeated_identity` (coefficients generated from the engine). -/
+def reshape_backward_repeated_scaling : Prop :=
+  ∀ (N γ output_size input_size : ℝ), 0 < N →
+    (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
+      (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
+
 /-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
     Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward. A positions concat's parts all have the output's feature dims (size = total), so each reads its own scale: no position joins features, and the max is the per-position envelope, not a position-weighted mean.
     Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/

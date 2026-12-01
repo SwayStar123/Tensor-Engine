@@ -26,7 +26,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
-                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
+                                  RESHAPE_BACKWARD_REPEATED, RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
@@ -160,7 +160,7 @@ def test_elementwise_claims_exponent_readings():
                                                        {"b": 1, "size_b": half, "total": -half}]
     assert EXPAND_FORWARD.terms == ((("x", F(1)),),)
     assert RESHAPE_FORWARD.terms == ((("x", F(1)),),)
-    assert RESHAPE_BACKWARD_SCATTER.terms == (
+    assert RESHAPE_BACKWARD_SCATTER.terms == RESHAPE_BACKWARD_REPEATED.terms == (
         (("g", F(1)), ("output_size", F(1, 2)), ("input_size", F(-1, 2))),)
     # the sums over copies carry the same coefficients as the generic sum (claims.SUM_OF_MEAN_PLUS_NOISE)
     assert BROADCAST_BACKWARD_SUM.coef(0, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(0, "size")
@@ -548,6 +548,11 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]
+    # a table repeating a position reads its own bound (claims.RESHAPE_BACKWARD_REPEATED), not the injective identity
+    picked = graph.slice(source, (graph.dim("picked"),), "picked", position_index=(1, [0, 0])).producer
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_REPEATED", _scaled(RESHAPE_BACKWARD_REPEATED, 0, "g", 3))
+    assert rules.backward(picked, [X], G, None, None, TRAINING) == [
+        G * 3 + (picked.output.size - picked.inputs[0].size) / 2]
 
 
 def test_reshape_backward_rejects_an_output_that_outgrows_its_input():

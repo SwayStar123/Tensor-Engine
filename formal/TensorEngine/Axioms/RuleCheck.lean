@@ -334,6 +334,7 @@ namespace TensorEngine
 #print axioms Rules.bwdHyp_add_of_claim
 #print axioms Rules.bwdHyp_residual_of_claim
 #print axioms Rules.bwdHyp_reshape_of_claim
+#print axioms Rules.bwdHyp_reshape_repeated_of_claim
 #print axioms Rules.bwdHyp_mul_of_claim
 #print axioms Rules.lowHyp_linearInit_of_claim
 #print axioms Rules.lowHyp_relu_of_claim

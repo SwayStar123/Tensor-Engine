@@ -351,8 +351,9 @@ def test_a_profiled_gradient_needs_its_primitives_declared_map():
 @pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])
 def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index):
     """`RESHAPE_BACKWARD_SCATTER` is the identity of an injective selection; a table naming a position twice
-    accumulates the copies' gradients there (as executed, checked on `GraphModel`), which the derivation states
-    (`REPEATED_SELECTION`), read off the table, rather than crediting the injective identity."""
+    accumulates the copies' gradients there (as executed, checked on `GraphModel`): the backward reads that bound
+    (`RESHAPE_BACKWARD_REPEATED`) and the derivation states its attainment (`REPEATED_SELECTION`), read off the
+    table."""
     import torch
 
     from tensor_engine import derive_for, parameterize
@@ -366,11 +367,18 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     d = derive_for(graph, SGD)
     distinct = len({i % 3 for i in index}) == len(index)
     assert (REPEATED_SELECTION in d.stated) == (not distinct)
+    # its backward reads the repeated table's bound (claims.RESHAPE_BACKWARD_REPEATED), never the injective identity
+    scatters = {"reshape_backward_scatter", "reshape_backward_repeated"} & set(d.claims_read)
+    assert scatters == {"reshape_backward_scatter" if distinct else "reshape_backward_repeated"}
     model = GraphModel(graph, d, parameterize(d, SGD), Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
     x = torch.randn(2, 3, 4, requires_grad=True)
     gate = torch.randn(2, 3, 4)
     (PRIMITIVES["reshape"].run(picked.producer, [x], None, model.ctx) * gate).sum().backward()
     expected = torch.zeros_like(x).index_add_(1, torch.tensor(index) % 3, gate)
     torch.testing.assert_close(x.grad, expected)
+    # the claim read, on the executed gradient: n ms(scatter) = m ms(dy) injective, <= r m ms(dy) for r repeats
+    r = max(np.bincount(np.asarray(index) % 3))
+    energy, bound = (x.grad ** 2).sum().item(), (gate ** 2).sum().item()
+    assert energy == pytest.approx(bound) if distinct else energy <= r * bound
     picked.producer.attrs["position_index"] = (1, [0, 2, 1])
     assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves

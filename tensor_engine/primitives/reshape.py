@@ -18,13 +18,14 @@ from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
-from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
+from ..rulelang import DX, G, X, Fail, Flag, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+REPEATS = Flag("repeated_selection")       # `repeats_positions`
 
 
 def _single(axis) -> bool:
@@ -286,11 +287,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    # the backward scatters the output gradient: an identity for an injective selection (a slice, a permutation, a
+    # regrouping), an upper bound where the table repeats a position (`repeats_positions`, `REPEATED_SELECTION`)
     rule_set = rulelang.RuleSet(
         "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
         backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=OUTPUT_SIZE,
+                                       input_size=INPUT_SIZE),
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()

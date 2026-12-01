@@ -1301,6 +1301,33 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 """,
 )
 
+RESHAPE_BACKWARD_REPEATED = Claim(
+    name="reshape_backward_repeated",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (a position selection whose fixed table may repeat a position: `reshape.repeats_positions`)",
+    statement=("The backward of a selection of m output entries from n input entries whose table names each input "
+               "at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has "
+               "n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is "
+               "named exactly r times and dy is constant; r = 1 is the injective case (`reshape_backward_scatter`). "
+               "The table is fixed, so r (at most its length) is a constant, exponent 0: the input gradient's RMS "
+               "exponent is at most g + (output_size - input_size) / 2."),
+    terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
+  (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+  (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ r * m * Ops.meanSquare m dy) ∧
+  ∀ (m n r : ℕ) (σ : Fin m → Fin n) (c : ℝ),
+    (∀ j, (Finset.univ.filter fun i => σ i = j).card = r) →
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ fun _ => c) = r * m * Ops.meanSquare m fun _ => c
+""",
+    lean_scaling="""
+∀ (N γ output_size input_size : ℝ), 0 < N →
+  (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
+    (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
+""",
+)
+
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     bounds=Bounds.EXACT,
@@ -1375,7 +1402,7 @@ CLAIMS: tuple[Claim, ...] = (
     BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT,
     RESIDUAL_FORWARD, RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
-    RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, CONCAT_FORWARD, EXPAND_FORWARD,
+    RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, RESHAPE_BACKWARD_REPEATED, CONCAT_FORWARD, EXPAND_FORWARD,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

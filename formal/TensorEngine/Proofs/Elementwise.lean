@@ -1650,4 +1650,35 @@ theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_ident
   simp_rw [hfiber]
   exact Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2)
 
+theorem reshape_backward_repeated_scaling_holds : reshape_backward_repeated_scaling := by
+  intro N γ output_size input_size hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+/-- Cauchy-Schwarz per fibre: an input named k ≤ r times gets (∑ of k gradients)² ≤ k ∑ of their squares. -/
+theorem reshape_backward_repeated_identity_holds : reshape_backward_repeated_identity := by
+  refine ⟨fun m n r σ dy hr => ?_, fun m n r σ c hr => ?_⟩
+  · rw [nat_mul_meanSquare, mul_assoc, nat_mul_meanSquare]
+    simp only [scatter, sumFin_eq_sum]
+    simp_rw [← Finset.sum_filter]
+    rw [← Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2), Finset.mul_sum]
+    refine Finset.sum_le_sum fun j _ => ?_
+    calc (∑ i with σ i = j, dy i) ^ 2
+        ≤ ((Finset.univ.filter fun i => σ i = j).card : ℝ) * ∑ i with σ i = j, dy i ^ 2 :=
+          sq_sum_le_card_mul_sum_sq
+      _ ≤ r * ∑ i with σ i = j, dy i ^ 2 :=
+          mul_le_mul_of_nonneg_right (by exact_mod_cast hr j)
+            (Finset.sum_nonneg fun i _ => sq_nonneg (dy i))
+  · have hm : (m : ℝ) = n * r := by
+      have h := Finset.card_eq_sum_card_fiberwise (s := Finset.univ) (t := Finset.univ) (f := σ)
+        (fun _ _ => Finset.mem_univ _)
+      simp only [Finset.card_univ, Fintype.card_fin, hr, Finset.sum_const, smul_eq_mul] at h
+      exact_mod_cast h
+    rw [nat_mul_meanSquare, mul_assoc, nat_mul_meanSquare]
+    simp only [scatter, sumFin_eq_sum]
+    simp_rw [← Finset.sum_filter, Finset.sum_const, hr, nsmul_eq_mul]
+    simp [hm]
+    ring
+
 end TensorEngine

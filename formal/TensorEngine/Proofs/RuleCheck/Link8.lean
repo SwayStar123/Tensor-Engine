@@ -346,6 +346,55 @@ theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : 
             (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
         _ = _ := by ring
 
+/-- A repeated table's backward scatter (`op.repeatedSelection`): every input named at most `rep` times, a fixed count
+    (`hσ`, decided by the table), accumulates its copies, so its mean square is at most `rep` times the support ratio
+    (claims.RESHAPE_BACKWARD_REPEATED); `hGy`: the output gradient's mean square is integrable. -/
+theorem bwdHyp_reshape_repeated_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
+    (hin : op.inputSizes = [xin]) {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+    (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (rep : ℕ)
+    (hσ : ∀ N j, (Finset.univ.filter fun i => σ N i = j).card ≤ rep)
+    (hmTheta : SizeTheta A r m op.outputSize) (hnTheta : SizeTheta A r n xin)
+    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) (hGy : MsInt Ω m Gy) :
+    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
+  obtain ⟨cm, hcm, hm⟩ := hmTheta.le_rpow
+  obtain ⟨cn, hcn, hn⟩ := hnTheta.rpow_le
+  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (op.outputSize.sub xin)) hk hin
+    (fun N _ => rfl) (EQ_nonneg m Gy) (rep * (cm * cn)) (fun N hN => ?_)
+  have hN0 : 0 < N := by linarith
+  have hn0 : (0 : ℝ) < n N := count_pos_c hnTheta N hN
+  have hle : EQ Ω n (fun N ω => Ops.scatter (σ N) (Gy N ω)) N ≤
+      ((rep : ℝ) * m N / n N) * EQ Ω m Gy N := by
+    refine EQ_le_one _ Gy hGy _ N fun ω => ?_
+    have hid := reshape_backward_repeated_identity_holds.1 (m N) (n N) rep (σ N) (Gy N ω) (hσ N)
+    rw [div_mul_eq_mul_div ((rep : ℝ) * m N) (n N : ℝ), le_div_iff₀ hn0]
+    linarith
+  have hp : N ^ val A r (op.outputSize.sub xin) =
+      N ^ val A r op.outputSize / N ^ val A r xin := by
+    rw [val_sub, Real.rpow_sub hN0]
+  beta_reduce
+  rw [hp]
+  have hmN := hm N hN
+  have hnN := hn N hN
+  have hq := EQ_nonneg m Gy N hN
+  have hx : 0 < N ^ val A r xin := Real.rpow_pos_of_pos hN0 _
+  have key : (m N : ℝ) * EQ Ω m Gy N ≤
+      cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N :=
+    calc
+      (m N : ℝ) * EQ Ω m Gy N ≤ cm * N ^ val A r op.outputSize * EQ Ω m Gy N :=
+        mul_le_mul_of_nonneg_right hmN hq
+      _ = cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * N ^ val A r xin := by
+        field_simp
+      _ ≤ cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * (cn * n N) :=
+        mul_le_mul_of_nonneg_left hnN (mul_nonneg hcm.le (mul_nonneg
+          (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
+      _ = _ := by ring
+  refine hle.trans ?_
+  rw [div_mul_eq_mul_div ((rep : ℝ) * m N) (n N : ℝ), div_le_iff₀ hn0]
+  calc (rep : ℝ) * m N * EQ Ω m Gy N = rep * ((m N : ℝ) * EQ Ω m Gy N) := by ring
+    _ ≤ rep * (cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N) :=
+      mul_le_mul_of_nonneg_left key (Nat.cast_nonneg _)
+    _ = _ := by ring
+
 /-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every
     entry of dy with sg, and dy's entries independent of the other factor's), from claims.MUL_BACKWARD:
     E ms(dy ⊙ b) = sg so. -/
