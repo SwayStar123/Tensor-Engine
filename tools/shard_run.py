@@ -16,9 +16,9 @@ A failure's identity is its phase, crash line (`file:line: Type`, the last of it
 normalising object reprs' addresses (`<... object at 0x...>`), source line numbers (`file.py:<line>`) and the run's
 basetemp, worker directories and checkout root as path prefixes; one without a crash line matches nothing. A worker
 lost on both sides is `crash on base too`, outside bar (a); a plain `rerun` reruns an id whose worker was lost in the
-shard and again alone, so a crash beside other files' memory still gets a real pass. The inventory collects without the ini
-`addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the
-shards alike.
+shard and again alone, so a crash beside other files' memory still gets a real pass.
+The inventory collects without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would
+select tests for the inventory and the shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
 its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
