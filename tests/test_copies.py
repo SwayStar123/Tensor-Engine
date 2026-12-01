@@ -877,3 +877,17 @@ def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
     assert not audit.deviation_misses(audit.CENTERED)
     assert not audit.centered_readout_understated()
+
+
+def test_a_detached_probe_of_deviating_copies_keeps_its_own_init():
+    """A linear probe R (width -> fixed) through a stop-gradient reads copies whose trained part is Theta(1): nothing is
+    built through R^T, so its init is the CLT one, as without copies. The copy pass reads R's action on the centered
+    change as built through R^T, width^1/2 above R's trained scale: the cap at that scale keeps the deviation from
+    bounding R's init (uncapped: n^-1). Under the derived rules R's output and its copies' spread conform at init and
+    after one Adam step; the spread is told apart from the uncapped reading."""
+    assert not audit.probe_constrained_by_copies()
+    assert not audit.deviation_above_scale(audit.detached_probe())
+    derived, measured = audit.probe_readings(), audit.probe_slopes()
+    for key, slope in measured.items():
+        assert slope.conforms(derived[key]), (key, slope, derived[key])
+    assert measured["trained spread"].rejects(derived["uncapped"], at=derived["trained spread"])
