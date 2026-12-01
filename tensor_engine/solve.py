@@ -851,10 +851,10 @@ class _LPContext(_Channels):
         return exact, held, known
 
     @_formal_choice
-    def saturate(self, op: Op, x, cap):
+    def saturate(self, op: Op, x, cap, why: str | None = None):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
-        minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
+        minimum (`minimum`, its case split named ``why``). The negative reads in x take the previous solve's scales where they have no exact affine
         form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
         add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
@@ -864,7 +864,7 @@ class _LPContext(_Channels):
             result = x
         else:
             self.frozen = frozen or self.used_known
-            result = self.minimum(op, x, cap)
+            result = self.minimum(op, x, cap, why)
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
 
@@ -895,9 +895,10 @@ class _LPContext(_Channels):
         # Structural diagnostics belong to the concrete derivation, not each intermediate LP build.
         return None
 
-    def minimum(self, op: Op, left, right):
-        """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction)
-        that it attains one of them. Shared between the main build and its exact-scale terms (`build`)."""
+    def minimum(self, op: Op, left, right, why: str | None = None):
+        """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction,
+        ``why``: a saturated change by default) that it attains one of them. Shared between the main build and its
+        exact-scale terms (`build`)."""
         pieces = frozenset(Affine(piece) if is_mono(piece) else piece for piece in (left, right))
         key = (op.output.name, self.channel, pieces)
         if key not in self.minimums:
@@ -907,7 +908,7 @@ class _LPContext(_Channels):
             variable = Affine.var(minimum)
             self.minimums[key] = variable
             self.pieces[minimum] = (variable - left, variable - right)
-            why = f"saturated change of {op.output.name}"
+            why = why or f"saturated change of {op.output.name}"
             self.le(variable - left, ONE, why, rows=self.minimum_rows)
             self.le(variable - right, ONE, why, rows=self.minimum_rows)
             self.disjunctions.append(Desideratum("stability", (left - variable, right - variable), why))
@@ -2159,8 +2160,9 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
     stream op's terms, registered at the first stream op visited where the stream can deviate (`Flow.streams`);
-    None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row, no min with the
-    trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
+    None for copies exact at init that nothing makes deviate. Each term is capped at the output's trained scale
+    (`copies.capped`: an exact minimum where not proved below it), so each variable's O(1) row holds whatever an
+    over-stated term reads."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
@@ -2176,6 +2178,7 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
     trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
                                          ctx, flow)
+    init_terms, trained_terms = (copies.capped(op, terms, trained[out], ctx) for terms in (init_terms, trained_terms))
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False
@@ -6616,7 +6619,7 @@ class _EvalContext(_Channels):
     def sound(self, x: Mono) -> Mono:          # evaluation reads exact scales
         return x
 
-    def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
+    def saturate(self, op: Op, x: Mono, cap: Mono, why: str | None = None) -> Mono:
         return x.min(cap)
 
     def factor(self, op: Op) -> Mono:
