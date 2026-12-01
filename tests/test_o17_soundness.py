@@ -119,20 +119,44 @@ class _Lifted(Transform):
     lag_lift = _Lift()
 
 
+def _double_gap(ratio):
+    """log(L R / 6399 R^2) of `_Lifted` against the fan, in sign: zero at 100 / 81 and 100 / 79."""
+    return 16000 * ratio - 10000 - 6399 * ratio * ratio
+
+
+def _both_meetings_enclosed(found: dict) -> bool:
+    """The check: both crossings, each on its safe side of its 60-digit meeting and within 1e-12 of it."""
+    with mp.workdps(60):
+        below, above = mp.mpf(100) / 81, mp.mpf(100) / 79
+        return set(found) == {"below", "above"} and (
+            below * (1 - mp.mpf(1e-12)) <= found["below"] <= below <= above <= found["above"] <= above * (
+                1 + mp.mpf(1e-12)))
+
+
+def _old_grid(gap) -> dict:
+    """Planted fault: master's bracketing, sign changes of the gap between ratios 2^(k/8) (k < 8 * 40)."""
+    found = {}
+    for k in range(8 * 40):
+        a, b = 2 ** (k / 8), 2 ** ((k + 1) / 8)
+        if gap(a) * gap(b) < 0:
+            found["above" if gap(a) < 0 else "below"] = (a + b) / 2
+    return found
+
+
 def test_two_lifted_crossings_inside_one_old_grid_step_are_both_found():
     """R = n lifted by L = 16000 - 10000 / n meets 6399 n^2 where x (16000 - 10000 x) = 6399, x = 1 / n = 0.81 and
     0.79: both in one 2^(1/8) step of the old ratio grid, whose two ends see no sign change."""
     uses = BaseCount("uses", "uses", Mono.of(width=1), 1)
     fan = BaseCount("fan", "fan", Mono.of(width=2), 6399)
     found = {c.holds: c.ratio for c, _ in _lifted_crossings("width", Fraction(1), (uses, fan), _Lifted(), 1)}
-    with mp.workdps(60):
-        below, above = mp.mpf(100) / 81, mp.mpf(100) / 79
-        assert set(found) == {"below", "above"}
-        assert below * (1 - mp.mpf(1e-12)) <= found["below"] <= below <= above <= found["above"] <= above * (
-            1 + mp.mpf(1e-12))
-    old = [math.floor(8 * math.log2(float(x))) for x in (below, above)]
-    gap = lambda ratio: 16000 * ratio - 10000 - 6399 * ratio * ratio
-    assert old[0] == old[1] and gap(2 ** (old[0] / 8)) < 0 and gap(2 ** ((old[0] + 1) / 8)) < 0
+    assert _both_meetings_enclosed(found)
+    old = [math.floor(8 * math.log2(x)) for x in (100 / 81, 100 / 79)]
+    assert old[0] == old[1] and _double_gap(2 ** (old[0] / 8)) < 0 and _double_gap(2 ** ((old[0] + 1) / 8)) < 0
+
+
+def test_the_double_crossing_check_fires_on_the_old_grid_search():
+    """The plant: the old 2^(1/8) bracketing finds neither meeting (master returned [] here), and the check fires."""
+    assert _old_grid(_double_gap) == {} and not _both_meetings_enclosed(_old_grid(_double_gap))
 
 
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
@@ -208,15 +232,45 @@ def test_an_arc_is_inverted_in_closed_form(kind):
         assert abs(_mp(piece.tail(0.23)) - _mp(0.75) * (1 - u)) < mp.mpf("3e-16")
 
 
+_BUMP = (0.999992, 0.999994, 0.999996)        # a bump to 1 and back inside the old scan's last cell (1e-5 wide)
+
+
+def _bump(tau: float) -> float:
+    a, b, c = _BUMP
+    return 0.0 if not a < tau < c else (tau - a) / (b - a) if tau <= b else (c - tau) / (c - b)
+
+
+def _sees_the_bump(tail: float) -> bool:
+    """The check: the stalled tail ends where the bump falls back to the limit 0.5, to 2e-16 of 100 digits."""
+    with mp.workdps(100):
+        return abs(_mp(tail) - (1 - (_mp(_BUMP[1]) + _mp(_BUMP[2])) / 2)) < mp.mpf("2e-16")
+
+
+def _old_scan(stalls, points: int = 100_000) -> float:
+    """Planted fault: master's tail, the last of ``points`` cells whose left end does not stall, then bisected."""
+    k = next((k for k in range(points - 1, -1, -1) if not stalls(k / points)), None)
+    if k is None:
+        return 1.0
+    lo, hi = k / points, (k + 1) / points
+    while hi - lo > 1e-12:
+        mid = (lo + hi) / 2
+        lo, hi = (lo, mid) if stalls(mid) else (mid, hi)
+    return 1.0 - hi
+
+
 def test_a_stretch_inside_one_old_scan_cell_is_not_skipped(monkeypatch):
     """A bump above the level inside the old scan's last cell (1e-5 wide) ends the stalled tail."""
     monkeypatch.setattr(stagnation_module, "stall_ratio", lambda *args: 0.5)
-    a, b, c = 0.999992, 0.999994, 0.999996
+    a, b, c = _BUMP
     shape = (SchedulePiece(0, a, 0, 0), SchedulePiece(a, b, 0, 1), SchedulePiece(b, c, 1, 0), SchedulePiece(c, 1, 0, 0))
-    assert all(math.floor(t * 100000) == 99999 for t in (a, b, c))
-    with mp.workdps(100):
-        expected = 1 - (_mp(b) + _mp(c)) / 2
-        assert abs(_mp(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape)) - expected) < mp.mpf("2e-16")
+    assert all(math.floor(t * 100000) == 99999 for t in _BUMP)
+    assert _sees_the_bump(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape))
+
+
+def test_the_in_cell_stretch_check_fires_on_the_old_cell_scan():
+    """The plant: the old scan never samples inside the bump and reads the whole run as stalled (master: 1.0)."""
+    tail = _old_scan(lambda tau: _bump(tau) <= 0.5)
+    assert tail == 1.0 and not _sees_the_bump(tail)
 
 
 @pytest.mark.parametrize("decay", ["linear", "cosine"])

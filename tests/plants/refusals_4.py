@@ -32,6 +32,8 @@ from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, _by_cells, _eliminated, _least, _Parametric, bounded
 from tensor_engine.formats import E4M3, MXFP8_E4M3
 from tensor_engine.frontend import trace
+from tensor_engine.lag_enclosure import _history
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param_geometry
 from tensor_engine.precision.quantity import Open, Quantity
@@ -231,6 +233,9 @@ CALCULUS = {
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
     "tensor_engine.calculus:group_transform": guards(
         group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
+    "tensor_engine.lag_enclosure:_history": (
+        *guards(_history.__wrapped__, (Filter.ema(0.95),), [(Filter((0.0, 1.0)),)]),
+        *guards(_history.__wrapped__, (Filter.ema(0.95),), [(Filter.ema(1 - 1e-9),)], DerivationError, slow=True)),
     "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
                                                     raises=ValueError),
 }
