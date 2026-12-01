@@ -202,8 +202,9 @@ class Read:
         at = ", ".join(f"{w.ratio:g}x {w.side} (lr drift {_shown(w.lr_drift, '+.3f')}, step {_shown(w.step, '.3g')} "
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
-        return (f"{self.param} lr ({self.tensor}), a step-one prediction conditional on {premises} and the declared "
-                f"damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
+        rows = "" if self.law.positions.own_row else " on the rows behind its normalisers (its own row undetermined)"
+        return (f"{self.param} lr ({self.tensor}), a step-one prediction{rows} conditional on {premises} and the "
+                f"declared damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
                 f"from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x the base "
                 f"{self.axis}; lr within {self.tolerance:g} from fan-in "
                 f"{_shown(tuple(o.lr for o in self.onsets), '.4g')}); {at}")
@@ -372,6 +373,8 @@ def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, Effective
     (`declare` then records it as undeclared); one whose crossovers count differently, or whose uses carry several
     exposures, is refused."""
     ratios = ratios or {}
+    if unknown := sorted(set(ratios) - d.graph.scaling_axes):
+        raise DerivationError(f"counted: the build's ratios name {unknown}, no scaling axis of the graph")
     out = {}
     for op in d.graph.ops:
         if op.param is None or op.param.name not in d.params:
@@ -393,9 +396,13 @@ def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, Effective
 
 
 def _count_at(base, size: Mono, ratios: Mapping[str, float]):
-    """A count of base value ``base`` (None: unknown) and scale ``size`` at the build ``ratios``."""
-    factor = None if base is None else size.factor(ratios)
-    return base if factor in (None, 1) else base * factor
+    """A count of base value ``base`` (None: unknown) and scale ``size`` at the build ``ratios``: a whole count exactly
+    (`Mono.count`), a mean or a share times its factor."""
+    if base is None or not any(ratios.get(axis, 1) != 1 for axis in size.axes):
+        return base
+    if isinstance(base, int):
+        return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
+    return base * size.factor(ratios)
 
 
 def unlocated(c: Crossover, d) -> str | None:
@@ -428,7 +435,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
-        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
+        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normalisers"
         for name in behind]
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(whys))

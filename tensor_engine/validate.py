@@ -3640,8 +3640,8 @@ class PastSweep:
 def _meetings(crossovers, axis: str, ratios: Sequence[float], steps: int) -> dict[tuple[str, str], float | None]:
     """The ``crossovers`` along ``axis`` that hold above their location, bound step 1 or ``steps`` and that ``ratios``
     cross (`Crossover.crossed_by` at `SMALL_SIZES`, as the rows read them), by (op, claim): the ratio from which each
-    is no longer crossed (`Crossover.past_ratio`; None: unknown), the largest of a pair's. At the derivation's base
-    counts: a count moving along a held axis would move its meeting, which is not read."""
+    is no longer crossed (`Crossover.past_ratio`; None: unknown), the largest of a pair's. At the counts the
+    derivation's crossovers carry: the base build's, or a declared law's at its build (`finite_width.counted`)."""
     ends: dict[tuple[str, str], list] = {}
     for c in set(crossovers):
         if (c.axis == axis and c.holds == "above" and (c.applies(1) or c.applies(steps))

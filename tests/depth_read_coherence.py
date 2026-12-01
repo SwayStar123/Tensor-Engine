@@ -92,12 +92,16 @@ class Net(nn.Module):
     def forward(self, idx):
         return self.head(self.read(idx, self.query))
 
-    def read(self, idx, query):
-        """The normaliser's output behind the final read, at final query ``query``."""
+    def stack(self, idx):
+        """The depth stack the final read mixes: (batch, positions, sources, features)."""
         x = depth_stack(self.start(self.embed(idx)))
         for block in self.blocks:
             x = block(x)
-        return self.norm(depth_read(x, query))
+        return x
+
+    def read(self, idx, query):
+        """The normaliser's output behind the final read, at final query ``query``."""
+        return self.norm(depth_read(self.stack(idx), query))
 
 
 def derived(flavour: Flavour):
@@ -117,8 +121,9 @@ def draw_ids(flavour: Flavour, generator: torch.Generator) -> torch.Tensor:
 
 
 def _moving(d, widths: tuple[int, int]):
-    """`param_groups`' ``moving``: the engine's (`finite_width.moving`), except an open eps stays at its base value
-    (the sign limit is asserted per step, so eps scales nothing here); any other open coefficient is refused."""
+    """`param_groups`' ``moving``: the engine's (`finite_width.moving`), except that an eps whose branches move apart
+    is executed at its base value, an opt-out `first_steps` covers by asserting the sign limit at every step (eps
+    then scales nothing); any other open coefficient is refused."""
     decided = finite_width.moving(d, "width", {}, (widths[0] / BASE_WIDTH, widths[1] / BASE_WIDTH))
 
     def moving(value, ratios, what):
@@ -180,16 +185,23 @@ def first_steps(flavour: Flavour, parts, width: int, widths: tuple[int, int], se
     return np.array(out)
 
 
-def null_ratio(width: int, seed: int, uses: int, sources: int, shared_mean: bool = False) -> float:
-    """`action_ratio` where the flat premises hold exactly: independent Gaussian sources (a per-source mean shared
-    across uses when ``shared_mean``) through the shipped `depth_read` and an RMSNorm, an isotropic Gaussian cotangent
-    behind it independent across uses; the step is -sign(g) of that loss (the sign limit, not executed)."""
+def null_ratio(width: int, seed: int, uses: int, sources: int, shared_mean: bool = False,
+               masked: float | None = None) -> float:
+    """A^2 of the sign step over the own term where the flat premises hold exactly: independent Gaussian sources (a
+    per-source mean shared across uses when ``shared_mean``) through the shipped `depth_read` and an RMSNorm, an
+    isotropic Gaussian cotangent behind it independent across uses; the step is -sign(g) of that loss (the sign limit,
+    not executed). ``masked``: the last use alone carries the loss, its sources the first one plus ``masked`` times
+    their own draws (near-collinear): the cotangents' variance then sits on the use the read is least sensitive at."""
     generator = torch.Generator().manual_seed(seed)
     stack = torch.randn(1, uses, sources, width, generator=generator).double()
     if shared_mean:
         stack = stack + torch.randn(1, 1, sources, width, generator=generator).double()
+    if masked is not None:
+        stack[0, -1] = stack[0, -1, :1] + masked * stack[0, -1]
     stack = F.rms_norm(stack, (width,))
     cotangent = torch.randn(1, uses, width, generator=generator).double()
+    if masked is not None:
+        cotangent[0, :-1] = 0
 
     def read(q):
         return F.rms_norm(depth_read(stack, q), (width,))

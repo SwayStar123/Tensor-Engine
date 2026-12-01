@@ -112,8 +112,40 @@ def test_a_pseudo_querys_p_eff_is_bracketed_by_the_sources_its_last_copy_mixes(b
     assert counted[final.output.name] == mixture(uses, blocks + 1)
     assert counted.get(inside.output.name) == (mixture(uses, blocks) if blocks > 1 else None)
     declared = finite_width.declare(d, ADAM, counted, damping=0.0)
-    assert all(finite_width.unlocated(c, declared) for c in _step_one(declared, inside.output.name, inside)) == (
-        blocks == 1)
+    steps = _step_one(declared, inside.output.name, inside)
+    assert steps and all(bool(finite_width.unlocated(c, declared)) == (blocks == 1) for c in steps)
+
+
+@pytest.mark.parametrize("blocks", [1, 2, 3])
+def test_a_reads_sources_are_the_ones_its_last_copy_executes(blocks):
+    """`most_sources` on a stack of two pushes per block (a read inside the block behind one of them, the final read
+    behind both) is the source count the read's last copy mixes in the executed module (the shipped `depth_read`'s
+    stack, spied)."""
+    from tensor_engine.primitives.depth_read import most_sources
+    from tests import depth_read_coherence as D
+    torch.manual_seed(0)
+    traced = trace(lambda width, depth: D.Net(width, depth, D.CLEAN), lambda m: (torch.randint(0, D.VOCAB, (2, 8)),),
+                   None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    reads = [op for op in traced.graph.ops if op.kind == "depth_read"]
+    seen = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(D, "depth_read", lambda stack, query, *rest: seen.append(stack.shape[2]) or depth_read(
+            stack, query, *rest))
+        D.Net(D.BASE_WIDTH, blocks, D.CLEAN)(torch.randint(0, D.VOCAB, (D.BATCH, D.SEQ)))
+    per_block = len(reads) - 1      # the block's reads, then the final one
+    last = seen[-1 - per_block:]
+    assert [most_sources(op, traced.graph, {"depth": blocks}) for op in reads] == last
+    assert last == [2 * blocks - 1, 2 * blocks, 2 * blocks + 1]
+
+
+def test_a_build_no_axis_or_block_count_realises_is_refused():
+    from tensor_engine import finite_width
+    from tensor_engine.errors import DerivationError
+    d = _derived(True)
+    with pytest.raises(DerivationError, match="no scaling axis"):
+        finite_width.counted(d, {"deph": 2})
+    with pytest.raises(DerivationError, match="no positive whole count"):
+        finite_width.counted(d, {"depth": 1.5})
 
 
 def test_a_pseudo_querys_meeting_is_placed_behind_its_normaliser_and_never_before():
@@ -127,45 +159,52 @@ def test_a_pseudo_querys_meeting_is_placed_behind_its_normaliser_and_never_befor
     uses, features = BATCH * SEQ, d.graph.dims[final.output.dims[-1].name].base_size
     counted = finite_width.counted(d, {"depth": 2})
     declared = finite_width.declare(d, ADAM, counted, damping=0.0)
-    (norm,) = (op for op in d.graph.ops if final.output in op.inputs)
     for read, sources in ((inside, 2), (final, 3)):
         (own,) = _step_one(declared, read.output.name, read)
         assert own.span == (0.0, math.inf) and not finite_width.unlocated(own, declared)
+        (norm,) = (op for op in d.graph.ops if read.output in op.inputs)
         (behind,) = _step_one(declared, norm.output.name, read)
         assert behind.span == pytest.approx(((math.pi / 2 - 1) / features,
                                              (math.pi * uses * (sources - 1) / 2 - 1) / features), rel=1e-12)
     (record,) = (s for s in declared.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{op.output.name}: its own row's crossover is undetermined" in record.statement for op in (inside, final))
+    assert all(f"{op.output.name}: its own row's crossover is undetermined" in record.statement
+               for op in (inside, final))
     ratios = (1, 2, 4, 8)
-    sides = {read.tensor: (read.crossover[1], [w.side for w in read.widths])
-             for read in finite_width.report(d, ADAM, counted, "width", ratios, damping=0.0)}
-    for read in (inside, final):
-        upper, found = sides[read.output.name]
-        assert found == [finite_width.AFTER if ratio >= upper else finite_width.UNDETERMINED_SIDE for ratio in ratios]
-    assert set(sides[final.output.name][1]) == {finite_width.AFTER, finite_width.UNDETERMINED_SIDE}
+    found = {read.tensor: read for read in finite_width.report(d, ADAM, counted, "width", ratios, damping=0.0)}
+    for op in (inside, final):
+        read = found[op.output.name]
+        assert "its own row undetermined" in str(read)
+        assert [w.side for w in read.widths] == [
+            finite_width.AFTER if ratio >= read.crossover[1] else finite_width.UNDETERMINED_SIDE for ratio in ratios]
+    assert {w.side for w in found[final.output.name].widths} == {finite_width.AFTER, finite_width.UNDETERMINED_SIDE}
 
 
-def test_a_pseudo_query_read_without_a_normaliser_has_no_law():
-    """The mixture's bracket counts what a normaliser after the read passes: where the loss sees the read's scale
-    (the head reads it directly) its crossover is undetermined, saying so."""
+@pytest.mark.parametrize("through", ["head", "linear"])
+def test_a_pseudo_query_not_read_by_a_normaliser_has_no_law(through):
+    """The mixture's bracket counts what a normaliser reading the read passes: read by the head, or by a linear map
+    before the normaliser (whose row keeps the dropped part), its crossover is undetermined, saying so."""
     from tensor_engine import finite_width
 
     class Bare(Net):
+        def __init__(self, width, depth):
+            super().__init__(width, depth, True)
+            self.proj = nn.Linear(width, width, bias=False) if through == "linear" else None
+
         def forward(self, idx):
             x = depth_stack(self.embed(idx))
             for block in self.blocks:
                 x = block(x)
-            return self.head(depth_read(x, self.query))
+            read = depth_read(x, self.query)
+            return self.head(read if through == "head" else self.norm(self.proj(read)))
     torch.manual_seed(0)
-    traced = trace(lambda width, depth: Bare(width, depth, True), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
-                   None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    traced = trace(Bare, lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     final = _reads(d)[-1]
     counted = finite_width.counted(d, {"depth": 2})
-    assert not counted[final.output.name].own_row
     (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2), damping=0.0)
                if r.tensor == final.output.name)
-    assert "no normaliser after it" in read.undetermined
+    assert f"reads {final.output.name} without normalising it" in read.undetermined
 
 
 def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features():

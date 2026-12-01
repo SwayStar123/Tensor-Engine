@@ -23,7 +23,7 @@ from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
-from .primitives.base import PARAM
+from .primitives.base import PARAM, SCALE
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -70,8 +70,8 @@ class EffectivePositions:
     premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
     it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
     zero, so the action is the moving rows' law times it, its meeting theirs); ``own_row``: the law covers the read's
-    own output row (False: only the rows behind a normaliser of it, which drops the part of its change along the
-    output: a read the loss sees the scale of is then missed, `misses`)."""
+    own output row (False: only the rows behind the normalisers reading it, which drop part of its change; a read
+    another op reads is missed, `misses`)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -110,10 +110,8 @@ class EffectivePositions:
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
-        from .onset import loss_scale_invariant        # cycle: onset imports solve
-        if not self.own_row and op.output.name not in loss_scale_invariant(graph):
-            return (f"the loss sees {op.output.name}'s scale (no normaliser after it), and the law counts only the "
-                    "part of its change a normaliser passes")
+        if not self.own_row and (bare := _unnormalised(graph, op)) is not None:
+            return f"{bare} reads {op.output.name} without normalising it: the law counts only what a normaliser passes"
         if self.scope is None:
             return None
         lookup, why = _lookup(op, zero_params(graph, init))
@@ -134,6 +132,17 @@ class EffectivePositions:
                 why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
         return why
+
+
+def _unnormalised(graph, op) -> str | None:
+    """A reader of ``op``'s output that does not normalise it by itself (`Primitive.operand_invariances` at no
+    invariance behind it: no `SCALE`, or its eps dominates), "the loss" where no op reads it; None: normalisers only."""
+    from .onset import eps_dominated        # cycle: onset imports solve
+    dominated = eps_dominated(graph)
+    readers = [(o, i) for o in graph.ops for i, t in enumerate(o.inputs) if t is op.output]
+    bare = [o.output.name for o, i in readers if o.output.name in dominated
+            or SCALE not in of(o).operand_invariances(o, frozenset(), [frozenset()] * len(o.inputs))[i]]
+    return bare[0] if bare else None if readers else "the loss"
 
 
 def _lookup(op, zero: frozenset) -> tuple:
@@ -220,35 +229,31 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 
 NORMALISED_MIXTURE = Stated(
     "normalised mixture read",
-    "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, read behind a normaliser: the rows behind "
-    "it see Delta h_u = J_u Delta q less its part along h_u, and the query's gradient is the same Jacobians' adjoint, "
-    "sum_u J_u^T g_u, so for cotangents behind the normaliser isotropic over the features and independent of the "
-    "sources the cotangents' covariance is that action's own weight B (exactly), and P_eff is the isotropic count of "
-    "X = B^1/2 K B^1/2 (K the keys' Gram over the use-source pairs; P300 (9)): at most rank X <= U (S - 1), each "
-    "use's J_u having rank S - 1 (the softmax ignores a logit shift common to its sources), whatever the keys' "
-    "correlation across sources or uses, the sources' RMS and the weights; equal to it for uncorrelated keys of equal "
-    "RMS at uniform weights; below it otherwise (keys shared across uses, a per-source mean, unequal RMS, a random "
-    "query), down to 1. The read's own row keeps the part along h_u, whose count is not bounded by U (S - 1). At "
-    "leading order in S / N: the keys' own coordinate in the cotangents lowers P_eff by a relative O(S / N), its "
-    "coefficient not derived")
-UNCORRELATED_USE_COTANGENTS = Stated(
-    "use-uncorrelated mixture cotangents",
-    "the cotangents behind the read's normaliser are uncorrelated across uses, or the keys are: where both are "
-    "correlated across uses the cotangents' covariance gains cross-use blocks, and anti-correlated ones on aligned "
-    "keys raise P_eff past U (S - 1) (1.5 U (S - 1) for two uses of two sources, near-collinear keys, opposite "
-    "cotangents)")
+    "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, read straight into normalisers: the rows "
+    "behind them see Delta h_u = J_u Delta q less the part the normaliser drops, and the query's gradient is the same "
+    "Jacobians' adjoint, so under `UNIFORM_USE_COTANGENTS` the cotangents' covariance is that action's own weight B "
+    "and P_eff is the isotropic count of X = B^1/2 K B^1/2 (K the keys' Gram over the use-source pairs; P300 (9)): at "
+    "least 1, at most rank X <= U (S - 1) (each J_u has rank S - 1: the softmax ignores a logit shift common to its "
+    "sources), which uncorrelated keys of equal RMS at uniform weights attain. The read's own row keeps the dropped "
+    "part and is not counted. Leading order in S / N: the dropped term is measured to lower P_eff, its coefficient "
+    "not derived")
+UNIFORM_USE_COTANGENTS = Stated(
+    "uniform mixture cotangents",
+    "the cotangents behind the read's normaliser are isotropic over the features, independent of the sources, "
+    "uncorrelated across uses and of one variance at every use. Where their variance sits on uses whose sources are "
+    "closer to collinear (a loss masked to them) P_eff exceeds U (S - 1): such a use's J_u is small, and the step "
+    "aligned with it leaves the other uses' action incoherent")
 
 
 def mixture(uses: int, sources: int) -> EffectivePositions:
     """The certified bracket of the P_eff of a softmax mixture's query over ``uses`` uses of at most ``sources`` sources
-    each (its copy mixing the most), on the rows behind its normaliser (`NORMALISED_MIXTURE`,
-    `UNCORRELATED_USE_COTANGENTS`): 1 <= P_eff <= uses (sources - 1). The value is the bracket's midpoint, deciding no
-    side; the read's own row is not covered (`EffectivePositions.own_row`)."""
+    each (its copy mixing the most), on the rows behind its normalisers (`NORMALISED_MIXTURE`): 1 <= P_eff <= uses
+    (sources - 1). The value is the bracket's midpoint, deciding no side."""
     if uses < 1 or sources < 2:
         raise ValueError(f"mixture P_eff: needs uses >= 1 and sources >= 2 (one source has no gradient), got {uses}, "
                          f"{sources}")
     bracket = (1 / (uses * (sources - 1)), 1.0)
-    return EffectivePositions(sum(bracket) / 2, (NORMALISED_MIXTURE, UNCORRELATED_USE_COTANGENTS, SIGN_LAW),
+    return EffectivePositions(sum(bracket) / 2, (NORMALISED_MIXTURE, UNIFORM_USE_COTANGENTS, SIGN_LAW),
                               (bracket[1] - bracket[0]) / 2, bracket, certified=False, own_row=False)
 
 

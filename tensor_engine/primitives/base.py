@@ -573,8 +573,7 @@ class Primitive:
         return counts[0] if len(counts) == 1 else None
 
     def positions_law(self, op: Op, graph, ratios: Mapping[str, float]) -> "EffectivePositions | None":
-        """Its parameter's sign read's P_eff law at the build ``ratios`` (to the base's), where that is not its use
-        count's (`finite_width.counted`).
+        """Its parameter's sign read's P_eff law at the build ``ratios`` (to the base's; `finite_width.counted`).
         Top: None reads the use count."""
         return None
 

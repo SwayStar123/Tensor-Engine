@@ -40,6 +40,7 @@ from .. import certified, provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
@@ -261,13 +262,11 @@ class DepthRead(Primitive):
                          linear._base_size(op.output.dims))
 
     def positions_law(self, op, graph, ratios):
-        """`effective_positions.mixture` over the query's uses per step and the sources its copy mixing the most reads
-        at the build ``ratios`` (`most_sources`); None where a count is unknown at the base or no copy mixes two
-        sources (one source: an exactly zero gradient, no update). Its lr is one over its copies, so each row behind
-        it pools copies whose counts lie in the bracket. `DELTA`'s positions (depth^0) are not this count: they read
-        the earliest moving copy's coherent gain, the largest, an upper reading of a later copy's by
-        (S - 1)^1/2 on rays where width and depth both grow."""
-        from ..effective_positions import mixture
+        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``:
+        its copies share one lr, and each row behind them pools copies whose counts lie in the bracket. None where a
+        count is unknown at the base or no copy mixes two sources (one source: a zero gradient, no update). Not
+        `DELTA`'s positions (depth^0), which read the earliest moving copy's coherent gain, the largest."""
+        from ..effective_positions import mixture       # cycle: effective_positions imports the primitives
         uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
         if uses is None or sources is None or sources < 2:
             return None
@@ -438,8 +437,9 @@ class DepthRead(Primitive):
 
 
 def _whole(count: float, what: str) -> int:
+    """``count`` as the whole number a build has of ``what``; refused otherwise (a ratio no build realises)."""
     if count < 1 or not math.isclose(count, round(count), rel_tol=1e-9):
-        raise ValueError(f"{what} at the build: {count:g} is no positive whole count")
+        raise DerivationError(f"{what} at the build: {count:g} is no positive whole count")
     return round(count)
 
 

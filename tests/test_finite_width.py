@@ -3,6 +3,7 @@ declared P_eff (`declare`, `report`): the meeting, the sides and drifts, the rea
 rule moves."""
 import json
 import math
+from fractions import Fraction
 from dataclasses import replace
 
 import numpy as np
@@ -714,3 +715,14 @@ def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
     expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
     assert {name: law.inverse for name, law in fw.counted(d).items()} == {
         name: routed(tokens, q).inverse for name, q in expected.items()}
+
+
+def test_a_count_is_read_at_the_build_exactly():
+    """`fw._count_at`: a whole count times its scale at the build's ratios, exactly (an axis left out at
+    its base); a share times its factor; an unknown one stays unknown."""
+    uses, share = Mono.of(batch=1) + Mono.of(seq=1), Mono.of(experts=-1)
+    assert fw._count_at(16, uses, {}) == 16 and fw._count_at(None, uses, {"batch": 2}) is None
+    count = fw._count_at(16, uses, {"batch": 2, "depth": 4})
+    assert count == 32 and isinstance(count, int)
+    assert fw._count_at(Fraction(1, 2), share, {"experts": 4}) == Fraction(1, 8)
+    assert Mono.of(batch=1).factor({"seq": 3}) == 1 and Mono.of(batch=1).factor({"batch": 3}) == 3

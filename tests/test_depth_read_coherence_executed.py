@@ -7,13 +7,16 @@ meeting fan-ins pi P_eff / 2 - 1 (`finite_width.report`). Measured per width N: 
 ((2/pi)(N - 1)), the own term the same action of data-independent sign steps. Asserted: the bound at every width and
 the coherent term at every width the derivation puts after the meeting, on a model holding the flat premises and on
 a control breaking them; on the clean model the population count (the intercept of 1/P_meas on 1/N: the keys' own
-coordinate lowers P_eff by O(1/N) relative, its coefficient not derived) equals U (S - 1) and not U S, the control's is
-below it. The intercept's null is calibrated on exact premises (`null_ratio`) and shown able to fire. Bands: Student
-t over seeds at LEVEL, Bonferroni over the checks of a test; nothing is fitted."""
+coordinate lowers P_eff by O(1/N) relative, its coefficient not derived) is U (S - 1) within its band (about 12% of
+the count: it tells U (S - 1) from U S, a third above, not from U (S - 1) +- 1), the control's is below it. Outside
+the law's premise (the loss masked to a use of near-collinear sources) the count exceeds the upper end, executed. The
+intercept's null is calibrated on exact premises (`null_ratio`, disjoint seed blocks) and shown able to fire. Bands:
+Student t over seeds at LEVEL, Bonferroni over CHECKS; nothing is fitted."""
 from functools import cache
 
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.primitives.depth_read import most_sources
@@ -24,7 +27,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 SEEDS = range(40)
 RATIOS = (1, 2, 4, 8, 16, 32)       # to the base width
 WIDTHS = tuple(D.BASE_WIDTH * r for r in RATIOS)
-CHECKS = 6                          # comparisons per family (the Bonferroni factor)
+CHECKS = 6                          # the Bonferroni factor: the widths, the most comparisons a test makes
+NULL_BLOCKS = 5                     # disjoint seed blocks the null's band is calibrated on
 
 
 @cache
@@ -54,9 +58,10 @@ def _ratios(flavour):
 
 
 @cache
-def _null(shared_mean):
+def _null(shared_mean=False, masked=None, block=0):
     _, uses, sources, _ = _predicted(D.CLEAN)
-    return {n: np.array([D.null_ratio(n, s, uses, sources, shared_mean) for s in SEEDS]) for n in WIDTHS}
+    seeds = [block * len(SEEDS) + s for s in SEEDS]
+    return {n: np.array([D.null_ratio(n, s, uses, sources, shared_mean, masked) for s in seeds]) for n in WIDTHS}
 
 
 def _curve(ratios) -> D.Curve:
@@ -91,11 +96,14 @@ def _report(record_property, flavour, ratios):
               f"1/P_meas={m:.5f} +- {se:.5f} (P_meas {1 / m:.2f})")
 
 
-def test_the_derivation_brackets_p_eff_by_uses_times_sources_less_one():
+def test_the_derivation_brackets_p_eff_by_the_executed_uses_and_sources():
+    """The derived ends are 1 and U (S - 1) at the uses and sources the executed final read mixes (its stack's)."""
     read, uses, sources, _ = _predicted(D.CLEAN)
+    stack = D.Net(D.BASE_WIDTH, D.DEPTH, D.CLEAN).stack(D.draw_ids(D.CLEAN, torch.Generator().manual_seed(0)))
+    assert (uses, sources) == (stack.shape[0] * stack.shape[1], stack.shape[2])
     low, high = read.law.ends
     assert (low.positions.inverse, high.positions.inverse) == (1.0, 1 / (uses * (sources - 1)))
-    assert _count_us(D.CLEAN) != uses * (sources - 1)
+    assert "its own row undetermined" in str(read)
     assert _after(D.CLEAN), "the derivation puts no measured width after its meeting: the coherent check is vacuous"
 
 
@@ -128,17 +136,33 @@ def test_the_controls_population_count_is_below_the_bound(record_property):
 
 
 def test_the_estimator_passes_its_null_and_fires_off_it():
-    """Exact premises: the intercept sits at 1/P_hi, rejects U S, and a shared per-source mean pushes it above."""
-    flat, shared = _curve(_null(False)), _curve(_null(True))
+    """Exact premises, on each of NULL_BLOCKS disjoint seed blocks: the intercept sits at 1/P_hi and rejects U S; a
+    shared per-source mean pushes it above."""
     high = _inverse_high(D.CLEAN)
-    value, se, df = D.intercept(flat, _minimum())
-    print(f"null intercept {value:.5f} +- {se:.5f} (df {df}), band {D.two_sided(se, df, CHECKS):.5f}; "
-          f"derived 1/P_hi {high:.5f}; shared-mean intercept {D.intercept(shared, _minimum())[0]:.5f}")
-    assert not D.rejects_hypothesis(flat, high, _minimum(), CHECKS)
-    assert not D.above_upper_end(flat, high, CHECKS)
-    assert D.rejects_hypothesis(flat, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+    for block in range(NULL_BLOCKS):
+        flat = _curve(_null(block=block))
+        value, se, df = D.intercept(flat, _minimum())
+        print(f"null block {block}: intercept {value:.5f} +- {se:.5f} (df {df}), band "
+              f"{D.two_sided(se, df, CHECKS):.5f}; derived 1/P_hi {high:.5f}")
+        assert not D.rejects_hypothesis(flat, high, _minimum(), CHECKS)
+        assert not D.above_upper_end(flat, high, CHECKS)
+        assert D.rejects_hypothesis(flat, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+    shared = _curve(_null(shared_mean=True))
     assert D.rejects_hypothesis(shared, high, _minimum(), CHECKS)
     assert D.population_below(shared, high, _minimum(), CHECKS)
+
+
+def test_a_loss_masked_to_a_near_collinear_use_exceeds_the_upper_end():
+    """The negative control of `UNIFORM_USE_COTANGENTS`: every use's cotangent zero but one, whose sources are
+    near-collinear. The step aligns with that use alone, the others' action stays incoherent, and the count exceeds
+    U (S - 1): the bound's check fires, where on the flat null it is silent."""
+    high = _inverse_high(D.CLEAN)
+    masked = _curve(_null(masked=0.05))
+    for n in WIDTHS[-2:]:
+        mean, se = masked.mean(n)
+        print(f"masked N={n}: 1/P_meas {mean:.5f} +- {se:.5f} against 1/P_hi {high:.5f}")
+    assert D.above_upper_end(masked, high, CHECKS)
+    assert not D.above_upper_end(_curve(_null()), high, CHECKS)
 
 
 def test_each_check_fires_on_its_planted_fault_and_is_silent_on_the_clean_case():
