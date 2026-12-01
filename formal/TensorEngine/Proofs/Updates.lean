@@ -85,31 +85,51 @@ theorem independent_update_action_identity_holds : independent_update_action_ide
 open Updates
 
 theorem sign_update_coherence_scaling_holds : sign_update_coherence_scaling := by
-  intro N f p μ a b hN hp hb hlo hhi
+  intro N f p μ a b hN hf hp hμ1 hlo hhi
   have hA : (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 = (N ^ f) ^ 2 * N ^ (-p) := by
     rw [rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN]; congr 1; ring
   have hB : (N ^ (((1 : ℝ) / 2) * f)) ^ 2 = N ^ f := by
     rw [rpow_sq_eq hN]; congr 1; ring
   rw [hA, hB]
-  have hn : 0 < N ^ f := Real.rpow_pos_of_pos hN f
   have ht : 0 < N ^ (-p) := Real.rpow_pos_of_pos hN (-p)
   set n := N ^ f
   set t := N ^ (-p)
+  have hn0 : 0 ≤ n := by linarith
   have hnt : 0 ≤ n ^ 2 * t := by positivity
+  have hS : 0 ≤ n ^ 2 * t + n := by positivity
   have hμ0 : 0 ≤ μ ^ 2 := sq_nonneg μ
-  -- b ≥ 0 (μ² ≤ b t with t > 0), so μ² ≤ b t ≤ b and 1 - μ² ≥ 1 - b
-  have hb0 : 0 ≤ b := nonneg_of_mul_nonneg_left (hμ0.trans hhi) ht
-  have hbt : μ ^ 2 ≤ b := hhi.trans (mul_le_of_le_one_right hb0 hp)
-  have hma : min a (1 - b) ≤ a := min_le_left _ _
-  have hmb : min a (1 - b) ≤ 1 - b := min_le_right _ _
-  constructor
-  · nlinarith [mul_le_mul_of_nonneg_left hma hnt, mul_le_mul_of_nonneg_left hmb hn.le,
-      mul_le_mul_of_nonneg_left hlo (sq_nonneg n), mul_le_mul_of_nonneg_left hbt hn.le]
-  · nlinarith [mul_le_mul_of_nonneg_left hhi (sq_nonneg n), mul_nonneg hnt (sub_nonneg.2 hb),
-      mul_nonneg hn.le hμ0]
+  -- H = n + (n² - n) μ² is monotone in μ² (n ≥ 1)
+  have hnn : 0 ≤ n ^ 2 - n := by nlinarith
+  have hHn : n ≤ n ^ 2 * μ ^ 2 + n * (1 - μ ^ 2) := by nlinarith [mul_nonneg hnn hμ0]
+  have hHa : a * (n ^ 2 * t) ≤ n ^ 2 * μ ^ 2 + n * (1 - μ ^ 2) := by
+    nlinarith [mul_le_mul_of_nonneg_left hlo (sq_nonneg n), mul_nonneg hn0 (sub_nonneg.2 hμ1)]
+  have hHat : a * (n ^ 2 * t) + (1 - a * t) * n ≤ n ^ 2 * μ ^ 2 + n * (1 - μ ^ 2) := by
+    nlinarith [mul_le_mul_of_nonneg_left hlo hnn]
+  refine ⟨?_, ?_⟩
+  · rw [max_mul_of_nonneg _ _ hS]
+    refine max_le ?_ ?_
+    · -- H ≥ max(n, a n² t)
+      rcases le_or_gt (min a 1) 0 with hs | hs
+      · nlinarith [mul_nonpos_of_nonpos_of_nonneg hs hS]
+      · nlinarith [mul_le_mul_of_nonneg_right (min_le_left a 1) hnt,
+          mul_le_mul_of_nonneg_right (min_le_right a 1) hn0]
+    · -- H ≥ a n² t + (1 - a t) n
+      rcases le_or_gt a 1 with ha1 | ha1
+      · rcases le_or_gt 0 a with ha0 | ha0
+        · nlinarith [mul_le_mul_of_nonneg_right (min_le_left a (1 - a)) hnt,
+            mul_le_mul_of_nonneg_right (min_le_right a (1 - a)) hn0,
+            mul_nonneg (mul_nonneg ha0 (sub_nonneg.2 hp)) hn0]
+        · have hat : 0 ≤ 1 - a * t - a := by nlinarith [mul_neg_of_neg_of_pos ha0 ht]
+          nlinarith [mul_le_mul_of_nonneg_right (min_le_left a (1 - a)) hS, mul_nonneg hat hn0]
+      · have hm : min a (1 - a) ≤ 0 := (min_le_right a (1 - a)).trans (by linarith)
+        nlinarith [mul_nonpos_of_nonpos_of_nonneg hm hS]
+  · nlinarith [mul_le_mul_of_nonneg_left hhi (sq_nonneg n), mul_le_mul_of_nonneg_right (le_max_right 1 b) hnt,
+      mul_le_mul_of_nonneg_right (le_max_left 1 b) hn0, mul_nonneg hn0 hμ0]
 
 theorem sign_update_coherence_identity_holds : sign_update_coherence_identity := by
-  refine ⟨fun m n k μ X G i hX hG hind h2 h0 hμ => ?_, fun c v X R hv hXR hX hR => ⟨?_,
+  refine ⟨fun m n k μ X G i hX hG hind h2 h0 hμ => ⟨?_, fun hn => hμ ⟨0, hn⟩ ▸
+    SignStein.response_sq_le_one _ _ (hX ⟨0, hn⟩) (hG ⟨0, hn⟩) (h2 ⟨0, hn⟩) (h0 ⟨0, hn⟩)⟩,
+    fun c v X R hv hXR hX hR => ⟨?_,
     sign_stein_identity c v X R hv hXR hX hR⟩, fun b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t =>
     AttnCalc2.adam_fixed_direction b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t,
     fun m n k ρ G x i => ?_⟩

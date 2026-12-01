@@ -1463,8 +1463,11 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "with sign mu = sign c holds iff every law's "
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
-    "a tail-energy bound. Beyond step 1, Adam's EMAs over different examples are read at the per-step P_eff: covered "
-    "only for a gradient direction fixed across steps (`sign_update_coherence`), otherwise not derived.",
+    "a tail-energy bound. The rule reads the declared positions P_eff as the response order, a / P_eff <= mu^2 <= "
+    "b / P_eff with a > 0 and a, b independent of the scaling axes (a = b = 2/pi for conditionally Gaussian "
+    "coordinates, P_eff = (c^2 + v) / c^2 there). Beyond step 1 the rule reads the per-step P_eff: proved only for "
+    "g_t = alpha_t G (one scalar schedule), where the executed Adam step at eps = 0 is rho_t sign G "
+    "(`sign_update_coherence`); for EMAs mixing different examples it is assumed, not derived.",
     consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
