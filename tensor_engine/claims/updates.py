@@ -67,50 +67,37 @@ SIGN_UPDATE_COHERENCE = Claim(
     name="sign_update_coherence",
     bounds=Bounds.EXACT,
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
-    statement=("Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map "
-               "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from "
-               "docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient "
-               "with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. "
-               "(features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and "
-               "the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of "
-               "x; correlated positions enter through c). Then, exactly: "
-               "E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with "
-               "mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean "
-               "`sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the "
-               "sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain "
-               "exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this "
-               "exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). "
-               "This covariance-based P_eff reading is an assumption for conditionally Gaussian coordinates "
-               "(assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): for activated inputs covariance errs in both "
-               "directions and in sign. "
-               "Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a "
-               "gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t "
-               "for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), "
-               "exactly m_t = G m^alpha_t, v_t = G^2 v^alpha_t, the step is m^^alpha G / (|G| sqrt(v^^alpha) + eps), "
-               "and at eps = 0 it is rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha) the same for every entry "
-               "(m^^, v^^ bias-corrected). So Adam's update is the step-1 sign update scaled by rho_t, and through "
-               "the linear map (linear in the update) the identity above holds with the extra factor rho_t^2: "
-               "rho = 1 for constant alpha, rho in [alpha_min/alpha_max, alpha_max/alpha_min] for 0 < alpha_min <= "
-               "alpha_t <= alpha_max (`adam_step_bound`, (c)). Not covered: gradients whose direction changes "
-               "between steps (different examples), where the EMAs mix directions; that this acts like a larger "
-               "P_eff (positions over time) is a hypothesis, not proved."),
+    statement=("Sign (Adam-like) update dW_ij = sign(G_ij) acting on x through the executed linear map "
+               "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). For pairs (x_j, G_ij) independent across "
+               "j with E x_j^2 = 1, G_ij != 0 almost surely and a common response mu = E[x_j sign G_ij] (no "
+               "Gaussianity; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + "
+               "n (1 - mu^2)) (`SignStein.response_sum`). The Gaussian model G = c x + R (x ~ N(0, 1) independent "
+               "of R ~ N(0, v), v > 0) is an instance with mu = sqrt(2/pi) c / sqrt(c^2 + v) "
+               "(`sign_stein_identity`), which supplies the 2/pi. The exponent reading max(f - p/2, f/2) (n = N^f, "
+               "P_eff = N^p >= 1) needs a N^-p <= mu^2 <= b N^-p with b <= 1 (then the sum is n^2/P_eff + n within "
+               "min(a, 1 - b) and 1): assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE. Beyond step 1 only a "
+               "gradient direction fixed across steps (g_t = alpha_t G) is covered: the executed Adam step at "
+               "eps = 0 is rho_t sign(G) with one scalar rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs of "
+               "alpha_t), so the identity holds times rho_t^2."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     terms_kind="identity",
-    # n^2 mu^2 = (2/pi) n^2 / P_eff exactly (3.14159265358979323 < pi < 3.14159265358979324); n (1 - mu^2) read as
-    # n, an over- not an under-estimate of that term
+    # the Gaussian instance's n^2 mu^2 = (2/pi) n^2 / P_eff (3.14159265358979323 < pi < 3.14159265358979324), tied to
+    # Lean by the identity's Gaussian conjunct; n (1 - mu^2) read as n, an over- not an under-estimate of that term
     term_constants=(Enclosure(F(2 * 10 ** 17, 314159265358979324), F(2 * 10 ** 17, 314159265358979323)), F(1)),
     lean_identity="(" + PROBABILITY + """
-  (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
-  (i : Fin m),
-  v ≠ 0 →
-  iIndepFun (fun j ω => (X j ω, R i j ω)) →
-  (∀ j, IndepFun (X j) (R i j)) →
-  (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
-  (∀ j, HasLaw (R i j) (gaussianReal 0 v)) →
-  ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
-    = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
-        + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
+  (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
+  (∀ j, MemLp (X j) 2) → (∀ j, AEMeasurable (G i j)) →
+  (∀ j l, j ≠ l → IndepFun (fun ω => (X j ω, G i j ω)) (fun ω => (X l ω, G i l ω))) →
+  (∀ j, ∫ ω, X j ω ^ 2 = 1) → (∀ j, ∀ᵐ ω, G i j ω ≠ 0) →
+  (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
+  ∫ ω, (Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i) ^ 2
+    = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2))) ∧
+(""" + PROBABILITY + """
+  (c : ℝ) (v : NNReal) (X R : Ω → ℝ), v ≠ 0 → IndepFun X R →
+  HasLaw X (gaussianReal 0 1) → HasLaw R (gaussianReal 0 v) →
+  (∀ᵐ ω, c * X ω + R ω ≠ 0) ∧
+  ∫ ω, X ω * Real.sign (c * X ω + R ω) = Real.sqrt (2 / Real.pi) * c / Real.sqrt (c ^ 2 + v)) ∧
 (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), mα 0 = 0 → vα 0 = 0 →
   (∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t) → (∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2) →
   ∀ (G : ℝ) (m v : ℕ → ℝ), m 0 = 0 → v 0 = 0 →
@@ -124,8 +111,8 @@ SIGN_UPDATE_COHERENCE = Claim(
   Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 """,
     lean_scaling="""
-∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → μ ^ 2 = 2 / Real.pi * N ^ (-p) →
-  (1 - 2 / Real.pi) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
+∀ (N f p μ a b : ℝ), 0 < N → N ^ (-p) ≤ 1 → b ≤ 1 → a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
+  min a (1 - b) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
       ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
       ≤ (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2

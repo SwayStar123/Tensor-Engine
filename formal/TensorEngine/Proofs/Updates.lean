@@ -15,6 +15,7 @@ import TensorEngine.Generated.Updates
 import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.UpdatesBasic
+import TensorEngine.Proofs.SignStein.SumMoment
 
 open MeasureTheory ProbabilityTheory
 
@@ -81,128 +82,65 @@ theorem independent_update_action_identity_holds : independent_update_action_ide
         simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true,
           Finset.mul_sum, sq]
 
--- helper lemmas of this area (own namespace, so they cannot clash with other areas' helpers)
-namespace Updates
-
-section Gaussian
-
-variable {Ω : Type*} [MeasureSpace Ω]
-
-end Gaussian
-
-end Updates
-
 open Updates
 
 theorem sign_update_coherence_scaling_holds : sign_update_coherence_scaling := by
-  intro N f p μ hN hp hμ
+  intro N f p μ a b hN hp hb hlo hhi
   have hA : (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 = (N ^ f) ^ 2 * N ^ (-p) := by
     rw [rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN]; congr 1; ring
   have hB : (N ^ (((1 : ℝ) / 2) * f)) ^ 2 = N ^ f := by
     rw [rpow_sq_eq hN]; congr 1; ring
-  rw [hA, hB, hμ]
+  rw [hA, hB]
   have hn : 0 < N ^ f := Real.rpow_pos_of_pos hN f
   have ht : 0 < N ^ (-p) := Real.rpow_pos_of_pos hN (-p)
   set n := N ^ f
   set t := N ^ (-p)
-  set q := 2 / Real.pi with hq
-  have hq0 : 0 < q := div_pos two_pos Real.pi_pos
-  have hq1 : q ≤ 1 := by rw [hq, div_le_one Real.pi_pos]; linarith [Real.pi_gt_three]
-  have hq2 : 1 - q ≤ q := by
-    rw [hq]; rw [sub_le_iff_le_add, ← two_mul, mul_div_assoc', le_div_iff₀ Real.pi_pos]
-    linarith [Real.pi_le_four]
   have hnt : 0 ≤ n ^ 2 * t := by positivity
+  have hμ0 : 0 ≤ μ ^ 2 := sq_nonneg μ
+  -- b ≥ 0 (μ² ≤ b t with t > 0), so μ² ≤ b t ≤ b and 1 - μ² ≥ 1 - b
+  have hb0 : 0 ≤ b := nonneg_of_mul_nonneg_left (hμ0.trans hhi) ht
+  have hbt : μ ^ 2 ≤ b := hhi.trans (mul_le_of_le_one_right hb0 hp)
+  have hma : min a (1 - b) ≤ a := min_le_left _ _
+  have hmb : min a (1 - b) ≤ 1 - b := min_le_right _ _
   constructor
-  · nlinarith [mul_nonneg hn.le (sub_nonneg.2 hp), mul_nonneg hnt (sub_nonneg.2 hq2),
-      mul_nonneg hn.le (mul_nonneg hq0.le (sub_nonneg.2 hp))]
-  · nlinarith [mul_nonneg hnt (sub_nonneg.2 hq1), mul_nonneg hn.le (mul_nonneg hq0.le ht.le)]
+  · nlinarith [mul_le_mul_of_nonneg_left hma hnt, mul_le_mul_of_nonneg_left hmb hn.le,
+      mul_le_mul_of_nonneg_left hlo (sq_nonneg n), mul_le_mul_of_nonneg_left hbt hn.le]
+  · nlinarith [mul_le_mul_of_nonneg_left hhi (sq_nonneg n), mul_nonneg hnt (sub_nonneg.2 hb),
+      mul_nonneg hn.le hμ0]
 
 theorem sign_update_coherence_identity_holds : sign_update_coherence_identity := by
-  refine ⟨?_, fun b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t =>
+  refine ⟨fun m n k μ X G i hX hG hind h2 h0 hμ => ?_, fun c v X R hv hXR hX hR => ⟨?_,
+    sign_stein_identity c v X R hv hXR hX hR⟩, fun b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t =>
     AttnCalc2.adam_fixed_direction b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t,
     fun m n k ρ G x i => ?_⟩
-  swap
-  · -- the update is linear in its entries: ρ sign(G) acts as ρ times sign(G) (round 3)
-    simp only [linear_apply, Finset.sum_mul, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  intro Ω _ _ m n k c v X R i hv hind hXR hX hR
-  set μ := Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v) with hμ
-  have hv' : (0 : ℝ) < v := lt_of_le_of_ne v.2 (by exact_mod_cast hv.symm)
-  have hw : (0 : ℝ) < c i ^ 2 + v := by positivity
-  -- μ² = (2/π) c²/(c² + v) ≤ 1
-  have hμsq : μ ^ 2 = 2 / Real.pi * (c i ^ 2 / (c i ^ 2 + v)) := by
-    rw [hμ, div_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt hw.le]; ring
-  have hμ1 : μ ^ 2 ≤ 1 := by
-    rw [hμsq]
-    have h1 : c i ^ 2 / (c i ^ 2 + v) ≤ 1 := by rw [div_le_one hw]; linarith
-    have h2 : 2 / Real.pi ≤ 1 := by rw [div_le_one Real.pi_pos]; linarith [Real.pi_gt_three]
-    have h3 : 0 ≤ c i ^ 2 / (c i ^ 2 + v) := by positivity
-    nlinarith
-  -- the terms y_j = X_j sign(c X_j + R_j)
-  set y : Fin n → Ω → ℝ := fun j ω => X j ω * Real.sign (c i * X j ω + R i j ω) with hy
-  have hX2 : ∀ j, MemLp (X j) 2 := fun j => memLp_two_of_gaussian (hX j)
-  have hymeas : ∀ j, AEStronglyMeasurable (y j) := fun j =>
-    (hX2 j).aestronglyMeasurable.mul ((measurable_real_sign.comp_aemeasurable
-      (((hX2 j).aemeasurable.const_mul (c i)).add (hR j).aemeasurable)).aestronglyMeasurable)
-  have hy2 : ∀ j, MemLp (y j) 2 := fun j => (hX2 j).of_le (hymeas j) (ae_of_all _ fun ω => by
-    simp only [hy, Real.norm_eq_abs, abs_mul]
-    exact mul_le_of_le_one_right (abs_nonneg _) (abs_real_sign_le_one _))
-  have hmean_y : ∀ j, ∫ ω, y j ω = μ := fun j =>
-    sign_stein_identity (c i) v (X j) (R i j) hv (hXR j) (hX j) (hR j)
-  -- E[y_j²] = E[X_j²] = 1, since c X_j + R_j ≠ 0 almost surely
-  have hsq_y : ∀ j, ∫ ω, y j ω ^ 2 = 1 := by
-    intro j
-    have hlaw := hasLaw_sign_argument (c i) v (X j) (R i j) (hXR j) (hX j) (hR j)
-    have hcoe : ((⟨c i ^ 2, sq_nonneg (c i)⟩ + v : NNReal) : ℝ) = c i ^ 2 + v := rfl
-    have hne : (⟨c i ^ 2, sq_nonneg (c i)⟩ + v : NNReal) ≠ 0 := by
+  · -- distribution-free: the response law `SignStein.response_sum` on row i, times k²
+    have h := SignStein.response_sum X (G i) μ hX hG hind h2 h0 hμ
+    simp only [linear_apply]
+    calc ∫ ω, ((∑ j, Real.sign (G i j ω) * X j ω) * k) ^ 2
+        = ∫ ω, k ^ 2 * (∑ j, X j ω * Real.sign (G i j ω)) ^ 2 := by
+          congr 1; ext ω
+          rw [mul_pow, mul_comm]
+          congr 2
+          exact Finset.sum_congr rfl fun j _ => mul_comm _ _
+      _ = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) := by
+          rw [integral_const_mul, h]; ring
+  · -- the Gaussian argument c X + R ~ N(0, c² + v) has no atom at 0
+    have hv' : (0 : ℝ) < v := lt_of_le_of_ne v.2 (by exact_mod_cast hv.symm)
+    have hlaw := hasLaw_sign_argument c v X R hXR hX hR
+    have hcoe : ((⟨c ^ 2, sq_nonneg c⟩ + v : NNReal) : ℝ) = c ^ 2 + v := rfl
+    have hne : (⟨c ^ 2, sq_nonneg c⟩ + v : NNReal) ≠ 0 := by
       intro h
       have := congrArg (fun x : NNReal => (x : ℝ)) h
       simp only [hcoe, NNReal.coe_zero] at this
-      linarith
-    have h0 : volume {ω | c i * X j ω + R i j ω = 0} = 0 := by
+      nlinarith [sq_nonneg c]
+    have h0 : volume {ω | c * X ω + R ω = 0} = 0 := by
       rw [hlaw.measure_eq (p := fun x => x = 0) (measurableSet_singleton 0)]
       have := nullSingletonClass_gaussianReal (μ := 0) hne
       exact measure_singleton 0
-    have hae : ∀ᵐ ω, c i * X j ω + R i j ω ≠ 0 := ae_iff.2 (by simpa using h0)
-    calc ∫ ω, y j ω ^ 2 = ∫ ω, X j ω ^ 2 := integral_congr_ae (hae.mono fun ω h => by
-          simp only [hy]
-          rw [mul_pow, real_sign_sq_of_ne_zero h, mul_one])
-      _ = 1 := integral_sq_of_std_gaussian (hX j)
-  -- the fluctuations ξ_j = y_j - μ: independent, mean zero, second moment 1 - μ²
-  have hξind : iIndepFun (fun j ω => y j ω - μ) := by
-    have h := hind.comp (fun _ p => p.1 * Real.sign (c i * p.1 + p.2) - μ) (fun _ =>
-      (measurable_fst.mul (measurable_real_sign.comp
-        ((measurable_fst.const_mul _).add measurable_snd))).sub_const _)
-    exact h
-  have hξ2 : ∀ j, MemLp (fun ω => y j ω - μ) 2 := fun j => (hy2 j).sub (memLp_const μ)
-  have hξmean : ∀ j, ∫ ω, (y j ω - μ) = 0 := by
-    intro j
-    rw [integral_sub ((hy2 j).integrable one_le_two) (integrable_const μ), hmean_y j]
-    simp
-  have hξvar : ∀ j, ∫ ω, (y j ω - μ) ^ 2 = Real.sqrt (1 - μ ^ 2) ^ 2 := by
-    intro j
-    rw [Real.sq_sqrt (sub_nonneg.2 hμ1)]
-    have he : ∀ ω, (y j ω - μ) ^ 2 = (y j ω ^ 2 + (-2 * μ) * y j ω) + μ ^ 2 := fun ω => by ring
-    simp_rw [he]
-    have hi1 : Integrable (fun ω => y j ω ^ 2) := (hy2 j).integrable_sq
-    have hi2 : Integrable (fun ω => -2 * μ * y j ω) := ((hy2 j).integrable one_le_two).const_mul _
-    have hi12 : Integrable (fun ω => y j ω ^ 2 + -2 * μ * y j ω) := hi1.add hi2
-    rw [integral_add hi12 (integrable_const _), integral_add hi1 hi2, integral_const_mul, hsq_y j,
-      hmean_y j]
-    simp
-    ring
-  have hmain := mean_plus_noise_weighted n (fun _ => (1 : ℝ)) μ (Real.sqrt (1 - μ ^ 2))
-    (fun j ω => y j ω - μ) hξ2 hξind hξmean hξvar
-  simp only [linear_apply]
-  calc ∫ ω, ((∑ j, Real.sign (c i * X j ω + R i j ω) * X j ω) * k) ^ 2
-      = ∫ ω, k ^ 2 * (∑ j, (fun _ => (1 : ℝ)) j * (μ + (fun j ω => y j ω - μ) j ω)) ^ 2 := by
-        congr 1; ext ω
-        rw [mul_pow, mul_comm]
-        congr 2
-        exact Finset.sum_congr rfl fun j _ => by simp only [hy]; ring
-    _ = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) := by
-        rw [integral_const_mul, hmain, Real.sq_sqrt (sub_nonneg.2 hμ1)]
-        simp
+    exact ae_iff.2 (by simpa using h0)
+  · -- the update is linear in its entries: ρ sign(G) acts as ρ times sign(G) (round 3)
+    simp only [linear_apply, Finset.sum_mul, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by ring
 
 /-! ### Flat (orthogonalised, Muon) update -/
 
