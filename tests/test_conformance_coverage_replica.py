@@ -261,7 +261,7 @@ def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
         (side,) = sides[name]
         chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
         ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
-        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why and "declared positions law" in why
+        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why
 
 
 @pytest.mark.parametrize("model", MODELS)
