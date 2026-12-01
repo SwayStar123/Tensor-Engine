@@ -1572,7 +1572,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     runs = []
 
     def run() -> dict:
-        scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs} if exact is not None else {})
+        scratch = _scratch(ctx, {t.name: exact[t] for t in rules.operands(op)} if exact is not None else {})
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
@@ -1613,7 +1613,7 @@ def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContex
     is a lower bound of the part the carried changes build (they do not cancel against the rest: stated where read,
     `attained_change_uncancelled`). None where a run read the previous solve's scales (a divisor without an exact
     form, `saturate`): that bound would rest on the fixed point."""
-    scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
+    scratch = _scratch(ctx, {t.name: exact[t] for t in rules.operands(op) if exact[t] is not None})
     found = {c: [] for c in CHANNELS}
     # (each run reads one term per channel, each a lower bound of that channel's change: so is what the rule builds)
     for i in range(max((len(terms) for change in carried.values() for terms in change.values()), default=0)):
@@ -1728,10 +1728,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
-        ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
+        operands = rules.operands(op)
+        ctx.divided.update(operands[read.input_index].name for read in primitives.of(op).regime_reads(op)
                            if read.divisor and read.input_index is not None)
-        xs = [fwd[t] for t in rules.operands(op)]
-        ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
+        xs = [fwd[t] for t in operands]
+        ctx.operands, ctx.reads, ctx.parameter = operands, [], name
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
             read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
@@ -1833,7 +1834,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             streamed.add(out)
         if not whole:
             partial[out] = dict(NO_CHANGE)
-        required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
+        required = {(name if read.input_index is None else rules.operands(op)[read.input_index], read.what)
                     for read in primitives.of(op).regime_reads(op) if read.desideratum}
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
@@ -1879,7 +1880,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         # the inputs' exact scales an attained change reads: none for one exactly zero at init (`init_zero`: a zero
         # op's output, a zero-init writer's), whose exact form is only a bound
-        nonzero = {t: None if init_zero[t] else exact[t] for t in op.inputs}
+        nonzero = {t: None if init_zero[t] else exact[t] for t in rules.operands(op)}
         # (and for a parameter feeding an identity stream's start, in both builds: `carried_of`)
         if (with_desiderata or out in seeds) and not _in_stream(op):
             at_exact = terms
@@ -1888,7 +1889,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
                 # (not `_scratch`: it shares the main build's minimums, adding none)
                 scratch = _LPContext(a, known)
-                scratch.exact = {t.name: exact[t] for t in op.inputs}
+                scratch.exact = {t.name: exact[t] for t in rules.operands(op)}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
                 scratch.deviations = ctx.deviations
@@ -4048,8 +4049,8 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
 
     def contribution(r: Op, scales: ParamScales):
         factor = _use_factor(r, d.evaluated_factors) if r.has_factor else None
-        return rules.backward(r, [d.trained(t.name) for t in r.inputs], d.grad[r.output.name], scales, factor,
-                              d.assumptions)[r.inputs.index(op.output)]
+        xs = [d.trained(t.name) for t in rules.read_inputs(r)]
+        return rules.backward(r, xs, d.grad[r.output.name], scales, factor, d.assumptions)[r.inputs.index(op.output)]
 
     alike, proportional = [], []
     for r, c in zip(readers, responses):
@@ -4120,7 +4121,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         if built is None:
             continue
         decisions.append((Decision.DERIVED, f"{op.output.name}: each part's slice as its readers build it"))
-        xs = [d.trained(t.name) for t in op.inputs]
+        xs = [d.trained(t.name) for t in rules.read_inputs(op)]
         for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
             if read is None or not above_somewhere(read, slice_):
                 continue
@@ -4194,7 +4195,7 @@ def _state_consumer_sums(d: Derivation) -> None:
             continue
         p = d.scales.get(op.param.name) if op.param is not None else None
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
-        xs = [scale(t) for t in op.inputs]
+        xs = [scale(t) for t in rules.read_inputs(op)]
 
         def run(op=op, xs=xs, g=g, p=p, factor=factor):
             return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
@@ -7751,11 +7752,12 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
             continue
         param = op.param.name if op.param else None
         # every other source of change off; a ranking read upstream carries the change the path set on it
+        # (a read input past a shift carries the path's change only where the path reaches it: `rules.read_inputs`)
         operands = rules.operands(op)
-        inputs = {t: change.get(t, NO_CHANGE) for t in operands[len(op.inputs):]} | {t: NO_CHANGE for t in op.inputs}
+        inputs = {t: change.get(t, NO_CHANGE) for t in operands[len(op.inputs):]} | {t: NO_CHANGE for t in operands}
         if not own:
-            entering = op.inputs[through[id(op)]]
-            inputs[entering] = change[entering]
+            entering = operands[through[id(op)]]
+            inputs[entering] = change.get(entering, NO_CHANGE)
         terms = _delta_terms(op, [d.trained(t.name) for t in operands], inputs,
                              d.scales[name] if own else frozen.get(param), frozen.get(param), ctx)
         change[op.output] = {c: mono_max(terms[c]) for c in CHANNELS}
@@ -8184,7 +8186,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
+        read = rules.read_inputs(op)
+        found = primitive.eps_moment(op, [fwd[t] for t in read], [declared_base(t, graph) for t in read])
         if found is None:
             continue
         moment, eps, side = found
@@ -8193,8 +8196,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
         if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
-            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in read)]
+            lower = primitive.eps_moment(op, [fwd[t] for t in read], premised)
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
                 premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
@@ -8643,7 +8646,8 @@ def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
             reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+            xs = [fwd[t] for t in rules.read_inputs(op)]
+            if primitives.of(op).eps_moment(op, xs, [None] * len(op.inputs)) is not None:
                 eps.append(op.output.name)
     return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
             f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
@@ -8734,7 +8738,7 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
-        xs = [fwd[t] for t in op.inputs]
+        xs = [fwd[t] for t in rules.read_inputs(op)]
         read = replace(algebra, read=[])
         gains = rule.gains(xs, fwd[op.output], read)
         why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ()) | frozenset(
@@ -9397,7 +9401,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                         parts.setdefault((source, a), []).append(centered[(op.output, a)] + order)
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
-        xs = [fwd[t] for t in op.inputs]
+        xs = [fwd[t] for t in rules.read_inputs(op)]
         def call(op=op, g=g, p=p, factor=factor, xs=xs):
             if symmetry is None:
                 return rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]

@@ -172,7 +172,8 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
-          "first_step_alignment": ("first-step alignment",)}
+          "first_step_alignment": ("first-step alignment",),
+          "layer_norm_uncorrelated": ("LayerNorm uncorrelated coordinates",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -2060,12 +2061,14 @@ ATTAINED_SCAN_GRADIENT = Stated(
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
-    "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
-    "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
-    "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
-    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
-    consequence=("centred_mean_square",))
+    "the tensor a LayerNorm's rules read (its input past the shifts centring removes exactly, `rules.read_inputs`: an "
+    "offset, a broadcast summand) has feature coordinates whose off-diagonal products sum to zero in expectation "
+    "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean the "
+    "graph does not separate (a non-odd map of a shifted input, act(x + c)) or correlations, including those created "
+    "by an earlier LayerNorm, violate this (one dominating the deviation changes the exponents). The first-step rule "
+    "plugs this expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at "
+    "fixed width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
+    consequence=("centred_mean_square",), check="layer_norm_uncorrelated")
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(

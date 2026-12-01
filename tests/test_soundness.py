@@ -14,7 +14,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import NONPOSITIVE, POSITIVE, Primitive, rescaled
+from tensor_engine.primitives.base import FEATURES, NONPOSITIVE, POSITIVE, Primitive, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -370,6 +370,8 @@ PLANTED = [
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
+    ("shifted_operand", "act", "shifted_operand", _plant(0)),
+    ("shift_invariant", "act", "shift_invariant", _plant(lambda op: [frozenset({FEATURES})] * len(op.inputs))),
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none

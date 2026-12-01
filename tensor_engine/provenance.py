@@ -1620,7 +1620,8 @@ def built_parts(d) -> list[BuiltPart]:
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
                     init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
-                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
+                    xs = [acts[t] for t in rules.read_inputs(v)]
+                    (gx, *_) = rules.backward(v, xs, grad[v.output], init_part, factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
@@ -1764,7 +1765,8 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(graph, a, factors, like=ctx)
-        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
+        xs = [fwd[t] for t in rules.operands(v)]
+        terms = rule_memo.delta_terms(solve._delta_terms, v, xs, change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size

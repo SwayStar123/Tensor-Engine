@@ -26,11 +26,13 @@ from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
-                                    conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
-                                    measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    conformance, dense_gradient_support, expect, expected_quantities, gate,
+                                    law_free, layer_norm_uncorrelated, measured, misses, module_conformance,
+                                    norm_eps_dominance, off, own_bounded, spread_attention, stale, uniform_ids,
+                                    use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
-from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
+from tests import (test_centred_shift as centred_shift, test_gradient_checks as gradient,
+                   test_norm_eps_dominance as eps, test_uniform_ids as ids)
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
@@ -414,6 +416,11 @@ PLANTS = {
         Plant(*(lambda factor=factor: spread_attention(Replayed(_transformer().derivation, 0.7, factor=factor,
                                                                 rising=True)) for factor in (3.0, 1.0))),
         Plant(*(lambda seeds=seeds: spread_attention(Replayed(_transformer().derivation, 0.7), seeds=seeds)
+                for seeds in (1, 2)), raises=ValueError)),
+    "tensor_engine.validate:layer_norm_uncorrelated": (
+        Plant(lambda: layer_norm_uncorrelated(centred_shift._shipped("tanh")),
+              lambda: layer_norm_uncorrelated(centred_shift._shipped("offset"))),
+        Plant(*(lambda seeds=seeds: layer_norm_uncorrelated(centred_shift._shipped("offset"), seeds=seeds)
                 for seeds in (1, 2)), raises=ValueError)),
     "tensor_engine.validate:use_sum_noncancellation": (
         Plant(lambda: use_sum_noncancellation(_module("alternating")),

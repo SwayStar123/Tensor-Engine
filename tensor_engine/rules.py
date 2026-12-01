@@ -602,14 +602,30 @@ def ranked(op: Op) -> Tensor | None:
     return None if rs is None or rs.ranks is None else op.inputs[rs.ranks]
 
 
+def shift_source(t: Tensor, kinds: frozenset) -> Tensor:
+    """Where ``t``'s part outside shifts of ``kinds`` is formed: back through every op whose output is an operand plus
+    such a shift (`Primitive.shifted_operand`). A reader exactly invariant to those shifts computes the same function,
+    and Jacobian, of that tensor."""
+    while t.producer is not None and (i := primitives.of(t.producer).shifted_operand(t.producer, kinds)) is not None:
+        t = t.producer.inputs[i]
+    return t
+
+
+def read_inputs(op: Op) -> tuple:
+    """The tensors whose scales and changes op's rules read for its inputs: each input's `shift_source` past the shifts
+    op is exactly invariant to (`Primitive.shift_invariant`; a LayerNorm after an offset divides by the deviation the
+    offset leaves)."""
+    return tuple(shift_source(t, kinds) for t, kinds in zip(op.inputs, primitives.of(op).shift_invariant(op)))
+
+
 def operands(op: Op) -> tuple:
-    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (a margin is
-    a difference of the ranked entries, read where their order is formed; a selection bias's own differences are
-    `route.SELECTION_BIAS`'s), then the weights' logits of a `RuleSet.reads_logits` rule."""
+    """The tensors op's rules read (``xs``, ``dxs``): its `read_inputs`, then the `ranking_tensor` of a ranked input (a
+    margin is a difference of the ranked entries, read where their order is formed; a selection bias's own differences
+    are `route.SELECTION_BIAS`'s), then the weights' logits of a `RuleSet.reads_logits` rule."""
     x, rs = ranked(op), primitives.of(op).rule_set
     ranking = () if x is None else (ranking_tensor(x),)
     logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
-    return (*op.inputs, *ranking, *logits)
+    return (*read_inputs(op), *ranking, *logits)
 
 
 def reselects(op: Op) -> bool:

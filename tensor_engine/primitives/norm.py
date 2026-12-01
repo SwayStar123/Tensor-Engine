@@ -310,21 +310,21 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
         # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring over features alone removes a shift the same at every feature; over batch / position entries alone
-        # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        position_wise = not couples_slots(op)
-        if op.attrs["norm_kind"] != "layer":
-            centred = set()
-        elif position_wise:
-            centred = {FEATURES}
-        elif not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents):
-            centred = {POSITION}
-        else:
-            centred = set()
-        scale = {SCALE} if position_wise and not floor_bound(op) else set()
+        scale = {SCALE} if not couples_slots(op) and not floor_bound(op) else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
-        return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
+        return ([passes(out) | self.shift_invariant(op)[0] | scale | ({ANY} if single else set())]
+                + [passes(out)] * (op.param is not None))
+
+    def shift_invariant(self, op):
+        # centring over features alone removes a shift the same at every feature; over batch / position entries alone
+        # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
+        if op.attrs["norm_kind"] != "layer":
+            return [frozenset()]
+        if not couples_slots(op):
+            return [frozenset({FEATURES})]
+        return [frozenset() if any(isinstance(extent, Dim) for extent in op.attrs["over"].extents)
+                else frozenset({POSITION})]
 
     def exactly_scale_free(self, op):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
@@ -554,6 +554,15 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
         moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
+
+    def centred_share(self, op, x, read) -> float:
+        """The mean square ``x`` keeps once centred per statistic over (1 - 1/n) of ``read``'s (the tensor its rules
+        read, `rules.read_inputs`: ``x`` less shifts the centring removes), pooled over the statistics of n entries: 1
+        in expectation under `LAYER_NORM_UNCORRELATED`, below it where the entries share a part."""
+        x = x.double()
+        kept = (x - _per_statistic(op, x, lambda t, axes: t.mean(axes, keepdim=True))).pow(2).mean().item()
+        n = _per_statistic(op, x.new_ones(x.shape), lambda t, axes: t.sum(axes, keepdim=True)).flatten()[0].item()
+        return kept / ((1 - 1 / n) * read.double().pow(2).mean().item())
 
     def tangential_fraction(self, op, use):
         if op.attrs["norm_kind"] == "layer":
