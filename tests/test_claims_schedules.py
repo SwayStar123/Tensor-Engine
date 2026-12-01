@@ -289,8 +289,10 @@ def test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step():
         fm.CONDITIONAL, False)
     undeclared = replace(WEIGHT_DECAY_EQUILIBRIUM, bounds=None)
     assert fm.claim_category(undeclared, "Schedules", read, total=frozenset()) == fm.UNDECLARED
-    # planted: with the coherence premise's link gone, the stationarity premise alone keeps it conditional
-    sites = {name: {**info, "consequence": [c for c in info["consequence"] if name != "decay equilibrium"]}
-             for name, info in fm.stated_sites()[0].items()}
-    remaining = fm._stated_conditions(sites, fm.CLAIMS.values())[WEIGHT_DECAY_EQUILIBRIUM.name]
-    assert "decay equilibrium" not in remaining and "decay step stationarity" in remaining
+    # negative control: with any one premise's link gone, the other two keep it conditional
+    links = {"decay equilibrium", "decay step stationarity", "relative step weight scale"}
+    for gone in links:
+        sites = {name: {**info, "consequence": [c for c in info["consequence"] if name != gone]}
+                 for name, info in fm.stated_sites()[0].items()}
+        remaining = set(fm._stated_conditions(sites, fm.CLAIMS.values())[WEIGHT_DECAY_EQUILIBRIUM.name])
+        assert gone not in remaining and links - {gone} <= remaining

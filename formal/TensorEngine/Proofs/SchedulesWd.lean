@@ -310,11 +310,11 @@ theorem part_d :
         rw [hgeom d], hsum] at hlim
   exact hlim
 
--- the quantity is part (d)'s limit at a = 1 - η * wd, with K its `1 + 2 * ∑' d, a ^ (d + 1) * ρ (d + 1)`
-theorem part_e : ∀ (η U K k₀ k₁ wd : ℝ), 0 < η → 0 < k₀ → k₀ ≤ K → K ≤ k₁ → 0 < η * wd → η * wd ≤ 1 →
+/-- The equilibrium η² U² K / (1 - a²), a = 1 - η wd, is within [k₀/2, k₁] · η U² / wd for K in [k₀, k₁]. -/
+lemma band (η U K k₀ k₁ wd : ℝ) (hη : 0 < η) (hk₀ : 0 < k₀) (hK₀ : k₀ ≤ K) (hK₁ : K ≤ k₁)
+    (hx : 0 < η * wd) (hx1 : η * wd ≤ 1) :
     k₀ * (η * U ^ 2 / (2 * wd)) ≤ η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ∧
     η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ≤ k₁ * (η * U ^ 2 / wd) := by
-  intro η U K k₀ k₁ wd hη hk₀ hK₀ hK₁ hx hx1
   have hwd : 0 < wd := pos_of_mul_pos_right hx hη.le
   have hform : η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) = η * U ^ 2 * K / (wd * (2 - η * wd)) := by
     have h2 : 2 - η * wd ≠ 0 := by linarith
@@ -335,8 +335,35 @@ theorem part_e : ∀ (η U K k₀ k₁ wd : ℝ), 0 < η → 0 < k₀ → k₀ �
       _ ≤ k₁ * (η * U ^ 2) * (wd * (2 - η * wd)) :=
           mul_le_mul_of_nonneg_left (by nlinarith) (mul_nonneg (by linarith) hP)
 
+theorem part_e_operational : ∀ (η U wd k₀ k₁ L : ℝ), 0 < η → U ≠ 0 → 0 < η * wd → η * wd ≤ 1 → 0 < k₀ →
+    k₀ ≤ (1 - (1 - η * wd) ^ 2) * L / (η * U) ^ 2 → (1 - (1 - η * wd) ^ 2) * L / (η * U) ^ 2 ≤ k₁ →
+    k₀ * (η * U ^ 2 / (2 * wd)) ≤ L ∧ L ≤ k₁ * (η * U ^ 2 / wd) := by
+  intro η U wd k₀ k₁ L hη hU hx hx1 hk₀ hK₀ hK₁
+  have hden : 1 - (1 - η * wd) ^ 2 ≠ 0 := by nlinarith
+  have hL : η ^ 2 * U ^ 2 * ((1 - (1 - η * wd) ^ 2) * L / (η * U) ^ 2) / (1 - (1 - η * wd) ^ 2) = L := by
+    field_simp
+  have h := band η U _ k₀ k₁ wd hη hk₀ hK₀ hK₁ hx hx1
+  rwa [hL] at h
+
+theorem part_e_limit : ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U wd k₀ k₁ : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
+    (∀ t, W (t + 1) = a • W t - η • u t) →
+    (∀ j, inner ℝ (W 0) (u j) = 0) →
+    (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
+    ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → a = 1 - η * wd → 0 < η → 0 < η * wd → η * wd ≤ 1 → 0 < k₀ →
+    k₀ ≤ 1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1) →
+    1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1) ≤ k₁ →
+    ∃ L, Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 L) ∧
+      k₀ * (η * U ^ 2 / (2 * wd)) ≤ L ∧ L ≤ k₁ * (η * U ^ 2 / wd) := by
+  intro E _ _ a η U wd k₀ k₁ W u ρ hW hW0 hu hρ0 hρ ha hη hx hx1 hk₀ hK₀ hK₁
+  have habs : |a| < 1 := abs_lt.2 ⟨by linarith, by linarith⟩
+  refine ⟨_, (part_d_base.1 a η U W u ρ hW hW0 hu hρ0 hρ habs).2.2, ?_⟩
+  subst ha
+  exact band η U _ k₀ k₁ wd hη hk₀ hK₀ hK₁ hx hx1
+
 theorem identity : weight_decay_equilibrium_identity :=
-  ⟨part_a, part_b, part_c, part_d.{_, 0}.1, part_d.{0, 0}.2.1, part_d.{0, _}.2.2, part_e⟩
+  ⟨part_a, part_b, part_c, part_d.{_, 0}.1, part_d.{0, 0}.2.1, part_d.{0, _}.2.2, part_e_operational,
+    part_e_limit⟩
 
 theorem scaling : weight_decay_equilibrium_scaling := by
   intro N q l hN

@@ -397,9 +397,8 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
              "parameterize states assumptions.DECAY_STEP_STATIONARITY for every derived decay, with "
-             "assumptions.DECAY_EQUILIBRIUM stated, or DECAY_EQUILIBRIUM_TANGENT decided where decay_tangent_momentum proves "
-             "it; a weight-relative step takes the init reading under relative.RELATIVE_WEIGHT_SCALE). "
-             "step_correlation.decay_correlation_factor evaluates (d)'s K_a numerically for tests, not for a rule"),
+             "assumptions.DECAY_EQUILIBRIUM stated, or DECAY_EQUILIBRIUM_TANGENT decided where "
+             "decay_tangent_momentum proves it; a weight-relative step takes the init reading under relative.RELATIVE_WEIGHT_SCALE)"),
     statement=("Principle: weight decay holds a weight at its own scale (equilibrium radius = init radius), rather "
                "than imposing a fixed per-step decay lr * wd. ASSUMPTIONS: coupled decay gives "
                "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with per-step norm |u_t| = U. "
@@ -418,14 +417,22 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "|W_t|^2 = a^(2t)|W_0|^2 + eta^2 U^2 sum_(p,q<t) a^(p+q) rho_|p-q|, tending to "
                "eta^2 U^2 K_a/(1-a^2), K_a = 1 + 2 sum_(d>=1) a^d rho_d. This is valid in any real "
                "inner-product space; E = L^2(Omega) gives expectations when E<W_0,u_j> = 0. It directly covers "
-               "W-independent gradients; its use in training, where gradients depend on W, is an "
-               "assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
+               "W-independent gradients. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
                "K_a = 1 + 2 kappa a r/(1-a r). "
-               "(e) For 0 < eta lambda <= 1 and 0 < k0 <= K <= k1, (d)'s limit eta^2 U^2 K/(1-a^2) lies in "
-               "[k0 eta U^2/(2 lambda), k1 eta U^2/lambda]. "
-               "Exponent reading, by (e): the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
-               "long-run step, so lambda ~ (step/radius)^2/eta while K = Theta(1); U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
-               "filters. K = Theta(1) is proved for W-independent i.i.d. mean zero gradients through a fixed-beta filter "
+               "(e) For 0 < eta lambda <= 1 and U != 0, a squared radius L whose operational "
+               "K_a = (1-a^2) L/(eta U)^2 lies in [k0, k1], k0 > 0, lies in "
+               "[k0 eta U^2/(2 lambda), k1 eta U^2/lambda]; "
+               "under (d)'s premises with (d)'s K_a in [k0, k1], (d)'s limit exists and lies there, so the "
+               "operational K_a is (d)'s. Exponent reading: the engine reads the per-step eta U at mu; by (e), "
+               "radius^2 is within [k0/2, k1] eta U^2/lambda, hence wd's exponent 2 ratio - lr when k0, k1 do not "
+               "depend on the scaling axes (assumptions.DECAY_EQUILIBRIUM). (e) is a necessary condition at any "
+               "equilibrium (K_a depends on lambda itself, U on the radius): existence and the scales are the "
+               "Stateds'. (a) and (d) are proved special cases whose own premises (<W_0,u_j> = 0, a stationary "
+               "Toeplitz Gram from step 0, constant |u_t|) the engine does not state and its reading does not use. "
+               "For a weight-relative step (U ~ radius) (e) is a balance condition with no restoring radius "
+               "(relative.RELATIVE_WEIGHT_SCALE). eta U sqrt(K) is the long-run step, the total update contribution "
+               "(TUC; Kosson et al.) norm for linear filters. "
+               "K = Theta(1) is proved for W-independent i.i.d. mean zero gradients through a fixed-beta filter "
                "(a mean mu adds the lag-independent rho = mu^2 / E g^2 (beta = 0), so i.i.d. gradients uniform on "
                "{0, 2} give K = 1/(1-a)) and "
                "for tangent raw gradients through fixed-beta linear momentum (`decay_tangent_momentum`); in training "
@@ -484,9 +491,19 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
   (∀ d, ρ (d + 1) = κ * r ^ (d + 1)) → |r| < 1 →
   Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop
     (nhds (η ^ 2 * U ^ 2 * (1 + 2 * κ * a * r / (1 - a * r)) / (1 - a ^ 2)))) ∧
-(∀ (η U K k₀ k₁ wd : ℝ), 0 < η → 0 < k₀ → k₀ ≤ K → K ≤ k₁ → 0 < η * wd → η * wd ≤ 1 →
-  k₀ * (η * U ^ 2 / (2 * wd)) ≤ η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ∧
-  η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ≤ k₁ * (η * U ^ 2 / wd))
+(∀ (η U wd k₀ k₁ L : ℝ), 0 < η → U ≠ 0 → 0 < η * wd → η * wd ≤ 1 → 0 < k₀ →
+  k₀ ≤ (1 - (1 - η * wd) ^ 2) * L / (η * U) ^ 2 → (1 - (1 - η * wd) ^ 2) * L / (η * U) ^ 2 ≤ k₁ →
+  k₀ * (η * U ^ 2 / (2 * wd)) ≤ L ∧ L ≤ k₁ * (η * U ^ 2 / wd)) ∧
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U wd k₀ k₁ : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
+  (∀ t, W (t + 1) = a • W t - η • u t) →
+  (∀ j, inner ℝ (W 0) (u j) = 0) →
+  (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
+  ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → a = 1 - η * wd → 0 < η → 0 < η * wd → η * wd ≤ 1 → 0 < k₀ →
+  k₀ ≤ 1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1) →
+  1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1) ≤ k₁ →
+  ∃ L, Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds L) ∧
+    k₀ * (η * U ^ 2 / (2 * wd)) ≤ L ∧ L ≤ k₁ * (η * U ^ 2 / wd))
 """,
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
