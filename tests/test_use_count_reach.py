@@ -154,6 +154,7 @@ def test_counted_uses_run_without_refusal(case, optimizer):
     assert CASES[case][3] in counted_uses(derivation, optimizer, {}, first=False)[0]
     quantities = {c.quantity for c in result["width"]}
     assert {"delta", "own"} <= quantities
+    assert {(c.quantity, c.name): c.undetermined for c in result["width"] if c.undetermined is not None} == {}
     assert fired(result["width"], SMALL_SIZES) == []
 
 
@@ -225,3 +226,4 @@ def test_the_zoo_gpt_with_its_position_table_runs(optimizer):
     result = module_conformance(case.build, case.example, traced, derivation, parameterize(derivation, optimizer),
                                 optimizer, {"depth": STACK_RATIOS}, seeds=2, allow_unobservable=True)
     assert result["depth"] and fired(result["depth"], SMALL_SIZES) == []
+    assert {(c.quantity, c.name): c.undetermined for c in result["depth"] if c.undetermined is not None} == {}
