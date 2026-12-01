@@ -887,26 +887,49 @@ def _narrow_declared(**p_eff):
     return traced, finite_width.declare(d, ADAM, found, damping=0.0)
 
 
+def _crossovers(d) -> list:
+    return [c for cs in d.crossovers.values() for c in cs]
+
+
 def test_the_second_sweep_starts_past_every_meeting_its_first_crosses():
     """With the up-projection's and head's reads declared at a P_eff whose meetings (fan-in 64, ~3.1x) sit past the
-    down-projection's (fan-in 32 at P_eff 30, ~1.5x), the first sweep (1 .. 4) crosses all three: the second starts
-    past the last (`_past_sweep`), reports every meeting, and crosses none (`_unplaced`). A read whose crossover has no
-    location refuses the second sweep; with no located meeting there is none, today's single sweep."""
+    down-projection's (fan-in 32 at P_eff 30, ~1.5x), the first sweep (1 .. 4) crosses all three; today's second sweep,
+    past the open lr's meeting only, would still cross up's and head's. The second starts past the last
+    (`_past_sweep`), reports every meeting, and crosses none (`_unplaced`); a widest build the caller cannot make
+    refuses it. A read with no location is reported, not placed; with no placeable meeting there is no second sweep."""
     from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios, _past_sweep, _unplaced
     traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
-    base = traced.bases["width"]
-    sweep = _past_sweep(d, "width", DEFAULT_RATIOS, base, {})
-    ends = {(op, claim): end for op, claim, end in sweep.meetings}
-    up, head, down = (next(end for (op, _), end in ends.items() if op.startswith(stem))
+    base, found = traced.bases["width"], _crossovers(d)
+    sweep = _past_sweep(found, "width", DEFAULT_RATIOS, base, {}, 1, None)
+    ends = {op: end for op, _, end in sweep.meetings}
+    up, head, down = (next(end for op, end in ends.items() if op.split(".")[0] == stem)
                       for stem in ("up", "head", "down"))
-    today = _past_ratios(DEFAULT_RATIOS, base, down)       # past the open lr's meeting only: still crossing up / head
-    assert sweep.refused is None and today[0] < max(up, head) <= DEFAULT_RATIOS[-1] and _unplaced(d, "width", today)
-    assert sweep.ratios[0] >= max(ends.values()) > sweep.ratios[0] / 2 and _unplaced(d, "width", sweep.ratios) is None
-    assert "up" in _unplaced(d, "width", DEFAULT_RATIOS) and str(sweep).startswith(f"ratios {sweep.ratios}")
+    today = _past_ratios(DEFAULT_RATIOS, base, down)
+    assert today[0] < max(up, head) <= DEFAULT_RATIOS[-1] and _unplaced(found, "width", today, 1)
+    assert sweep.ratios[0] >= max(ends.values()) > sweep.ratios[0] / 2 and sweep.unplaced is None
+    assert "up" in _unplaced(found, "width", DEFAULT_RATIOS, 1) and str(sweep).startswith(f"ratios {sweep.ratios}")
+    capped = _past_sweep(found, "width", DEFAULT_RATIOS, base, {}, 1, sweep.ratios[-1] / 2)
+    assert capped.ratios is None and "exceeds" in capped.refused
     _, undeclared_up = _narrow_declared(head=128.0, down=30.0)
-    refused = _past_sweep(undeclared_up, "width", DEFAULT_RATIOS, base, {})
-    assert refused.ratios is None and "no location for sign_update_coherence of up" in refused.refused
-    assert _past_sweep(_narrow()[2], "width", DEFAULT_RATIOS, base, {}) is None
+    partial = _past_sweep(_crossovers(undeclared_up), "width", DEFAULT_RATIOS, base, {}, 1, None)
+    assert partial.ratios is not None and "sign_update_coherence of up" in partial.unplaced
+    assert "at an unknown ratio" in partial.unplaced
+    assert _past_sweep(_crossovers(_narrow()[2]), "width", DEFAULT_RATIOS, base, {}, 1, None) is None
+
+
+def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep():
+    """End to end: the up-projection's step row, crossed by its own meeting in the first sweep and reached by no open
+    lr, is read from the second sweep, which `module_conformance` chose past every meeting and reports."""
+    example, *_ = _narrow()
+    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    rules = parameterize(_narrow()[2], ADAM)
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",), past=True)
+    sweep = result.sweeps["width"]
+    assert sweep.ratios == result.past["width"].ratios["width"] and sweep.unplaced is None
+    assert ("step", "up.weight") not in result.opened["width"]
+    cell = coverage(d, rules, result, ("width",))["up.weight"]["lr"]["width"]
+    assert cell.reason.startswith(f"rows step up.weight measured at width ratios {sweep.ratios}, past every meeting")
 
 
 def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():

@@ -287,6 +287,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
                             f"{result.past[axis].ratios[axis]}, past every meeting its first sweep crosses"
                             if moved else "")
+                    sweep = result.sweeps.get(axis)
+                    if lost and sweep is not None and (sweep.refused or sweep.unplaced):   # why the rows stay lost
+                        note = "; ".join(filter(None, (note, f"second sweep {sweep}")))
                     cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))), lost=lost)
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime,

@@ -308,11 +308,12 @@ def _single(bias: bool = False) -> Graph:
 
 def _unplaced(ratios_of):
     """`validate._unplaced` on `_narrow`'s reads declared so the default sweep crosses three meetings, at the sweep
-    ``ratios_of`` picks: the default (a meeting inside it) or the second sweep `_past_sweep` chooses."""
-    from tests.test_conformance_coverage import _narrow_declared
+    ``ratios_of`` picks: the default (meetings inside it) or the second sweep `_past_sweep` chooses."""
+    from tests.test_conformance_coverage import _crossovers, _narrow_declared
     traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
-    sweep = validate._past_sweep(d, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {})
-    return validate._unplaced(d, "width", ratios_of(sweep))
+    found = _crossovers(d)
+    sweep = validate._past_sweep(found, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, 1, None)
+    return validate._unplaced(found, "width", ratios_of(sweep), 1)
 
 
 PLANTS = {

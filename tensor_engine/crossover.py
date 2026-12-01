@@ -172,10 +172,14 @@ class Crossover:
         fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
+        return (low := self.past_ratio(tolerance)) is None or lowest < low
+
+    def past_ratio(self, tolerance: float | None = None) -> float | None:
+        """For an "above" one, the least ratio from which ratios no longer cross it (`crossed_by`; None: unknown): a
+        law's `min_ratio` at ``tolerance`` (no tolerance: its crossover), alternatives' crossover; 0 for any other."""
         if self.span is not None:
-            low = self.crossover if tolerance is None else self.min_ratio(tolerance)
-            return low is None or lowest < low
-        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
+            return self.crossover if tolerance is None else self.min_ratio(tolerance)
+        return self.crossover if self.kind == "alternatives" else 0.0
 
     @property
     def premised(self) -> bool:
