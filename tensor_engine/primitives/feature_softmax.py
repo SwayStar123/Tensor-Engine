@@ -393,7 +393,8 @@ LOGIT_LAW = Stated(
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
     "One row's moments exact over that law (`member_moments`), two rows' by fixed-seed quadrature (`pair_moments`). "
     "The logits' gradient's mean absolute value is read Gaussian at its RMS: high by the Jensen gap of sqrt(w_e) over "
-    "the entries and the logits' law (E Sum sqrt(w) has no exact route derived)")
+    "the entries and the logits' law (E Sum sqrt(w) has no exact route derived; 3% at N = 4, logit RMS 0.5, 21% at "
+    "N = 8 and 43% at N = 32, logit RMS 1)")
 
 
 @dataclass(frozen=True)
