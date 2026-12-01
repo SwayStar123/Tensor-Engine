@@ -46,7 +46,7 @@ theorem sinkhorn_row_defect_identity_holds : sinkhorn_row_defect_identity := by
 theorem stream_mean_retention_identity_holds : stream_mean_retention_identity := by
   refine ⟨?_, ?_⟩
   · intro a b φ y ha hb hφ0 hφ1 hy hy0
-    rcases le_or_lt b a with h | h
+    rcases le_or_gt b a with h | h
     · have hy2 : (a - b) ^ 2 ≤ y ^ 2 := by nlinarith
       nlinarith [sq_nonneg (φ * a - b), mul_le_mul_of_nonneg_left hy2 hφ0.le]
     · have hab : a ^ 2 ≤ b ^ 2 := by nlinarith
