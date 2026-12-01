@@ -1,8 +1,10 @@
 """One release-conformance part (#384's tests/test_release_checks._conformance, one axis): pickled checks, wall, peak RSS.
 usage: python release_part.py MODEL AXIS OUT.pkl [SEEDS]"""
+import os
 import pickle
 import resource
 import sys
+import threading
 import time
 
 from experiments.release_models import release
@@ -20,6 +22,30 @@ def _ratios(traced):
             for axis in traced.build_axes}
 
 
+def _tree_pss() -> int:
+    """kB of proportional set size of this process and its descendants (forked workers share pages)."""
+    pids, total = [os.getpid()], 0
+    while pids:
+        pid = pids.pop()
+        try:
+            for task in os.listdir(f"/proc/{pid}/task"):
+                pids += [int(c) for c in open(f"/proc/{pid}/task/{task}/children").read().split()]
+            total += next(int(line.split()[1]) for line in open(f"/proc/{pid}/smaps_rollup") if line.startswith("Pss:"))
+        except (OSError, StopIteration):
+            pass
+    return total
+
+
+PEAK = [0]
+
+
+def _sample():
+    while True:
+        PEAK[0] = max(PEAK[0], _tree_pss())
+        time.sleep(2)
+
+
+threading.Thread(target=_sample, daemon=True).start()
 model, axis, out = sys.argv[1:4]
 seeds = int(sys.argv[4]) if len(sys.argv) > 4 else 48
 start = time.time()
@@ -32,4 +58,6 @@ wall = time.time() - start
 with open(out, "wb") as f:
     pickle.dump(checks, f)
 print(f"PART {model} {axis} seeds={seeds} checks={len(checks)} wall={wall:.1f}s "
-      f"peak_rss={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.2f}GB", flush=True)
+      f"peak_rss={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.2f}GB "
+      f"children_peak_rss={resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1e6:.2f}GB "
+      f"peak_tree_pss={PEAK[0] / 1e6:.2f}GB", flush=True)
