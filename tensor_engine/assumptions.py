@@ -1443,6 +1443,7 @@ DECAY_STEP_STATIONARITY = Stated(
     "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
     "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
     "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
+    consequence=("weight_decay_equilibrium",),
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(

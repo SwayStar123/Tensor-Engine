@@ -2246,3 +2246,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **O6 weight decay equilibrium (2026-12-01).** `weight_decay_equilibrium` declares exact bounds and gains part (e)
+  (the equilibrium radius is two-sided in K_a); it is conditional on its linked premises (decay equilibrium, decay
+  step stationarity, relative step weight scale) instead of undeclared. Executed check of (e) in `test_weight_decay`.

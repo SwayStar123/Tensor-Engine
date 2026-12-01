@@ -310,8 +310,33 @@ theorem part_d :
         rw [hgeom d], hsum] at hlim
   exact hlim
 
+-- the quantity is part (d)'s limit at a = 1 - η * wd, with K its `1 + 2 * ∑' d, a ^ (d + 1) * ρ (d + 1)`
+theorem part_e : ∀ (η U K k₀ k₁ wd : ℝ), 0 < η → 0 < k₀ → k₀ ≤ K → K ≤ k₁ → 0 < η * wd → η * wd ≤ 1 →
+    k₀ * (η * U ^ 2 / (2 * wd)) ≤ η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ∧
+    η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ≤ k₁ * (η * U ^ 2 / wd) := by
+  intro η U K k₀ k₁ wd hη hk₀ hK₀ hK₁ hx hx1
+  have hwd : 0 < wd := pos_of_mul_pos_right hx hη.le
+  have hform : η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) = η * U ^ 2 * K / (wd * (2 - η * wd)) := by
+    have h2 : 2 - η * wd ≠ 0 := by linarith
+    rw [show 1 - (1 - η * wd) ^ 2 = η * wd * (2 - η * wd) by ring,
+      div_eq_div_iff (mul_ne_zero hx.ne' h2) (mul_ne_zero hwd.ne' h2)]
+    ring
+  have hP : 0 ≤ η * U ^ 2 := by positivity
+  rw [hform]
+  constructor
+  · rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by nlinarith)]
+    calc k₀ * (η * U ^ 2) * (wd * (2 - η * wd)) ≤ k₀ * (η * U ^ 2) * (2 * wd) :=
+          mul_le_mul_of_nonneg_left (by nlinarith) (mul_nonneg hk₀.le hP)
+      _ ≤ η * U ^ 2 * K * (2 * wd) := by
+          nlinarith [mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hK₀ hP) (by linarith : 0 ≤ 2 * wd)]
+  · rw [mul_div_assoc', div_le_div_iff₀ (by nlinarith) hwd]
+    calc η * U ^ 2 * K * wd ≤ k₁ * (η * U ^ 2) * wd := by
+          nlinarith [mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hK₁ hP) hwd.le]
+      _ ≤ k₁ * (η * U ^ 2) * (wd * (2 - η * wd)) :=
+          mul_le_mul_of_nonneg_left (by nlinarith) (mul_nonneg (by linarith) hP)
+
 theorem identity : weight_decay_equilibrium_identity :=
-  ⟨part_a, part_b, part_c, part_d⟩
+  ⟨part_a, part_b, part_c, part_d.{_, 0}.1, part_d.{0, 0}.2.1, part_d.{0, _}.2.2, part_e⟩
 
 theorem scaling : weight_decay_equilibrium_scaling := by
   intro N q l hN

@@ -477,6 +477,38 @@ def test_decay_is_within_a_factor_two_of_the_exponent_reading():
         assert x / 2 <= eta * wd <= x
 
 
+def test_executed_equilibrium_is_two_sided_in_its_coherence():
+    """Claim (e) on an executed run: heavy-ball SGD through `EngineOptimizer` on tangent Gaussian gradients settles at a
+    mean radius R^2 within [K eta U^2 / (2 wd), K eta U^2 / wd] at the measured step size U^2 = E|u|^2, with
+    k0 = k1 = K the step's derived K_a (`decay_correlation_factor`, `decay_tangent_momentum`'s step); the bound read
+    at 4 wd or wd / 4 (a wrong decay scaling) misses it. The operational K_a = (1 - a^2) R^2 / (eta U)^2 also satisfies
+    it."""
+    beta, eta, a, size, burn, steps = 0.9, 1 / 64, 0.5, 16, 100, 2000
+    wd = (1 - a) / eta
+    gen = torch.Generator().manual_seed(3)
+    weight = torch.randn(size, size, generator=gen, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"betas": (beta, 0.99), "params": [weight], "lr": eta, "weight_decay": wd,
+                            "direction": "sgd"}])
+    radii, moved = [], []
+    for t in range(burn + steps):
+        old = weight.detach().clone()
+        xi = torch.randn(size, size, generator=gen, dtype=torch.float64)
+        weight.grad = xi - (xi * old).sum() / old.square().sum() * old
+        opt.step()
+        if t >= burn:
+            radii.append(float(weight.detach().square().sum()))
+            moved.append(float(((a * old - weight.detach()) / eta).square().sum()))
+    R2, U2 = np.mean(radii), np.mean(moved)
+    derived = decay_correlation_factor(opt.param_groups[0]["transform"], (beta, 0.99), a, size, size)
+
+    def within(K, decay):
+        return K * eta * U2 / (2 * decay) <= R2 <= K * eta * U2 / decay
+
+    assert 0 < eta * wd <= 1 and within(derived, wd)
+    assert not within(derived, 4 * wd) and not within(derived, wd / 4)
+    assert within((1 - a ** 2) * R2 / (eta ** 2 * U2), wd)
+
+
 def test_sphere_decay_is_an_lr_rescaling():
     gen = torch.Generator().manual_seed(1)
     W, u = torch.randn(64, generator=gen, dtype=torch.float64), torch.randn(64, generator=gen, dtype=torch.float64)

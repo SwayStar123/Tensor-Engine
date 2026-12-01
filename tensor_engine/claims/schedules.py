@@ -392,13 +392,14 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
-    used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
+    used_by=("calculus.Optimizer.weight_decay (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
              "parameterize states assumptions.DECAY_STEP_STATIONARITY for every derived decay, with "
              "assumptions.DECAY_EQUILIBRIUM stated, or DECAY_EQUILIBRIUM_TANGENT decided where decay_tangent_momentum proves "
-             "it)"),
+             "it; a weight-relative step takes the init reading under relative.RELATIVE_WEIGHT_SCALE). "
+             "step_correlation.decay_correlation_factor evaluates (d)'s K_a numerically for tests, not for a rule"),
     statement=("Principle: weight decay holds a weight at its own scale (equilibrium radius = init radius), rather "
                "than imposing a fixed per-step decay lr * wd. ASSUMPTIONS: coupled decay gives "
                "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with per-step norm |u_t| = U. "
@@ -420,8 +421,10 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "W-independent gradients; its use in training, where gradients depend on W, is an "
                "assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
                "K_a = 1 + 2 kappa a r/(1-a r). "
-               "Exponent reading: the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
-               "long-run step; U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
+               "(e) For 0 < eta lambda <= 1 and 0 < k0 <= K <= k1, (d)'s limit eta^2 U^2 K/(1-a^2) lies in "
+               "[k0 eta U^2/(2 lambda), k1 eta U^2/lambda]. "
+               "Exponent reading, by (e): the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
+               "long-run step, so lambda ~ (step/radius)^2/eta while K = Theta(1); U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
                "filters. K = Theta(1) is proved for W-independent i.i.d. mean zero gradients through a fixed-beta filter "
                "(a mean mu adds the lag-independent rho = mu^2 / E g^2 (beta = 0), so i.i.d. gradients uniform on "
                "{0, 2} give K = 1/(1-a)) and "
@@ -439,6 +442,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "the lr * wd invariant behind calculus' radius=\"update\" default. The ratio is unchanged between "
                "stored and effective weights, so wd is gauge-invariant given the stored lr. A hidden matrix's decay "
                "is weaker by N^(2(mu-sigma)) than lr*wd = const."),
+    bounds=Bounds.EXACT,
     terms=((("ratio", F(2)), ("lr", F(-1))),),
     lean_identity="""
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
@@ -479,7 +483,10 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
   ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
   (∀ d, ρ (d + 1) = κ * r ^ (d + 1)) → |r| < 1 →
   Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop
-    (nhds (η ^ 2 * U ^ 2 * (1 + 2 * κ * a * r / (1 - a * r)) / (1 - a ^ 2))))
+    (nhds (η ^ 2 * U ^ 2 * (1 + 2 * κ * a * r / (1 - a * r)) / (1 - a ^ 2)))) ∧
+(∀ (η U K k₀ k₁ wd : ℝ), 0 < η → 0 < k₀ → k₀ ≤ K → K ≤ k₁ → 0 < η * wd → η * wd ≤ 1 →
+  k₀ * (η * U ^ 2 / (2 * wd)) ≤ η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ∧
+  η ^ 2 * U ^ 2 * K / (1 - (1 - η * wd) ^ 2) ≤ k₁ * (η * U ^ 2 / wd))
 """,
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
