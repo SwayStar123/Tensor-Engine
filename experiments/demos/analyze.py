@@ -98,8 +98,9 @@ def report(root):
     rows = plan.finished(root)
     lines = _section(["| variant | arm | seeds | predicted | verdict | slope | bounds |",
                       "|---|---|---|---|---|---|---|"], lambda: _width_lines(rows))
-    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from its proxy − baseline tuned | "
-                              "diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"], lambda: _headline_lines(rows))
+    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from its proxy − baseline "
+                              "tuned | diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"],
+                     lambda: _headline_lines(rows))
     return "\n".join(lines)
 
 

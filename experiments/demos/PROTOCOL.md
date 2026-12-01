@@ -28,7 +28,7 @@ change-log entry before its first GPU run. Dense runs first.
 | architecture | model | gate (2026-12-01) |
 |---|---|---|
 | dense Llama | `experiments/models/llama.py` (below) | ready |
-| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets refused (the mHC stream moment, todo O26a); 8 listed width misses, the 7 mHC gates' lr and the router (todo O21); PRs #519, #501 open |
+| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets refused (the mHC stream moment, todo O26a); open beside it: 8 listed width misses, the 7 mHC gates' lr and the router (todo O21), PRs #519, #501 |
 | Kimi K3, reduced | `experiments/models/kimi.py` | not ready: no release-tier width gate |
 
 ## Model
@@ -243,8 +243,9 @@ extensions:
 | DeepSeek-V4.1-Flash | the release's `DeepSeekV41` (arch `deepseek`, 8 experts, half Llama's assumed MFU) at the demos' shapes | 540 / 246 | 1,080 / 492 |
 | Kimi K3 | no FLOP model: the Llama skeleton with its 3:1 KDA / attention pattern, its MoE and MLA unpriced (indicative) | 217 / 99 | 434 / 198 |
 
-All three at 40 seeds: about 960 GPU-h, $1.9k at $2, inside the owner's budget of about $2.5k; a gate passed late
-prices its architecture again from its registered configs (`plan cost`).
+DeepSeek's and K3's rows were priced on 2026-12-01 with `sweep.config_gpu_hours` at stand-in configs that are not in
+the plan; each is re-derived by `plan cost` once its gate passes. All three at 40 seeds: about 960 GPU-h, $1.9k at $2,
+inside the owner's budget of about $2.5k.
 
 ## Change log
 
@@ -291,7 +292,8 @@ prices its architecture again from its registered configs (`plan cost`).
 - 2026-12-01, before any run (owner decisions 2026-11-27 and 2026-12-01): the cross-architecture claim dropped. No base
   constant crosses architectures: each architecture tunes its base lr at its own proxy and transfers zero-shot along
   width (the headline, "Statistics"). Removed: the cross-architecture headline and cost, phase X, arm (d) with its
-  export (`arm_d_inputs.json`, `cross_arch.architecture_part`) and phase D, the GDN and KDA hybrids. Architectures:
+  export (`arm_d_inputs.json`, `cross_arch.architecture_part`), phase D and the runner's per-group lr, the GDN and KDA
+  hybrids with `plan.config`'s halved micro-batch for delta-mixer patterns. Architectures:
   dense, DeepSeek-V4.1-Flash and Kimi K3 (reduced), each behind its readiness gate ("Architectures and readiness"):
   dense ready, the other two not. Predictions regenerated for dense alone (its entry unchanged); compute re-derived per
   architecture.

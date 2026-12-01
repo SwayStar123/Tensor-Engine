@@ -13,7 +13,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   gate 2.1's seeds in group-sequential looks. No base constant crosses architectures. Dense Llama is ready and runs
   first; DeepSeek-V4.1-Flash (R8) and Kimi K3 (R9), both reduced, run after their readiness gates. GPU runs on the
   owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
-  - Owner decision: the release protocol's exploratory arm (a)–(c) still moves Llama's tuned constants to DeepSeek
+  - Open owner question: the release protocol's exploratory arm (a)–(c) still moves Llama's tuned constants to DeepSeek
     (`experiments/release/PROTOCOL.md`, its arm (d) removed); keep or drop it.
   Task 133 opens:
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
@@ -64,17 +64,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
   misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
   write-back in `hyper_residual`.
-- **R8 DeepSeek-V4.1-Flash readiness for R1 (owner, 2026-12-01).** Gate: release-tier width conformance with no
-  unlisted misses and width targets not refused. Open: the mHC stream moment (O26a; its width targets refuse), the 8
-  listed width misses, the 7 mHC gates' lr and the router (O21), PRs #519 and #501; item 27's DeepSeek part,
+- **R8 DeepSeek-V4.1-Flash readiness for R1 (owner, 2026-12-01).** Gate (R1's, as PROTOCOL "Readiness"): release-tier
+  width conformance with no unlisted misses and width targets not refused. Blocking: the mHC stream moment (O26a; its
+  width targets refuse). Open beside it: the 8 listed width misses, the 7 mHC gates' lr and the router (O21), PRs #519
+  and #501; item 27's DeepSeek part,
   P0.10.2's DeepSeek misses and the mix law. Then its demos config, predictions and a dated PROTOCOL entry.
 - **R9 Kimi K3 readiness for R1 (owner, 2026-12-01).** Gate as R8. Open: a release-tier width gate for
-  `experiments/models/kimi.py` (its conformance along width, listed misses only, at release tier), then its width
-  targets; its runner config and a FLOP model (PROTOCOL "Compute" prices its 3:1 layer pattern only).
+  `experiments/models/kimi.py` (its conformance along width at release tier), then its width targets; its runner
+  config, micro-batch and a FLOP model (PROTOCOL "Compute" prices its 3:1 layer pattern only). The release Llama's
+  delta mixers and `chunked_delta_rule` have no demo run left (K3 traces `torch_ops.delta_rule`): reuse or remove.
 - **R10 `tp.kappa` without a caller (2026-12-01).** κ = b / a of the first-step quadratic model (`tp.kappa`: its
   paired `ratio` and `estimate`, `tp.width`'s certificates, `KAPPA_*` premises, κ-only hooks such as the radial
   route) served only `cross_arch.architecture_part`, now removed: remove it with its tests, or name its use. Listed:
-  "kappa first-order gain".
+  "kappa first-order gain". Likewise the research notes `cross_arch_*.md` and their toys (`cross_arch_toys.py`).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and

@@ -54,8 +54,8 @@ def tiny(variant, arm="engine", depth=None):
 
 
 def delta(mixer, arm="engine"):
-    """`tiny` dense with a ``mixer`` (gdn or kda) delta layer before its attention layer: the trainer's fast delta
-    executor (`llama.chunked_delta_rule`), kept for architectures with delta mixers (Kimi K3's KDA)."""
+    """`tiny` dense with a ``mixer`` (gdn or kda) delta layer before its attention layer: the release Llama's fast delta
+    executor (`llama.chunked_delta_rule`; no demo runs it since the hybrids were dropped, todo R9)."""
     return replace(tiny("dense", arm), mixers=(mixer, "attention"), depth=2)
 
 
@@ -195,7 +195,6 @@ def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_
 
 def test_headline_wraps_mups_verdict_as_descriptive_and_leaves_sps(monkeypatch):
     """Both baselines 0.01 worse than the Engine on dense: SP's verdict is bare, μP's "descriptive (<verdict>)"."""
-    monkeypatch.setattr(plan, "VARIANTS", {"dense": plan.VARIANTS["dense"]})
     rows = []
     for arm, shift in (("engine", 0.0), ("sp", 0.01), ("mup", 0.01)):
         rows += _curves("dense", arm, _fixed(-9.0), shift=shift)
@@ -250,7 +249,6 @@ def _drifting(slope, at=-9.0):
 
 @pytest.fixture
 def one_variant(monkeypatch):
-    monkeypatch.setattr(plan, "VARIANTS", {"dense": plan.VARIANTS["dense"]})
     monkeypatch.setattr(plan, "ARMS", ("engine", "sp"))
 
 

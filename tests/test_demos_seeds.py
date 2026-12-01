@@ -22,10 +22,10 @@ def test_compared_seeds_are_mups_three_and_a_gated_arms_first_look_before_any_ru
     """The compared seeds follow seed 1 (the grids' seed); with no run in, a gated arm is at its first look (Pending)
     and μP at its MUP_SEEDS."""
     assert plan.COMPARED[0] == 2 and len(plan.COMPARED) == plan.LOOKS[-1] == plan.COMPARED_SEEDS
-    assert plan.compared([], "gdn", "mup") == plan.COMPARED[:plan.MUP_SEEDS]
+    assert plan.compared([], "dense", "mup") == plan.COMPARED[:plan.MUP_SEEDS]
     for arm in plan.GATED:
-        assert plan.look([], "gdn", arm) == plan.LOOKS[0]
-        assert plan.compared([], "gdn", arm) == plan.COMPARED[:plan.LOOKS[0]]
+        assert plan.look([], "dense", arm) == plan.LOOKS[0]
+        assert plan.compared([], "dense", arm) == plan.COMPARED[:plan.LOOKS[0]]
 
 
 @pytest.mark.parametrize("share", [Fraction(1), Fraction(1, 4), Fraction(1, 10)])

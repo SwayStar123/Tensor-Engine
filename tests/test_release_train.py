@@ -2,7 +2,6 @@ import copy
 import json
 import math
 import os
-import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
