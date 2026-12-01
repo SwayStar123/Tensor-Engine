@@ -60,27 +60,6 @@ lemma sum_sq_of_moments {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (vo
   simp only [h2, hμ, ← sq, offdiag_const, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
     mul_one]
 
-/-- x sign G is L², and E (x sign G)² = E x² when G ≠ 0 a.s. -/
-lemma sign_term {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X G : Ω → ℝ)
-    (hX : MemLp X 2) (hG : AEMeasurable G) (h0 : ∀ᵐ ω, G ω ≠ 0) :
-    MemLp (fun ω => X ω * Real.sign (G ω)) 2 ∧ ∫ ω, (X ω * Real.sign (G ω)) ^ 2 = ∫ ω, X ω ^ 2 := by
-  have hm : AEStronglyMeasurable (fun ω => X ω * Real.sign (G ω)) volume :=
-    hX.aestronglyMeasurable.mul (Updates.measurable_real_sign.comp_aemeasurable hG).aestronglyMeasurable
-  refine ⟨hX.of_le hm (ae_of_all _ fun ω => ?_), integral_congr_ae (h0.mono fun ω h => ?_)⟩
-  · simp only [Real.norm_eq_abs, abs_mul]
-    exact mul_le_of_le_one_right (abs_nonneg _) (Updates.abs_real_sign_le_one _)
-  · simp only [mul_pow, Updates.real_sign_sq_of_ne_zero h, mul_one]
-
-/-- A response is at most 1: (E x sign G)² ≤ E (x sign G)² = E x² = 1. -/
-lemma response_sq_le_one {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X G : Ω → ℝ)
-    (hX : MemLp X 2) (hG : AEMeasurable G) (h2 : ∫ ω, X ω ^ 2 = 1) (h0 : ∀ᵐ ω, G ω ≠ 0) :
-    (∫ ω, X ω * Real.sign (G ω)) ^ 2 ≤ 1 := by
-  obtain ⟨hZ, hZ2⟩ := sign_term X G hX hG h0
-  have hvar := variance_nonneg (fun ω => X ω * Real.sign (G ω)) volume
-  rw [variance_eq_sub hZ] at hvar
-  simp only [Pi.pow_apply] at hvar
-  linarith
-
 /-- **Exact response law**: independent pairs (x_j, G_j), E x_j² = 1, G_j ≠ 0 a.s., common response μ = E x_j sign G_j:
     E (Σ_j x_j sign G_j)² = n + n(n-1)μ². -/
 theorem response_sum {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -91,12 +70,19 @@ theorem response_sum {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
     (hμ : ∀ j, ∫ ω, X j ω * Real.sign (G j ω) = μ) :
     ∫ ω, (∑ j, X j ω * Real.sign (G j ω)) ^ 2 = n + n * (n - 1) * μ ^ 2 := by
   set Z : Fin n → Ω → ℝ := fun j ω => X j ω * Real.sign (G j ω) with hZdef
-  have hZ : ∀ j, MemLp (Z j) 2 := fun j => (sign_term (X j) (G j) (hX j) (hG j) (h0 j)).1
+  have hm : ∀ j, AEStronglyMeasurable (Z j) volume := fun j =>
+    (hX j).aestronglyMeasurable.mul (Updates.measurable_real_sign.comp_aemeasurable (hG j)).aestronglyMeasurable
+  have hZ : ∀ j, MemLp (Z j) 2 := fun j => (hX j).of_le (hm j) (ae_of_all _ fun ω => by
+    simp only [hZdef, Real.norm_eq_abs, abs_mul]
+    exact mul_le_of_le_one_right (abs_nonneg _) (Updates.abs_real_sign_le_one _))
   have hindZ : ∀ j k, j ≠ k → IndepFun (Z j) (Z k) := fun j k h =>
     (hind j k h).comp (φ := fun p : ℝ × ℝ => p.1 * Real.sign p.2) (ψ := fun p : ℝ × ℝ => p.1 * Real.sign p.2)
       (measurable_fst.mul (Updates.measurable_real_sign.comp measurable_snd))
       (measurable_fst.mul (Updates.measurable_real_sign.comp measurable_snd))
-  have h2Z : ∀ j, ∫ ω, Z j ω ^ 2 = 1 := fun j => (sign_term (X j) (G j) (hX j) (hG j) (h0 j)).2.trans (h2 j)
+  have h2Z : ∀ j, ∫ ω, Z j ω ^ 2 = 1 := fun j => by
+    rw [← h2 j]
+    refine integral_congr_ae ((h0 j).mono fun ω h => ?_)
+    simp only [hZdef, mul_pow, Updates.real_sign_sq_of_ne_zero h, mul_one]
   exact sum_sq_of_moments Z μ hZ hindZ h2Z hμ
 
 /-- **Second moment, independent terms** (eq. (2)): τ ≤ E Z_j² ≤ 1 and aligned means aρ ≤ s E Z_j ≤ bρ. -/

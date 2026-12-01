@@ -69,28 +69,27 @@ SIGN_UPDATE_COHERENCE = Claim(
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
     statement=("Sign (Adam-like) update dW_ij = sign(G_ij) acting on x through the executed linear map "
                "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). (A) For pairs (x_j, G_ij) pairwise "
-               "independent across j with E x_j^2 = 1, G_ij != 0 almost surely and a common response "
-               "mu = E[x_j sign G_ij] (no Gaussianity; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + "
-               "n (1 - mu^2)), and mu^2 <= 1 (claim `sign_response_sum`, Lean `SignStein.response_sum`). (B) The "
-               "Gaussian model G = c x + R (x ~ N(0, 1) independent of R ~ N(0, v), v > 0) has G != 0 a.s. and "
-               "mu = sqrt(2/pi) c / sqrt(c^2 + v) (`sign_stein_identity`); with c^2 / (c^2 + v) = 1/P_eff (the "
-               "definition of P_eff) mu^2 = (2/pi) / P_eff, the 2/pi of `term_constants`. The Gaussian sum identity "
-               "on `Ops.linear` is (A) at G = c x + R with (B)'s hypotheses (pairwise from mutual independence, "
-               "`memLp_two_of_gaussian`, `integral_sq_of_std_gaussian`). The exponent reading max(f - p/2, f/2) "
-               "(n = N^f >= 1, P_eff = N^p >= 1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n "
-               "within max(min(a, 1)/2, min(a, 1 - a)) and max(1, b), informative for a > 0 "
-               "(assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE); the crossover constant is the Gaussian "
-               "instance's, another a gives another. Beyond step 1 only a gradient direction fixed across steps "
-               "(g_t = alpha_t G) is covered: the executed Adam step at eps = 0 is rho_t sign(G) with one scalar "
-               "rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs of alpha_t), so the identity holds times "
-               "rho_t^2, rho_t = 1 for constant alpha and in [alpha_min/alpha_max, alpha_max/alpha_min] otherwise "
-               "(`adam_step_bound` (c))."),
+               "independent across j with E x_j^2 = 1, G_ij != 0 almost surely and a common response mu = E[x_j sign "
+               "G_ij] (no Gaussianity; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + n (1 - mu^2)) "
+               "(claim `sign_response_sum`, Lean `SignStein.response_sum`). (B) The Gaussian model G = c x + R (x ~ "
+               "N(0, 1) independent of R ~ N(0, v), v > 0) has G != 0 a.s. and mu = sqrt(2/pi) c / sqrt(c^2 + v) "
+               "(`sign_stein_identity`); with c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) mu^2 = (2/pi) / "
+               "P_eff, the 2/pi of `term_constants`. The Gaussian sum identity on `Ops.linear` is (A) at G = c x + R "
+               "with (B)'s hypotheses (pairwise from mutual independence, `memLp_two_of_gaussian`, "
+               "`integral_sq_of_std_gaussian`). The exponent reading max(f - p/2, f/2) (n = N^f >= 1, P_eff = N^p >= "
+               "1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and max(1, b), "
+               "informative for a > 0 (assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE); the crossover constant is "
+               "the Gaussian instance's, another a gives another. Beyond step 1 only a gradient direction fixed "
+               "across steps (g_t = alpha_t G) is covered: the executed Adam step at eps = 0 is rho_t sign(G) with "
+               "one scalar rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs of alpha_t), so the identity holds "
+               "times rho_t^2, rho_t = 1 for constant alpha > 0 and in [alpha_min/alpha_max, alpha_max/alpha_min] if "
+               "0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound` (c))."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     terms_kind="identity",
     # the Gaussian instance's n^2 mu^2 = (2/pi) n^2 / P_eff (3.14159265358979323 < pi < 3.14159265358979324), tied to
     # Lean by the identity's Gaussian conjunct; n (1 - mu^2) read as n, an over- not an under-estimate of that term.
-    # At a = b = 2/pi the scaling's constants are 1 - 2/pi and 1.
+    # At a = b = 2/pi the scaling's constants are 1/2 and 1.
     term_constants=(Enclosure(F(2 * 10 ** 17, 314159265358979324), F(2 * 10 ** 17, 314159265358979323)), F(1)),
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
@@ -99,7 +98,7 @@ SIGN_UPDATE_COHERENCE = Claim(
   (∀ j, ∫ ω, X j ω ^ 2 = 1) → (∀ j, ∀ᵐ ω, G i j ω ≠ 0) →
   (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
   ∫ ω, (Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i) ^ 2
-    = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) ∧ (0 < n → μ ^ 2 ≤ 1)) ∧
+    = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2))) ∧
 (""" + PROBABILITY + """
   (c : ℝ) (v : NNReal) (X R : Ω → ℝ), v ≠ 0 → IndepFun X R →
   HasLaw X (gaussianReal 0 1) → HasLaw R (gaussianReal 0 v) →
@@ -118,9 +117,9 @@ SIGN_UPDATE_COHERENCE = Claim(
   Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 """,
     lean_scaling="""
-∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 → μ ^ 2 ≤ 1 →
+∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 →
   a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
-  max (min a 1 / 2) (min a (1 - a)) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
+  min a (1 / 2) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
       ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
       ≤ max 1 b * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
