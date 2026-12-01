@@ -3,8 +3,8 @@ declared P_eff (`declare`, `report`): the meeting, the sides and drifts, the rea
 rule moves."""
 import json
 import math
-from fractions import Fraction
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -724,5 +724,6 @@ def test_a_count_is_read_at_the_build_exactly():
     assert fw._count_at(16, uses, {}) == 16 and fw._count_at(None, uses, {"batch": 2}) is None
     count = fw._count_at(16, uses, {"batch": 2, "depth": 4})
     assert count == 32 and isinstance(count, int)
-    assert fw._count_at(Fraction(1, 2), share, {"experts": 4}) == Fraction(1, 8)
+    third = fw._count_at(Fraction(1, 2), share, {"experts": 3})
+    assert third == Fraction(1, 6) and isinstance(third, Fraction)
     assert Mono.of(batch=1).factor({"seq": 3}) == 1 and Mono.of(batch=1).factor({"batch": 3}) == 3

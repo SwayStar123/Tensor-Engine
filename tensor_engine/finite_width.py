@@ -397,11 +397,14 @@ def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, Effective
 
 def _count_at(base, size: Mono, ratios: Mapping[str, float]):
     """A count of base value ``base`` (None: unknown) and scale ``size`` at the build ``ratios``: a whole count exactly
-    (`Mono.count`), a mean or a share times its factor."""
+    (`Mono.count`); a mean or a share times its factor, exact where its powers are whole."""
     if base is None or not any(ratios.get(axis, 1) != 1 for axis in size.axes):
         return base
     if isinstance(base, int):
         return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
+    powers = {axis: size.at({axis: Fraction(1)}) for axis in size.axes}
+    if all(power.denominator == 1 for power in powers.values()):
+        return base * math.prod(Fraction(ratios.get(axis, 1)) ** int(power) for axis, power in powers.items())
     return base * size.factor(ratios)
 
 

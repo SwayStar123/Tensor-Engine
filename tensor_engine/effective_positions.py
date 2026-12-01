@@ -110,7 +110,7 @@ class EffectivePositions:
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
-        if not self.own_row and (bare := _unnormalised(graph, op)) is not None:
+        if not self.own_row and (bare := _unnormalised(graph, op, zero_params(graph, init))) is not None:
             return f"{bare} reads {op.output.name} without normalising it: the law counts only what a normaliser passes"
         if self.scope is None:
             return None
@@ -134,15 +134,17 @@ class EffectivePositions:
         return why
 
 
-def _unnormalised(graph, op) -> str | None:
+def _unnormalised(graph, op, zero: frozenset) -> str | None:
     """A reader of ``op``'s output that does not normalise it by itself (`Primitive.operand_invariances` at no
-    invariance behind it: no `SCALE`, or its eps dominates), "the loss" where no op reads it; None: normalisers only."""
+    invariance behind it: no `SCALE`, or its eps dominates at the zero set ``zero``), "the loss" where it is a loss
+    input or nothing reads it; None: normalisers only."""
     from .onset import eps_dominated        # cycle: onset imports solve
-    dominated = eps_dominated(graph)
+    dominated = eps_dominated(graph, zero)
     readers = [(o, i) for o in graph.ops for i, t in enumerate(o.inputs) if t is op.output]
-    bare = [o.output.name for o, i in readers if o.output.name in dominated
-            or SCALE not in of(o).operand_invariances(o, frozenset(), [frozenset()] * len(o.inputs))[i]]
-    return bare[0] if bare else None if readers else "the loss"
+    if not readers or any(t is op.output for t in graph.loss_inputs):
+        return "the loss"
+    return next((o.output.name for o, i in readers if o.output.name in dominated or SCALE not in of(
+        o).operand_invariances(o, frozenset(), [frozenset()] * len(o.inputs))[i]), None)
 
 
 def _lookup(op, zero: frozenset) -> tuple:
@@ -229,14 +231,15 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 
 NORMALISED_MIXTURE = Stated(
     "normalised mixture read",
-    "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, read straight into normalisers: the rows "
+    "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, read straight into normalisers above "
+    "their eps: the rows "
     "behind them see Delta h_u = J_u Delta q less the part the normaliser drops, and the query's gradient is the same "
     "Jacobians' adjoint, so under `UNIFORM_USE_COTANGENTS` the cotangents' covariance is that action's own weight B "
     "and P_eff is the isotropic count of X = B^1/2 K B^1/2 (K the keys' Gram over the use-source pairs; P300 (9)): at "
     "least 1, at most rank X <= U (S - 1) (each J_u has rank S - 1: the softmax ignores a logit shift common to its "
     "sources), which uncorrelated keys of equal RMS at uniform weights attain. The read's own row keeps the dropped "
-    "part and is not counted. Leading order in S / N: the dropped term is measured to lower P_eff, its coefficient "
-    "not derived")
+    "part and is not counted. Leading order in S / N: the keys' own coordinate in the cotangents is measured to "
+    "lower P_eff, its coefficient not derived")
 UNIFORM_USE_COTANGENTS = Stated(
     "uniform mixture cotangents",
     "the cotangents behind the read's normaliser are isotropic over the features, independent of the sources, "

@@ -136,20 +136,20 @@ def test_the_controls_population_count_is_below_the_bound(record_property):
 
 
 def test_the_estimator_passes_its_null_and_fires_off_it():
-    """Exact premises, on each of NULL_BLOCKS disjoint seed blocks: the intercept sits at 1/P_hi and rejects U S; a
-    shared per-source mean pushes it above."""
-    high = _inverse_high(D.CLEAN)
+    """Exact premises, on each of NULL_BLOCKS disjoint seed blocks (two comparisons each: the Bonferroni factor): the
+    intercept sits at 1/P_hi and rejects U S; a shared per-source mean pushes it above."""
+    high, checks = _inverse_high(D.CLEAN), 2 * NULL_BLOCKS
     for block in range(NULL_BLOCKS):
         flat = _curve(_null(block=block))
         value, se, df = D.intercept(flat, _minimum())
         print(f"null block {block}: intercept {value:.5f} +- {se:.5f} (df {df}), band "
-              f"{D.two_sided(se, df, CHECKS):.5f}; derived 1/P_hi {high:.5f}")
-        assert not D.rejects_hypothesis(flat, high, _minimum(), CHECKS)
-        assert not D.above_upper_end(flat, high, CHECKS)
-        assert D.rejects_hypothesis(flat, 1 / _count_us(D.CLEAN), _minimum(), CHECKS)
+              f"{D.two_sided(se, df, checks):.5f}; derived 1/P_hi {high:.5f}")
+        assert not D.rejects_hypothesis(flat, high, _minimum(), checks)
+        assert not D.above_upper_end(flat, high, checks * len(WIDTHS))
+        assert D.rejects_hypothesis(flat, 1 / _count_us(D.CLEAN), _minimum(), checks)
     shared = _curve(_null(shared_mean=True))
-    assert D.rejects_hypothesis(shared, high, _minimum(), CHECKS)
-    assert D.population_below(shared, high, _minimum(), CHECKS)
+    assert D.rejects_hypothesis(shared, high, _minimum(), checks)
+    assert D.population_below(shared, high, _minimum(), checks)
 
 
 def test_a_loss_masked_to_a_near_collinear_use_exceeds_the_upper_end():
