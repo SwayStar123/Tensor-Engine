@@ -27,8 +27,6 @@ from tests.known_misses import listed, replica_group
 pytestmark = pytest.mark.release
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: one test each
 CASES = [(model, index) for model in MODELS for index in range(PARAMETERS[model])]
-# the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB (DeepSeek-V4.1), 12.7 GB (Kimi K3)
-MEMORY_CAP = "the 16 GB VM's memory (todo O21)"
 
 
 def _branched(result) -> set:
@@ -66,22 +64,11 @@ PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} a
             "which the replica does not establish")
 
 
-@functools.cache
-def _meetings(model: str) -> tuple[float, tuple]:
-    """The width ratio past every sign read's declared meeting (`finite_width.report`), and the ratios from it."""
-    traced, derivation, _ = derived(model)
-    ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
-                                                        DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
-    assert ends and all(map(math.isfinite, ends)), ends
-    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends))
-
-
 def _past_every_meeting(model: str, result) -> str:
-    """The width ratios that would sit past every sign read's meeting against the run's, for a coverage-lost reason."""
-    at, needed = _meetings(model)
+    """The run's widths and its second sweep's choice (`ModuleConformance.sweeps`), for a coverage-lost reason."""
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
-    return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
-            f"{needed}, beyond {MEMORY_CAP}; {PREMISES}")
+    sweep = result.sweeps.get("width", "none: its first sweep crosses no located meeting")
+    return f"the run measures width ratios {measured}; its second sweep: {sweep}; {PREMISES}"
 
 
 def _gate(model: str, name: str, cells, result) -> list[str]:
@@ -114,7 +101,7 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     from tensor_engine.coverage import READS, Cell
     from tensor_engine.sde import Undetermined
     from tensor_engine.validate import ModuleConformance, param_uses
-    run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={})
+    run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={}, sweeps={})
     model = MODELS[0]
     _, derivation, rules = derived(model)
     listed_name, listed_coefficient = next(iter(rules)), "lr"
@@ -203,7 +190,7 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(model, index, repli
     assert not problems, "\n".join(problems)
     if name in _branched(result):     # measured past its meeting, on the branch its declared P_eff decides
         reason = cells[name]["lr"]["width"].reason
-        assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
+        assert "past every meeting its first sweep crosses" in reason and "sit after" in reason, reason
         (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
                      ("update", name))
         assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check

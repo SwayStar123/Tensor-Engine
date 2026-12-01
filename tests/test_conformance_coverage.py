@@ -857,6 +857,8 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
                                 axes=("width",), past=True)
     beyond = result.past["width"]
     assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
+    sweep = result.sweeps["width"]      # its only located meeting is the open lr's: today's sweep, reported
+    assert sweep.ratios == beyond.ratios["width"] and max(end for *_, end in sweep.meetings) == pytest.approx(at)
     assert beyond.ratios["width"][0] >= at > beyond.ratios["width"][0] / 2
     assert ("update", "down.weight") in result.opened["width"]
     straddled = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "down.weight"]
@@ -869,10 +871,42 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     assert coverage(declared_d, rules, result, ("width",)) == cells
     cell = cells["down.weight"]["lr"]["width"]
     rows, _, rest = cell.reason.partition(f" measured at width ratios {beyond.ratios['width']}")
-    assert rows.startswith("rows ") and "update down.weight" in rows and rest.startswith(", past its open lrs'")
-    assert not module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                  axes=("width",), past=True).past
+    assert rows.startswith("rows ") and "update down.weight" in rows and rest.startswith(", past every meeting")
+    undeclared = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                    axes=("width",), past=True)
+    assert not undeclared.past and not undeclared.sweeps     # no located meeting: today's single sweep
     assert _past_ratios((1, 3, 4), 64, at) is None and _past_ratios((4, 2, 1), 64, at) is None   # not geometric up
+
+
+def _narrow_declared(**p_eff):
+    """`_narrow`'s derivation with a P_eff declared for the reads of the given parameters only (by stem)."""
+    _, traced, d, _ = _narrow()
+    uses = {op.output.name: stem for op in d.graph.ops if op.param is not None
+            for stem, positions in p_eff.items() if op.param.name == f"{stem}.weight"}
+    found = {use: declared(p_eff[stem], "a test's declared P_eff") for use, stem in uses.items()}
+    return traced, finite_width.declare(d, ADAM, found, damping=0.0)
+
+
+def test_the_second_sweep_starts_past_every_meeting_its_first_crosses():
+    """With the up-projection's and head's reads declared at a P_eff whose meetings (fan-in 64, ~3.1x) sit past the
+    down-projection's (fan-in 32 at P_eff 30, ~1.5x), the first sweep (1 .. 4) crosses all three: the second starts
+    past the last (`_past_sweep`), reports every meeting, and crosses none (`_unplaced`). A read whose crossover has no
+    location refuses the second sweep; with no located meeting there is none, today's single sweep."""
+    from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios, _past_sweep, _unplaced
+    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    base = traced.bases["width"]
+    sweep = _past_sweep(d, "width", DEFAULT_RATIOS, base, {})
+    ends = {(op, claim): end for op, claim, end in sweep.meetings}
+    up, head, down = (next(end for (op, _), end in ends.items() if op.startswith(stem))
+                      for stem in ("up", "head", "down"))
+    today = _past_ratios(DEFAULT_RATIOS, base, down)       # past the open lr's meeting only: still crossing up / head
+    assert sweep.refused is None and today[0] < max(up, head) <= DEFAULT_RATIOS[-1] and _unplaced(d, "width", today)
+    assert sweep.ratios[0] >= max(ends.values()) > sweep.ratios[0] / 2 and _unplaced(d, "width", sweep.ratios) is None
+    assert "up" in _unplaced(d, "width", DEFAULT_RATIOS) and str(sweep).startswith(f"ratios {sweep.ratios}")
+    _, undeclared_up = _narrow_declared(head=128.0, down=30.0)
+    refused = _past_sweep(undeclared_up, "width", DEFAULT_RATIOS, base, {})
+    assert refused.ratios is None and "no location for sign_update_coherence of up" in refused.refused
+    assert _past_sweep(_narrow()[2], "width", DEFAULT_RATIOS, base, {}) is None
 
 
 def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():

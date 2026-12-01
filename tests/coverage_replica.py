@@ -59,8 +59,8 @@ def declared(model: str):
 
 
 def build_conformance(capability: str, model: str) -> bytes:
-    """``model``'s width conformance at 8 seeds on its `declared` derivation, with the run past its open coefficients'
-    meetings (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry is keyed
+    """``model``'s width conformance at 8 seeds on its `declared` derivation, with the run past every meeting its first
+    sweep crosses (`ModuleConformance.past`, its choice in `.sweeps`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry is keyed
     on."""
     torch.set_num_interop_threads(1)
     found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,

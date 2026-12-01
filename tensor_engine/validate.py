@@ -158,8 +158,10 @@ class ModuleConformance(dict):
         self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
         # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.Branch`)
         self.branches: dict[str, dict[tuple[str, str], finite_width.Branch]] = {}
-        # per axis, the rows only open lrs with a past ratio reach, and the run past their meetings (`past`)
+        # per axis, the rows only open lrs with a past ratio reach; the second sweep's choice (`PastSweep`), and its
+        # run past every meeting the first sweep crosses (`past`)
         self.opened: dict[str, frozenset[tuple[str, str]]] = {}
+        self.sweeps: dict[str, PastSweep] = {}
         self.past: dict[str, ModuleConformance] = {}
 
 
@@ -3580,6 +3582,64 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     return out
 
 
+@dataclass(frozen=True)
+class PastSweep:
+    """An axis's second sweep (`module_conformance` ``past``): the meetings its first sweep crosses, each (op, claim,
+    the ratio from which it moves no slope beyond the allowance: `Crossover.min_ratio`; an open lr's, its builds',
+    `finite_width.past`), and its ``ratios``, the first sweep carried past them all (`_past_ratios`), or None with
+    why it is refused."""
+    meetings: tuple[tuple[str, str, float | None], ...]
+    ratios: tuple[float, ...] | None
+    refused: str | None = None
+
+    def __str__(self) -> str:
+        if self.ratios is None:
+            return f"refused: {self.refused}"
+        op, claim, end = max(self.meetings, key=lambda m: m[2])
+        return f"ratios {self.ratios}, past {len(self.meetings)} meetings, the last {claim} of {op} at {end:.4g}x"
+
+
+def _meetings(d: Derivation, axis: str, ratios: Sequence[float]) -> dict[tuple[str, str], float | None]:
+    """The step-one crossovers along ``axis`` whose derived exponent holds above them that ``ratios`` cross
+    (`Crossover.crossed_by` at `SMALL_SIZES`, as the rows read them), by (op, claim): the ratio from which each moves
+    no slope beyond the allowance (`Crossover.min_ratio`; None: its location is unknown), the largest of a pair's. At
+    the derivation's locations, as the rows are judged: a declared count is the base build's (`finite_width.declare`)."""
+    ends: dict[tuple[str, str], list] = {}
+    for c in {c for cs in d.crossovers.values() for c in cs}:
+        if (c.axis == axis and c.applies(1) and c.holds == "above"
+                and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)):
+            ends.setdefault((c.tensor, c.claim), []).append(c.min_ratio(SMALL_SIZES))
+    return {key: None if None in found else max(found) for key, found in ends.items()}
+
+
+def _unplaced(d: Derivation, axis: str, ratios: Sequence[float]) -> str | None:
+    """Why a sweep at ``ratios`` along ``axis`` is not past every meeting (`_meetings`): those it still crosses, a
+    located one inside it or one whose location is unknown; None: it crosses none."""
+    found = _meetings(d, axis, ratios)
+    return None if not found else "; ".join(
+        f"{claim} of {op} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
+        for (op, claim), end in sorted(found.items()))
+
+
+def _past_sweep(d: Derivation, axis: str, ratios: Sequence[float], base: float,
+                pasts: Mapping[tuple[str, str], float]) -> PastSweep | None:
+    """The second sweep past every meeting the first (``ratios``) crosses: the step-one crossovers (`_meetings`) and
+    the open lrs' (``pasts``, `finite_width.past`); refused where one has no location, its ratios are not integral
+    builds (`_past_ratios`), or they still cross one (`_unplaced`). None: it crosses none, today's single sweep."""
+    found = {**_meetings(d, axis, ratios), **{(name, "open lr"): at for (name, _), at in pasts.items()}}
+    if not found:
+        return None
+    meetings = tuple((op, claim, end) for (op, claim), end in sorted(found.items()))
+    if unknown := sorted(f"{claim} of {op}" for op, claim, end in meetings if end is None):
+        return PastSweep(meetings, None, f"no location for {', '.join(unknown)}: no sweep is known to be past it")
+    beyond = _past_ratios(ratios, base, max(end for *_, end in meetings))
+    if beyond is None:
+        return PastSweep(meetings, None, f"{tuple(ratios)} carried past {max(e for *_, e in meetings):.4g}x is no "
+                                         "geometric sweep of integral builds")
+    why = _unplaced(d, axis, beyond)
+    return PastSweep(meetings, None if why else beyond, why and f"{beyond} still crosses {why}")
+
+
 def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float, ...] | None:
     """Geometric increasing ``ratios`` scaled by the least power of their step that brings the first to ``at`` or past
     it; None where they are not geometric and increasing or a scaled build's size (``base`` times it) is fractional."""
@@ -3624,10 +3684,11 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open lr's builds straddle its
-    declared meeting (`finite_width.past`), also measure the axis at ``ratios`` carried past it (`_past_ratios`; not a
-    stack's), at this run's level: `ModuleConformance.past`, read by `coverage` row by row (`_merged_rows`). Its builds
-    decide the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
+    default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's sweep crosses a located
+    step-one meeting or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried past every one (not a
+    stack's), at this run's level: `ModuleConformance.past`, its choice in `ModuleConformance.sweeps`, read by
+    `coverage` row by row (`_merged_rows`). Its builds decide the branch over their span, so its checks are sound for
+    slopes, not absolute lr sizes.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3679,8 +3740,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
-        if past and executed.opened and axis not in traced.stacks.values():
-            beyond[axis] = _past_ratios(executed_ratios, base_size, max(executed.pasts.values()))
+        if past and axis not in traced.stacks.values() and (
+                sweep := _past_sweep(derivation, axis, executed_ratios, base_size, executed.pasts)) is not None:
+            result.sweeps[axis] = sweep
+            beyond[axis] = sweep.ratios
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
