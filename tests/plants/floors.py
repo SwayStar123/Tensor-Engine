@@ -116,6 +116,12 @@ def _divisor_rows(latent_eps: float | None, ratio: int):
     return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
 
 
+def _scaled_at(scale: dict) -> dict:
+    """`UserModule._at` of `_LatentModule` at ``scale`` (an axis its builder does not take: refused)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    return UserModule(build, example, traced, d, rules, scale=scale)._at
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -151,6 +157,8 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
+                                                   raises=ValueError),
     "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),

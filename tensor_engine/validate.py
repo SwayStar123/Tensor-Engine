@@ -4190,7 +4190,6 @@ class UserModule:
         """The build's ratio along each axis it moves off the trace's base (`parameterization.at_build`)."""
         return {axis: ratio for axis, ratio in self.traced.ratios(self._at).items() if ratio != 1}
 
-
     @cached_property
     def _run(self) -> tuple:
         """(the derivation, the rules) the build runs: off the base, past every crossover (`_past_crossovers`)."""
