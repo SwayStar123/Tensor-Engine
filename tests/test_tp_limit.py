@@ -1457,3 +1457,44 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
         checked = {(step, *key) for (step, key), *_ in errors}
         assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
         assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
+
+
+def test_a_checkpoints_replay_reads_no_unread_id():
+    """The replay allocates fresh nodes, which may take a released node's id: it runs with no unread ids."""
+    from tensor_engine.tp.series import Scalar
+    from tensor_engine.tp.tape import Layout, Node, Tape
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(3, dtype=torch.float64)), ("F",), (3,), "x")
+    seen = []
+
+    def fn(a):
+        if tape.recording:
+            seen.append(tape.unread)
+        return tape.scale(a, Scalar(2.0))
+    y = tape.checkpoint(fn, [x])
+    tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
+    assert seen == [frozenset()]
+
+
+
+def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
+    """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
+    extra parameter traced before it draws it identically; another seed does not."""
+    def graph(extra: bool) -> Graph:
+        g = Graph()
+        x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+        h = g.act(g.linear(x, n, "W_in"), "tanh")
+        if extra:
+            h = g.add(h, g.linear(x, n, "E"), "plus")
+        g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+        return g
+
+    def draws(extra: bool, seed: int) -> dict:
+        g = graph(extra)
+        d = derive_for(g, ADAM)
+        limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, seed=seed)
+        return {k: v.coef(v.lead) for k, v in limit.param_init.items() if k.startswith(("W_in", "W_out"))}
+    plain, extra, other = draws(False, 0), draws(True, 0), draws(False, 1)
+    assert plain.keys() == extra.keys() and plain
+    assert all(torch.equal(plain[k], extra[k]) for k in plain)
+    assert not any(torch.equal(plain[k], other[k]) for k in plain)

@@ -1,4 +1,5 @@
-"""Planted faults of the scalar, certified-rounding, depth-law, stream-finding, rewrite, depth-read and kappa refusals."""
+"""Planted faults of the scalar, certified-rounding, depth-law, stream-finding, rewrite, depth-read and state-reading
+refusals."""
 from __future__ import annotations
 
 import functools
@@ -13,7 +14,6 @@ import torch.nn.functional as F
 from torch import fx, nn
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for
-from tensor_engine.assumptions import DataLaw
 from tensor_engine._scalar import finite_real, full_rank_rms_width, integer_count
 from tensor_engine.calculus import Elementwise
 from tensor_engine import certified
@@ -25,21 +25,17 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
 from tensor_engine.fx_rewrites import narrows_as_slices, stacks_as_cat, summed_stacks_promote_nothing
-from tensor_engine.init_law import InitLaw
 from tensor_engine.primitives.depth_read import key_share, query_moments
 from tensor_engine.primitives.expand import check_repeat
 from tensor_engine.rules_data import _load_conformance
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import state_reads
 from tensor_engine.torch_bridge import _decay_range
-from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.tp import kappa
 from tests.frontend_cases import Carried, carried_example
 from tests.plants import Plant, guards
 from tests.test_depthmix import _unwritten_read
 from tests.test_frontend_cases import block_of
 from tests.test_frontend_reach import _recorded
-from tests.tp_kappa_helpers import MLP_BASE, _model, mlp
 
 
 # ---- scalars, rounding, the depth law -----------------------------------------------------------------------------
@@ -149,7 +145,7 @@ FRONTEND = {
 }
 
 
-# ---- depth reads, the state reading, the decay range, kappa ------------------------------------------------------
+# ---- depth reads, the state reading, the decay range ------------------------------------------------------------
 def _read_stack(after: int = 1) -> tuple[Graph, dict]:
     """A depth stack whose block reads it twice (the second with the first branch's write as its partial), pushes the
     branches' sum and is read ``after`` times after the block; with the tensor names `query_moments` reads."""
@@ -185,23 +181,6 @@ def _partial_read():
     return derive_for(_unwritten_read(partial=True), ADAM, Assumptions(gradient_scale="init"))
 
 
-@functools.cache
-def _underived():
-    model = _model(mlp(), ADAM, MLP_BASE)
-    model.derivation = None
-    return model
-
-
-def _estimate(replicas: int = 12, virtual: int = 8):
-    """`kappa.estimate` on a model carrying no derivation (refused as undetermined before any run)."""
-    return kappa.estimate(_underived(), _underived(), "W_in", "W_h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
-                          data=DataLaw(), replicas=replicas, pilot=replicas, virtual=virtual)
-
-
-def _unrun(derivation=object(), unit=False, init_law=InitLaw.GAUSSIAN):
-    return kappa._unrun(SimpleNamespace(derivation=derivation, unit=unit, init_law=init_law, base_std=0.0))
-
-
 def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
     return _decay_range(SimpleNamespace(decay_reading=reading, step_share=Undetermined("not derived")),
                         ratios or {"width": 1.0}, lr, 1e-2, 0.1, 100)
@@ -218,10 +197,6 @@ DEPTH_READS = {
     "tensor_engine.torch_bridge:_decay_range": (
         Plant(lambda: _range(None), _range), Plant(lambda: _range(lr=20.0), _range),
         Plant(lambda: _range(ratios={"width": 2.0}), _range)),
-    "tensor_engine.tp.kappa:_unrun": (
-        Plant(lambda: _unrun(None), _unrun), Plant(lambda: _unrun(unit=True), _unrun),
-        Plant(lambda: _unrun(init_law=next(law for law in InitLaw if law is not InitLaw.GAUSSIAN)), _unrun)),
-    "tensor_engine.tp.kappa:estimate": guards(_estimate, (), [(1,), (12, 0)]),
 }
 
 PLANTS = SCALARS | FRONTEND | DEPTH_READS

@@ -28,7 +28,7 @@ transfer, reached by keeping the engine general and principled.
    PRs, pending decisions), then the open task files 8, 18 and 20–25.
 7. `experiments/release/PROTOCOL.md`: the JUPITER release experiments (pre-registered; the user submits).
 8. `docs/research/cross_arch_conversion.md` and `cross_arch_constants.md`: the cross-architecture transfer theory (the
-   claim dropped 2026-12-01; §2 still documents `tp.kappa`).
+   claim and `tp.kappa` dropped 2026-12-01; theory only).
 9. The open PRs' descriptions: `gh pr view 43 35 37 39 40 41 42 44`.
 
 ## Strategy

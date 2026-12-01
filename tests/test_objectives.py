@@ -14,7 +14,6 @@ from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendErro
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-from tensor_engine.tp import kappa
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tests import bands
@@ -395,18 +394,6 @@ def test_the_limit_backward_binds_the_law_and_seed():
         assert set(explicit["mean"][key].terms) == set(total.terms), key
         for e, term in total.terms.items():
             torch.testing.assert_close(explicit["mean"][key].terms[e].coef, term.coef)
-
-
-def test_kappa_refuses_a_seed_other_than_one_on_any_axis():
-    """Classes growing with depth only pass the readout's width check; their mean's seed L^-1 is refused."""
-    graph = _hand_built(Objective("cross_entropy", "mean", "mean", "mean"), lambda g: g.dim("classes", depth=1))
-    derivation = derive_for(graph, SGD)
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
-                       Shape({**BASE_SIZES, "classes": 4}, AxisRatios({}), {"depth": 1}))
-    steps = kappa.first_steps(model, SGD, betas=(0.9, 0.99), batch=2, seq_len=1, data=DataLaw.zipf(4))
-    assert steps.keys() == {"W_in", "W_out"}
-    assert all("a batch-mean cross-entropy's at seed one (here law 'cross_entropy', seed L^-1, batch mean)"
-               in step.reason for step in steps.values()), steps
 
 
 def test_module_conformance_measures_the_declared_reduction():

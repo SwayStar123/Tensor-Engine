@@ -36,7 +36,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
-- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
+- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
   `report` done (findings 2026-11-23). Open:
@@ -73,10 +73,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `experiments/models/kimi.py` (its conformance along width at release tier), then its width targets; its runner
   config, micro-batch and a FLOP model (PROTOCOL "Compute" prices its 3:1 layer pattern only). The release Llama's
   delta mixers and `chunked_delta_rule` have no demo run left (K3 traces `torch_ops.delta_rule`): reuse or remove.
-- **R10 `tp.kappa` without a caller (2026-12-01).** κ = b / a of the first-step quadratic model (`tp.kappa`: its
-  paired `ratio` and `estimate`, `tp.width`'s certificates, `KAPPA_*` premises, κ-only hooks such as the radial
-  route) served only `cross_arch.architecture_part`, now removed: remove it with its tests, or name its use. Listed:
-  "kappa first-order gain". Likewise the research notes `cross_arch_*.md` and their toys (`cross_arch_toys.py`).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
@@ -95,7 +91,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     3 min, 2.0 GB).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
-  - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
+  - **O4 Unexplained.** The execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
     gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.

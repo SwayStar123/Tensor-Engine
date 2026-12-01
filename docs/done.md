@@ -2251,3 +2251,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   cross-architecture headline and cost, arm (d) with its export and phase D (demos and release), the GDN / KDA hybrids
   as demo and release models, `cross_arch.architecture_part`, the roles helpers only it read (`role_writes`' writes,
   `shares`, `factor_chains`), `FACTORISED_RATE_SPLIT` and the runner's `group_lr`. Role keys unchanged.
+- **κ removed with its only caller (2026-12-01, reviews of #521).** `tp.kappa`, `tp.width`, the `KAPPA_*` premises
+  and `width certificate`, and the hooks only κ read: `LimitModel`'s row-held parameters, `forward(keep=)`,
+  `backward(release=)`, `smooth_reach` and `crossing_reach`; `Tape.through_detach` and entry sums;
+  `Primitive.fixed_radius` and its soundness check; `validate.expected_loss`. Kept for the limit: `record_reach`'s
+  degenerate-at-init refusal, `radial_inputs` (the normaliser tail guard), keyed streams. Its non-κ tests moved to
+  `test_tp_limit.py` / `test_tp_norm_tail.py`.
