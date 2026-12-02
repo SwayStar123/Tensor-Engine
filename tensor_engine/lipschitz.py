@@ -522,7 +522,7 @@ def _collapse(model, run, states) -> tuple[dict[str, Stack], str]:
         keys = sorted((set(entry.sources) | set(exit.sources)) - {LAYER})
         symbols = {"size": f"{_STACK}{name}|size", **{k: f"{_STACK}{name}|{k}" for k in keys}}
         own = frozenset(weight_symbol(model._key(o, 0), o) for o in block.ops
-                        if o.param is not None and o.param.name not in model.graph.depth_tied)
+                        if o.param is not None and not o.param.depth_tied)
         stacks[name] = Stack(name, of(start).stream_depth(start), model.shape.blocks(model.graph, name), entry, exit,
                              own, symbols)
         states[block.stream] = states[block.output] = Measured(

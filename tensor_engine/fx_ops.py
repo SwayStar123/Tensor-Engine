@@ -191,17 +191,33 @@ def returns_input(module) -> bool:
 
 
 def identity_root(node):
-    """The node whose value ``node`` passes on unchanged: through identity methods (dtype casts, contiguous) and
-    modules returning their input (`returns_input`)."""
+    """The node whose value ``node`` passes on unchanged: through identity methods (dtype casts, contiguous), modules
+    returning their input (`returns_input`), a literal zero added (``sum([a, b])``'s start) and a literal one multiplied."""
     while isinstance(node, fx.Node) and node.args:
         if node.op == "call_module" and node.graph.owning_module is not None:
             passes = returns_input(node.graph.owning_module.get_submodule(node.target))
         else:
             passes = node.op == "call_method" and node.target in IDENTITY_METHODS
-        if not passes:
+        if passes:
+            node = node.args[0]
+        elif (operand := _neutral(node)) is not None:
+            node = operand
+        else:
             break
-        node = node.args[0]
     return node
+
+
+NEUTRAL = {"add": 0, "iadd": 0, "mul": 1, "imul": 1}     # each op's literal identity element
+
+
+def _neutral(node):
+    """The tensor operand of an add of a literal zero or a multiply by a literal one (exact no-ops, as
+    `_Builder.add_constant` and `_Builder.multiply` read them), else None."""
+    if op_key(node) not in NEUTRAL or node.kwargs or len(node.args) != 2:
+        return None
+    tensors = [a for a in node.args if isinstance(a, fx.Node)]
+    neutral = any(type(a) in (int, float) and a == NEUTRAL[op_key(node)] for a in node.args)
+    return tensors[0] if len(tensors) == 1 and neutral else None
 
 
 def storages(value) -> set:

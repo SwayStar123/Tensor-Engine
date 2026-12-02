@@ -9,7 +9,7 @@ from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -38,7 +38,7 @@ def example(model):
 @pytest.fixture(scope="module")
 def setup():
     traced = trace(Tables, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -128,7 +128,7 @@ class Shifted(nn.Module):
 
 def test_kept_init_of_a_growing_fan_in_is_refused():
     traced = trace(Shifted, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     assert traced.base_init["lin.weight"][0] == "rescaled"
     with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
