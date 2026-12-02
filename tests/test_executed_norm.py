@@ -1,11 +1,13 @@
 """Muon's first step on the deterministic equivalent (`step_constants`) against the executed quintic, which divides each
 realisation's G by its own ||G||_F (`newton_schulz.orthogonalise`), while `SpectralLaw.tau` is normalised at E ||G||_F^2.
 
-The equivalent's finite-size error is not derived, so its band is calibrated, never typed. Frozen rule: for each statistic
-(Muon's gain; its size; the rank cap's count at each delta), budget = max over CALIBRATION (CAP_GRID) shapes and their
-seeds of |relative gap| + Z relative standard errors; a comparison on HELD_OUT (CAP_HELD_OUT) shapes, on another seed
-stream, passes within budget + Z of its own standard errors. A rank-one gradient of flat parts is exact (no model term,
-only the standard errors and float32's rounding)."""
+The equivalent's finite-size error is not derived, so its band is calibrated, never chosen. Rule (`calibrated`): for
+each statistic (Muon's gain; its size; the rank cap's count at each delta), budget = max over CALIBRATION (CAP_GRID)
+shapes and their seeds of |relative gap| + Z relative standard errors. Its output is frozen (`BUDGETS`,
+`COUNT_BUDGETS`; the rule recomputed must return it): a comparison on HELD_OUT (CAP_HELD_OUT) shapes, on another seed
+stream, passes within the frozen budget + Z of its own standard errors, so a fault the law carries on every shape
+widens no band. A rank-one gradient of flat parts is exact (no model term, only the standard errors and float32's
+rounding)."""
 from __future__ import annotations
 
 import functools
@@ -37,6 +39,12 @@ HELD_OUT_SEEDS = 10_000     # offset of the held-out seed stream
 REFUSED = [(2, 2, 2), (8, 2, 64)]
 CAP_GRID = [(8, 8, 8), (16, 16, 16), (32, 32, 32), (4, 16, 16), (8, 4, 16), (16, 8, 8)]
 CAP_HELD_OUT = [(12, 12, 12), (24, 24, 24), (6, 8, 16), (12, 6, 12), (6, 24, 24), (20, 10, 10)]
+CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction counts) and one that cuts a bulk's middle
+# the rule's output on CALIBRATION and, per delta, on CAP_GRID, frozen 2026-12-02: re-frozen only from those shapes,
+# with a change of the law
+BUDGETS = {"gain": 0.02048, "size": 0.02098}
+COUNT_BUDGETS = {None: 0.01664, 0.15: 0.04164}
+FAULT = 1.05                    # planted: a law whose gain is 5% high on every shape
 
 
 def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) -> GradientLaw:
@@ -45,10 +53,16 @@ def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) ->
                        context=context)
 
 
-def tolerance(case, error: float, budget) -> float:
+def tolerance(case, error: float, budget: float) -> float:
     """Relative band for a statistic with relative standard error ``error``: exact for a rank-one gradient of flat parts,
-    else widened by ``budget()`` (calibrated)."""
-    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else budget())
+    else widened by ``budget``."""
+    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else budget)
+
+
+def calibrated(comparisons) -> tuple[float, float]:
+    """The rule on (gap, standard error) comparisons: the worst |gap| + Z errors, and the error of the comparison that
+    sets it."""
+    return max((abs(gap) + Z * error, error) for gap, error in comparisons)
 
 
 @dataclass(frozen=True)
@@ -101,44 +115,54 @@ def fro_gap(fro: float, squares: np.ndarray) -> tuple[float, float]:
     return fro / math.sqrt(squares.mean()) - 1.0, 0.5 * squares.std(ddof=1) / math.sqrt(len(squares)) / squares.mean()
 
 
-@functools.cache
-def budgets() -> tuple[float, float]:
-    """The frozen rule's (gain, size) budgets: the worst |gap| + Z standard errors over CALIBRATION."""
-    gaps = []
-    for case in CALIBRATION:
-        response, d = SC.muon_spectrum_response(gradient_law(*case)), draws(case)
-        gaps.append([abs(gap) + Z * error
-                     for gap, error in (gain_gap(response.gain, d.gain), fro_gap(response.fro, d.square))])
-    return tuple(np.max(gaps, axis=0))
+def muon_comparisons(case, held_out: bool = False, scale: float = 1.0) -> dict[str, tuple[float, float]]:
+    """(gap, standard error) of `muon_spectrum_response`'s gain (times ``scale``) and size to the draws' through the
+    shipped `orthogonalise` (default steps and eps), normalised by each draw's own norm."""
+    response, d = SC.muon_spectrum_response(gradient_law(*case)), draws(case, held_out)
+    return {"gain": gain_gap(scale * response.gain, d.gain), "size": fro_gap(response.fro, d.square)}
 
 
 def gain_error(case, gain: float, gains: np.ndarray) -> tuple[float, float]:
     """The relative gap of ``gain`` to the draws' mean, and its band."""
     gap, error = gain_gap(gain, gains)
-    return gap, tolerance(case, error, lambda: budgets()[0])
+    return gap, tolerance(case, error, BUDGETS["gain"])
 
 
 def fro_error(case, fro: float, squares: np.ndarray) -> tuple[float, float]:
     """The same for the size."""
     gap, error = fro_gap(fro, squares)
-    return gap, tolerance(case, error, lambda: budgets()[1])
+    return gap, tolerance(case, error, BUDGETS["size"])
+
+
+@pytest.mark.parametrize("name", BUDGETS)
+def test_the_frozen_muon_budgets_are_the_rules_output(name):
+    """`BUDGETS` is `calibrated` on CALIBRATION, to the standard errors of the comparison that sets it."""
+    budget, error = calibrated([muon_comparisons(case)[name] for case in CALIBRATION])
+    assert abs(budget - BUDGETS[name]) <= Z * error, (budget, error)
 
 
 @pytest.mark.parametrize("case", HELD_OUT)
 def test_muons_gain_and_size_match_the_executed_quintic_on_held_out_shapes(case):
-    """`muon_spectrum_response` against the mean of <G, O(G)> and sqrt(E ||O(G)||_F^2) through the shipped
-    `orthogonalise` (default steps and eps), normalised by each draw's own norm, inside the band calibrated on other
-    shapes and seeds."""
-    response = SC.muon_spectrum_response(gradient_law(*case))
-    d = draws(case, held_out=True)
-    for error, band in (gain_error(case, response.gain, d.gain), fro_error(case, response.fro, d.square)):
-        assert abs(error) <= band, (case, error, band)
+    """The law's gain and size against the executed quintic's, inside the band frozen from other shapes and seeds."""
+    for name, (gap, error) in muon_comparisons(case, held_out=True).items():
+        assert abs(gap) <= tolerance(case, error, BUDGETS[name]), (case, name, gap)
+
+
+def test_a_fault_on_every_shape_is_outside_the_frozen_band_though_inside_a_recomputed_one():
+    """Planted: `FAULT`. The rule recomputed on the faulty law absorbs it (every held-out comparison passes inside that
+    budget), which is why the budget is frozen: the recomputed budget is not the frozen one, and the frozen band rejects
+    the fault on every held-out shape."""
+    recomputed, setting_error = calibrated([muon_comparisons(case, scale=FAULT)["gain"] for case in CALIBRATION])
+    assert abs(recomputed - BUDGETS["gain"]) > Z * setting_error
+    for case in HELD_OUT:
+        gap, error = muon_comparisons(case, held_out=True, scale=FAULT)["gain"]
+        assert tolerance(case, error, BUDGETS["gain"]) < abs(gap) <= tolerance(case, error, recomputed), (case, gap)
 
 
 @pytest.mark.parametrize("case", [(6, 12, 12), (5, 32, 32), (3, 40, 40)])
 def test_the_calibrated_band_rejects_the_law_at_one_iteration_fewer(case):
     """Planted: the equivalent read through one quintic iteration fewer than the executed step lies outside the
-    calibrated gain band on held-out shapes of few uses. (The equivalent's own normalisation with values capped at 1
+    frozen gain band on held-out shapes of few uses. (The equivalent's own normalisation with values capped at 1
     does not on a bulk: its mean gain is inside the band of the reading on six of the seven held-out shapes, measured;
     the band tells the two normalisations apart on rank one and by the uncapped quintic's divergence only.)"""
     response = SC.muon_spectrum_response(gradient_law(*case), steps=NEWTON_SCHULZ_STEPS - 1)
@@ -202,44 +226,41 @@ def cap_delta(monkeypatch, delta: float | None) -> float:
     return float(SC.MUON_RANK_CAP.value("delta"))
 
 
-CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction counts) and one that cuts a bulk's middle
-
-
 def law_count(case) -> float:
     """The law's count ((lower / lo)^2) of the rank cap on ``case`` under the claim as it now stands."""
     return (SC.muon_rank_cap_range(gradient_law(*case))[0] / float(MUON_RANK_CAP.value("lo"))) ** 2
 
 
-@functools.cache
-def count_budget(delta: float | None) -> float:
-    """The frozen rule's count budget at ``delta`` (None: the claim's): the worst |law / executed - 1| + Z relative
-    standard errors over CAP_GRID, the law read under the claim patched to ``delta``."""
-    gaps = []
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        delta = cap_delta(monkeypatch, delta)
-        for case in CAP_GRID:
-            d = draws(case)
-            counts = executed_count(d, delta, d.norm)
-            error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
-            gaps.append(abs(law_count(case) / counts.mean() - 1.0) + Z * error)
-    return max(gaps)
+def count_comparison(case, delta: float, held_out: bool = False, cut: float = 1.0) -> tuple[float, float]:
+    """(gap, standard error) of the law's count, under the claim as the caller patched it to ``delta``, to the executed
+    E #{(s_j / (||G||_F + eps))^2 >= (cut delta)^2} over the draws, each over its own norm."""
+    d = draws(case, held_out)
+    counts = executed_count(d, cut * delta, d.norm)
+    return law_count(case) / counts.mean() - 1.0, counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
+
+
+@pytest.mark.parametrize("delta", CAP_DELTAS)
+def test_the_frozen_count_budgets_are_the_rules_output(delta, monkeypatch):
+    """`COUNT_BUDGETS` is `calibrated` on CAP_GRID, to the standard errors of the comparison that sets it."""
+    patched = cap_delta(monkeypatch, delta)
+    budget, error = calibrated([count_comparison(case, patched) for case in CAP_GRID])
+    assert abs(budget - COUNT_BUDGETS[delta]) <= Z * error, (budget, error)
 
 
 @pytest.mark.parametrize("delta", CAP_DELTAS)
 @pytest.mark.parametrize("case", CAP_HELD_OUT)
 def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch):
-    """The law's count against E #{(s_j / (||G||_F + eps))^2 >= delta^2} over the draws (held out), each over its own
-    norm, inside the calibrated budget; and the executed size inside [lower, upper]: the upper end (the claim's) up to
-    the standard errors, the lower end (the equivalent's estimate of it, a root of its count) up to the standard errors
-    and the budget, one-sided (the executed size is held above the lower end only)."""
-    budget = count_budget(delta)
+    """The law's count against the executed one (held out) inside the frozen budget; and the executed size inside
+    [lower, upper]: the upper end (the claim's) up to the standard errors, the lower end (the equivalent's estimate of
+    it, a root of its count) up to the standard errors and the budget, one-sided (the executed size is held above the
+    lower end only)."""
+    budget = COUNT_BUDGETS[delta]
     delta = cap_delta(monkeypatch, delta)
     hi = float(MUON_RANK_CAP.value("hi"))
     lower, upper = SC.muon_rank_cap_range(gradient_law(*case))
     d = draws(case, held_out=True)
-    counts = executed_count(d, delta, d.norm)
-    error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
-    assert abs(law_count(case) - counts.mean()) <= (budget + Z * error) * counts.mean(), (case, law_count(case), counts.mean())
+    gap, error = count_comparison(case, delta, held_out=True)
+    assert abs(gap) <= budget + Z * error, (case, gap)
     size = math.sqrt(d.square.mean())
     size_error = 0.5 * d.square.std(ddof=1) / math.sqrt(DRAWS) / size
     assert size >= lower / math.sqrt(1 + budget) - Z * size_error
@@ -249,13 +270,9 @@ def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch
 
 @pytest.mark.parametrize("case", [(12, 12, 12), (24, 24, 24)])
 def test_the_calibrated_count_band_rejects_a_cut_a_tenth_off(case, monkeypatch):
-    """Planted: the executed count at a cut a tenth above the law's lies outside the calibrated count band."""
-    budget = count_budget(0.15)
-    delta = cap_delta(monkeypatch, 0.15)
-    d = draws(case, held_out=True)
-    counts = executed_count(d, 1.1 * delta, d.norm)
-    error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
-    assert abs(law_count(case) - counts.mean()) > (budget + Z * error) * counts.mean()
+    """Planted: the executed count at a cut a tenth above the law's lies outside the frozen count band."""
+    gap, error = count_comparison(case, cap_delta(monkeypatch, 0.15), held_out=True, cut=1.1)
+    assert abs(gap) > COUNT_BUDGETS[0.15] + Z * error
 
 
 @pytest.mark.parametrize("case", [(8, 8, 8), (8, 4, 16), (16, 8, 8)])
