@@ -6,7 +6,7 @@ from scipy import special
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, conformance, fit, module_conformance, seed_mean,
@@ -165,7 +165,7 @@ def test_graph_conformance_reports_the_slope_se(seeds):
 def test_module_conformance_reports_the_slope_se(seeds):
     torch.manual_seed(0)
     traced = trace(BiaslessMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     result = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=seeds)
     for checks in result.values():
