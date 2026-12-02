@@ -10,7 +10,7 @@ inputs keep their RMS floors, the pooled output is 0. claims.POOLED_BASE_LOWER b
 maps' Gaussian draws, which no sampled input statistic certifies for the executed weights. `validate.pool_output_floor`
 reads the executed RMS of the tensor introducing the premise against its premised value (`_premised_values`). A
 location clipped to an upstream premised end now records those premises on its crossover (`solve._eps_crossovers`),
-so its JSON export carries them.
+so its JSON export carries them (conservatively: every location over an upstream premised base names them).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
