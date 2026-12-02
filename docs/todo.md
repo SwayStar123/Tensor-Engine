@@ -248,11 +248,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
     reached master). Open, each a refusal or a stated approximation today:
-    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment reading takes a
-      side's K-use vectors Gaussian and refuses a side whose kurtosis is not (most nonlinear models: Adam-mini,
-      NorMuon, Adafactor, Sinkhorn at K > 1). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is
-      2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law
-      (two-point signals, shared means).
+    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain and size take
+      a side's K-use vectors Gaussian and refuse a side whose kurtosis is not (most nonlinear models: Adam-mini,
+      NorMuon, Adafactor, Sinkhorn at K > 1; their action ratios still read Gaussian inputs, as the sign step's). On
+      a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and a Gamma match at
+      the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals, shared means). Until then no
+      shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear
+      squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included:
+      resolve that scale, then add the fixture).
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at
       E ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
@@ -262,7 +265,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       approximation (the finite-size c1 is not derived; the quintic on 2-3 rows refuses).
     - Refused: Sign-then-Newton-Schulz (AdaMuon) on several uses, matrix steps with a population mean, negative
       powers other than -1, a factored or Sinkhorn limit at 2 or fewer effective rows or columns (one live row or
-      column is the sign step); a post-moment over Muon reads the fixed-uses limit only.
+      column is the sign step; the gate is no accuracy: a factored size reads 20% low at 2.1 effective rows, its
+      error there not derived); a post-moment over Muon reads the fixed-uses limit only.
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).

@@ -47,7 +47,8 @@ CHECKED = 1e-5              # the solved law's mass, mean and second moment agai
 INSIDE = 1e-4               # singular values per unit log tau above which a grid point lies in the law's support
 SINGLE = 1e-3               # a support component holds one singular value when its mass is within this of 1
 NORM_NODES = 24             # Gauss-Legendre nodes per factor of a single value's norm fluctuation
-NORM_RANGE = 7.0            # their range in the norm's widths: beyond it the tail is below 1e-8 (a half-normal's)
+NORM_RANGE = 7.0            # their range in the norm's widths; the rule is within 2e-6 at half-integer shapes (flat
+#                             forms), 3e-4 at a matched shape below 1 (the root's cusp at 0)
 
 
 @dataclass(frozen=True)

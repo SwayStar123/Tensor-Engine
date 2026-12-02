@@ -45,7 +45,7 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   law of a side's K-use vector. On a cross-entropy readout (two-point signals, independent uses, Gaussian inputs, 8
   uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored; rows
   and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So a
-  reading refuses a side whose kurtosis is not a Gaussian's; a Gaussian kurtosis does not prove the premise.
+  gain or size refuses a side whose kurtosis is not a Gaussian's; a Gaussian kurtosis does not prove the premise.
   Adafactor's two listed 1.20 misses on the gelu MLP were this (the draw read 3% under its ensemble's mean and one of
   them passed the 0.15 band by that): both are refusals now and leave `tests/known_misses.py`.
 - **Hidden by the draw**: Sign-then-Newton-Schulz on several uses has no fixed-uses
