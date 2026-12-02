@@ -197,6 +197,7 @@ NONCANCEL_STRICT_DOMINANCE = Claim(
 RMS_NORM_OUTPUT_LOWER = Claim(
     name="rms_norm_output_lower",
     bounds=Bounds.LOWER,
+    conditional_on=("the gain's squared entries bounded below width-uniformly (0 < lo <= g_i^2)",),
     used_by="ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale "
                "up to the factor min(1, ms/eps): for any input x with ms(x) > 0 and any gain with lo <= g_i^2 for "
@@ -235,6 +236,7 @@ RMS_NORM_OUTPUT_LOWER = Claim(
 L2_NORM_OUTPUT_LOWER = Claim(
     name="l2_norm_output_lower",
     bounds=Bounds.LOWER,
+    conditional_on=("the gain's squared entries bounded below width-uniformly (0 < lo <= g_i^2)",),
     used_by="ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) "
                "attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): "
@@ -400,7 +402,8 @@ SOFTMAX_SPREAD_LOWER = Claim(
 ATTEND_NOISE_LOWER = Claim(
     name="attend_noise_lower",
     bounds=Bounds.LOWER,
-    conditional_on=(GRADIENT_INDEPENDENCE,),
+    conditional_on=(GRADIENT_INDEPENDENCE,
+                    "the values' noise pairwise orthogonal, centred and of one variance over keys"),
     used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: "
@@ -482,6 +485,8 @@ CONTRACT_SELF_LOWER = Claim(
 LERP_LOWER = Claim(
     name="lerp_lower",
     bounds=Bounds.LOWER,
+    conditional_on=("orthogonal lerp inputs (E[XY] = 0)",
+                    "a lerp weight bounded away from 1 for the start's term and from 0 for the end's"),
     used_by="ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not)",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
                "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
@@ -510,6 +515,8 @@ LERP_LOWER = Claim(
 OFFSET_LOWER = Claim(
     name="offset_lower",
     bounds=Bounds.LOWER,
+    conditional_on=("an offset not cancelling its input's mean (c E[X] >= 0) for the constant's term",
+                    "an input fluctuation of its mean square's order (Var X ~ E X^2) for the input's term"),
     used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
     statement=("The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X "
                "after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= "
@@ -534,6 +541,8 @@ OFFSET_LOWER = Claim(
 
 MUL_LOWER_GLU = Claim(
     name="mul_lower_glu",
+    bounds=Bounds.LOWER,
+    conditional_on=("independent gate weights with independent centred entries of one variance per weight",),
     used_by="ATTAINS (mul forward: the term a + b of `mul_forward` is attained for a GLU's two projections)",
     statement=("A GLU gate as executed (`Ops.mulElem` of x = `Ops.linear k1 W1 u` and y = `Ops.linear k2 W2 u`, row i) "
                "with the input u independent of the weights (u on its own probability space; the expectation over "

@@ -40,6 +40,10 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the consumer of the symmetric-law clauses: the "symmetric activation input" reading, discharged where
 # `measurable.symmetric_input` certifies the input (each entry's sign flips alone under a law-preserving slice flip)
+# hypotheses of the lower bounds that no use discharges and no reading states (`Claim.conditional_on`)
+GRADIENT_INDEPENDENT_OF_INPUT = "the activation's incoming gradient independent of its input (IndepFun G X)"
+GAUSSIAN_INPUT = "a centred Gaussian activation input (the moment clauses are proved on N(0, v) only)"
+
 _SYMMETRIC_USE = ("at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' "
                   "reading, discharged where `measurable.symmetric_input` certifies the input")
 
@@ -65,6 +69,7 @@ def _pair_scaling(op: str) -> str:
 ACT_TANH_LOWER = Claim(
     name="act_tanh_lower",
     bounds=Bounds.LOWER,
+    conditional_on=("an activation input of width-uniform kurtosis (E z^4 <= kappa (E z^2)^2)",),
     used_by=("ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient "
              "certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq)"),
     statement=("tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, "
@@ -124,6 +129,7 @@ ACT_SILU_LOWER = Claim(
 ACT_BACKWARD_LOWER = Claim(
     name="act_backward_lower",
     bounds=Bounds.LOWER,
+    conditional_on=(GRADIENT_INDEPENDENT_OF_INPUT, GAUSSIAN_INPUT),
     used_by=("ATTAINS (act backward, relu / tanh / sigmoid / silu: the [g] term of `act_backward` is attained); "
              "coefficient certificates (the gradient readings through tanh / sigmoid / silu: "
              "`act_gaussian_brackets`, moments ...D)"),
@@ -196,6 +202,8 @@ ACT_GELU_LOWER = Claim(
 
 ACT_GELU_BACKWARD_LOWER = Claim(
     name="act_gelu_backward_lower",
+    bounds=Bounds.LOWER,
+    conditional_on=(GRADIENT_INDEPENDENT_OF_INPUT, GAUSSIAN_INPUT),
     used_by=("ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates "
              "(`act_gaussian_brackets`, moment geluD)"),
     statement=("The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). "
@@ -300,6 +308,7 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
     return Claim(
         name=f"act_{fn}_lower",
         bounds=Bounds.LOWER,
+        conditional_on=(GAUSSIAN_INPUT,),
         used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, for x <= 0)",
         statement=(f"{executed} on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + "
                    f"l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = {a}, b = {b}, hi = {hi}: {derivation} "
