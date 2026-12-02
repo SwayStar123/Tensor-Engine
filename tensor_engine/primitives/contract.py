@@ -163,8 +163,7 @@ class Contract(Primitive):
         # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
         # of relative size T^-beta/2 (value_independence), T the count of its sum. Read aligned (K_eff one: training's,
         # or value_independence's; over whole positions, a count shrinking along no axis, slices not growing) the sum
-        # takes the whole-tensor `_ALIGNED` claim, else the two-term one (resting on `NO_LOCAL_CONCENTRATION` where read
-        # aligned).
+        # takes the whole-tensor `_ALIGNED` claim, else the two-term one (`aligned_reading`).
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", "CONTRACT_BACKWARD_KEYS_ALIGNED", Input(1),
                                   softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", "CONTRACT_BACKWARD_QUERIES_ALIGNED", X,

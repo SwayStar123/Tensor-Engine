@@ -38,7 +38,7 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   independent unit keys the query gradient's mean square is 1 / 2T against the two-term reading 1 / T^2. A causal
   softmax or sink softmax over growing keys withholds the contraction's and the attend's readings and states `no
   local concentration` at any K_eff. The attend's is not proved at the rule's weight scale: square, the weights' mean
-  square is H_T / T^2; T^2 queries over T keys have operator norm above sqrt(T - 1).
+  square is H_T / T^2, so the whole-tensor bound gives the reading only up to sqrt(H_T).
 - An operand broadcast over the other's keys. Values (1, 1, T, D) under uniform weights (1, T, T), unit gradients:
   value gradient T per coordinate, reading 1. Weights of one key (a one-key sink softmax's 1/2) over T unit values:
   weights gradient T, reading 1. The engine compares the derived extents of the two key axes (the values' first

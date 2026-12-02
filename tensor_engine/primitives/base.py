@@ -2624,8 +2624,9 @@ def consume(t, reader=None, index: int | None = None) -> None:
 
 def pair_scale(graph: Graph, t, count: str, building: bool = False) -> Mono | None:
     """The scale of the exact extent of pairwise ``t``'s key or query axis (``count``): that of the operand axis the
-    contractions behind it contract for that count (`Primitive.positioned`, `axis_scale`), through ops that read
-    every pair at its own position (an identity `index_map`); None where not derived or they differ."""
+    contractions behind it contract for that count (`Primitive.positioned`, `axis_scale`), through ops whose output
+    has every pair at its own query and key (an identity `index_map` reading its own key, all a row's or a prefix);
+    None where not derived or they differ."""
     from . import of
     found, seen, stack = set(), set(), [t]
     while stack:
@@ -2641,7 +2642,8 @@ def pair_scale(graph: Graph, t, count: str, building: bool = False) -> Mono | No
                          for i, field, _ in primitive.positioned if field == count)
             continue
         kept, maps = primitive.pairwise_key_inputs(op), primitive.index_map(op).inputs
-        if not kept or any(maps[i].kind != "identity" for i in kept):
+        kept_whole = all(maps[i].kind == "identity" and maps[i].keys in ("identity", "all", "prefix") for i in kept)
+        if not kept or not kept_whole:
             return None
         stack.extend(op.inputs[i] for i in kept)
     return found.pop() if len(found) == 1 else None

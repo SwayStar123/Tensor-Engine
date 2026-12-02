@@ -51,7 +51,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    positioned = ((1, "keys", False), (0, "keys", True), (0, "queries", True))
+    positioned = ((1, "keys", False), (0, "keys", True))
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
@@ -144,8 +144,8 @@ class Attend(Primitive):
                queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
         default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
-        trailing dims. Records what the kernel sums (`base.executed`, over the values' positions and the weights' keys
-        and queries); values and weights whose key axes differ are refused there."""
+        trailing dims. Records what the kernel sums over the keys (`base.executed`: the values' positions, the weights'
+        key axis); values and weights whose key axes differ are refused there."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)

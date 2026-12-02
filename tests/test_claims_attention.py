@@ -948,21 +948,15 @@ def test_a_gradient_on_a_causal_masks_first_rows_is_read_low_at_init_as_in_train
 
 def test_a_causal_mask_over_growing_keys_withholds_the_attends_whole_tensor_reading():
     """The values' gradient behind a causal softmax over growing keys is not proved at the softmax rule's weight
-    scale 1 / keys. Executed (shipped causal softmax, zero logits): square, the weights' mean square is H_T / T^2, the
-    harmonic number above the rule's, so Cauchy-Schwarz over the whole tensors does not give the reading; T^2 queries
-    over T keys have operator norm above sqrt(T - 1), so no norm bound uniform in the shape does either. The engine
-    marks the contraction narrowed in both shapes: neither it nor its attend is whole; over a fixed count both are."""
+    scale 1 / keys: executed (shipped causal softmax, zero logits, square), the weights' mean square is H_T / T^2, the
+    harmonic number above the rule's, so Cauchy-Schwarz over the whole tensors gives the reading only up to
+    sqrt(H_T). The engine marks the contraction narrowed wherever a causal mask's keys grow (T^2 queries over T keys
+    too: its first T rows are the square case): neither it nor its attend is whole; over a fixed count both are."""
     import torch
     from tensor_engine.primitives.softmax import softmax
     for T in SIZES:
         probs = softmax(torch.zeros(1, T, T, dtype=torch.float64), "causal")
         assert T ** 2 * _rms(probs) ** 2 == pytest.approx(sum(1 / q for q in range(1, T + 1)), rel=1e-12)
-    sizes, norms = [4, 8, 16, 32], []
-    for T in sizes:
-        probs = softmax(torch.zeros(1, T * T, T, dtype=torch.float64), "causal")
-        norms.append(float(torch.linalg.matrix_norm(probs[0], 2)))
-        assert (T - 1) ** 0.5 < norms[-1] < (T + 1) ** 0.5
-    assert _slope(sizes, norms) == pytest.approx(0.5, abs=0.05)
     for graph in (_sequence_attention(mask="causal"), _rectangular(queries=Mono.of(seq=2))):
         contract = _op(graph, "contract")
         assert contract.attrs["narrowed"] and contract.attrs["keys"].le(contract.attrs["queries"])
@@ -983,6 +977,18 @@ def _one_key_attention() -> Graph:
     return g
 
 
+def _pooled_attention() -> Graph:
+    """One query, the sequence's first position (a pick: its axis is not derived), over the sequence's keys and
+    values."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head = g.dim("width"), g.dim("head")
+    x = g.input("tokens", width, encoding="dense")
+    first = g.slice(x, x.dims, "first", position_index=(1, 0))
+    scores = g.contract(g.linear(first, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=ONE)
+    g.attend(g.softmax(scores, "probs", mask="none", queries=ONE), g.linear(x, head, "W_v"), "attended", queries=ONE)
+    return g
+
+
 def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
     """Negative controls of the attend's backward readings where the shipped kernel broadcasts one operand over the
     other's keys, executed under autograd with unit gradients. Values whose first position axis has one position
@@ -991,7 +997,8 @@ def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
     1/2, (1, T, 1)) over T unit values: the weights' gradient is T against the reading count (1) * 1 * 1 = 1. The
     engine compares the scales of the exact derived extents of the two key axes (`base.contracted_axes`) and refuses
     either broadcast, whichever claim would be read; behind a pick, which leaves the values no derived axis, no
-    aligned claim is read and `no local concentration` is stated."""
+    aligned claim is read and `no local concentration` is stated. Only the key axes count: under one picked query
+    (no derived query axis) the weights' gradient, which sums no positions, keeps its aligned claim."""
     import torch
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -1019,6 +1026,10 @@ def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
         assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(picked, a)
     whole = _op(_sequence_attention(), "attend")
     assert whole.attrs["axes_match"] and whole.attrs["positions_match"]
+    pooled = _op(_pooled_attention(), "attend")
+    assert pooled.attrs["axes_match"] and not whole_pairs(pooled)
+    assert _reads(pooled, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS == {ATTEND_BACKWARD_PROBS_ALIGNED.name}
+    assert (0, NO_LOCAL_CONCENTRATION) not in _stated(pooled, rules.Assumptions())
 
 
 def _prefixed_attention(prefix: Mono, seq: Mono) -> Graph:
