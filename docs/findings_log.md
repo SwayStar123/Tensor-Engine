@@ -36,12 +36,17 @@ run, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .. 
   (+0.32 .. +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
 - **Muon** (on paper, the polar step): own^2 = r^2 (n^2 / P_eff + n), r the step's entry RMS, meeting at n = P_eff.
   Measured on the envelope's n^-1 branch only (own within 1-3 % at P_eff 85.6): the rule's branch was not run.
-- **Check.** At step one, a use's change row whose own rule holds a crossover placed only by a unit constant
-  (`Crossover.unit_located`) is an upper bound floored at its dropped term where its own row is decided, two-sided
-  and carries too little of the row's energy for the allowance (`validate.dropped_term_led`): the own row then tests
-  the step (planted lr and init faults each fail another row). On the replica the present gate reads neither row at
-  widths 64 .. 256 (both cross declared meetings) and credits the router's lr through its update row
-  (-1.00 ± 0.000), so the cell stays listed until widths past 6.25x fit.
+- **Gate.** On the replica the present gate reads neither row at widths 64 .. 256 (both cross declared meetings) and
+  credits the router's lr through its update row (-1.00 ± 0.000), so the cell stays listed until widths past 6.25x
+  fit.
+- **Check, prototyped and not landed** (branch `claude/softmax-router-width-slope-bi8zak-floor`,
+  `validate.dropped_term_led`). At step one, a use's change row whose own rule holds a crossover placed only by a unit
+  constant is read as an upper bound floored at its dropped term where its own row is decided, two-sided and carries
+  too little of the row's energy for the allowance; planted lr and init faults each fail another row. It derives
+  what the suite hand-lists as `depth_read.HEAD_CHANGE` (a head's change approaching its limit from below: the
+  transformer's unembedding's own step carries 0.01 of its change's energy), so the cases listing it (`grouped`,
+  `depth_read`, `delta_rule`, the transformer's width head) refuse their deviation as already derived, and tests
+  pinning such a row two-sided fail. Landing it is deleting those listings case by case (todo O21).
 - **Open.** W0 dx's base amplitude (the input's relative change: 0.008 at enc.0 to 0.047 at dec.1), why it is flat
   under Adam, and so its crossover with the coherent own term (near 12x the base for dec.0, from measured
   amplitudes); the collision count through a stream; dec.1's own slope, 2.9 SE off that count; dec.0's own reading

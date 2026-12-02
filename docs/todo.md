@@ -268,8 +268,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The seven mHC alpha uses change like
     n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the crossover's place are not
     derived. The decoder router's n^-0.43 is explained and its rule stands (findings 2026-12-02): its own step before
-    its sign meeting plus W0 dx (n^-1/2, no lr in it); such a row is floored at its dropped term where its own row is
-    decided (`validate.dropped_term_led`). Open on the router: W0 dx's base amplitude, so its crossover (~12x the base
+    its sign meeting plus W0 dx (n^-1/2, no lr in it). Next: land the reading that floors such a row at its dropped
+    term where its own row is decided and two-sided (branch `claude/softmax-router-width-slope-bi8zak-floor`): it
+    derives the hand-listed `HEAD_CHANGE` deviations, so those listings and the tests pinning the rows two-sided go
+    with it. Open on the router: W0 dx's base amplitude, so its crossover (~12x the base
     for dec.0, measured); the token-collision P_eff through a stream (85.6 against the declared 128: the dense
     meetings at 2.1x, not 3.13x); dec.0's own reading is `Unsettled`. All eight cells are listed misses
     (`tests/known_misses.py`).
