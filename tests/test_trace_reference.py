@@ -206,7 +206,7 @@ def test_a_constant_factor_is_checked_against_the_branch_of_the_row_it_feeds():
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     assert d.factors["merged"] == ONE
-    ended = PastCrossover(("factor",), "merged", "outer", "past", 1.0, "eps-free", Fraction(0),
+    ended = PastCrossover(("factor",), "merged", "outer", "past", 1.0, "eps-free",
                           (("outer", Fraction(1)),))
     branches = {**factor_branches(d), "merged": (ended,)}
     with pytest.raises(DerivationError, match="derived factors at ratios"):

@@ -1928,9 +1928,29 @@ def floor_branch(name: str, bound: bool, bases: str) -> Stated:
     return Stated("floored divisor base branch",
                   f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
                   f"the rules read the {branch} branch, whose exponents differ from the other's along the axes the "
-                  f"moment moves on, up to its recorded crossover (past it undetermined). Read from {bases}, with the "
-                  "data's scale, the init constants and every other base constant the rules leave open at 1.",
+                  f"moment moves on, up to its recorded crossover (past it, its far side: `far_side`). Read from "
+                  f"{bases}, with the data's scale, the init constants and every other base constant the rules "
+                  "leave open at 1.",
                   check="floor_branch")
+
+
+def declared_branch(name: str, branch: str) -> Stated:
+    """The branch of its floor ``name``'s rules read as declared on the graph (`primitives.base.floor_bound`), stated
+    where the branches' exponents differ; no base build reads it (`far_side` declares the branch past a crossover)."""
+    return Stated("floored divisor declared branch",
+                  f"{name}: its rules read the {branch} branch its op declares, whose exponents differ from the "
+                  "other's along the axes its normalising second moment moves on: they hold at the builds where the "
+                  "mean of its rows' moment is on that side of its epsilon.")
+
+
+# Past a floored divisor's crossover, the coefficients continued from it (`far_side`).
+FAR_SIDE_CONTINUATION = Stated(
+    "floored divisor far side",
+    "past a floored divisor's crossover its branch is the one its moment moved into, and the coefficients are that "
+    "branch's own maximal solve (the branch declared, every other input the same), self-consistent there (its "
+    "moment's init and trained orders keep to it) and joined to the near side's at the crossover up to O(1). Another "
+    "consistent solution can exist, the near branch with its moment held on its side by rescaling other weights; "
+    "it is not the continuation of the near side's coefficients.")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

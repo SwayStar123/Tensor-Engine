@@ -191,7 +191,7 @@ def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):
 
 def test_a_crossover_read_at_ratios_omitting_its_axis_is_refused():
     """A reference that omits an axis the crossover moves on was read as ratio 1."""
-    crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
+    crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free",
                               (("width", Fraction(1)), ("depth", Fraction(1))))
     assert crossover.excludes({"width": 8, "depth": 1})
     with pytest.raises(ValueError, match=r"omit axes \['depth'\] its crossover moves on"):
