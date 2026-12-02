@@ -2584,6 +2584,34 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert spread / mean <= n.base_size * (n.base_size - 1)
 
 
+def _collapsed_chain(collapse: float):
+    """`sinkhorn_logit_range` of the chained stream (its final norm L2 with eps 1e-6, so its crossover is located under
+    both premises) on its executions with the second stream as every op reads it times ``collapse``."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    g = _two_updates("chained")
+    g.tensors["out"].producer.attrs.update(norm_kind="l2", eps=1e-6)
+    d = derive_for(g, ADAM)
+    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": BLOCKS, "stream2": BLOCKS}, batch=4, seq=4,
+                           inputs_are_data=True)
+    stream2 = d.graph.tensors["stream2"]
+
+    def executions(ops, seed):
+        return {op: [(tuple(x * collapse if t is stream2 else x for t, x in zip(op.inputs, xs)), *rest)
+                     for xs, *rest in found] for op, found in shipped.executions(ops, seed).items()}
+    return sinkhorn_logit_range(Replayed(d, executions), seeds=1)
+
+
+@pytest.mark.parametrize("collapse", [1.0, 1e-3])
+def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_though_every_logit_is_in_range(collapse):
+    """Logits within H* on a run need not keep the upstream write's centring the chained bound rests on: the second
+    stream shrunk 1e3 below its premised value (its logits unchanged or smaller, in range) refutes the Sinkhorn that
+    introduces its premise (cB), naming the stream's side, and leaves the first's (aB) held; unshrunk, both hold."""
+    found = _collapsed_chain(collapse)
+    assert set(found.margins) == {"aB", "cB"} and not found.unmeasured
+    assert found.held == ({"aB", "cB"} if collapse == 1.0 else {"aB"})
+    assert dict(found.failures) == ({} if collapse == 1.0 else {"cB": "stream below its premised value"})
+
+
 @pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
 def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained_stream_no_premised_base(second):
     """A second stream started from an output no premise keeps spread-bounded gets no premised base: the first stream
@@ -2804,6 +2832,51 @@ def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as
         assert read.crossover <= ratio if read.holds == "above" else read.crossover >= ratio
 
 
+def _clipped_to_a_floor_premise():
+    """kv, a norm of a stream reading c_norm (an L2 norm premised on h's floored rows), located only by c_norm's end:
+    a location resting on h's rows by inheritance, none of its own."""
+    g = Graph()
+    d_in, n = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1)
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False)
+    c = g.norm(g.linear(h, n, "W_q"), "c_norm", eps=P402_EPS, kind="l2", gain=False)
+    dm = g.dim("dm", base_size=8, width=1)
+    stream = g.stream(g.linear(g.input("t", g.dim("v", base_size=64)), dm, "embed"), "stream", depth=Mono.of(depth=1))
+    g.base_depths["stream"] = 2
+    kv = g.norm(g.scale(g.residual(stream, g.linear(c, dm, "Wb"), "r"), Mono.of(width=-1), "s2"), "kv", eps=P402_EPS)
+    g.loss(g.linear(kv, g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def test_a_refuted_inherited_floor_premise_is_not_held_over():
+    """kv's location rests on h's rows only through c_norm's end (Codex on #568): runs refuting h's rows leave it
+    unknown even with kv's own rows on its branch at every run; never held outside the measured sizes."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.parameterization import inherited_premises
+    from tensor_engine.validate import Executed, _evidenced
+    d = _clipped_to_a_floor_premise()
+
+    def kv(found):
+        return [c for cs in found.crossovers.values() for c in cs
+                if c.claim == FLOORED_DIVISOR and c.quantity == "forward" and c.tensor == "kv"]
+    assert kv(d) and all(c.crossover is not None for c in kv(d))
+    assert all({p.source for p in inherited_premises(d)[c]} == {"h"} for c in kv(d))
+    runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=frozenset())
+    assert all(c.crossover is None for c in kv(_evidenced(d, runs)))
+
+
+def test_a_divisor_is_on_its_branch_only_where_every_row_is():
+    """One row far above eps lifts the mean moment over it while every other row sits below (Codex on #568): the
+    mean reads the eps-free branch, but the rows do not show it, so the divisor is a stray, never held over."""
+    from tensor_engine.validate import _evidence
+    g = Graph()
+    x = g.input("x", g.dim("hidden", base_size=16, width=1))
+    g.loss(g.linear(g.norm(x, "n", eps=1e-2, gain=False), g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    rows = torch.full((1, 8, 16), 1e-3, dtype=torch.float64)
+    rows[0, 0] = 10.0       # rows of (batch, position): one at moment 100, seven at 1e-6, all against eps 1e-2
+    off, below, unread, strays = _evidence(g, {"x": [rows]})
+    assert not off and "n" in below and "n" in strays and not unread
+
+
 def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):
     """One Sinkhorn may carry premises of different bounds (a mixing shared by streams of different base depths): the
     check reads its margin against the smallest, never the last one sorted (break-it on the chained stream rule)."""
@@ -2813,4 +2886,5 @@ def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monke
     loose = _logit_range(d).margins["B"]
     monkeypatch.setattr(validate, "_premised", lambda found: {
         op: [*(p._replace(bound=p.bound / 4) for p in ps), *ps] for op, ps in real(found).items()})
-    assert _logit_range(d).margins["B"] == pytest.approx(tuple(m / 4 for m in loose))
+    logits = SEEDS * BLOCKS     # the logits' margins come first, then the streams' values', which no bound moves
+    assert _logit_range(d).margins["B"] == pytest.approx((*(m / 4 for m in loose[:logits]), *loose[logits:]))
