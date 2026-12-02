@@ -106,9 +106,13 @@ def divide(a: I, b: I) -> I:
 
 
 def _sqrt(a: I) -> I:
-    """sqrt over a >= 0, exact where an end is a perfect square."""
+    """sqrt over a >= 0: `Decimal.sqrt` rounds to nearest, so an end is kept only where its square is exactly the end
+    (decided in Fraction), else widened one unit."""
     lo, hi = DOWN.sqrt(a.lo), UP.sqrt(a.hi)
-    return I(lo if lo * lo == a.lo else max(ZERO, DOWN.next_minus(lo)), hi if hi * hi == a.hi else UP.next_plus(hi))
+
+    def exact(root: Decimal, end: Decimal) -> bool:
+        return root.is_finite() and Fraction(root) ** 2 == Fraction(end)
+    return I(lo if exact(lo, a.lo) else max(ZERO, DOWN.next_minus(lo)), hi if exact(hi, a.hi) else UP.next_plus(hi))
 
 
 def power(a: I, exponent: Fraction) -> I:

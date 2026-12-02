@@ -13,7 +13,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
@@ -26,7 +26,7 @@ def coherence(parts):
 
 def main():
     graph = deep_transformer()
-    d = derive(graph, init_independent_of=("depth",))
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     for distinct in (256, 4, 1):
         torch.manual_seed(0)

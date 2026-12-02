@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.step_damping import damping
 from tensor_engine.tp.compare import width_exp
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import mean_loss
 from experiments._context import default_dtype
@@ -66,18 +66,20 @@ class Case:
     ratios: dict = field(default_factory=dict)      # fixed ratios of other axes
     data: tuple = (16, 2, 4)                         # vocabulary, batch, positions
     gauge: object = None
+    buffers: dict = field(default_factory=dict)      # the module buffers the graph loads (`loaded_buffers`)
 
 
 def replica(model: str) -> Case:
     from tensor_engine import roles
     from tensor_engine.geometry import PRESETS
-    from experiments.models.frontier import REPLICAS
+    from experiments.models.frontier import REPLICAS, loaded_buffers
     from experiments.tp_frontier_check import traced
-    t = traced(model)
+    t, rep = traced(model), REPLICAS[model]
+    net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
     hc = [n for n in t.graph.params if n.startswith("blocks.0.csa.hc.base_")]
     return Case(t.graph, {n: t.base_sizes[n] for n in t.graph.dims}, {s: 1 for s in roles.blocks(t.graph)},
                 (*hc, "collapse.base", "blocks.0.csa.body.wq_a.weight"), ratios={a: 2.0 for a in set(t.stacks.values())},
-                data=(256, 1, REPLICAS[model].seq), gauge=PRESETS["mup"].gauge)
+                data=(256, 1, rep.seq), gauge=PRESETS["mup"].gauge, buffers=loaded_buffers(t, net))
 
 
 CASES = {
@@ -116,7 +118,11 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
     torch.manual_seed(seed)
     shape = Shape(case.base, AxisRatios({**case.ratios, "width": float(r)}), case.depth)
     model = _DampingModel(case, d, rules, shape)
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt, base_betas=(0.9, 0.99)), momentum=0.95)
+    for (name, _), storage in model._fixed_buffer_names.items():
+        setattr(model, storage, case.buffers[name][0].clone())
+    # a measurement: its widths may lie past a crossover the rules leave undetermined (`_measuring_param_groups`)
+    opt_t = EngineOptimizer(_measuring_param_groups(model, lr, eps, optimizer=opt, base_betas=(0.9, 0.99)),
+                            momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)

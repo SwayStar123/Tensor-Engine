@@ -705,12 +705,13 @@ def test_incomparable_input_sets_refuse_only_the_reading():
         derive_for(g, Chain(Orthogonal(rank="auto")))
 
 
-def _moe_graph(base_uses: int, experts_grow: bool = False):
-    """Dense input -> norm -> a top-2 of 8 experts (up, down: FAN x FAN, width) -> head, every use counted
-    ``base_uses`` at the base."""
+def _moe_graph(base_uses: int, experts_grow: bool = False, members: int = 8, selected: int = 2):
+    """Dense input -> norm -> a top-``selected`` of ``members`` experts (up, down: FAN x FAN, width) -> head, every use
+    counted ``base_uses`` at the base."""
     g = Graph(uses=ONE)
     d, ff = g.dim("d", width=1, base_size=FAN), g.dim("ff", width=1, base_size=FAN)
-    experts, top = g.dim("experts", base_size=8, width=int(experts_grow)), g.dim("top", base_size=2)
+    experts = g.dim("experts", base_size=members, width=int(experts_grow))
+    top = g.dim("top", base_size=selected)
     x = g.norm(g.input("x", d, encoding="dense"), "ln")
     scores = g.act(g.linear(x, experts, "gate", base_uses=base_uses), "sigmoid", "scores")
     hidden = g.act(g.grouped(x, experts, ff, "up", base_uses=base_uses), "relu", "expert_hidden")
@@ -768,13 +769,40 @@ def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_us
     assert found.base == (cap,) and found.crossover == pytest.approx(reading.base / FAN)
 
 
-def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
-    """k / N of a count that does not divide is refused by the one share function every reader uses."""
+def test_a_routed_members_terms_are_an_exact_mean_and_its_selected_members_whole():
+    """k / N of uses that it does not divide is a routed member's expected terms per step, kept exact, not truncated
+    (`use_terms`: a mean under `BALANCED_EXPOSURE`); a count of selected members k must be whole (`routed_share`)."""
     graph = _moe_graph(4 * MANY + 1)
+    assert _outer_products(param_geometry(graph)["up"])[0].base == (4 * MANY + 1) / 4
+    derive_for(graph, Chain(Orthogonal(rank="auto")))
     with pytest.raises(DerivationError, match="not a whole count"):
-        derive_for(graph, Chain(Orthogonal(rank="auto")))
-    with pytest.raises(DerivationError, match="not a whole count"):
-        routed_share(5, Fraction(1, 4), "terms")
+        routed_share(5, Fraction(1, 4), "members selected")
+
+
+def test_a_routed_members_exact_mean_reaches_its_certified_crossover():
+    """4 * MANY uses at top 1 of 3: the member's terms are 4 * MANY / 3, meeting the fans FAN w at w = 4 / 3 exactly,
+    which no float is. The regime holds above it, so each crossover the rank reading, the derivation and the cap's claim
+    advertise is at least 4 / 3 (rounded up from the exact mean, not from its float, which rounds below), and the rules
+    export keeps the mean exact."""
+    graph = _moe_graph(4 * MANY, members=3, selected=1)
+    share = _outer_products(param_geometry(graph)["up"])[0]
+    assert share.base == Fraction(4 * MANY, 3)
+    exact = share.base / FAN
+    (crossing,) = _read(param_geometry(graph)["up"]).crossings
+    d = derive_for(graph, Chain(Orthogonal(rank="auto")))
+    (op,) = (op for op in graph.ops if op.output.name == "up")
+    counts = {c.input: c for c in primitives.of(op).base_counts(op, graph)}
+    assert counts["cap"].base == share.base
+    inputs = (("update", ONE), ("fan_in", Mono.of(width=1)), ("rank", Mono.of(width=1)), ("cap", share.size),
+              ("x", ONE))
+    (claimed,) = crossovers("up", "delta", [(FLAT_UPDATE_ACTION, inputs)], tuple(counts.values()))
+    derived = _rank_crossovers(d, "up")[("width", "above", "step one")][0]
+    assert (crossing.holds, claimed.holds) == ("above", "above")
+    assert all(exact <= Fraction(ratio) <= exact * (1 + Fraction(1, 2 ** 50))
+               for ratio in (crossing.ratio, claimed.crossover, derived))
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, Chain(Orthogonal(rank="auto"))),
+                                              optimizer=Chain(Orthogonal(rank="auto")), base_sizes={"width": FAN})))
+    assert {b.base for c in load_rules(data).crossovers[("delta", "up")] for b in c.base} >= {share.base}
 
 
 @pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])

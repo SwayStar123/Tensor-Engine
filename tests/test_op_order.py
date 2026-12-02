@@ -531,3 +531,24 @@ def test_a_tensor_named_as_another_parameter_is_no_automorphism():
         t.name = new
         graph.tensors[new] = t
     assert graph.automorphism({"U": "W", "W": "U"}) is None
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_an_automorphism_maps_each_tied_weights_initialising_use(swapped):
+    """P and Q are each read by one-hot ids (base gain 1) and a dense input (1/8), P drawn at its ids read. Q drawn at
+    its ids read too, an exchange of P and Q is an automorphism; drawn at its dense read (``swapped``), the exchange
+    sends P's initialising use to a use of Q its entries are not drawn at (`Param.init_use`), so it is none. Outputs
+    are renamed off the parameter names, as a traced graph's are, so only the initialising uses tell the two apart."""
+    g = Graph()
+    a, b = g.dim("a", base_size=64, width=1), g.dim("b", base_size=8)
+    ids, x = g.input("ids", a), g.input("x", a, encoding="dense")
+    p_ids, p_x = g.linear(ids, b, "P"), g.linear(x, b, "P_x", shared="P")
+    q_x, q_ids = ((g.linear(x, b, "Q"), g.linear(ids, b, "Q_ids", shared="Q")) if swapped else
+                  reversed((g.linear(ids, b, "Q"), g.linear(x, b, "Q_x", shared="Q"))))
+    g.loss(g.add(g.add(p_ids, q_ids, "s_ids"), g.add(p_x, q_x, "s_x"), "logits"), CROSS_ENTROPY)
+    for name in ("P", "Q"):
+        t = g.tensors.pop(name)
+        t.name = f"{name}_read"
+        g.tensors[t.name] = t
+    assert g.params["P"].init_use.inputs[0] is ids and (g.params["Q"].init_use.inputs[0] is x) is swapped
+    assert (g.automorphism({"P": "Q", "Q": "P"}) is None) is swapped

@@ -24,12 +24,14 @@ from .linear_filter import Filter
 _TAIL = 2.0 ** -30      # the stationary sum runs until the filter energy left is below this (its spread is ~its square)
 _LAGS = 1 << 17         # the longest history `_history` encloses (Muon at momentum 0.9999 needs all of it)
 _ROWS = 32              # partial histories enclosed one by one before the monotone-tail certificate
+_ROWS_MAX = 1024        # past this many (t0^2 / 2 weights) every longer history is enclosed at once (`_enclose`)
 _BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
 _OCTAVES = 64
 _SPLIT = 64             # boxes per `_ranges` bin
 _SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
 _BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
 _WIDTH = 2.0 ** -40     # a meeting's log-ratio box is not refined below this relative width
+_CELLS = 1 << 15        # the cells `meetings` bisects before it refuses
 
 
 # --- float intervals: pairs (lo, hi) of numpy arrays ---
@@ -297,7 +299,7 @@ def _weights(w, W, t0: int, single: bool = False):
     t, k = np.tril_indices(t0)
     t, k = t[t > 0], k[t > 0]           # row t - 1 is the history of t + 1 lags
     v = _div((w[0][k], w[1][k]), (W[0][t + 1], W[1][t + 1]))
-    coarse = np.zeros(t0, dtype=int), (w[0][:t0], _div((w[1][:t0], w[1][:t0]), (W[0][t0], W[0][t0]))[1])
+    coarse = np.zeros(t0, dtype=int), (w[0][:t0], np.minimum(_div((w[1][:t0],) * 2, (W[0][t0],) * 2)[1], 1.0))
     whole = [(np.zeros(1, dtype=int), (np.ones(1), np.ones(1))), (np.zeros(len(w[0]), dtype=int), w)]
     return (whole if single else []) + [(t - 1, v), coarse]
 
@@ -310,7 +312,7 @@ def _floats(x):
 @np.errstate(all="ignore")
 def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
     """`LagLift.enclose`: partial histories one by one up to t0, then the monotone-tail certificate (t0 doubling until
-    it holds) or, failing it at the last t0, every longer history at once."""
+    it holds) or, failing it at the last t0 (at most `_ROWS_MAX`), every longer history at once."""
     w, W, eps, decreasing = _history(lift.filt)
     total = len(w[0])
     q = (np.array([q_lo]), np.array([q_hi]))
@@ -331,15 +333,16 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
         return Lift((1.0, 1.0), value, (0.0, 0.0), slope, value)
     while True:
         partial = lifted(*partial_sums)
-        mass = float(_div((eps[1][t0], eps[1][t0]), (W[0][t0], W[0][t0]))[1])
-        head, rest = coarse_sums, _spread(lift, q_hi, (0.0, mass))
+        mass = float(_div((eps[1][t0], eps[1][t0]), (W[0][t0], W[0][t0]))[1])     # >= w_t / W_t for t >= t0
+        cap = min(mass, 1.0)            # a lag's weight in a history, and the weight past t0, are at most 1
+        head, rest = coarse_sums, _spread(lift, q_hi, (0.0, cap))
         n, d = _add(head[0], rest[0]), _add(head[1], rest[1])
         # N_(t+1) - N_t = (w_t / W_(t+1)) [A(q w_t / W_(t+1)) - kappa S], kappa = W_(t+1) log(W_(t+1) / W_t) / w_t in
         # [1, 1 + w_t / W_t], S a value of sum v (A + u A')(q v) over the history so far: one sign makes L_t monotone
-        newest = _range(lift.energy, float(_mul((q_hi, q_hi), (mass, mass))[1]))[3:5]
+        newest = _range(lift.energy, float(_mul((q_hi, q_hi), (cap, cap))[1]))[3:5]
         step = _sub(newest, _mul((1.0, _add((1.0, 1.0), (mass, mass))[1]), _add(n, d)))
         step = step[0].item(), step[1].item()
-        if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total:
+        if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total or rows >= _ROWS_MAX:
             break
         rows *= 2
         t0 = min(rows, total)
@@ -374,21 +377,28 @@ def _log(x: float) -> I:
     return ln_bounds(Decimal(x)) if x > 0 else I(-INF, -INF)
 
 
+def _ln(x: Fraction) -> I:
+    """ln of a positive rational (a count may be an exact mean, e.g. a routed member's k / N of its uses)."""
+    x = Fraction(x)
+    return ln_bounds(Decimal(x.numerator)) - ln_bounds(Decimal(x.denominator))
+
+
 def _log_range(value: tuple[float, float]) -> I:
     return I(_log(value[0]).lo, _log(value[1]).hi)
 
 
-def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_base: int, other_exponent: Fraction,
-             end: I | None) -> list[I]:
+def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, other_base: Fraction,
+             other_exponent: Fraction, end: I | None) -> list[I]:
     """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
-    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent. Over log ratios s the gap
+    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent (a different exponent: a
+    term of R's own exponent never changes the min's). Over log ratios s the gap
     h = log(R L / other) is bisected: a cell is dropped where h at its midpoint exceeds its Lipschitz bound times the
     half width, or, once narrow, where its own enclosure excludes zero; where h' excludes zero it is narrowed by
-    interval Newton; a cell still holding zero at relative width `_WIDTH` is kept, narrowed to the closed-form meeting
-    where L is one value over it."""
+    interval Newton; a narrow cell over which L is one value is decided in closed form (`linear`); a cell still holding
+    zero at relative width `_WIDTH` is kept. Refused past `_CELLS` cells."""
     sigma = exponent - other_exponent
-    log_base = ln_bounds(Decimal(base))
-    c = log_base - ln_bounds(Decimal(other_base))
+    log_base = _ln(base)
+    c = log_base - _ln(other_base)
     limit = end.hi if end is not None else INF
 
     def clipped(box):
@@ -401,10 +411,7 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         q = _point(Fraction(1, base))
         value = ends(lift.enclose(*q))[0]
         lifted = I.of(base) * I(Decimal(value[0]), Decimal(value[1]))
-        if sigma != 0:
-            return clipped(power(divide(I.of(other_base), lifted), 1 / sigma))
-        gap = lifted - I.of(other_base)
-        return [] if gap.lo > 0 or gap.hi < 0 or gap == I(ZERO, ZERO) else clipped(I(ONE, limit))
+        return clipped(power(divide(I.of(other_base), lifted), 1 / sigma))
 
     def q_of(s: I) -> tuple[float, float]:
         q = exp(-(log_base + I.of(exponent) * s))
@@ -416,14 +423,19 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         return (c + _log_range(value) + I.of(sigma) * s,
                 I.of(sigma) - I.of(exponent) * I(Decimal(slope[0]), Decimal(slope[1])))
 
-    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
-        box = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)
+    def linear(a: float, b: float) -> list[I] | None:
+        """Where L is one value v over log ratios [a, b], h is linear there: its meeting in closed form; None where L
+        varies."""
         value = ends(lift.enclose(*q_of(I(Decimal(a), Decimal(b)))))[0]
-        if value[0] != value[1] or sigma == 0:
-            return [box]
-        # L is the one value v over the box, so h is linear there: its root is closed form (or outside the box)
-        root = power(divide(I.of(other_base), I.of(base) * I.of(Fraction(value[0]))), 1 / sigma)
+        if value[0] != value[1]:
+            return None
+        box = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)
+        root = power(divide(I.of(other_base), I.of(Fraction(base) * Fraction(value[0]))), 1 / sigma)
         return [I(max(root.lo, box.lo), min(root.hi, box.hi))] if root.lo <= box.hi and box.lo <= root.hi else []
+
+    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
+        closed = linear(a, b)
+        return [I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)] if closed is None else closed
 
     found = []
     if end is not None:
@@ -432,22 +444,34 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         start = max(ZERO, divide(ln_bounds(Decimal(1 / _SETTLED)) - log_base, I.of(exponent)).hi)
         top = float_bound(start, True)
         gap = c + _log_range(lift.settled(q_of(I(start, start))[1]))
-        if sigma != 0:
-            roots = divide(-gap, I.of(sigma))
-            top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
-        elif gap.lo <= 0 <= gap.hi:
-            found.append(I(exp_bounds(start).lo, INF))
-    cells = [(0.0, top)]
+        roots = divide(-gap, I.of(sigma))       # past ``start`` h lies within gap + sigma s
+        top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
+    if not math.isfinite(top):
+        raise DerivationError(f"lifted meeting of {base} x^{exponent} L: the lift's range is unbounded (no last "
+                              "meeting)")
+    cells, visited = [(0.0, top)], 0
     while cells:
         a, b = cells.pop()
+        visited += 1
+        if visited > _CELLS:
+            raise DerivationError(f"lifted meeting of {base} x^{exponent} L with {other_base} x^{other_exponent}: "
+                                  f"undecided after {_CELLS} cells (a near-tie over a long stretch)")
         m = (a + b) / 2
         h_m = at(m, m)[0]
         near = Decimal(a if exponent > 0 else b)        # the cell's largest q
         reach = max(Fraction(m) - Fraction(a), Fraction(b) - Fraction(m))     # exact: m is only near the middle
-        radius = reach * (abs(sigma) + abs(exponent) * Fraction(lift.lipschitz(q_of(I(near, near))[1])))
+        lipschitz = lift.lipschitz(q_of(I(near, near))[1])
+        if not math.isfinite(lipschitz):
+            raise DerivationError(f"lifted meeting of {base} x^{exponent} L: d log L / d log q is unbounded (the "
+                                  "spectral energy may vanish)")
+        radius = reach * (abs(sigma) + abs(exponent) * Fraction(lipschitz))
         if h_m.lo > radius or h_m.hi < -radius:
             continue
         if (b - a) * abs(exponent) <= _BOX:
+            closed = linear(a, b)
+            if closed is not None:
+                found += closed
+                continue
             h, dh = at(a, b)
             if h.lo > 0 or h.hi < 0:
                 continue

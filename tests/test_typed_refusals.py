@@ -12,7 +12,7 @@ from torch import nn
 
 from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.calculus import LION, ADAM, SGD
 from tensor_engine.frontend import Traced, canonical_graph
 from tensor_engine.graph import Graph
 from tensor_engine.geometry import HYPERP
@@ -211,7 +211,7 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
 
     model = nn.Module()
     model.w = nn.Parameter(torch.randn(3, 4, 5, dtype=torch.float64))
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": 1e-8, "params": [model.w], "lr": 0.05,
+    optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": 1e-8, "params": [model.w], "lr": 0.05,
                                   "direction": "adam", "group_ndim": 1, "out_ndim": 1}])
     model.w.grad = torch.randn_like(model.w)
     optimizer.step()
@@ -423,7 +423,7 @@ def test_an_atlas_without_a_homogeneous_finite_map_has_no_envelope(certificate, 
 def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported_measurement():
     from tensor_engine.torch_optim import EngineOptimizer
     w = nn.Parameter(torch.randn(4, 4, dtype=torch.float64))
-    optimizer = EngineOptimizer([{"params": [w], "lr": 0.1, "betas": (0.9, 0.99), "eps": 1e-8, "direction": "lion",
+    optimizer = EngineOptimizer([{"optimizer": LION, "params": [w], "lr": 0.1, "betas": (0.9, 0.99), "eps": 1e-8, "direction": "lion",
                                   "name": "w", "sphere": True, "step": "tangent", "per": "row"}])
     with torch.no_grad():
         w[1].zero_()

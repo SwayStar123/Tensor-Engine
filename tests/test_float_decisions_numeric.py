@@ -337,10 +337,9 @@ def test_an_unreachable_stall_level_is_refused():
             stall_ratio(FP16, weight, StepLaw.GAUSSIAN, most + (1 - most) / 2)
         level = most * rng.uniform(0.3, 0.9)
         r = stall_ratio(FP16, weight, StepLaw.GAUSSIAN, level)
-        # the |step| CDF at x / (r w) formed exactly, then rounded: the fraction `stall_ratio` searches
-        def cdf(x):
-            return StepLaw.GAUSSIAN.cdf(float(x / (Fraction(r) * Fraction(weight))))
-        assert unchanged_fraction(FP16, weight, cdf) >= level
+        # the |step| CDF at x / (r w) formed exactly: the fraction `stall_ratio` searches
+        scale = Fraction(r) * Fraction(weight)
+        assert unchanged_fraction(FP16, weight, lambda x: StepLaw.GAUSSIAN.cdf(x / scale)) >= level
 
 
 def test_the_null_threshold_is_an_upper_bound():

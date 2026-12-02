@@ -130,9 +130,8 @@ def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
     # sure-stall part (|d| < u|w|/2) never exceeds it
     weight_rms = 0.05
     r = stall_ratio(BF16, weight_rms, law, level)
-    fraction = lambda ratio_: unchanged_fraction(BF16, weight_rms, lambda x: (
-        float(Fraction(x) > Fraction(ratio_) * Fraction(weight_rms)) if law is StepLaw.CONSTANT
-        else law.cdf(float(Fraction(x) / (Fraction(weight_rms) * Fraction(ratio_))))))
+    fraction = lambda ratio_: unchanged_fraction(
+        BF16, weight_rms, lambda x: law.cdf(Fraction(x) / (Fraction(weight_rms) * Fraction(ratio_))))
     assert fraction(r) >= level > fraction(r * (1 + 1e-9))
     assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
     n = 400_000
