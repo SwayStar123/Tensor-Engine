@@ -381,7 +381,8 @@ class Claim:
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived); a
     template's ``{t<i>}`` is term i's constant (``{t<i>_lo}``, ``{t<i>_hi}``: an enclosure's ends), so a Lean statement
-    that fixes them reads them from here. ``unit_bounded``: non-count arguments whose base value its Lean bounds by 1.
+    that fixes them reads them from here. ``unit_bounded``: non-count arguments that are ratios its
+    Lean identity bounds by 1 at every size (a built share: E ms(b) <= E ms(dx)), so their base value is at most 1.
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is

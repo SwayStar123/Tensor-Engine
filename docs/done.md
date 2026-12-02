@@ -2248,5 +2248,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
 - **Propagation split's share base (O16, 2026-12-01).** Lean states the canonical built part's exact identity
   (`propagation_split_exact`): E ms(dx) = E ms(b) + E ms(e) and E ms(z) = t0 c (coherent)^2 + t1 (CLT)^2, pinning
-  `term_constants` (t0 = 1 + 1/m in [1, 2], t1 = 1) and the share base c <= 1 (`Claim.unit_bounded`). A crossover whose
+  `term_constants` (t0 = 1 + 1/m in [1, 2], t1 = 1); E ms(b) <= E ms(dx) bounds the share's base value by 1
+  (`Claim.unit_bounded`). A crossover whose
   dropped term carries the share reads it at 1 as an upper bound (conservative, no unit constant stated).
