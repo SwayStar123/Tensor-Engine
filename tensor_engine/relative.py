@@ -28,9 +28,12 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "A weight-relative step's weight keeps its init's scale while it trains (update <= init on every axis) and moves "
     "slowly against the optimizer's memory, so RMS(W) is a deterministic lr factor in the width, batch and duration "
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
-    "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction). A step proportional "
-    "to ||W|| grows ||W||^2 as decay shrinks it, both in proportion to ||W||^2, so no radius is restoring: decay takes "
-    "the init reading of `weight_decay_equilibrium` (lr wd = lr^2) whatever the radius asked.",
+    "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction), and takes the init "
+    "reading of `weight_decay_equilibrium` whatever the radius asked: lr wd at the squared step-to-radius ratio "
+    "(N^(mu - sigma))^2, the step's own relative growth of ||W||^2. Normalised, the step is lr RMS(W) whatever the "
+    "gradient, so lr wd = lr^2, and growth and decay are both in proportion to ||W||^2: no radius is restoring. "
+    "Unnormalised, the step also carries the gradient, lr wd is lr^2 times the stored gradient's square, and whether "
+    "a radius restores is not derived.",
     consequence=("weight_decay_equilibrium",))
 
 

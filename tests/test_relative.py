@@ -9,6 +9,7 @@ import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
+from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -96,7 +97,12 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
     r = d.params["W_h1"]
     for gauge in (MultiplierFree(), UnitInit()):
         alpha = gauge.multiplier(r)
-        assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
+        rule = parameterize(d, SGD_RELATIVE, gauge)["W_h1"]
+        assert rule.lr == r.mu - r.sigma - (alpha + r.grad_peak)
+        # the init reading's balance is lr wd = (step / radius)^2: lr^2 only where the stored gradient has exponent 0
+        assert rule.weight_decay == WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=r.mu - r.sigma, lr=rule.lr)[0]
+        assert rule.weight_decay + rule.lr == (r.mu - r.sigma) * 2
+        assert (rule.weight_decay == rule.lr) == (alpha + r.grad_peak == Mono())
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
