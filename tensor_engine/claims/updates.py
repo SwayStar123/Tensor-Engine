@@ -5,6 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
+from ..assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
 
 AREA = "Updates"
@@ -70,27 +71,29 @@ SIGN_UPDATE_COHERENCE = Claim(
     statement=("Sign (Adam-like) update dW_ij = sign(G_ij) acting on x through the executed linear map "
                "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). (A) For pairs (x_j, G_ij) pairwise "
                "independent across j with E x_j^2 = 1, G_ij != 0 almost surely and a common response mu = E[x_j sign "
-               "G_ij] (no Gaussianity; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + n (1 - mu^2)) "
-               "(claim `sign_response_sum`, Lean `SignStein.response_sum`). (B) The Gaussian model G = c x + R (x ~ "
-               "N(0, 1) independent of R ~ N(0, v), v > 0) has G != 0 a.s. and mu = sqrt(2/pi) c / sqrt(c^2 + v) "
-               "(`sign_stein_identity`); with c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) mu^2 = (2/pi) / "
-               "P_eff, the 2/pi of `term_constants`. The Gaussian sum identity on `Ops.linear` is (A) at G = c x + R "
-               "with (B)'s hypotheses (pairwise from mutual independence, `memLp_two_of_gaussian`, "
-               "`integral_sq_of_std_gaussian`). The exponent reading max(f - p/2, f/2) (n = N^f >= 1, P_eff = N^p >= "
-               "1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and max(1, b), "
-               "informative for a > 0 (assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE); the crossover constant is "
-               "the Gaussian instance's, another a gives another. Beyond step 1 only a gradient direction fixed "
-               "across steps (g_t = alpha_t G) is covered: the executed Adam step at eps = 0 is rho_t sign(G) with "
-               "one scalar rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs of alpha_t), so the identity holds "
-               "times rho_t^2, rho_t = 1 for constant alpha > 0 and in [alpha_min/alpha_max, alpha_max/alpha_min] if "
-               "0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound` (c))."),
+               "G_ij] (any law; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + n (1 - mu^2)) "
+               "(`SignStein.response_sum`) and E[y_i] = k n mu (integrable x_j suffice): the n^2 term is (E y)^2, "
+               "the n term Var y. (B) The Gaussian model G = c x + R (x ~ N(0, 1) independent of R ~ N(0, v), v > 0) "
+               "has G != 0 a.s. and mu = sqrt(2/pi) c / sqrt(c^2 + v) (`sign_stein_identity`), so mu^2 = (2/pi) / "
+               "P_eff with P_eff = (c^2 + v) / c^2. The exponent reading max(f - p/2, f/2) (n = N^f >= 1, P_eff = "
+               "N^p >= 1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and "
+               "max(1, b). Read separately (`rules.update_gains` parts), the coherent term needs the same, the own "
+               "term mu^2 <= s < 1 (Rademacher x_j = G_j: mu = 1, Var y = 0). The terms' constants 2/pi and 1 "
+               "(`term_constants`) are the Gaussian instance's, the identity's premise "
+               "(assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): another a meets at (2/pi)/a times that "
+               "crossover. Beyond step 1 only a gradient direction fixed across steps (g_t = alpha_t G) is covered: "
+               "the executed Adam step at eps = 0 is rho_t sign(G) with one scalar rho_t = m^^alpha / sqrt(v^^alpha) "
+               "(bias-corrected EMAs), so the identity holds times rho_t^2, rho_t = 1 for constant alpha > 0 and in "
+               "[alpha_min/alpha_max, alpha_max/alpha_min] if 0 < alpha_min <= alpha_t <= alpha_max "
+               "(`adam_step_bound` (c))."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     terms_kind="identity",
-    # the Gaussian instance's n^2 mu^2 = (2/pi) n^2 / P_eff (3.14159265358979323 < pi < 3.14159265358979324), tied to
-    # Lean by the identity's Gaussian conjunct; n (1 - mu^2) read as n, an over- not an under-estimate of that term.
-    # At a = b = 2/pi the scaling's constants are 1/2 and 1.
+    # under `identity_under` (a = b = 2/pi): n^2 mu^2 = (2/pi) n^2 / P_eff (3.14159265358979323 < pi <
+    # 3.14159265358979324), tied to Lean by the identity's Gaussian conjunct; n (1 - mu^2) read as n, an over- not an
+    # under-estimate of that term, so the located meeting is an upper bound
     term_constants=(Enclosure(F(2 * 10 ** 17, 314159265358979324), F(2 * 10 ** 17, 314159265358979323)), F(1)),
+    identity_under=CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
   (∀ j, MemLp (X j) 2) → (∀ j, AEMeasurable (G i j)) →
@@ -99,6 +102,10 @@ SIGN_UPDATE_COHERENCE = Claim(
   (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
   ∫ ω, (Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i) ^ 2
     = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2))) ∧
+(""" + PROBABILITY + """
+  (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
+  (∀ j, Integrable (X j)) → (∀ j, AEMeasurable (G i j)) → (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
+  ∫ ω, Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i = k * (n * μ)) ∧
 (""" + PROBABILITY + """
   (c : ℝ) (v : NNReal) (X R : Ω → ℝ), v ≠ 0 → IndepFun X R →
   HasLaw X (gaussianReal 0 1) → HasLaw R (gaussianReal 0 v) →
@@ -117,12 +124,17 @@ SIGN_UPDATE_COHERENCE = Claim(
   Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 """,
     lean_scaling="""
-∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 →
+(∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 →
   a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
   min a (1 / 2) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
       ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
-      ≤ max 1 b * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
+      ≤ max 1 b * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)) ∧
+(∀ (N f p μ a b : ℝ), 0 < N → a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
+  a * (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 ≤ (N ^ f) ^ 2 * μ ^ 2 ∧
+    (N ^ f) ^ 2 * μ ^ 2 ≤ b * (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2) ∧
+∀ (N f μ s : ℝ), 0 < N → μ ^ 2 ≤ s →
+  (1 - s) * (N ^ ({c1_fan_in} * f)) ^ 2 ≤ N ^ f * (1 - μ ^ 2) ∧ N ^ f * (1 - μ ^ 2) ≤ (N ^ ({c1_fan_in} * f)) ^ 2
 """,
 )
 

@@ -103,9 +103,9 @@ FORWARD = If(Absent(SIGMA),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
 
 SHARE = Var("share")
-# the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,
-# claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
-# (claims.PROPAGATION_SPLIT)
+# the change channels' parts (`rules.Channel`): an update's coherent action and its own spread about it (a sign
+# update's (E y)^2 and Var y, claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and
+# its CLT action on the rest (claims.PROPAGATION_SPLIT)
 COHERENT_GAINS = _forward_gains("coherent")
 OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
 SHARED = str_eq(Str("channel"), "shared")

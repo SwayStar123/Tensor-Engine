@@ -225,7 +225,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)
 - [x] independent update: E[(D x)_i²] = k² s² Σ E x_j² (`independent_update_action`)
-- [x] sign (Adam) update coherence: Stein's lemma proved (`sign_stein_identity`); exact second moment for pairwise independent pairs with a common response, the Gaussian model an instance, exponent reading from a / P_eff ≤ μ² ≤ b / P_eff (`sign_update_coherence`); coherent
+- [x] sign (Adam) update coherence: Stein's lemma proved (`sign_stein_identity`); exact mean and second moment for pairwise independent pairs with a common response, the Gaussian model an instance, exponent reading from a / P_eff ≤ μ² ≤ b / P_eff, the own term alone from μ² ≤ s < 1 (`sign_update_coherence`); coherent
   part ~ P_eff^-1/2 (findings: "Theory of Adam's update coherence"). Round 3, beyond step 1: for a gradient direction
   fixed across steps the executed Adam step is ρ_t sign(G) (ε = 0), so the identity holds with ρ_t² (ρ = 1 for a
   constant scale). Not covered: directions changing between steps (that this acts like a larger P_eff is a hypothesis)

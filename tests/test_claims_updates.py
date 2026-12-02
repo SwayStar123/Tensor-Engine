@@ -178,32 +178,61 @@ def _laplace(gen, *shape):
     return magnitude * torch.sign(torch.rand(*shape, generator=gen, dtype=torch.float64) - 0.5)
 
 
-def _sign_row_second_moment(shared_remainder, n, k, draws=200_000):
-    """Monte-Carlo E y^2 and its standard error, y = k sum_j sign(x_j + R_j) x_j through the executed linear map.
-    ``shared_remainder``: one R for every j, so the pairs (x_j, G_j) are dependent across j."""
+def _sign_rows(shared_remainder, n, k, draws=200_000):
+    """Draws of y = k sum_j sign(x_j + R_j) x_j through the executed linear map. ``shared_remainder``: one R for every
+    j, so the pairs (x_j, G_j) are dependent across j."""
     from tensor_engine.torch_ops import linear
     gen = torch.Generator().manual_seed(41)
     x = _uniform_unit(gen, draws, n)
     update = torch.sign(x + _laplace(gen, draws, 1 if shared_remainder else n)).unsqueeze(1)    # (draws, 1, n)
-    y = torch.func.vmap(lambda xs, w: linear(xs, w, 1, 1, k))(x, update).squeeze(1)
-    return float(y.square().mean()), float(y.square().std()) / draws ** 0.5
+    return torch.func.vmap(lambda xs, w: linear(xs, w, 1, 1, k))(x, update).squeeze(1)
+
+
+def _se(draws):
+    """Standard error of the mean of ``draws``."""
+    return float(draws.std()) / len(draws) ** 0.5
 
 
 def test_sign_response_identity_holds_off_the_gaussian_model():
-    """Conjunct (A) of `sign_update_coherence` has no Gaussian hypothesis: x uniform, G = x + R with R Laplace, pairs
-    independent across j; E y^2 = k^2 (n^2 mu^2 + n (1 - mu^2)) with mu = E[x sign G] from 4e6 held-out pairs. The
-    tolerance is the declared level's normal quantile (`bands.z`) times the standard error (the 2e5-draw mean's and
-    mu's, propagated). One shared R (pairs dependent across j) misses by more than 10 tolerances."""
+    """Conjunct (A) of `sign_update_coherence` and its mean have no Gaussian hypothesis: x uniform, G = x + R with R
+    Laplace, pairs independent across j; E y = k n mu and E y^2 = k^2 (n^2 mu^2 + n (1 - mu^2)) with mu = E[x sign G]
+    from 4e6 held-out pairs, and Var y sits in the own term's band k^2 [(1 - s) n, n] (scaling, third conjunct) at s
+    the held-out mu^2's upper end, below 1. Tolerances: the declared level's normal quantile over the four bands
+    (`bands.z`) times the standard errors (the 2e5 draws' and mu's, propagated). One shared R (pairs dependent across
+    j) misses E y^2 by more than 10 tolerances."""
     n, k, held = 16, 0.3, 4_000_000
     gen = torch.Generator().manual_seed(7)
     x = _uniform_unit(gen, held)
     z = x * torch.sign(x + _laplace(gen, held))
-    mu, mu_se = float(z.mean()), float(z.std()) / held ** 0.5
+    mu, mu_se, quantile = float(z.mean()), _se(z), bands.z(tests=4)
+    y = _sign_rows(False, n, k)
     predicted = k ** 2 * (n ** 2 * mu ** 2 + n * (1 - mu ** 2))
-    second, se = _sign_row_second_moment(False, n, k)
-    tolerance = bands.z() * math.hypot(se, k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
-    assert abs(second - predicted) <= tolerance
-    assert abs(_sign_row_second_moment(True, n, k)[0] - predicted) > 10 * tolerance
+    tolerance = quantile * math.hypot(_se(y.square()), k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
+    assert abs(float(y.square().mean()) - predicted) <= tolerance
+    assert abs(float(y.mean()) - k * n * mu) <= quantile * math.hypot(_se(y), k * n * mu_se)
+    s = (abs(mu) + quantile * mu_se) ** 2
+    spread = quantile * _se((y - y.mean()).square())
+    assert s < 1 and k ** 2 * (1 - s) * n - spread <= float(y.var()) <= k ** 2 * n + spread
+    assert abs(float(_sign_rows(True, n, k).square().mean()) - predicted) > 10 * tolerance
+
+
+def test_sign_own_term_vanishes_at_full_response():
+    """Independent Rademacher x_j with G_j = x_j meet every premise of conjunct (A) and its mean, with mu = 1: through
+    the executed linear map y = k n on every draw of the exact law, so E y = k n mu and E y^2 = k^2 (n^2 mu^2 + n (1 -
+    mu^2)) hold while Var y = 0, not the order n the change channels' own part reads (`rules.update_gains`): its band
+    [(1 - s) n, n] needs mu^2 <= s < 1."""
+    import itertools
+    from tensor_engine.torch_ops import linear
+    k = 0.25
+    (own,) = rules.update_gains(Mono.of(width=1), Mono.of(width=1), "sign", part="own")
+    assert own.at({"width": F(1)}) > 0
+    for n in (2, 3, 5):
+        x = torch.tensor(list(itertools.product((-1.0, 1.0), repeat=n)), dtype=torch.float64)    # equally likely
+        y = torch.func.vmap(lambda xs: linear(xs, torch.sign(xs).unsqueeze(0), 1, 1, k))(x).squeeze(1)
+        mu = float((x * torch.sign(x)).mean())
+        assert mu == 1 and torch.equal(y, torch.full_like(y, k * n * mu))
+        assert float(y.square().mean()) == k ** 2 * (n ** 2 * mu ** 2 + n * (1 - mu ** 2))
+        assert float(y.var(correction=0)) == 0
 
 
 def test_newton_schulz_band_holds_for_the_scalar_quintic():

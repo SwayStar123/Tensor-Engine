@@ -41,7 +41,7 @@ def independent_update_action_scaling : Prop :=
   ∀ (N f α ξ : ℝ), 0 < N →
     (N ^ α) ^ 2 * (N ^ f * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * α + ((1 : ℝ) / 2) * f + (1 : ℝ) * ξ)) ^ 2
 
-/-- Sign (Adam-like) update dW_ij = sign(G_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). (A) For pairs (x_j, G_ij) pairwise independent across j with E x_j^2 = 1, G_ij != 0 almost surely and a common response mu = E[x_j sign G_ij] (no Gaussianity; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + n (1 - mu^2)) (claim `sign_response_sum`, Lean `SignStein.response_sum`). (B) The Gaussian model G = c x + R (x ~ N(0, 1) independent of R ~ N(0, v), v > 0) has G != 0 a.s. and mu = sqrt(2/pi) c / sqrt(c^2 + v) (`sign_stein_identity`); with c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) mu^2 = (2/pi) / P_eff, the 2/pi of `term_constants`. The Gaussian sum identity on `Ops.linear` is (A) at G = c x + R with (B)'s hypotheses (pairwise from mutual independence, `memLp_two_of_gaussian`, `integral_sq_of_std_gaussian`). The exponent reading max(f - p/2, f/2) (n = N^f >= 1, P_eff = N^p >= 1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and max(1, b), informative for a > 0 (assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE); the crossover constant is the Gaussian instance's, another a gives another. Beyond step 1 only a gradient direction fixed across steps (g_t = alpha_t G) is covered: the executed Adam step at eps = 0 is rho_t sign(G) with one scalar rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs of alpha_t), so the identity holds times rho_t^2, rho_t = 1 for constant alpha > 0 and in [alpha_min/alpha_max, alpha_max/alpha_min] if 0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound` (c)).
+/-- Sign (Adam-like) update dW_ij = sign(G_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). (A) For pairs (x_j, G_ij) pairwise independent across j with E x_j^2 = 1, G_ij != 0 almost surely and a common response mu = E[x_j sign G_ij] (any law; x_j may depend on G_ij), exactly E[y_i^2] = k^2 (n^2 mu^2 + n (1 - mu^2)) (`SignStein.response_sum`) and E[y_i] = k n mu (integrable x_j suffice): the n^2 term is (E y)^2, the n term Var y. (B) The Gaussian model G = c x + R (x ~ N(0, 1) independent of R ~ N(0, v), v > 0) has G != 0 a.s. and mu = sqrt(2/pi) c / sqrt(c^2 + v) (`sign_stein_identity`), so mu^2 = (2/pi) / P_eff with P_eff = (c^2 + v) / c^2. The exponent reading max(f - p/2, f/2) (n = N^f >= 1, P_eff = N^p >= 1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and max(1, b). Read separately (`rules.update_gains` parts), the coherent term needs the same, the own term mu^2 <= s < 1 (Rademacher x_j = G_j: mu = 1, Var y = 0). The terms' constants 2/pi and 1 (`term_constants`) are the Gaussian instance's, the identity's premise (assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): another a meets at (2/pi)/a times that crossover. Beyond step 1 only a gradient direction fixed across steps (g_t = alpha_t G) is covered: the executed Adam step at eps = 0 is rho_t sign(G) with one scalar rho_t = m^^alpha / sqrt(v^^alpha) (bias-corrected EMAs), so the identity holds times rho_t^2, rho_t = 1 for constant alpha > 0 and in [alpha_min/alpha_max, alpha_max/alpha_min] if 0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound` (c)).
     Used by: rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions).
     Read by (generated): finite_width._sign_pair, rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta.
     Mentioned, not read, by (generated): finite_width.sign_branches, finite_width._meeting, parameterization._lr_crossovers. -/
@@ -54,6 +54,10 @@ def sign_update_coherence_identity : Prop :=
     (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
     ∫ ω, (Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i) ^ 2
       = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2))) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
+    (∀ j, Integrable (X j)) → (∀ j, AEMeasurable (G i j)) → (∀ j, ∫ ω, X j ω * Real.sign (G i j ω) = μ) →
+    ∫ ω, Ops.linear k (fun i' j => Real.sign (G i' j ω)) (fun j => X j ω) i = k * (n * μ)) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (c : ℝ) (v : NNReal) (X R : Ω → ℝ), v ≠ 0 → IndepFun X R →
     HasLaw X (gaussianReal 0 1) → HasLaw R (gaussianReal 0 v) →
@@ -73,12 +77,17 @@ def sign_update_coherence_identity : Prop :=
 
 /-- Exponent reading of `sign_update_coherence_identity` (coefficients generated from the engine). -/
 def sign_update_coherence_scaling : Prop :=
-  ∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 →
+  (∀ (N f p μ a b : ℝ), 0 < N → 1 ≤ N ^ f → N ^ (-p) ≤ 1 →
     a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
     min a (1 / 2) * ((N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2)
         ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
       (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
-        ≤ max 1 b * ((N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2)
+        ≤ max 1 b * ((N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2)) ∧
+  (∀ (N f p μ a b : ℝ), 0 < N → a * N ^ (-p) ≤ μ ^ 2 → μ ^ 2 ≤ b * N ^ (-p) →
+    a * (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 ≤ (N ^ f) ^ 2 * μ ^ 2 ∧
+      (N ^ f) ^ 2 * μ ^ 2 ≤ b * (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2) ∧
+  ∀ (N f μ s : ℝ), 0 < N → μ ^ 2 ≤ s →
+    (1 - s) * (N ^ (((1 : ℝ) / 2) * f)) ^ 2 ≤ N ^ f * (1 - μ ^ 2) ∧ N ^ f * (1 - μ ^ 2) ≤ (N ^ (((1 : ℝ) / 2) * f)) ^ 2
 
 /-- A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and ||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. An input outside the row space acts more weakly (the rule's gain is the maximum).
     Used by: rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank `assumptions.ExactRank` is r itself: the rank term alone).

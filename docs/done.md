@@ -2267,8 +2267,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
 - **O6 sign_update_coherence (2026-12-01).** Its Lean identity is distribution-free (`SignStein.response_sum` on the
-  executed linear map; the Gaussian model an instance supplying 2/π); the scaling reads a / P_eff ≤ μ² ≤ b / P_eff (Stated).
-  Stays conditional on the response reading; the multi-step EMA reading is stated in the Stated.
+  executed linear map; the Gaussian model an instance supplying 2/π); the scaling reads a / P_eff ≤ μ² ≤ b / P_eff (Stated),
+  the own term (Var y) alone μ² ≤ s < 1 (Rademacher x = G: Var y = 0). Its crossovers hold under the Stated (2/π is the
+  Gaussian instance's). Stays conditional on the response reading; the multi-step EMA reading is stated in the Stated.
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

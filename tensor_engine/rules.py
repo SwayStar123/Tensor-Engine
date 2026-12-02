@@ -352,9 +352,9 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
                  rank: Mono | ExactRank | None = None, part: str = "whole") -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
-    ``part``: "whole", or the change channels' parts (`Channel`): "coherent" (a sign update's Stein term) and "own" (its
-    fluctuation, mean zero given the input: claims.SIGN_UPDATE_COHERENCE terms 0 and 1); any other structure is read
-    whole as coherent, with no own part.
+    ``part``: "whole", or the change channels' parts (`Channel`): "coherent" (a sign update's n^2 term, (E y)^2) and
+    "own" (its n term, Var y, which includes the coherent part's spread, not only a fluctuation given the input:
+    claims.SIGN_UPDATE_COHERENCE terms 0 and 1); any other structure is read whole as coherent, with no own part.
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =

@@ -82,35 +82,51 @@ theorem independent_update_action_identity_holds : independent_update_action_ide
 open Updates
 
 theorem sign_update_coherence_scaling_holds : sign_update_coherence_scaling := by
-  intro N f p μ a b hN hf hp hlo hhi
-  have hA : (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 = (N ^ f) ^ 2 * N ^ (-p) := by
+  have hA : ∀ N f p : ℝ, 0 < N →
+      (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 = (N ^ f) ^ 2 * N ^ (-p) := fun N f p hN => by
     rw [rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN]; congr 1; ring
-  have hB : (N ^ (((1 : ℝ) / 2) * f)) ^ 2 = N ^ f := by
+  have hB : ∀ N f : ℝ, 0 < N → (N ^ (((1 : ℝ) / 2) * f)) ^ 2 = N ^ f := fun N f hN => by
     rw [rpow_sq_eq hN]; congr 1; ring
-  rw [hA, hB]
-  have ht : 0 < N ^ (-p) := Real.rpow_pos_of_pos hN (-p)
-  set n := N ^ f
-  set t := N ^ (-p)
-  have hn0 : 0 ≤ n := by linarith
-  have hS : 0 ≤ n ^ 2 * t + n := by positivity
-  have hμ0 : 0 ≤ μ ^ 2 := sq_nonneg μ
-  -- H = n + (n² - n) μ² is monotone in μ² (n ≥ 1)
-  have hnn : 0 ≤ n ^ 2 - n := by nlinarith
-  refine ⟨?_, ?_⟩
-  · rcases le_or_gt (min a (1 / 2)) 0 with hs | hs
-    · nlinarith [mul_nonpos_of_nonpos_of_nonneg hs hS, mul_nonneg hnn hμ0]
-    · -- H - s T ≥ n (1 - s - s t) ≥ n (1 - 2 s) ≥ 0 with s = min a (1/2) ≤ a
-      set s := min a (1 / 2)
-      have hst : s * t ≤ μ ^ 2 := (mul_le_mul_of_nonneg_right (min_le_left a _) ht.le).trans hlo
-      have hs2 : s ≤ 1 / 2 := min_le_right a _
-      nlinarith [mul_le_mul_of_nonneg_left hst hnn, mul_nonneg hn0 (mul_nonneg hs.le (sub_nonneg.2 hp)),
-        mul_nonneg hn0 (sub_nonneg.2 hs2)]
-  · have hnt : 0 ≤ n ^ 2 * t := by positivity
-    nlinarith [mul_le_mul_of_nonneg_left hhi hnn, mul_le_mul_of_nonneg_right (le_max_right 1 b) hnt,
-      mul_le_mul_of_nonneg_right (le_max_left 1 b) hn0, hμ0.trans hhi, ht]
+  refine ⟨fun N f p μ a b hN hf hp hlo hhi => ?_, fun N f p μ a b hN hlo hhi => ?_, fun N f μ s hN hs => ?_⟩
+  · rw [hA N f p hN, hB N f hN]
+    have ht : 0 < N ^ (-p) := Real.rpow_pos_of_pos hN (-p)
+    set n := N ^ f
+    set t := N ^ (-p)
+    have hn0 : 0 ≤ n := by linarith
+    have hS : 0 ≤ n ^ 2 * t + n := by positivity
+    have hμ0 : 0 ≤ μ ^ 2 := sq_nonneg μ
+    -- H = n + (n² - n) μ² is monotone in μ² (n ≥ 1)
+    have hnn : 0 ≤ n ^ 2 - n := by nlinarith
+    refine ⟨?_, ?_⟩
+    · rcases le_or_gt (min a (1 / 2)) 0 with hs | hs
+      · nlinarith [mul_nonpos_of_nonpos_of_nonneg hs hS, mul_nonneg hnn hμ0]
+      · -- H - s T ≥ n (1 - s - s t) ≥ n (1 - 2 s) ≥ 0 with s = min a (1/2) ≤ a
+        set s := min a (1 / 2)
+        have hst : s * t ≤ μ ^ 2 := (mul_le_mul_of_nonneg_right (min_le_left a _) ht.le).trans hlo
+        have hs2 : s ≤ 1 / 2 := min_le_right a _
+        nlinarith [mul_le_mul_of_nonneg_left hst hnn, mul_nonneg hn0 (mul_nonneg hs.le (sub_nonneg.2 hp)),
+          mul_nonneg hn0 (sub_nonneg.2 hs2)]
+    · have hnt : 0 ≤ n ^ 2 * t := by positivity
+      nlinarith [mul_le_mul_of_nonneg_left hhi hnn, mul_le_mul_of_nonneg_right (le_max_right 1 b) hnt,
+        mul_le_mul_of_nonneg_right (le_max_left 1 b) hn0, hμ0.trans hhi, ht]
+  · -- the coherent term alone: n² μ² against n² / P_eff
+    rw [hA N f p hN]
+    constructor
+    · calc a * ((N ^ f) ^ 2 * N ^ (-p)) = (N ^ f) ^ 2 * (a * N ^ (-p)) := by ring
+        _ ≤ (N ^ f) ^ 2 * μ ^ 2 := mul_le_mul_of_nonneg_left hlo (sq_nonneg _)
+    · calc (N ^ f) ^ 2 * μ ^ 2 ≤ (N ^ f) ^ 2 * (b * N ^ (-p)) := mul_le_mul_of_nonneg_left hhi (sq_nonneg _)
+        _ = b * ((N ^ f) ^ 2 * N ^ (-p)) := by ring
+  · -- the own term alone: n (1 - μ²) against n, informative below for s < 1
+    rw [hB N f hN]
+    have hn : 0 ≤ N ^ f := (Real.rpow_pos_of_pos hN f).le
+    constructor
+    · calc (1 - s) * N ^ f = N ^ f * (1 - s) := by ring
+        _ ≤ N ^ f * (1 - μ ^ 2) := mul_le_mul_of_nonneg_left (by linarith) hn
+    · nlinarith [mul_nonneg hn (sq_nonneg μ)]
 
 theorem sign_update_coherence_identity_holds : sign_update_coherence_identity := by
-  refine ⟨fun m n k μ X G i hX hG hind h2 h0 hμ => ?_, fun c v X R hv hXR hX hR => ⟨?_,
+  refine ⟨fun m n k μ X G i hX hG hind h2 h0 hμ => ?_, fun m n k μ X G i hX hG hμ => ?_,
+    fun c v X R hv hXR hX hR => ⟨?_,
     sign_stein_identity c v X R hv hXR hX hR⟩, fun b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t =>
     AttnCalc2.adam_fixed_direction b1 b2 α mα vα hmα0 hvα0 hmα hvα G m v hm0 hv0 hm hv t,
     fun m n k ρ G x i => ?_⟩
@@ -125,6 +141,18 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
           exact Finset.sum_congr rfl fun j _ => mul_comm _ _
       _ = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) := by
           rw [integral_const_mul, h]; ring
+  · -- the mean, by linearity: each term is integrable, |x_j sign G_j| ≤ |x_j|
+    have hint : ∀ j, Integrable (fun ω => Real.sign (G i j ω) * X j ω) := fun j =>
+      (hX j).mono ((measurable_real_sign.comp_aemeasurable (hG j)).aestronglyMeasurable.mul
+        (hX j).aestronglyMeasurable) (ae_of_all _ fun ω => by
+          simp only [Real.norm_eq_abs, abs_mul]
+          exact mul_le_of_le_one_left (abs_nonneg _) (abs_real_sign_le_one _))
+    have hμ' : ∀ j, ∫ ω, Real.sign (G i j ω) * X j ω = μ := fun j =>
+      (integral_congr_ae (ae_of_all _ fun ω => mul_comm _ _)).trans (hμ j)
+    simp only [linear_apply]
+    rw [integral_mul_const, integral_finsetSum _ fun j _ => hint j]
+    simp only [hμ', Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    ring
   · -- the Gaussian argument c X + R ~ N(0, c² + v) has no atom at 0
     have hv' : (0 : ℝ) < v := lt_of_le_of_ne v.2 (by exact_mod_cast hv.symm)
     have hlaw := hasLaw_sign_argument c v X R hXR hX hR

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import crossover as crossover_module
+from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
@@ -54,7 +55,8 @@ def test_every_claim_with_several_terms_declares_its_counts_and_kind():
 
 def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_crossovers():
     """The head's change: Adam's coherent term n^2/P_eff beats the CLT one n only past n* = (pi/2) P_eff / n_base
-    (exact constant 2/pi; P_eff <= the uses, so an upper bound), and W's coherent action on the change built through its
+    (exact constant 2/pi, the conditionally Gaussian instance's, its stated premise; P_eff <= the uses, so an upper
+    bound), and W's coherent action on the change built through its
     transpose (fan_in - fan_out/2) beats the CLT one past n* = V / n_base (constants 1, the share read at 1: not an upper
     bound). W1's update has the sign law's, at its own fan-in. The head's change reads W1's change, so rests on its
     crossovers too; no init scale rests on any."""
@@ -69,7 +71,9 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
         assert c.base == (BaseCount("positions", f"{c.tensor}'s uses per step (batch x positions)", Mono(), 200,
                                     bound=True),)
         assert c.crossover == pytest.approx(math.pi / 2 * 200 / fan_in)
-        assert c.constant == pytest.approx(2 / math.pi) and c.conservative and c.stated == ()
+        assert c.constant == pytest.approx(2 / math.pi) and c.conservative
+        assert c.stated == c.under == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        assert f"identity under {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}" in str(c)
     assert (split.quantity, split.leading, split.dropped, split.kind) == ("delta", 1, HALF, "identity")
     assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
@@ -98,6 +102,24 @@ def test_the_closure_over_includes_a_dominated_input():
     assert e.crossovers["delta", "W1"] and set(e.crossovers["delta", "W1"]) <= set(e.crossovers["delta", "head"])
 
 
+def test_the_sign_law_crossover_holds_under_the_gaussian_response_only():
+    """Its constant 2/pi is the conditionally Gaussian instance's (`identity_under`): at mu^2 = (2/pi) / P_eff identity
+    (A)'s exact meeting n^2 mu^2 = n (1 - mu^2) lies at or before the located crossover, but under a response mu^2 =
+    a / P_eff of small a the n^2 term meets the n term (read as n) (2/pi)/a times later: off the premise the located
+    crossover bounds nothing. P_eff <= 200 uses, fan-in base 64."""
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    uses, base = 200, 64
+    counts = (BaseCount("positions", "uses", Mono(), uses, bound=True),
+              BaseCount("fan_in", "fan-in", Mono.of(width=1), base))
+    (located,) = crossovers("W", "delta", reads, counts)
+    assert located.under == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) and located.conservative
+    gaussian = located.constant / uses        # mu^2, the n^2 term's constant over the n term's, at P_eff = uses
+    assert (1 - gaussian) / gaussian / base <= located.crossover == pytest.approx(float(1 / gaussian / base))
+    a = Fraction(1, 100)
+    assert 1 / (a / uses) / base / located.crossover == pytest.approx(float(located.constant / a))
+    assert 1 / (a / uses) / base > located.crossover
+
+
 @pytest.mark.parametrize("kind", [k for k in TERMS_KINDS if k != "identity"])
 def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind):
     """The sign law's readings at n = N, P_eff <= 200 uses: the same crossover read from a claim whose terms are a
@@ -105,10 +127,10 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
     reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
     counts = (BaseCount("positions", "uses", Mono(), 200, bound=True),)
     (identity,) = crossovers("W", "delta", reads, counts)
-    claim = replace(SIGN_UPDATE_COHERENCE, terms_kind=kind, bounds=TERMS_BOUNDS.get(kind))
+    claim = replace(SIGN_UPDATE_COHERENCE, terms_kind=kind, bounds=TERMS_BOUNDS.get(kind), identity_under=None)
     (other,) = crossovers("W", "delta", [(claim, reads[0][1])], counts)
     assert identity.conservative and identity.kind == "identity"
-    assert other == replace(identity, kind=kind, conservative=False)
+    assert other == replace(identity, kind=kind, conservative=False, under=())
     assert f"its terms are {kind}" in str(other)
 
 
@@ -173,7 +195,7 @@ def test_a_claim_states_the_assumption_its_identity_holds_under():
         Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="bound",
               identity_under=CANONICAL_BUILT_PART)
     under = [c.name for c in CLAIMS.values() if c.identity_under is not None]
-    assert under == ["propagation_split", "route_weights_split"]
+    assert under == ["sign_update_coherence", "propagation_split", "route_weights_split"]
 
 
 def _reach_of(d, axis, key):
