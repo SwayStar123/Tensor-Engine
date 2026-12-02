@@ -669,6 +669,9 @@ ASSUMPTION_DISPOSITIONS = {
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
                                        "unverified and its error bound eps_K is not derived"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
+    "row cotangent law": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (iii) bounds a causal "
+                          "softmax's score gradient by its rows' aggregate; a cotangent concentrated on a short row "
+                          "breaks it (tests/test_claims_attention.py's training and init controls)"),
     "no local concentration": "conditional modelling assumption, not proved — given it the summed E forms of claims.CONTRACT_BACKWARD_KEYS_ALIGNED / _QUERIES_ALIGNED / ATTEND_BACKWARD_VALUES_ALIGNED / _PROBS_ALIGNED give the reading outside their whole-tensor guard; two executed counterexamples break it (a narrow key window, concentrated heads)",
     "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
     "independent summed coordinates": ("limit-calculator approximation, not a derivation rule — without "
