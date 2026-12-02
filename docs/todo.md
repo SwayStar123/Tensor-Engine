@@ -230,7 +230,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     sweep count (done 2026-12-01); a map the solve refuses is refused after `SOLVE_AFTER` (4) counted sweeps, where
     master swept on to 200 (gradients) or 8 (probes). Open: copy deviations through an op with a deviation rule are
     not extractable (`copies.init_meets_own` reads which terms coincide), so mHC's rest on their sweeps (every graph
-    in the suite settles within 3): the rule language should emit the cross terms. Mutual waits (below). A free pass
+    in the suite settles within 3): the rule language should emit the cross terms; a crossover probe whose sweep is so
+    refused reads mixed (only a derived divergence is hopped), which leaves the mHC conformance graph's W_res
+    deviation reach undetermined. A mutual wait is solved by enforcement (`fixpoint._enforced`), refused only where
+    an enforced reading is finite on a cell but has no scale on every ray; its rule is not in Lean. A free pass
     has no size bound (a pathological map can be slow, not wrong). A joint solve of the rounds rests on
     `solve.JOINT_ROUNDS` (both nested least fixed points monotone in what they read: unproved; its falsifiers are
     checked), carried to every reading (`solve.swept_premises`). No real graph past the old free-pass budget is known
@@ -947,9 +950,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
-    2026-11-19); mutual waits refuse representable systems (min(x + y, w), min(y + x, w)): a joint per-cell
-    policy-basis solve would decide them; leastness rests on `_least_fixed_point`'s premises; the cell arrangement,
-    envelope and `substituted` are not in Lean.
+    2026-11-19); leastness rests on `_least_fixed_point`'s premises; the cell arrangement, envelope, `substituted` and
+    the enforcement of mutual waits (`fixpoint._enforced`) are not in Lean.
   - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
     parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
     fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained

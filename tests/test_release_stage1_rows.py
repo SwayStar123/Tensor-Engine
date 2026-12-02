@@ -15,7 +15,6 @@ from tests.release_coord import (
     NOISE,
     _coord_args,
     _criteria,
-    _derivation,
     _fresh_derivation,
     _judged,
     _seeds,

@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Mutual waits are decided by enforcement; a refused probe is not a divergence
+
+Todo O14, review of #538.
+- **A mutual wait was a regression.** Two dropout-seeded streams, each with a capped self-write and a shared capped
+  product write (noise x = max(.., min(x + 1, -2), min(x + y - 1, -1)) and its mirror), settle by plain sweeps in 7
+  passes (master); the exact solve, entered after the counted sweeps, refused them: each equation's least solution
+  jumps with the other variable. Enforcement iteration decides it: read the system with the waiting groups (a piece
+  of slope >= 1 in their own variable) dropped, enforce the ones the solution violates, repeat; a violated group stays
+  violated above, so every reading is below the least fixed point and the first one no dropped group violates is it
+  (`fixpoint` docstring). Random waiting systems agree with exact Kleene iteration, none refused
+  (`tests/test_fixpoint.py`).
+- **Still refused:** an enforced reading that is finite on a cell's ray but diverges or jumps on other rays has no
+  scale to read (a cone-restricted solve would decide it). The rule has no Lean proof yet.
+- **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
+  diverge and added their refusals; the rounds' divergence is derived at the first such round (their limit is
+  defined through it).
+- **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised
+  W_res deviation probe was always a refusal (its deviation map is not extractable), so its reach is now mixed and
+  its `CYCLE_RATE` reading is gone.
+
 ## 2026-12-01 — Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable
 
 Todo O14. Every stream loop now sweeps `SOLVE_AFTER` counted times and then asks the exact solve

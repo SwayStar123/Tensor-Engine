@@ -2254,3 +2254,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Stream fixed points, review fixes (2026-12-02).** A mutual wait is solved exactly by enforcement iteration
+  (`fixpoint._enforced`: at most one round per waiting group on a ray); the changes' loop counts as `_Sweeps` does;
+  `JOINT_ROUNDS` states both nested monotonicities, checks its falsifiers and follows every reader
+  (`solve.swept_premises`); a round without a result has no next round; a crossover probe is hopped only on a derived
+  divergence (`solve.Unreached`); the Lean sweep phase is compared by an exe (`sweepphasecheck`; findings 2026-12-02).
