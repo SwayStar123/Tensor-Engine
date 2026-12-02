@@ -2292,4 +2292,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **Routed gradients' order statistic (2026-12-02).** The router's and the members' gradient slopes along the experts
   by quadrature on the shipped route, audited at 128 seeds with planted faults
-  (`experiments/route_selection_gradient.py`); the cause of #519's router eps rows (findings 2026-12-02).
+  (`experiments/route_selection_gradient.py`); a candidate cause of #519's router eps rows, reproduced only at the
+  replica's measured logit RMS (findings 2026-12-02).

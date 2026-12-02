@@ -378,8 +378,7 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - Under a normalised top-k route a router's gradient along the experts is its support factor times the selection's
   order-statistic factor (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), below
-  any power of N and vanishing with the logits (quadrature on the shipped route, 128 seeds). Open: the unnormalised
-  softmax's members, granularity; not yet an engine rule.
+  any power of N and vanishing with the logits (quadrature on the shipped route, 128 seeds; not yet an engine rule).
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
@@ -697,6 +696,9 @@ before they are relied on.
 - **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
+- **The routed gradients' order statistic** (2026-12-02): a candidate cause of #519's router eps rows, reproduced
+  only at the replica's measured logit RMS (predicted vs measured RMS open); the unnormalised softmax's members and
+  granularity (3 SE each).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 

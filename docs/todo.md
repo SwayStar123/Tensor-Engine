@@ -147,9 +147,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Lean identity, rulelang and goldens, so the gates read its range. The routed gradients' order-statistic factor
     is derived and measured (`experiments/route_selection_gradient.py`, findings 2026-12-02). Next: a derived offset
     on the gradient-sized rows (param, eps, damped) in `route`, replacing the `_SELECTED` deviations it explains.
-    Open: the unnormalised softmax's members (3 SE), granularity, a traced model's eps rows (#519's routers). Muon's router change sits ~0.12 below its
-    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
-    an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
+    Open: the unnormalised softmax's members (3 SE), granularity, and whether the factor causes #519's router eps rows
+    (it reproduces them only at the replica's measured logit RMS: predicted vs measured RMS). Muon's router change sits
+    ~0.12 below its derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24).
+    Engine defects open: an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
     (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
     `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
     gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
