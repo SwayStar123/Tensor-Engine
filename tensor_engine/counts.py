@@ -273,7 +273,7 @@ def position_scale(graph: Graph, t, finite=None, building: bool = False) -> Mono
     declared for its positions, taken where it reads the inputs ``t`` is computed from, at their recorded axes (else
     nothing ties it to ``t``), and has one scale (a fixed count; a growing one is not derived). Without it, the
     extent `index_maps.extents` derives, where every recorded extent of those inputs (`Graph.position_extents`, which
-    it does not read) has that scale."""
+    a default layout does not read) has that scale."""
     sources = _source_inputs(graph.tensors[t.name])
     recorded = frozenset(key for key in graph.position_extents if key[0] in sources)
     if finite is not None:
@@ -284,8 +284,11 @@ def position_scale(graph: Graph, t, finite=None, building: bool = False) -> Mono
         return scale[0] if scale is not None and len(scale) == 1 else None
     from .index_maps import extents
     found = extents(graph, building)[graph.tensors[t.name]]
-    count = None if found.sequence else absolute(found.count)
-    scale = graph.seq if found.sequence else None if count is None or count.source is not None else count.scale
+    if found.sequence:
+        scale = graph.seq
+    else:
+        count = absolute(found.count)
+        scale = None if count is None or count.source is not None else count.scale
     return scale if all(graph.position_extents[key][1] == scale for key in recorded) else None
 
 
