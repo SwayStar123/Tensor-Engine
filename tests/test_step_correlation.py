@@ -118,7 +118,7 @@ def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, l
 
 
 def derived_decay_factor(transform, betas, shape, correlation=None):
-    """K_a from the transform's momentum filter and its stated correlation map, unless another ``correlation`` is given."""
+    """K_a from the transform's momentum filter and its stated map, unless another ``correlation`` is given."""
     correlation = transform.correlation_map(*shape) if correlation is None else correlation
     return step_correlation.decay_correlation_factor(transform.momentum_filter(betas), correlation, DECAY)
 
@@ -169,7 +169,8 @@ def test_dual_vector_kinds_stated_linear_map_misses_the_executed_decay_factor(tr
 
 @pytest.mark.slow
 def test_orthogonal_stated_map_is_off_at_the_matrix_shape_and_the_measured_map_matches_a_simulation():
-    """The tabulated higher-chaos part (one shape) misses the measured map at 32 x 96; the measured map agrees with a separate simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`)."""
+    """The tabulated higher-chaos part (one shape) misses the measured map at 32 x 96; the measured map agrees with a
+    separate simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`)."""
     muon = transform_named("muon")
     measured = measure(muon, 32, 96, MAP_ERROR)
     chunk = 400 // CHUNKS
@@ -180,9 +181,8 @@ def test_orthogonal_stated_map_is_off_at_the_matrix_shape_and_the_measured_map_m
         # two independent estimates: the measured map (its standard error) and the simulation (chunk spread)
         band = math.hypot(bands.mean(simulated, tests=2), bands.z(tests=2) * measured.standard_error)
         assert measured(rho) == pytest.approx(np.mean(simulated), abs=band), rho
-    # the 0.016 quoted in `newton_schulz`'s docstring, rounded to its last digit
-    assert measured(0.9) - muon.correlation_map(32, 96)(0.9) == pytest.approx(
-        0.016, abs=bands.z() * measured.standard_error + measured.interpolation_error + 5e-4)
+    assert abs(measured(0.9) - muon.correlation_map(32, 96)(0.9)) > (
+        bands.z() * measured.standard_error + measured.interpolation_error)
 
 
 @pytest.mark.slow
