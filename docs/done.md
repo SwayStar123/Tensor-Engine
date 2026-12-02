@@ -2293,7 +2293,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O10, fixed-memory batch and duration rules (2026-12-02).** A fixed filter's readout reads its filtered first
   moment's side at the executed filter's exact sums; `noise_dominated()` asserts the noise side at each filter's own
   threshold. Noise side: the Newton-Schulz quintic and sphere-normalised steps derive by invariant descent under
-  stated isotropic innovations. Mean side: the drift-only lr ~ B/D, a finite-range reading. The golden's 2254
-  underived and 572 violating rows derive but 68 (a second moment of its own). Executed on the shipped optimizer with
-  planted faults: the noise side's optimal-lr slope and the mean side's convergence along doubling steps; the mean
-  side's optimal-lr slope is not confirmed (findings 2026-12-01).
+  stated isotropic innovations. Mean side: the drift-only lr ~ B/D, a finite-range reading. Of the golden's 2254
+  underived and 572 violating lines, 68 stay underived (a step reading a second moment of its own: 66 HyperP rows, 2
+  hybrid lines). Executed on a matrix quadratic through the shipped optimizer, with planted faults: the noise side's
+  optimal-lr slope and the mean side's convergence along doubling steps; the mean side's optimal-lr slope is not
+  confirmed (findings 2026-12-01).

@@ -13,7 +13,7 @@ import torch
 from tensor_engine.calculus import (Chain, ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
-                                         QUINTIC_DESCENT, POLAR_DESCENT, QUINTIC_WITNESS, Orthogonaliser, correlation_map, newton_schulz_polynomial,
+                                         QUINTIC_WITNESS, Orthogonaliser, correlation_map, newton_schulz_polynomial,
                                          _spectral_moments, odd_step_positive, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
 from tests import bands
@@ -310,10 +310,10 @@ def test_the_executed_isotropic_susceptibility_is_the_quadratures(orthogonaliser
     assert abs(samples.mean().item() - _spectral_moments(*shape, orthogonaliser, 4001)[0]) <= MC_BAND * error
 
 
-def _linear_response(orthogonaliser, mean, samples=200, seed=1):
+def _linear_response(orthogonaliser, mean, tests, samples=200, seed=1):
     """(q - 1, its band about 1) for q = E<T(Z + M), M> / (chi |M|_F^2), Z iid N(0, 1): the ratio of the means of the
     per-draw <(T(Z + M) - T(Z - M)) / 2, M> / |M|_F^2 (T odd, Z symmetric: the noise's even part removed) and
-    <T(Z), Z> / N, whose mean is the exact finite-size chi (J = chi I at any size); `bands.ratio` over the three
+    <T(Z), Z> / N, whose mean is the exact finite-size chi (J = chi I at any size); `bands.ratio` over the ``tests``
     cases one test asserts."""
     gen = torch.Generator().manual_seed(seed)
     response, chi = [], []
@@ -322,7 +322,7 @@ def _linear_response(orthogonaliser, mean, samples=200, seed=1):
         response.append(((orthogonaliser(noise + mean) - orthogonaliser(noise - mean)) / 2 * mean).sum().item())
         chi.append((orthogonaliser(noise) * noise).sum().item() / noise.numel())
     response, chi = np.array(response) / (mean ** 2).sum().item(), np.array(chi)
-    return response.mean() / chi.mean() - 1, bands.ratio(response, chi, 1.0, tests=3)
+    return response.mean() / chi.mean() - 1, bands.ratio(response, chi, 1.0, tests=tests)
 
 
 def _flat_and_spike(shape, rho, seed=0):
@@ -339,21 +339,17 @@ def _flat_and_spike(shape, rho, seed=0):
 @pytest.mark.torch_threads(1)
 @pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
 def test_the_mean_response_is_linear_for_a_flat_mean_and_a_sub_threshold_spike_but_not_a_saturated_spike(orthogonaliser):
-    """Clean cases (q = 1 within its band) and negative control (q below it: a spike above the statement's
+    """Clean cases (q = 1 within its band) and negative control (q below it: a rank-one mean above the statement's
     sqrt(r) (m n)^-1/4 under-responds) through the shipped maps; the flat and the spike means share one per-entry
-    RMS."""
+    RMS. One square shape at rank one: the threshold's place, its sqrt(r) and its shape dependence are not probed.
+    `test_batch_duration` ties the statement to the derived rule."""
     shape = (128, 128)
     threshold = (shape[0] * shape[1]) ** -0.25
     rho = 1.7 * threshold      # the spike above the threshold; the flat mean's own nonlinearity O(rho^2) below the band
     flat, spike = _flat_and_spike(shape, rho)
     _, low_spike = _flat_and_spike(shape, threshold / 6)
-    for mean in (flat, low_spike):
-        departure, band = _linear_response(orthogonaliser, mean)
-        assert abs(departure) <= band
-    departure, band = _linear_response(orthogonaliser, spike)
-    assert departure < -band
-
-
-@pytest.mark.parametrize("descent", [QUINTIC_DESCENT, POLAR_DESCENT], ids=["quintic", "polar"])
-def test_the_descent_statement_names_the_linear_range_the_control_probes(descent):
-    assert "inside the filtered noise's spectrum" in descent.why.statement
+    cases = ((flat, True), (low_spike, True), (spike, False))
+    for mean, linear in cases:
+        departure, band = _linear_response(orthogonaliser, mean, len(cases))
+        assert abs(departure) <= band if linear else departure < -band
+    assert "inside the filtered noise's spectrum" in orthogonaliser.rules.invariant_descent.why.statement

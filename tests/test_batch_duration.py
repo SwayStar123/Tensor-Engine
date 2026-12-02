@@ -1926,7 +1926,7 @@ def test_unread_filter_sums_keep_the_per_step_side():
     rule = schedule(lion, scale)
     assert FIXED_MEAN_DRIFT not in rule.assumes and rule.response_source == "transform_declared"
     (dominance,) = assumption(rule, "filtered first-moment dominance")
-    assert f"read on the per-step side (A against sigma B^-1/2), its filtered side only where A/sigma times |S1| / " \
+    assert f"read on the per-step side (A against sigma B^-1/2), its filtered side only where A/sigma times S1 / " \
            f"sqrt(S2) is on the same side of 1: a constant not evaluated {unread}" in dominance.statement
     assert FIXED_MEAN_DRIFT in schedule(lion, scale, betas=(0.9, 0.99)).assumes
     asserted = schedule(lion, UNASSERTED)       # asserted: the same rule, and the threshold named as not evaluated

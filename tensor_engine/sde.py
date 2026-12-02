@@ -436,7 +436,7 @@ class TrainingScale:
         read on the iso-horizon family: sigma fixed, A ~ sigma D^-1/2 (at each parameter's own tokens), Delta =
         Theta(1), at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves its effective
         batch along, `parameter_exposures`). ``mean_noise_ratio`` None: the assertion covers what each readout reads,
-        a fixed filter's at its own threshold A/sigma < sqrt(S2) / |S1|, which its rule states (`_filtered_side`).
+        a fixed filter's at its own threshold A/sigma < sqrt(S2) / S1, which its rule states (`_filtered_side`).
         Given (below 1), it is A/sigma at the base point: a fixed filter's side is decided exactly there and the
         transferred end's is asserted. ``duration_exponent``: gamma_D, or None to leave the duration factors
         undetermined."""
@@ -987,11 +987,11 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     if isinstance(sums, str):
         if scale.noise_asserted:
             return False, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is noise-dominated by the caller's "
-                                 "assertion (`TrainingScale.noise_dominated`): A/sigma below sqrt(S2) / |S1| on the "
+                                 "assertion (`TrainingScale.noise_dominated`): A/sigma below sqrt(S2) / S1 on the "
                                  f"base and transferred runs, a threshold not evaluated ({sums})."), None, None
         return b != step_noise, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is read on the per-step "
                                        "side (A against sigma B^-1/2), its filtered side only where A/sigma times "
-                                       "|S1| / sqrt(S2) is on the same side of 1: a constant not evaluated "
+                                       "S1 / sqrt(S2) is on the same side of 1: a constant not evaluated "
                                        f"({sums})."), None, None
     s1, s2 = sums
     at = f"the executed base betas {betas}" if betas is not None else "every base beta (its filter reads none)"
