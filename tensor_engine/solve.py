@@ -7118,15 +7118,15 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None,
                    held: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps reach
-    it within `SOLVE_AFTER` sweeps, or `_least_fixed_point` decides it exactly: the solution, or a derived divergence
-    or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the solve past the
-    scale cap, a parameter's cell undecided). No sweep count bounds a solved or derived result; a refused solve is
-    the result where the sweeps end (every sweep counted: a channel first changing after them is refused, where
-    `_Sweeps` would sweep on). A sweep outgrowing the scale cap raises
+    it within their counted number (`_Sweeps`), or `_least_fixed_point` decides it exactly: the solution, or a derived
+    divergence or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the
+    solve past the scale cap, a parameter's cell undecided). No sweep count bounds a solved or derived result; a
+    refused solve is the result where the sweeps end. A sweep outgrowing the scale cap raises
     `ScaleTooComplex` unless the solve settles the streams. Unsolved, the context is unsettled with the reason and the
-    last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it. Inside `fixpoint.bounded`, either failure returns the sweep at
-    ``ceiling`` instead where that is a pre-fixed point (checked: the sweep returns streams at most it), so above the
-    least fixed point, and every change it gives a bound."""
+    last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it. Inside
+    `fixpoint.bounded`, either failure returns the sweep at ``ceiling`` instead where that is a pre-fixed point
+    (checked: the sweep returns streams at most it), so above the least fixed point, and every change it gives a
+    bound."""
     streams: dict = {}
     before: dict = {}
     if weak is None:
@@ -7165,7 +7165,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             fixpoint.bounds().append(f"the streams read at the pre-fixed point {ceiling} ({why})")
         return results
 
-    for _ in range(SOLVE_AFTER):
+    sweeps = _Sweeps(streams)
+    while sweeps.more():
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
         except ScaleTooComplex as error:
@@ -7177,6 +7178,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if updated == streams:
             return ctx, fwd, change, streams
         before, streams = streams, updated
+        sweeps.count(streams)
     found = solved()
     if not isinstance(found, Exception):
         return found
@@ -7283,11 +7285,11 @@ def _support(state: dict) -> frozenset:
 
 
 class _Sweeps:
-    """The counted sweeps of a loop from ``state`` (`least_swept`, `_sweep`'s rounds): it sweeps while fewer than
-    `SOLVE_AFTER` counted ones ran (`more`); a sweep that reaches a leaf no earlier state had resets the count
-    (`count`). With n leaf paths (finitely many: a graph's streams, channels and flow tensors) at most `SOLVE_AFTER`
-    (n + 1) sweeps run, whatever the map: Lean `sweep_phase_terminates`. A count reset on any change of the leaves
-    would not end on leaves that come and go."""
+    """The counted sweeps of a loop from ``state`` (`least_swept`, `_sweep`'s rounds, `_sweep_changes`): it sweeps while
+    fewer than `SOLVE_AFTER` counted ones ran (`more`); a sweep that reaches a leaf no earlier state had resets the
+    count (`count`). With n leaf paths (finitely many: a graph's streams, channels and flow tensors) at most
+    `SOLVE_AFTER` (n + 1) sweeps run, whatever the map: Lean `sweep_phase_terminates`. A count reset on any change of
+    the leaves would not end on leaves that come and go."""
 
     def __init__(self, state: dict):
         self.counted, self.seen = 0, _support(state)
@@ -7421,8 +7423,9 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     return out
 
 
-# Counted sweeps before the exact solve (`_sweep_changes`, `_Sweeps`): a cost choice (real streams settle within 3; the
-# solve costs ~6), no bound on a solved or derived result; a map the solve refuses is refused where they end.
+# Counted sweeps before the exact solve (`_Sweeps`, which `least_swept`, `_sweep` and `_sweep_changes` share): a cost
+# choice (real streams settle within 3; the solve costs ~6), no bound on a solved or derived result; a map the solve
+# refuses is refused where they end.
 SOLVE_AFTER = 4
 
 

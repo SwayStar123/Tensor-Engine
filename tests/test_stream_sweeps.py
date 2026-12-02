@@ -22,7 +22,7 @@ from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_m
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import ParamScales
 from tests.frontier_replicas_shared import traced
-from tests.sweep_context import SweepContext
+from tests.sweep_context import SweepContext, count_every_sweep
 from tests.test_stream_fixed_point import _refused, routed_stream
 
 n = Mono.of
@@ -70,9 +70,10 @@ def test_the_slow_stream_reaches_its_fixed_point(slow_stream_evaluation):
 
 
 def test_the_slow_stream_needs_no_sweep_count(slow_stream_evaluation):
-    """Solved exactly after `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
+    """Solved exactly after `solve.SOLVE_AFTER` counted sweeps (the first reaches the stream's channels: not counted),
+    not swept its ~40."""
     d, sweeps = slow_stream_evaluation
-    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == solve.SOLVE_AFTER + 1
+    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == solve.SOLVE_AFTER + 2
 
 
 def diverging_stream() -> tuple[Graph, dict]:
@@ -104,13 +105,14 @@ def _sweeps(monkeypatch) -> list:
 
 
 def test_a_diverging_stream_is_derived_to_diverge_without_a_sweep_count(monkeypatch):
-    """W's random part multiplies the stream's change by n^(1/2) a sweep: after `solve.SOLVE_AFTER` sweeps the exact
-    solve derives that no finite fixed point exists (`fixpoint.Diverges`), naming the piece."""
+    """W's random part multiplies the stream's change by n^(1/2) a sweep: after `solve.SOLVE_AFTER` counted sweeps (and
+    the first, which reaches the channels) the exact solve derives that no finite fixed point exists
+    (`fixpoint.Diverges`), naming the piece."""
     states = _sweeps(monkeypatch)
     d = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     assert d.unsettled[0].startswith("residual stream changes diverge (derived): s[stream prop] = s[stream prop] "
                                      "n^(1/2) (after substituting 0 for s[stream prop_grown]) has no finite least ")
-    assert len(states) == solve.SOLVE_AFTER
+    assert len(states) == solve.SOLVE_AFTER + 1
 
 
 CAP = n(width=10)
@@ -370,6 +372,29 @@ def test_deviations_reaching_one_new_leaf_a_round_settle_by_the_rounds_alone(mon
     assert unreached > solve.SOLVE_AFTER and len(starts) == unreached + 1
 
 
+def test_a_channel_first_changing_after_the_counted_sweeps_is_swept_on(monkeypatch):
+    """Channel i of a stream first carries a change one sweep after channel i - 1 (a monotone map reaching one new leaf
+    a sweep, each resetting the count) for more channels than `solve.SOLVE_AFTER`: the changes' sweeps settle by
+    themselves in one sweep per channel plus the one that finds the fixed point, the solve (which here refuses) never
+    asked. Counting every sweep sent them to it, refused, after `solve.SOLVE_AFTER`."""
+    channels = [f"c{i}" for i in range(solve.SOLVE_AFTER + 2)]
+    starts = []
+
+    def staircase(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
+        starts.append(streams)
+        live = {c: ONE if i == 0 or streams.get("s", {}).get(channels[i - 1]) is not None else None
+                for i, c in enumerate(channels)}
+        return SweepContext(unsettled=[], issues=[], certified_map=True), {}, {}, {"s": live}
+
+    def refused(*args):
+        raise AssertionError("the exact solve ran")
+    monkeypatch.setattr(solve, "_pass", staircase)
+    monkeypatch.setattr(solve, "_solved", refused)
+    ctx, _, _, streams = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {}, weak=(set(), set()))
+    assert ctx.unsettled == [] and set(streams["s"].values()) == {ONE}
+    assert len(starts) == len(channels) + 1 > solve.SOLVE_AFTER
+
+
 def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
     replica along width: its decoder stream's grown change multiplies itself by n a sweep, so the exact solve derives
@@ -390,8 +415,8 @@ def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
 
 
 def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
-    """A contraction of the stream's start changes only once the stream has (its second sweep): cut at one sweep (the
-    solve after it refused), the evaluation returns no change for it and states no reading of one
+    """A contraction of the stream's start changes only once the stream has (its second sweep): cut at one sweep (every
+    sweep counted, the solve after it refused), the evaluation returns no change for it and states no reading of one
     (`ACTIVATION_ALIGNMENT`); settled, both."""
     from tensor_engine import derive
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT
@@ -405,6 +430,7 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
     monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve._Sweeps, "count", count_every_sweep)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     cut = derive(g)
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
