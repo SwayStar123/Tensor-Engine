@@ -101,12 +101,14 @@ def _forms(spaces, kurt) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, flo
 
 
 def _concentrates(v: np.ndarray, side: str) -> None:
-    """Refuses a limit that reads a second moment summed over ``side`` (variances v) as deterministic where its relative
-    variance 2 / v_eff (module docstring) is at least 1."""
-    total = float(v.sum())
-    if total > 0 and total ** 2 / float(np.sum(v ** 2)) <= 2.0:
-        raise FirstStepRefused(f"a width limit over {side} of effective count {total ** 2 / float(np.sum(v ** 2)):.3g} "
-                               "<= 2: a second moment over them, read as deterministic, has relative variance >= 1")
+    """Refuses a limit that reads a second moment summed over ``side`` ("rows" or "columns", variances v) as
+    deterministic where its relative variance 2 / m_eff (n_eff; module docstring) is at least 1."""
+    if v.sum() > 0:
+        effective = float(v.sum() ** 2 / np.sum(v ** 2))
+        if effective <= 2.0:
+            raise FirstStepRefused(f"a width limit over {side} at {'m' if side == 'rows' else 'n'}_eff = "
+                                   f"{effective:.3g} <= 2: a second moment over them, read as deterministic, has "
+                                   "relative variance >= 1")
 
 
 def _rank_one(p: np.ndarray, s: np.ndarray) -> bool:

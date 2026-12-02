@@ -997,6 +997,10 @@ ASSUMPTION_DISPOSITIONS = {
                                      "normalisations exact, the rest width limits; random matrix theory, not proved; "
                                      "its Gaussian rows and columns are too uniform (Adafactor's gain 20% high at "
                                      "K = 8 on a gelu MLP)"),
+    "gamma-matched use coordinates": ("approximation, no error bound — a factored or Sinkhorn first step on "
+                                      "independent non-Gaussian uses reads each use's square as a Gamma at its mean "
+                                      "and variance (`use_limit`, as `step_constants.gamma_root`); correlated uses are "
+                                      "refused"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

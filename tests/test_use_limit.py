@@ -335,19 +335,26 @@ def _one_live(n: int) -> tuple[float, ...]:
 def test_one_live_row_is_the_sign_step():
     """The reviewer's counterexample: 8 flat uses, one live row, flat columns. Adafactor's U_1j = g_1j sqrt(R_1) /
     sqrt(R_1 g_1j^2) = sign(g_1j), and a Sinkhorn of three or more normalisations balances one live row (or column)
-    to sign(G) (n / n')^(1/2) (here at the default tau, which keeps a lone row, and at tau = 0 with three): exact, so
-    gain, size and Adafactor's action sit within the draws' band. Planted: the width limit as if every row were live,
-    E chi_8 / (sqrt(8) sqrt(2/pi)) = 1.21 times the sign step's gain."""
+    to sign(G) (n / n')^(1/2) (here at the default tau, which keeps a lone row, and at tau = 0 with three); a spectral
+    map of a rank-one G is a multiple of it, so a post-step moment's block step is G's: exact, so gain, size and
+    Adafactor's action sit within the draws' band (a post-step moment's gain only: at eps = 0 it normalises the
+    rounding residue the executed polar factor leaves in G's zero rows to unit rows, which carry no gain). Planted: the width limit as if every row were live, E chi_8 /
+    (sqrt(8) sqrt(2/pi)) = 1.21 times the sign step's gain."""
     m, n, flat = 16, 24, spaces("flat")
     one_row, one_col, all_rows, all_cols = _one_live(m), _one_live(n), tuple(np.ones(m)), tuple(np.ones(n))
     limit = math.sqrt(2.0) * n * chi_mean(8) ** 2 / math.sqrt(8)
     cases = {"factored": (one_row, all_cols, use_limit.factored_step(flat, one_row, all_cols)),
              "balanced": (one_row, all_cols, use_limit.balanced_step(flat, one_row, all_cols, 11, Balanced().tau)),
              "balanced_3": (all_rows, one_col, use_limit.balanced_step(flat, all_rows, one_col, 3, 0.0))}
+    post = 1 / math.sqrt(1 - POST_BETA)
+    for name, block in (("polar_rows", "rows"), ("newton_schulz_columns", "columns"), ("newton_schulz_entry", "entry")):
+        singular_map = INNERS[name.rsplit("_", 1)[0]].orthogonaliser.rules.singular_value_map
+        gain, size = use_limit.normalised_step(flat, one_row, all_cols, block, singular_map)
+        cases[name] = (one_row, all_cols, (post * gain, None))
     for transform, (rows, cols, (gain, size)) in cases.items():
         mc = executed_on(transform, rows, cols, "flat", 3000)
         assert within(mc["gain"], gain), transform
-        assert within(mc["size2"], size ** 2), transform
+        assert size is None or within(mc["size2"], size ** 2), transform
     mc = executed_on("factored", one_row, all_cols, "flat", 3000)
     assert within(mc["action"], use_limit.factored_action(flat, one_row, all_cols))
     assert not within(mc["gain"], limit)
@@ -374,9 +381,11 @@ def test_unconcentrated_limits_are_refused():
             for transpose in transposes:
                 def call(p, read=read, transpose=transpose):
                     return read(np.ones(16), p) if transpose else read(p, np.ones(16))
-                with pytest.raises(FirstStepRefused, match="effective count 1.32 <= 2"):
+                effective = "n_eff" if transpose else "m_eff"
+                with pytest.raises(FirstStepRefused, match=f"{effective} = 1.32 <= 2"):
                     call(dominant)
-                with pytest.raises(FirstStepRefused, match="exceeds min" if read in spectral + lookup else "effective count 2 <="):
+                with pytest.raises(FirstStepRefused, match="exceeds min" if read in spectral + lookup else
+                                   f"{effective} = 2 <= 2"):
                     call(two)
                 call(np.ones(16))
 
