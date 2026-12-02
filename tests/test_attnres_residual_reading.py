@@ -54,9 +54,38 @@ class Net(nn.Module):
         return self.head(self.norm(depth_read(x, self.query) if self.attnres else x))
 
 
-def _derived(attnres):
+class PartialBlock(nn.Module):
+    """Two sublayers on a depth stack, the second reading it with the block's partial sum (Kimi K3's `AttnResLayer`)."""
+
+    def __init__(self, d):
+        super().__init__()
+        self.norm1, self.mlp1, self.norm2, self.mlp2 = nn.RMSNorm(d), MLP(d), nn.RMSNorm(d), MLP(d)
+        self.q1, self.q2 = nn.Parameter(torch.zeros(d)), nn.Parameter(torch.zeros(d))
+
+    def forward(self, stack):
+        partial = self.mlp1(self.norm1(depth_read(stack, self.q1)))
+        partial = partial + self.mlp2(self.norm2(depth_read(stack, self.q2, partial)))
+        return depth_push(stack, partial)
+
+
+class PartialNet(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.embed = nn.Embedding(VOCAB, width)
+        self.blocks = nn.ModuleList(PartialBlock(width) for _ in range(depth))
+        self.query = nn.Parameter(torch.zeros(width))
+        self.norm, self.head = nn.RMSNorm(width), nn.Linear(width, VOCAB, bias=False)
+
+    def forward(self, idx):
+        stack = depth_stack(self.embed(idx))
+        for block in self.blocks:
+            stack = block(stack)
+        return self.head(self.norm(depth_read(stack, self.query)))
+
+
+def _derived(attnres, build=None):
     torch.manual_seed(0)
-    traced = trace(lambda width, depth: Net(width, depth, attnres), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
+    traced = trace(build or (lambda width, depth: Net(width, depth, attnres)), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
                    None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
     return derive_for(traced.graph, ADAM)
 
@@ -91,6 +120,23 @@ def _reads(d) -> list:
     return [op for op in d.graph.ops if op.kind == "depth_read" and op.param is not None]
 
 
+def _singleton(op) -> bool:
+    """A read of the stack's start alone: its first copy mixes one source (the embedding)."""
+    return len(op.inputs) == 1 and op.inputs[0].producer.kind == "depth_stack"
+
+
+def test_a_read_of_one_source_has_an_exactly_zero_query_gradient():
+    """The first block's read mixes the embedding alone: its softmax over one source has a zero Jacobian, so its
+    pseudo-query's gradient is exactly zero at init, while a read of two or more sources gets a nonzero one."""
+    torch.manual_seed(0)
+    net = Net(32, 2, True)
+    F.cross_entropy(net(torch.randint(0, VOCAB, (BATCH, SEQ))).flatten(0, 1),
+                    torch.randint(0, VOCAB, (BATCH * SEQ,))).backward()
+    assert torch.equal(net.blocks[0].query.grad, torch.zeros_like(net.blocks[0].query))
+    for query in (net.blocks[1].query, net.query):
+        assert query.grad.abs().max() > 0
+
+
 def test_a_pseudo_querys_p_eff_is_not_counted_so_its_meeting_is_left_undeclared():
     """A traced read records its query's uses per step (batch x positions, `Graph.base_uses`), but its sign read's
     P_eff is not derived (its cotangents are centred over the sources; a read of one source, the first block's, has
@@ -109,19 +155,25 @@ def test_a_pseudo_querys_p_eff_is_not_counted_so_its_meeting_is_left_undeclared(
         assert steps and all(finite_width.unlocated(c, declared) for c in steps), op.output.name
 
 
-def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features():
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features(partial):
     """Under an explicit law (a user's declared P_eff) the query's update fan-in is its features
     (`DepthRead.update_fan_in`): in the sign limit its step-one meeting sits where the features reach pi P_eff / 2 - 1,
-    at (pi P_eff / 2 - 1) / N_base along width. Its past-step-one copy keeps the hard count, unknown here: the
-    positions, not the fan-in, is what it lacks."""
+    at (pi P_eff / 2 - 1) / N_base along width, for a read of the stack and one adding the block's partial sum. Its
+    past-step-one copy keeps the hard count, unknown here: the positions, not the fan-in, is what it lacks. A read of
+    one source is left out: its query's gradient is zero."""
     import math
     from tensor_engine import finite_width
     from tensor_engine.effective_positions import declared
-    d = _derived(True)
-    p_eff, features = 256.0, d.graph.dims[_reads(d)[0].output.dims[-1].name].base_size
-    found = finite_width.declare(d, ADAM, {op.output.name: declared(p_eff, "a test's law") for op in _reads(d)},
+    d = _derived(True, PartialNet if partial else None)
+    p_eff = 256.0
+    reads = [op for op in _reads(d) if not _singleton(op)]
+    assert any(len(op.inputs) == 1 for op in reads)
+    assert any(len(op.inputs) == 2 for op in reads) == partial
+    found = finite_width.declare(d, ADAM, {op.output.name: declared(p_eff, "a test's law") for op in reads},
                                  damping=0.0)
-    for op in _reads(d):
+    for op in reads:
+        features = d.graph.dims[op.output.dims[-1].name].base_size
         assert finite_width.fan_in(op, d.graph).base == features
         signs = {c.regime: c for c in found.crossovers[("delta", op.output.name)]
                  if c.tensor == op.output.name and c.claim == "sign_update_coherence" and c.axis == "width"}
