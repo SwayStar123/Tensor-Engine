@@ -2524,9 +2524,9 @@ def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, 
     ``ratios``) times the largest such crossover's gap; an opposed rest reads a smaller share, so its row stays
     two-sided. Where that exceeds the finite-size allowance (`SMALL_SIZES`), ``m`` no longer bounds the slope from
     below: an upper bound floored at the lowest dropped term, which claims that the rest is led by those terms.
-    None where ``step`` is past the first, the rule has no such crossover, its weight has another use (the own row
-    pools a weight's uses), the share keeps the slope within the allowance, or its own row (``own_rows``) is
-    undetermined or one-sided: the row is then all that tests the leading exponent from below."""
+    None where ``step`` is past the first, ``m`` is an envelope, the rule has no such crossover, its weight has another
+    use (the own row pools a weight's uses), the share keeps the slope within the allowance, or its own row
+    (``own_rows``) is undetermined or one-sided: the row is then all that tests the leading exponent from below."""
     op = d.graph.tensors[name].producer
     own = None if op is None or op.param is None else own_rows.get(op.param.name)
     if (step != 1 or own is None or own.undetermined is not None or own.bound is not None or not is_mono(m)
@@ -2541,7 +2541,8 @@ def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, 
     if rest * gap <= SMALL_SIZES:
         return None
     return Bound(UPPER, f"its own step carries {1.0 - rest:.2f} of its energy at the least, so its dropped terms may "
-                        f"lead: {'; '.join(map(str, found))}", UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
+                        f"lead (floored at the lowest, taking the rest as led by them): {'; '.join(map(str, found))}",
+                 UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
