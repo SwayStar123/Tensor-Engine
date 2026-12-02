@@ -1473,8 +1473,9 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "for conditionally Gaussian coordinates at any P_eff >= 1); at mu^2 = 1 (x_j = sign G_j, e.g. Rademacher x_j = "
     "G_j) it vanishes. The terms' constants (2/pi and 1, whose meeting `crossover` and `finite_width.SignAction` "
     "locate) are the conditionally Gaussian instance's; another a meets at (2/pi)/a times it. Beyond step 1 the "
-    "rule reads the per-step P_eff: proved only for g_t = alpha_t G (one scalar schedule), where the executed Adam step at eps = 0 is rho_t sign G "
-    "(`sign_update_coherence`); for EMAs mixing different examples it is assumed, not derived.",
+    "rule reads the per-step P_eff: proved only for g_t = alpha_t G (one scalar schedule), where the executed Adam "
+    "step at eps = 0 is rho_t sign G (`sign_update_coherence`); for EMAs mixing different examples it is assumed, "
+    "not derived.",
     consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )

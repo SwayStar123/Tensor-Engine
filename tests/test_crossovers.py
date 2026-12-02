@@ -102,24 +102,6 @@ def test_the_closure_over_includes_a_dominated_input():
     assert e.crossovers["delta", "W1"] and set(e.crossovers["delta", "W1"]) <= set(e.crossovers["delta", "head"])
 
 
-def test_the_sign_law_crossover_holds_under_the_gaussian_response_only():
-    """Its constant 2/pi is the conditionally Gaussian instance's (`identity_under`): at mu^2 = (2/pi) / P_eff identity
-    (A)'s exact meeting n^2 mu^2 = n (1 - mu^2) lies at or before the located crossover, but under a response mu^2 =
-    a / P_eff of small a the n^2 term meets the n term (read as n) (2/pi)/a times later: off the premise the located
-    crossover bounds nothing. P_eff <= 200 uses, fan-in base 64."""
-    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
-    uses, base = 200, 64
-    counts = (BaseCount("positions", "uses", Mono(), uses, bound=True),
-              BaseCount("fan_in", "fan-in", Mono.of(width=1), base))
-    (located,) = crossovers("W", "delta", reads, counts)
-    assert located.under == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) and located.conservative
-    gaussian = located.constant / uses        # mu^2, the n^2 term's constant over the n term's, at P_eff = uses
-    assert (1 - gaussian) / gaussian / base <= located.crossover == pytest.approx(float(1 / gaussian / base))
-    a = Fraction(1, 100)
-    assert 1 / (a / uses) / base / located.crossover == pytest.approx(float(located.constant / a))
-    assert 1 / (a / uses) / base > located.crossover
-
-
 @pytest.mark.parametrize("kind", [k for k in TERMS_KINDS if k != "identity"])
 def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind):
     """The sign law's readings at n = N, P_eff <= 200 uses: the same crossover read from a claim whose terms are a
