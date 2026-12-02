@@ -565,14 +565,14 @@ class Visibility:
         """The `key_law.KeyLaw` of the visible keys (``constant``: a bool per key, True at score exactly 0): a fixed
         mask's point mass; a top-k selection's uniform choice among the ``within`` groups (`UNIFORM_SELECTION`)."""
         import numpy as np
-        keys = self.keys(T) if keys is None else keys
-        if self.mode == "joint":
+        if self.mode == "joint":            # its parts' own keys, as `mask`'s
             sizes = [p.keys(T) for p in self.parts]
-            if keys != sum(sizes):
-                raise ValueError(f"a joint visibility of {sum(sizes)} keys read at {keys}")
-            split = np.split(np.zeros(keys, dtype=bool) if constant is None else np.asarray(constant, dtype=bool),
-                             np.cumsum(sizes)[:-1])
+            constant = np.zeros(sum(sizes), dtype=bool) if constant is None else np.asarray(constant, dtype=bool)
+            if len(constant) != sum(sizes):
+                raise ValueError(f"{len(constant)} constant-key flags against a joint visibility of {sum(sizes)} keys")
+            split = np.split(constant, np.cumsum(sizes)[:-1])
             return functools.reduce(KeyLaw.join, (p.law(T, n, c) for p, n, c in zip(self.parts, sizes, split)))
+        keys = self.keys(T) if keys is None else keys
         if self.mode != "topk":
             return key_law.fixed(self.mask(T, keys), constant)
         groups = keys // self.block

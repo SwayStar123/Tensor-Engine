@@ -462,8 +462,8 @@ ATTENTION = {
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),
-    "tensor_engine.primitives.keymask:Visibility.law": Plant(lambda: Visibility.join((TOPK,)).law(4, 5),
-                                                             lambda: Visibility.join((TOPK,)).law(4, 4),
+    "tensor_engine.primitives.keymask:Visibility.law": Plant(lambda: Visibility.join((TOPK,)).law(4, constant=ROWS4[0, :3]),
+                                                             lambda: Visibility.join((TOPK,)).law(4, constant=ROWS4[0]),
                                                              raises=ValueError),
     "tensor_engine.primitives.keymask:Visibility.mask": (
         Plant(lambda: Visibility("planted").mask(4), lambda: Visibility("window", count=2).mask(4), raises=ValueError),
