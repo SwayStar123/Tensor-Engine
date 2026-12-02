@@ -471,6 +471,8 @@ class TrainingScale:
             raise ValueError("mean_noise_ratio must be positive")
         if self.noise_asserted and self.mean_noise_ratio is not None:
             raise ValueError("noise_asserted leaves A/sigma unstated: a stated mean_noise_ratio is compared instead")
+        if self.noise_asserted and self.regime_change:
+            raise ValueError("noise_asserted states the noise side at both ends: no regime change")
         if self.rho3 is not None and self.rho3 < 0:
             raise ValueError("rho3 must be nonnegative")
         if self.eps_bias is not None and self.eps_bias < 0:
@@ -515,7 +517,8 @@ class TrainingScale:
         a, error_a = self._dominant("first moment a", noise_a)
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
-        relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
+        relative = ("unstated (the noise side is asserted, whatever the exponents)" if self.noise_asserted else
+                    "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}")
         if self.noise_asserted:
             ends = "asserted noise-dominated at both ends for every readout, not checked (`noise_dominated`)"
         elif self.mean_gradient == noise_b:

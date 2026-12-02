@@ -210,17 +210,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Record the training row's two causes (findings 2026-11-15: the members' √k term's base-constant crossover, the
       weights' unattained alignment) as undetermined, so the gate stops flagging it.
   - **O10 Muon / HyperP batch and duration rules (open part).** Fixed memory derives on both sides of its filter's
-    threshold sqrt(S2) / |S1| (findings 2026-12-01). Open:
+    threshold sqrt(S2) / S1 (findings 2026-12-01). Open:
+    - a spectral readout's side: a mean of rank r << min(m, n) leaves the noise spectrum at A_f / sigma_f =
+      sqrt(r) (m n)^-1/4, below the entrywise threshold the engine compares (stated; executed control). Derive it
+      from the counted gradient rank and the shape;
     - the crossover (no single power between the sides) and a margin on the side (drift efficiency moves 1.35x over
-      filtered ratios 1 .. 8); the grid's `noise_dominated` Muon rows sit above momentum 0.95's threshold (A/sigma =
-      1/2 against 0.174), so they are refused (1061 lines; 1058 stated-centred lines as contradicted);
+      filtered ratios 1 .. 8);
     - the mean side's optimum is a cusp: its slope is 0.08 / 0.04 / 0.015 off at 128 / 512 / 2048 base steps, outside
       the SGD band (needs a cusp-calibrated estimator); momentum 0.95 is unexecuted (base runs >= 2048 steps, a null
       at its own beta);
-    - a general (Kronecker) covariance for the quintic: isotropy is stated, O17(b)'s law (#297) has not landed;
-    - a second moment of its own inside a sphere (HyperP's AdamH, 68 lines), NorMuon / AdaMuon hybrids, tangent
+    - a general (Kronecker) covariance for the quintic: isotropy is stated, O17(b)'s law (#540) has not landed;
+    - a second moment of its own inside a sphere (HyperP's AdamH, 66 golden rows), NorMuon / AdaMuon hybrids, tangent
       steps, fixed-scale wrappers of Muon (`Wrapper` forwards no declaration);
-    - `FILTERED_RMS` reads the step RMS per step; `Orthogonal` accepts a momentum outside [0, 1).
+    - `schedule` gets no base betas on the library path, so a beta-reading fixed filter's side (Lion) is stated, not
+      decided; `Orthogonal` accepts a momentum outside [0, 1).
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
     ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during

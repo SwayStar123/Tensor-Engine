@@ -97,10 +97,11 @@ the fixed-memory batch rules derive (Lion, sign, `Dual`, exact-polar Muon under 
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 A fixed-memory step reads its momentum-filtered state, whose mean-to-noise ratio is the per-step one times
-|S1| / sqrt(S2) (5.7 for Muon's momentum 0.95). Below 1 it follows lr ∝ B^1/2 D^γ_D, the quintic by invariant descent
+S1 / sqrt(S2) (5.7 for Muon's momentum 0.95). Below 1 it follows lr ∝ B^1/2 D^γ_D, the quintic by invariant descent
 under stated isotropic innovations; above 1 the drift-only lr ∝ B/D, a finite-range reading (on the iso-horizon
-family the ratio falls like K^-1/2). Near 1 neither holds, and the mean side's loss optimum is a cusp the slope
-estimator does not confirm ([log](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)).
+family the ratio falls like K^-1/2). Near 1 neither holds, a spectral readout of a rank-r mean changes side earlier
+(sqrt(r) (m n)^-1/4, stated), and the mean side's loss optimum is a cusp the slope estimator does not confirm
+([log](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
@@ -707,7 +708,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / |S1|; the mean side is a finite-range reading](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)
+- [Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / S1; the mean side is a finite-range reading](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

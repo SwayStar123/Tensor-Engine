@@ -705,10 +705,6 @@ LITERATURE_BATCH_DURATION = {
     # (`docs/papers/scion.md:141,151`); steps n = D / B. A bound-balancing choice, with a noise floor sigma it leaves.
     # The engine's tokens power is its asserted matched horizon, so only the batch power is an independent agreement.
     "SCION_USCG_CONSTANT_MOMENTUM": {"lr": Mono.of(batch="1/2", tokens="-1/2")},
-    # AdamW critical batch size (`docs/papers/critical_batch.md:13,80`: B* ~ D^0.47 fitted; `docs/papers/power_lines.md:60`:
-    # B_crit ~ D^0.5 fitted, 0.462 on the converted comparison). Recorded only, no engine counterpart: the batch is an
-    # input axis of the schedule, never an output, and the fits are for AdamW at tuned betas.
-    "ADAMW_CRITICAL_BATCH_FITS": {"zhang_bstar": Mono.of(tokens="0.47"), "power_lines_bcrit": Mono.of(tokens="0.5")},
 }
 KNOWN_DISAGREEMENTS.update({
     ("HYPERP_MUONH", "lr_batch"): (

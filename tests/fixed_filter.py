@@ -10,11 +10,11 @@ WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 
 def threshold(transform, betas=None) -> float | None:
-    """sqrt(S2) / |S1|: the per-step A/sigma above which ``transform``'s fixed filter is mean-dominated (`sde`'s exact
+    """sqrt(S2) / S1: the per-step A/sigma above which ``transform``'s fixed filter is mean-dominated (`sde`'s exact
     sums at ``betas``); None where they are not available."""
     sums = _filter_sums(transform_rule_data(transform) if isinstance(transform, calculus.Transform) else transform,
                         betas)
-    return None if isinstance(sums, str) else float(sums[1]) ** 0.5 / abs(float(sums[0]))
+    return None if isinstance(sums, str) else float(sums[1]) ** 0.5 / float(sums[0])
 
 
 def filtered_noise(transform, betas=None, scale=WEAK) -> TrainingScale:
