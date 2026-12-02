@@ -92,23 +92,27 @@ def _mounts(root: Path) -> list[tuple[str, str, Path]]:
 
 
 def _limits(root: Path, controller: str, path: str) -> list[int]:
-    """The limits on cgroup ``path`` of ``controller``'s hierarchy, ancestors included as far as its mount shows them.
-    Fails closed, deliberately: a memory group no mount shows, or with no limit readable, is refused."""
-    name = CGROUP_LIMITS[controller]
+    """The limits on cgroup ``path`` of ``controller``'s hierarchy in every mount that shows it, ancestors included as
+    far as each shows them. Fails closed, deliberately: a memory group no mount shows, or with no limit readable in any,
+    is refused."""
+    name, limits, shown, read = CGROUP_LIMITS[controller], [], [], False
     for key, top, point in _mounts(root):
         if key != controller or not (path == top or path.startswith(top.rstrip("/") + "/")):
             continue
         group = point / path[len(top):].lstrip("/")
         if not group.is_dir():
             continue
+        shown.append(point)
         files = [f for d in (group, *group.parents) if d.is_relative_to(point) and (f := d / name).is_file()]
-        if files:
-            return [int(text) for f in files if (text := f.read_text().strip()) != "max"]
+        limits += [int(text) for f in files if (text := f.read_text().strip()) != "max"]
         listed = group / "cgroup.controllers"       # a v2 group's: memory absent there, it has no memory.max
-        if path == "/" or (not controller and listed.is_file() and "memory" not in listed.read_text().split()):
-            return []
-        raise ValueError(f"cgroup {path} carries memory but no {name} is readable on its path under {point}")
-    raise ValueError(f"cgroup {path} ({controller or 'v2'}) is on no mount that shows it")
+        read |= bool(files) or path == "/" or (not controller and listed.is_file()
+                                                and "memory" not in listed.read_text().split())
+    if not shown:
+        raise ValueError(f"cgroup {path} ({controller or 'v2'}) is on no mount that shows it")
+    if not read:
+        raise ValueError(f"cgroup {path} carries memory but no {name} is readable on its path under {shown}")
+    return limits
 
 
 def memory_gb(root: Path = Path("/")) -> float:

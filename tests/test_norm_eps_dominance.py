@@ -2276,13 +2276,64 @@ def _module_at_base(build) -> UserModule:
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 
 
+class _EvalSwapsLeaf(_LatentModule):
+    """`_LatentModule` with an activation module its ``train`` swaps at the same path: tanh in training, sigmoid in
+    eval mode."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+        self.act = torch.nn.Tanh()
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.act = torch.nn.Tanh() if mode else torch.nn.Sigmoid()
+        return self
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(self.act(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+class _Dropped(_LatentModule):
+    """`_LatentModule` with a dropout on its residual write, masking in training mode (``inverted``: in eval mode)."""
+
+    def __init__(self, width: int = 32, inverted: bool = False):
+        super().__init__(width, None)
+        self.inverted = inverted
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + F.dropout(self.w(F.gelu(x)), 0.1, training=self.training != self.inverted)
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+class _Ellipsis(_LatentModule):
+    """`_LatentModule` reading its latent projection through an ellipsis slice."""
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))[..., :16]))
+
+
+@pytest.mark.parametrize("build", [_Ellipsis, _Dropped], ids=["ellipsis", "dropout_off_in_eval"])
+def test_an_eval_mode_forward_unchanged_but_for_a_dropped_mask_measures_the_divisors_rows(build):
+    """Controls: an ellipsis index, and a dropout masking in training only, leave the checked forward: rows are read."""
+    from tensor_engine.validate import divisor_rows
+    reading = divisor_rows(_module_at_base(build))
+    assert reading.held and not reading.unmeasured, reading.unmeasured
+
+
 @pytest.mark.parametrize("build, changed", [(_CausalInTraining, "is_causal False, checked True"),
-                                            (_EvalLeafEps, "attribute eps 1.0, checked None")],
-                         ids=["causal_flag", "leaf_eps"])
+                                            (_EvalLeafEps, "attribute eps 1.0, checked None"),
+                                            (_EvalSwapsLeaf, "class 'torch.nn.modules.activation.Sigmoid', checked "
+                                                             "'torch.nn.modules.activation.Tanh'"),
+                                            (lambda width=32: _Dropped(width, True), "training True, checked False")],
+                         ids=["causal_flag", "leaf_eps", "leaf_class", "dropout_on_in_eval"])
 def test_a_flag_or_module_attribute_eval_mode_changes_leaves_the_rows_unmeasured(build, changed):
-    """A causal mask dropped in eval mode ahead of the latent norm, or the norm module's eps set by its parent's
-    ``train``, changes the forward the frontend checked: the divisor's rows, and a use's gradient, are unread, naming
-    the change."""
+    """A flag, a leaf's eps or class, or a mask switched on in eval mode changes the checked forward: the divisor's
+    rows and a use's gradient are unread, naming the change."""
     from tensor_engine.validate import divisor_rows
     module = _module_at_base(build)
     reading = divisor_rows(module)
