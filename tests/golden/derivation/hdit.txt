@@ -515,7 +515,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  depth_outer 
 dec.down              w0 x ff0                1           n^(-1/2)  depth_outer    -    depth_outer^-1       1        1
 out_norm              w0                      1           1         n              -    n^-1                 1        1
 patch_out             patch_pixels x w0       1           n^-1      n^-1           -    n                    1        1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 264, act_bounded_forward 264, act_lipschitz 264, aligned_update_action 264, attend_backward_probs 264, attend_backward_values 264, attend_mean_plus_noise 264, contract_backward_keys 264, contract_backward_queries 264, contract_init_forward 264, equicorrelated_sum 264, forced_response_near_identity 264, gain_backward 264, gain_forward 264, gain_param_gradient 264, l2_norm_backward 264, linear_backward_aligned 264, linear_backward_random 264, linear_init_forward 264, mul_backward 264, mul_delta 264, propagation_split 264, reshape_backward_scatter 264, residual_depth_bound 264, rms_norm_backward 264, sgd_momentum 264, softmax_derivative 264, softmax_uniform_init 264, weight_decay_equilibrium 264, stream rules 264
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
@@ -564,7 +564,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^2 depth_ou
 dec.down              w0 x ff0                1           n^(-1/2)  B^2 depth_outer D^(-3/2)    -    B^-1 depth_outer^-1 D^(1/2)       B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^2 D^(-3/2) n^-1           -    B^-1 D^(1/2) n                    B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -612,7 +612,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^2 depth_ou
 dec.down              w0 x ff0                1           n^(-1/2)  B^2 depth_outer D^(-3/2)    -    B^-1 depth_outer^-1 D^(1/2)       B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^2 D^(-3/2) n^-1           -    B^-1 D^(1/2) n                    B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -660,7 +660,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^2 depth_ou
 dec.down              w0 x ff0                1           n^(-1/2)  B^2 depth_outer D^(-3/2)    -    B^-1 depth_outer^-1 D^(1/2)       B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^2 D^(-3/2) n^-1           -    B^-1 D^(1/2) n                    B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param                 shape                   multiplier  init std  lr             eps  wd                   1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------  ---  -------------------  -------  -------
@@ -708,7 +708,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         depth_outer 
 dec.down              w0 x ff0                n^(-1/2)    1         depth_outer n  -    depth_outer^-1 n^-1  1        1
 out_norm              w0                      1           1         n              -    n^-1                 1        1
 patch_out             patch_pixels x w0       n^-1        1         n              -    n^-1                 1        1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -756,7 +756,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^2 depth_ou
 dec.down              w0 x ff0                n^(-1/2)    1         B^2 depth_outer D^(-3/2) n  -    B^-1 depth_outer^-1 D^(1/2) n^-1  B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -804,7 +804,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^2 depth_ou
 dec.down              w0 x ff0                n^(-1/2)    1         B^2 depth_outer D^(-3/2) n  -    B^-1 depth_outer^-1 D^(1/2) n^-1  B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                          eps  wd                                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -852,7 +852,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^2 depth_ou
 dec.down              w0 x ff0                n^(-1/2)    1         B^2 depth_outer D^(-3/2) n  -    B^-1 depth_outer^-1 D^(1/2) n^-1  B D^-1   B D^-1
 out_norm              w0                      1           1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 264 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 264 stated, 0 conformance-failed, 0 undetermined
 === hdit / adam / default
   param time_in: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -1370,7 +1370,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  n^-1  depth_
 dec.down              w0 x ff0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  n   1        1
 out_norm              w0                      1           1         1     n^-1                                                 1   1        1
 patch_out             patch_pixels x w0       1           n^-1      n^-1  1                                                    n   1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 308, act_bounded_forward 308, act_lipschitz 308, adam_damping 308, adam_step_bound 308, attend_backward_probs 308, attend_backward_values 308, attend_mean_plus_noise 308, contract_backward_keys 308, contract_backward_queries 308, contract_init_forward 308, equicorrelated_sum 308, forced_response_near_identity 308, gain_backward 308, gain_forward 308, gain_param_gradient 308, l2_norm_backward 308, linear_backward_random 308, linear_init_forward 308, mul_backward 308, mul_delta 308, propagation_split 308, reshape_backward_scatter 308, residual_depth_bound 308, rms_norm_backward 308, sign_update_coherence 308, softmax_derivative 308, softmax_uniform_init 308, stream rules 308, weight_decay_equilibrium 176
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                     eps                                                                    wd                  1-beta1  1-beta2
@@ -1419,7 +1419,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)    B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)                                                               B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                     eps                                                                    wd                  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ---------------------  ---------------------------------------------------------------------  ------------------  -------  -------
@@ -1467,7 +1467,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)    B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)                                                               B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr           eps                                                                    wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -----------  ---------------------------------------------------------------------  --  -------  -------
@@ -1515,7 +1515,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1 n^-1 
 dec.down              w0 x ff0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           n   B D^-1   B D^-1
 out_norm              w0                      1           1         B D^-1       D^(-1/2) n^-1                                                          1   B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B D^-1 n^-1  D^(-1/2)                                                               n   B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param                 shape                   multiplier  init std  lr        eps                                                          wd       1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------  -----------------------------------------------------------  -------  -------  -------
@@ -1563,7 +1563,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         n^(-1/2)  de
 dec.down              w0 x ff0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      n^(1/2)  1        1
 out_norm              w0                      1           1         1         n^-1                                                         1        1        1
 patch_out             patch_pixels x w0       n^-1        1         1         n^-1                                                         1        1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                         eps                                                                            wd                        1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  -----------------------------------------------------------------------------  ------------------------  -------  -------
@@ -1611,7 +1611,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)          B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)          B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                         eps                                                                            wd                        1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  -----------------------------------------------------------------------------  ------------------------  -------  -------
@@ -1659,7 +1659,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)          B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)          B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr               eps                                                                            wd       1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ---------------  -----------------------------------------------------------------------------  -------  -------  -------
@@ -1707,7 +1707,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1
 dec.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               n^(1/2)  B D^-1   B D^-1
 out_norm              w0                      1           1         B D^-1           D^(-1/2) n^-1                                                                  1        B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B D^-1           D^(-1/2) n^-1                                                                  1        B D^-1   B D^-1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 === hdit / muon / default
   param time_in: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -2225,7 +2225,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  1         de
 dec.down              w0 x ff0                1           n^(-1/2)  1         depth_outer^-1                                       1         1        1
 out_norm              w0                      1           1         1         n^-1                                                 1         1        1
 patch_out             patch_pixels x w0       1           n^-1      n^(-1/2)  n^(1/2)                                              n^(1/2)   1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 308, act_bounded_forward 308, act_lipschitz 308, adam_damping 308, adam_step_bound 308, attend_backward_probs 308, attend_backward_values 308, attend_mean_plus_noise 308, capture_descent 308, contract_backward_keys 308, contract_backward_queries 308, contract_init_forward 308, equicorrelated_sum 308, forced_response_near_identity 308, gain_backward 308, gain_forward 308, gain_param_gradient 308, l2_norm_backward 308, linear_backward_random 308, linear_init_forward 308, mul_backward 308, mul_delta 308, newton_schulz_band 308, orthogonal_damping 308, propagation_split 308, rank_one_frobenius 308, reshape_backward_scatter 308, residual_depth_bound 308, rms_norm_backward 308, softmax_derivative 308, softmax_uniform_init 308, spectral_entry_scale 308, stream rules 308, weight_decay_equilibrium 176
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
@@ -2274,7 +2274,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  undetermined
 dec.down              w0 x ff0                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 patch_out             patch_pixels x w0       1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-verified: 0 proved, 0 derived, 203 stated, 0 conformance-failed, 105 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 203 stated, 0 conformance-failed, 105 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                         eps                                                                    wd                         1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  ---------------------------------------------------------------------  -------------------------  -------  -------
@@ -2322,7 +2322,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_outer^-1                                                B^(1/2) D^(-1/2)           1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)           1        1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)                                                       B^(1/2) D^(-1/2) n^(1/2)   1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -2370,7 +2370,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  undetermined
 dec.down              w0 x ff0                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 out_norm              w0                      1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 patch_out             patch_pixels x w0       1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-verified: 0 proved, 0 derived, 176 stated, 0 conformance-failed, 132 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 176 stated, 0 conformance-failed, 132 undetermined
 --- rules unit None
 param                 shape                   multiplier  init std  lr       eps                                                          wd        1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------  -----------------------------------------------------------  --------  -------  -------
@@ -2418,7 +2418,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         n^(1/2)  dep
 dec.down              w0 x ff0                n^(-1/2)    1         n^(1/2)  depth_outer^-1 n^(-1/2)                                      n^(-1/2)  1        1
 out_norm              w0                      1           1         1        n^-1                                                         1         1        1
 patch_out             patch_pixels x w0       n^-1        1         n^(1/2)  n^(-1/2)                                                     n^(-1/2)  1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -2466,7 +2466,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         undetermined
 dec.down              w0 x ff0                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 patch_out             patch_pixels x w0       n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-verified: 0 proved, 0 derived, 203 stated, 0 conformance-failed, 105 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 203 stated, 0 conformance-failed, 105 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                        eps                                                                            wd                         1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ------------------------  -----------------------------------------------------------------------------  -------------------------  -------  -------
@@ -2514,7 +2514,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               B^(1/2) D^(-1/2) n^(-1/2)  1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)           1        1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)                                                              B^(1/2) D^(-1/2) n^(-1/2)  1        1
-verified: 0 proved, 0 derived, 308 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 308 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -2562,7 +2562,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         undetermined
 dec.down              w0 x ff0                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 out_norm              w0                      1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 patch_out             patch_pixels x w0       n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-verified: 0 proved, 0 derived, 176 stated, 0 conformance-failed, 132 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 176 stated, 0 conformance-failed, 132 undetermined
 === hdit / hyperp / default
   param time_in: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -3080,7 +3080,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  1   depth_ou
 dec.down              w0 x ff0                1           n^(-1/2)  1   depth_outer^-1                                       -   1        1
 out_norm              w0                      1           1         1   n^-1                                                 1   1        1
 patch_out             patch_pixels x w0       1           n^-1      1   1                                                    -   1        1
-verified: 0 proved, 0 derived, 274 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 274 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 274, act_bounded_forward 274, act_lipschitz 274, adam_damping 274, adam_step_bound 274, attend_backward_probs 274, attend_backward_values 274, attend_mean_plus_noise 274, contract_backward_keys 274, contract_backward_queries 274, contract_init_forward 274, equicorrelated_sum 274, forced_response_near_identity 274, gain_backward 274, gain_forward 274, gain_param_gradient 274, l2_norm_backward 274, linear_backward_random 274, linear_init_forward 274, mul_backward 274, mul_delta 274, newton_schulz_band 274, orthogonal_damping 274, propagation_split 274, rank_one_frobenius 274, reshape_backward_scatter 274, residual_depth_bound 274, rms_norm_backward 274, sign_update_coherence 274, softmax_derivative 274, softmax_uniform_init 274, spectral_entry_scale 274, stream rules 274, weight_decay_equilibrium 142
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
@@ -3129,7 +3129,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  undetermined
 dec.down              w0 x ff0                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       1           n^-1      undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-verified: 0 proved, 0 derived, 206 stated, 0 conformance-failed, 68 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 206 stated, 0 conformance-failed, 68 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                eps                                                                    wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------  ---------------------------------------------------------------------  ----------------  -------  -------
@@ -3177,7 +3177,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1                                                -                 1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)                                                               -                 1        1
-verified: 0 proved, 0 derived, 274 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 274 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -3225,7 +3225,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  undetermined
 dec.down              w0 x ff0                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 out_norm              w0                      1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 patch_out             patch_pixels x w0       1           n^-1      undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-verified: 0 proved, 0 derived, 179 stated, 0 conformance-failed, 95 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 179 stated, 0 conformance-failed, 95 undetermined
 --- rules unit None
 param                 shape                   multiplier  init std  lr  eps                                                          wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --  -----------------------------------------------------------  --  -------  -------
@@ -3273,7 +3273,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         1   depth_ou
 dec.down              w0 x ff0                n^(-1/2)    1         1   depth_outer^-1 n^(-1/2)                                      -   1        1
 out_norm              w0                      1           1         1   n^-1                                                         1   1        1
 patch_out             patch_pixels x w0       n^-1        1         1   n^-1                                                         -   1        1
-verified: 0 proved, 0 derived, 274 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 274 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
@@ -3321,7 +3321,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         undetermined
 dec.down              w0 x ff0                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       n^-1        1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-verified: 0 proved, 0 derived, 206 stated, 0 conformance-failed, 68 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 206 stated, 0 conformance-failed, 68 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                eps                                                                            wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------  -----------------------------------------------------------------------------  ----------------  -------  -------
@@ -3369,7 +3369,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               -                 1        1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                                                                  -                 1        1
-verified: 0 proved, 0 derived, 274 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 274 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -3417,7 +3417,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         undetermined
 dec.down              w0 x ff0                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 out_norm              w0                      1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 patch_out             patch_pixels x w0       n^-1        1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-verified: 0 proved, 0 derived, 179 stated, 0 conformance-failed, 95 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 179 stated, 0 conformance-failed, 95 undetermined
 === hdit / ngpt / default
   param time_in: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -3935,7 +3935,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  n^-1  depth_
 dec.down              w0 x ff0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  -   1        1
 out_norm              w0                      1           1         1     n^-1                                                 1   1        1
 patch_out             patch_pixels x w0       1           n^-1      n^-1  1                                                    -   1        1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 273, act_bounded_forward 273, act_lipschitz 273, adam_damping 273, adam_step_bound 273, attend_backward_probs 273, attend_backward_values 273, attend_mean_plus_noise 273, contract_backward_keys 273, contract_backward_queries 273, contract_init_forward 273, equicorrelated_sum 273, forced_response_near_identity 273, gain_backward 273, gain_forward 273, gain_param_gradient 273, l2_norm_backward 273, linear_backward_random 273, linear_init_forward 273, mul_backward 273, mul_delta 273, propagation_split 273, reshape_backward_scatter 273, residual_depth_bound 273, rms_norm_backward 273, sign_update_coherence 273, softmax_derivative 273, softmax_uniform_init 273, stream rules 273, weight_decay_equilibrium 141
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                     eps                                                                    wd                1-beta1  1-beta2
@@ -3984,7 +3984,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)  B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)                                                               -                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                     eps                                                                    wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ---------------------  ---------------------------------------------------------------------  ----------------  -------  -------
@@ -4032,7 +4032,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-
 dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2)  B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)                                                               -                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr           eps                                                                    wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -----------  ---------------------------------------------------------------------  --  -------  -------
@@ -4080,7 +4080,7 @@ dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1 n^-1 
 dec.down              w0 x ff0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           -   B D^-1   B D^-1
 out_norm              w0                      1           1         B D^-1       D^(-1/2) n^-1                                                          1   B D^-1   B D^-1
 patch_out             patch_pixels x w0       1           n^-1      B D^-1 n^-1  D^(-1/2)                                                               -   B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param                 shape                   multiplier  init std  lr        eps                                                          wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --------  -----------------------------------------------------------  --  -------  -------
@@ -4128,7 +4128,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         n^(-1/2)  de
 dec.down              w0 x ff0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      -   1        1
 out_norm              w0                      1           1         1         n^-1                                                         1   1        1
 patch_out             patch_pixels x w0       n^-1        1         1         n^-1                                                         -   1        1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                         eps                                                                            wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  -----------------------------------------------------------------------------  ----------------  -------  -------
@@ -4176,7 +4176,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  -                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param                 shape                   multiplier  init std  lr                         eps                                                                            wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  -----------------------------------------------------------------------------  ----------------  -------  -------
@@ -4224,7 +4224,7 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-
 dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                                                                  -                 B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param                 shape                   multiplier  init std  lr               eps                                                                            wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ---------------  -----------------------------------------------------------------------------  --  -------  -------
@@ -4272,4 +4272,4 @@ dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1
 dec.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               -   B D^-1   B D^-1
 out_norm              w0                      1           1         B D^-1           D^(-1/2) n^-1                                                                  1   B D^-1   B D^-1
 patch_out             patch_pixels x w0       n^-1        1         B D^-1           D^(-1/2) n^-1                                                                  -   B D^-1   B D^-1
-verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 module-checked, 273 stated, 0 conformance-failed, 0 undetermined
