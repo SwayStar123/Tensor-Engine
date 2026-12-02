@@ -4,15 +4,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from fractions import Fraction
 from dataclasses import replace
-from itertools import product
+from itertools import chain, combinations, product
 
 from .errors import DerivationError
 from .exponents import Envelope, Mono, normal
-from .lp import combination
+from .lp import Row, combination, satisfies
 from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
-                         ParameterRegion, ParametricAtlas, ParametricFamily,
-                         RegionalCertificate, UnboundedCertificate)
+                         NarrowingCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
+                         RegionalCertificate, UnboundedCertificate, World)
 from ._parametric_affine import (_affine_combination, _affine_difference, _affine_scale, _affine_slack,
                                  _has_symbolic_bounds, _linear_cell, _memoised_feasibility, _parameter_point,
                                  _region_failures, _region_inequalities, _strict_feasible)
@@ -111,6 +111,8 @@ def _family_structure_problems(family: ParametricFamily) -> list[str]:
                                            base_pins | prior_groups)
             group_pins.update(pin.variable for pin in branch.pins)
         prior_groups.update(group_pins)
+    if any(row < 0 or row >= len(family.rows) for rows in family.failures for row in rows):
+        problems.append("failure refers to an absent row")
     return problems
 
 
@@ -392,6 +394,8 @@ def verify_atlas(family: ParametricFamily,
     certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
     problems: list[str] = _family_structure_problems(family)
     problems.extend(_atlas_structure_problems(atlas, len(family.parameters)))
+    if family.failures:
+        problems.append("an atlas does not cover the family's failure worlds")
     if problems:
         return problems
     for index, certificate in enumerate(certificates):
@@ -476,3 +480,112 @@ def _relative_interior(region: ParameterRegion, dimensions: int) -> tuple[Fracti
     inequalities.extend((tuple(-value for value in form[1]), form[0], True)
                         for form in region.positive)
     return _parameter_point(inequalities, dimensions)
+
+
+def failure_sets(family: ParametricFamily) -> list[tuple[int, ...]]:
+    """Every combination of the family's failures."""
+    count = len(family.failures)
+    return list(chain.from_iterable(combinations(range(count), size) for size in range(count + 1)))
+
+
+def worlds(family: ParametricFamily) -> list[World]:
+    """Every combination of failures with one branch per disjunction."""
+    return list(product(failure_sets(family), product(*(range(len(group)) for group in family.disjunctions))))
+
+
+def box_vertices(box: Sequence[tuple[Fraction, Fraction]]) -> list[tuple[Fraction, ...]]:
+    """The distinct vertices of a parameter box of (lo, hi) intervals."""
+    return list(dict.fromkeys(product(*box)))
+
+
+def _joint(form: dict[int, Fraction], bound: Affine, n: int) -> Row:
+    """``form . x <= c + a . θ`` as a row over (x, θ)."""
+    return {**form, **{n + p: -a for p, a in enumerate(bound[1]) if a}}, bound[0]
+
+
+def joint_system(family: ParametricFamily, box: Sequence[tuple[Fraction, Fraction]], world: World,
+                 values: Sequence[Fraction]) -> list[Row]:
+    """A world's rows over the variables then the parameters: its surviving rows, its branches' rows, its pins as row
+    pairs, the box, then the first ``len(values)`` stages fixed to ``values`` as row pairs."""
+    failed, branch = world
+    n = len(family.names)
+    removed = {row for failure in failed for row in family.failures[failure]}
+    rows = [row for index, row in enumerate(family.rows) if index not in removed]
+    pins = list(family.pins)
+    for group, choice in zip(family.disjunctions, branch):
+        rows += group[choice].rows
+        pins += group[choice].pins
+    system = [_joint(row.form, row.bound, n) for row in rows]
+    equalities = [({pin.variable: Fraction(1)}, pin.value) for pin in pins]
+    for form, value in equalities:
+        system += [_joint(form, value, n), _joint({i: -c for i, c in form.items()}, _affine_scale(-1, value), n)]
+    for p, (lo, hi) in enumerate(box):
+        system += [({n + p: Fraction(1)}, hi), ({n + p: Fraction(-1)}, -lo)]
+    for target, value in zip(family.order, values):
+        system += [({target: Fraction(1)}, value), ({target: Fraction(-1)}, -value)]
+    return system
+
+
+def _proves(rows: Sequence[Row], objective: dict[int, Fraction], limit: Fraction | None,
+            multipliers: dict[int, Fraction]) -> bool:
+    """Whether nonnegative ``multipliers`` combine ``rows`` into ``objective`` <= ``limit`` (any bound when None), or
+    into 0 <= a negative number (the rows are empty)."""
+    if any(type(row) is not int or row < 0 or row >= len(rows) or value < 0 for row, value in multipliers.items()):
+        return False
+    combined = {i: c for i, c in combination(rows, multipliers).items() if c}
+    bound = sum((value * rows[row][1] for row, value in multipliers.items()), Fraction(0))
+    target = {i: c for i, c in objective.items() if c}
+    return combined == target and (limit is None or bound <= limit) or not combined and bound < 0
+
+
+def verify_narrowing(family: ParametricFamily, region_box: Sequence[tuple[Fraction, Fraction]], renderer: Row,
+                     certificate: NarrowingCertificate) -> list[str]:
+    """Re-check exactly that every world (failure choice, parameter in the box) attains the certified prefix, none
+    exceeds it, the renderer is pinned there and every later stage is bounded, so each world's optimum renders it."""
+    problems = _family_structure_problems(family)
+    n, values, order = len(family.names), certificate.values, family.order
+    bounds = [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
+    bounds += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
+    if any(not isinstance(bound, tuple) for bound in bounds + [row.bound for row in family.rows]
+           + [pin.value for pin in family.pins]):
+        problems.append("a bound is not affine")
+    if any(i < 0 or i >= n for i in chain(order, renderer[0])):
+        problems.append("objective order or renderer refers to an absent variable")
+    if len(region_box) != len(family.parameters) or any(not lo <= 0 <= hi for lo, hi in region_box):
+        problems.append("the box is not an interval around zero per parameter")
+    if len(values) > len(order):
+        problems.append("more prefix values than stages")
+    if problems:
+        return problems
+    vertices, every = box_vertices(region_box), worlds(family)
+    covered: dict[World, set] = {}
+    for index, witness in enumerate(certificate.witnesses):
+        if witness.world in every and witness.vertex in vertices and len(witness.point) == n and satisfies(
+                joint_system(family, region_box, witness.world, values), witness.point + witness.vertex):
+            covered.setdefault(witness.world, set()).add(witness.vertex)
+        else:
+            problems.append(f"witness {index} ({witness.world} at ({', '.join(map(str, witness.vertex))})) is not "
+                            "a prefix point of a world at a box vertex")
+    for failed in failure_sets(family):
+        if not any(covered.get(world, set()) >= set(vertices) for world in every if world[0] == failed):
+            problems.append(f"failures {failed}: no union branch attains the prefix at every box vertex")
+    form, constant = renderer
+    for world in every:
+        proofs = certificate.bounds.get(world)
+        if proofs is None or (len(proofs.prefix), len(proofs.render), len(proofs.later)) != (
+                len(values), 2, len(order) - len(values)):
+            problems.append(f"world {world}: its bounds are missing")
+            continue
+        for stage, (target, proof) in enumerate(zip(values, proofs.prefix)):
+            if not _proves(joint_system(family, region_box, world, values[:stage]), {order[stage]: Fraction(1)},
+                           target, proof):
+                problems.append(f"world {world}: stage {stage} may exceed {target}")
+        rows = joint_system(family, region_box, world, values)
+        for sign, proof in zip((1, -1), proofs.render):
+            if not _proves(rows, {i: sign * c for i, c in form.items()}, sign * (certificate.value - constant), proof):
+                problems.append(f"world {world}: the rendered value may {'exceed' if sign > 0 else 'fall below'} "
+                                f"{certificate.value}")
+        for stage, proof in enumerate(proofs.later, len(values)):
+            if not _proves(rows, {order[stage]: Fraction(1)}, None, proof):
+                problems.append(f"world {world}: later stage {stage} is not bounded")
+    return problems

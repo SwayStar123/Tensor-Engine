@@ -35,7 +35,9 @@ class ParametricBranch:
 
 @dataclass(frozen=True)
 class ParametricFamily:
-    """An LP family whose constraint matrix is independent of its parameters."""
+    """An LP family whose constraint matrix is independent of its parameters; ``failures``: per failing deletion tag,
+    the rows it removes together (a world choice, every combination quantified, unlike a disjunction's optimizer
+    choice)."""
 
     names: tuple[str, ...]
     parameters: tuple[str, ...]
@@ -43,6 +45,7 @@ class ParametricFamily:
     pins: tuple[ParametricPin, ...]
     order: tuple[int, ...]
     disjunctions: tuple[tuple[ParametricBranch, ...], ...] = ()
+    failures: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -130,3 +133,36 @@ class ParametricAtlas:
 
     regions: tuple[FamilyCertificate, ...]
     tree: AtlasTree
+
+
+World = tuple[tuple[int, ...], tuple[int, ...]]     # (the failures that fire, one branch per disjunction)
+
+
+@dataclass(frozen=True)
+class Witness:
+    """A point of one world at one parameter-box vertex, on the certified prefix."""
+
+    world: World
+    vertex: tuple[Fraction, ...]
+    point: tuple[Fraction, ...]
+
+
+@dataclass(frozen=True)
+class WorldBounds:
+    """Multipliers on one world's joint (x, θ) rows (`parametric_verify.joint_system`): one per prefix stage, the
+    rendered value's upper and lower bound, one per later stage (each a bound, or a proof the rows are empty)."""
+
+    prefix: tuple[dict[int, Fraction], ...]
+    render: tuple[dict[int, Fraction], ...]
+    later: tuple[dict[int, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class NarrowingCertificate:
+    """Every world of a family over a parameter box has its lexicographic optimum, on which the stages before
+    ``len(values)`` take ``values`` and the renderer takes ``value``."""
+
+    values: tuple[Fraction, ...]
+    value: Fraction
+    witnesses: tuple[Witness, ...]
+    bounds: dict[World, WorldBounds]

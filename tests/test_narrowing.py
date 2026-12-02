@@ -1,0 +1,173 @@
+"""Per-coefficient sufficient tag sets (`tensor_engine.narrowing`): the joint release keeps exactly the tags whose
+admitted failures could move a coefficient or empty the optimum, and `verify_narrowing` refuses unsound narrowings."""
+from dataclasses import replace
+from fractions import Fraction
+
+from tensor_engine.narrowing import (Contract, NarrowingCertificate, TaggedLP, TaggedRow, certify, components, exists,
+                                     release, released_family)
+from tensor_engine.parametric import Witness, WorldBounds
+from tensor_engine.parametric_verify import box_vertices, joint_system, verify_narrowing, worlds
+
+ONE, HALF, ZERO = Fraction(1), Fraction(1, 2), Fraction(0)
+DELETION = Contract(deletion=True)
+NO_ATTAINMENT = "failures (): no union branch attains the prefix at every box vertex"
+
+
+def x_of(variable: int = 0) -> tuple:
+    return {variable: ONE}, ZERO
+
+
+def verified(narrowed) -> list[str]:
+    return verify_narrowing(narrowed.family, narrowed.box, narrowed.renderer, narrowed.certificate)
+
+
+def lifted(lp: TaggedLP, renderer, released) -> tuple[list[str], str]:
+    """An unsound narrowing's verdicts: `verify_narrowing` on the nominal certificate reused at every world and box
+    vertex of the ``released`` family (each multiplier moved to the row it named, θ columns aside, or dropped with it),
+    and `certify`'s reason."""
+    nominal_family, _ = released_family(lp, ())
+    nominal = certify(lp, renderer, ())
+    family, box = released_family(lp, released)
+    n = len(family.names)
+
+    def moved(proof, world, values):
+        old = joint_system(nominal_family, (), ((), ()), values)
+        new = [({i: c for i, c in form.items() if i < n}, bound) for form, bound in
+               joint_system(family, box, world, values)]
+        return {new.index(old[row]): value for row, value in proof.items() if old[row] in new}
+
+    bounds, witnesses = {}, []
+    base = nominal.bounds[((), ())]
+    values = nominal.values
+    for world in worlds(family):
+        bounds[world] = WorldBounds(
+            tuple(moved(proof, world, values[:stage]) for stage, proof in enumerate(base.prefix)),
+            tuple(moved(proof, world, values) for proof in base.render),
+            tuple(moved(proof, world, values) for proof in base.later))
+        witnesses += [Witness(world, vertex, nominal.witnesses[0].point) for vertex in box_vertices(box)]
+    certificate = NarrowingCertificate(values, nominal.value, tuple(witnesses), bounds)
+    return verify_narrowing(family, box, renderer, certificate), certify(lp, renderer, released)
+
+
+# a. two copies of x <= 1 (tags A, B: deletions) under the cap x <= 2: either copy can go, not both
+COPIES = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE, removes=("A",)), TaggedRow({0: ONE}, ONE, removes=("B",)),
+                           TaggedRow({0: ONE}, Fraction(2))), (0,), {"A": DELETION, "B": DELETION})
+
+
+def test_two_copies_keep_exactly_one_and_single_tag_narrowing_is_refused():
+    narrowed = release(COPIES, x_of())
+    assert (narrowed.kept, narrowed.certificate.value, verified(narrowed)) == (frozenset({"B"}), ONE, [])
+    single = {tag for tag in "AB" if isinstance(certify(COPIES, x_of(), {tag}), NarrowingCertificate)}
+    assert single == {"A", "B"}     # the planted fault: each tag passes alone, so single-tag narrowing drops both
+    assert certify(COPIES, x_of(), single) == "prefix 1: world ((0, 1), ()): stage 0 may exceed 1"
+    alone = certify(COPIES, x_of(), {"A"})
+    family, box = released_family(COPIES, single)
+    both = WorldBounds(({0: ONE},), ({1: ONE}, {2: ONE}), ())      # x <= 2 cannot bound x by 1
+    bounds = {((), ()): alone.bounds[((), ())], ((0,), ()): alone.bounds[((0,), ())],
+              ((1,), ()): alone.bounds[((0,), ())], ((0, 1), ()): both}
+    witnesses = tuple(Witness(world, (), (ONE,)) for world in worlds(family))
+    joint = replace(alone, witnesses=witnesses, bounds=bounds)
+    assert verify_narrowing(family, box, x_of(), joint) == ["world ((0, 1), ()): stage 0 may exceed 1"]
+
+
+def stream(moving: bool, depth: int = 3) -> TaggedLP:
+    """An embedding e and blocks h_1..h_depth, block i's row tagged T_i with θ_i in [-1/2, 1/2]; maximise e. Moving:
+    e + sum h <= 0 with h_i >= -θ_i, so e = sum θ_i rests on every T_i. Not moving: e <= 1 caps e, the stream
+    s = e + sum h (maximised after e) only reads it, and 0 <= h_i <= 1 + θ_i stays feasible: no T_i can move e."""
+    blocks = range(1, depth + 1)
+    contracts = {f"T{i}": Contract(-HALF, HALF) for i in blocks}
+    stream_form = {0: ONE, **{i: ONE for i in blocks}}
+    if moving:
+        rows = (TaggedRow(stream_form, ZERO), *(TaggedRow({i: -ONE}, ZERO, shifts={f"T{i}": ONE}) for i in blocks))
+        return TaggedLP(("e", *(f"h{i}" for i in blocks)), rows, (0,), contracts)
+    s = depth + 1
+    rows = (TaggedRow({0: ONE}, ONE), TaggedRow({**stream_form, s: -ONE}, ZERO),
+            TaggedRow({**{i: -c for i, c in stream_form.items()}, s: ONE}, ZERO),
+            *(TaggedRow({i: ONE}, ONE, shifts={f"T{i}": ONE}) for i in blocks),
+            *(TaggedRow({i: -ONE}, ZERO) for i in blocks))
+    return TaggedLP(("e", *(f"h{i}" for i in blocks), "s"), rows, (0, s), contracts)
+
+
+def test_stream_embedding_rests_on_every_block_whose_failure_moves_it():
+    lp = stream(moving=True)
+    narrowed = release(lp, x_of())
+    assert (narrowed.kept, narrowed.certificate.value, verified(narrowed)) == (frozenset({"T1", "T2", "T3"}), 0, [])
+    assert lifted(lp, x_of(), {"T1"}) == (
+        ["witness 0 (((), ()) at (-1/2)) is not a prefix point of a world at a box vertex", NO_ATTAINMENT,
+         "world ((), ()): stage 0 may exceed 0"], f"prefix 1: {NO_ATTAINMENT}")
+
+
+def test_stream_embedding_connected_to_blocks_releases_them_by_the_numbers():
+    lp = stream(moving=False)
+    assert components(lp) == [frozenset(range(5))]
+    narrowed = release(lp, x_of())
+    assert (narrowed.kept, narrowed.certificate.values, narrowed.certificate.value, verified(narrowed)) == (
+        frozenset(), (ONE,), ONE, [])
+
+
+# c. maximise x <= 1 with x >= -θ (tag T, θ in [-2, 0]): T's row is off the optimal dual, yet θ = -2 empties the LP
+OFF_SUPPORT = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: -ONE}, ZERO, shifts={"T": ONE})), (0,),
+                       {"T": Contract(Fraction(-2), ZERO)})
+
+
+def test_dual_support_narrowing_is_unsound():
+    nominal = certify(OFF_SUPPORT, x_of(), ())
+    assert nominal.bounds[((), ())].prefix == ({0: ONE},)      # a dual-support rule would release T (row 1)
+    narrowed = release(OFF_SUPPORT, x_of())
+    assert (narrowed.kept, verified(narrowed)) == (frozenset({"T"}), [])
+    assert lifted(OFF_SUPPORT, x_of(), {"T"}) == (
+        ["witness 0 (((), ()) at (-2)) is not a prefix point of a world at a box vertex", NO_ATTAINMENT],
+        f"prefix 1: {NO_ATTAINMENT}")
+
+
+# d. x <= 1 and, apart, y <= 1 + θ_U (U in [0, 1]: loosening) with y >= -θ_T (T in [-2, 0]: may empty y's component)
+APART = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, ONE, shifts={"U": ONE}),
+                              TaggedRow({1: -ONE}, ZERO, shifts={"T": ONE})), (0, 1),
+                 {"T": Contract(Fraction(-2), ZERO), "U": Contract(ZERO, ONE)})
+
+
+def test_components_factor_the_value_from_the_existence_obligation():
+    assert components(APART) == [frozenset({0}), frozenset({1})]
+    value, existence = release(APART, x_of()), exists(APART)
+    assert (value.kept, value.certificate.value, verified(value)) == (frozenset(), ONE, [])
+    assert (existence.kept, verified(existence)) == (frozenset({"T"}), [])
+    assert certify(APART, x_of(), {"T"}) == f"prefix 1: {NO_ATTAINMENT} | prefix 2: {NO_ATTAINMENT}"   # unfactored
+    assert lifted(APART, ({}, ZERO), {"T"}) == (
+        ["witness 0 (((), ()) at (-2)) is not a prefix point of a world at a box vertex", NO_ATTAINMENT],
+        f"prefix 0: {NO_ATTAINMENT} | prefix 1: {NO_ATTAINMENT} | prefix 2: {NO_ATTAINMENT}")
+
+
+# e. x <= 1 then y <= x (tag D: deletion): x's value survives D, but without it y is unbounded and no optimum exists
+EMISSION = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE, 0: -ONE}, ZERO, removes=("D",))),
+                    (0, 1), {"D": DELETION})
+
+
+def test_a_deletion_that_unbounds_a_later_stage_is_kept():
+    value, existence = release(EMISSION, x_of()), exists(EMISSION)
+    assert (value.kept, existence.kept, verified(value), verified(existence)) == (
+        frozenset({"D"}), frozenset({"D"}), [], [])
+    assert lifted(EMISSION, x_of(), {"D"}) == (
+        ["world ((0,), ()): later stage 1 is not bounded"],
+        "prefix 1: world ((0,), ()): later stage 1 unbounded | "
+        "prefix 2: world ((0,), ()): stage 1 unbounded")
+
+
+def test_an_arbitrary_contract_is_never_released():
+    lp = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, ONE, removes=("Z",))), (0,))
+    narrowed = release(lp, x_of())
+    assert (narrowed.kept, verified(narrowed)) == (frozenset({"Z"}), [])
+    assert certify(lp, x_of(), {"Z"}) == "['Z'] may fail arbitrarily (no contract, or one given a released tag)"
+
+
+# x <= 1 under x <= 2 + θ_T (T given G) and x <= 3 + θ_G, θ in [-1/2, 1/2]: each alone is harmless
+GIVEN = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),
+                          TaggedRow({0: ONE}, Fraction(3), shifts={"G": ONE})), (0,),
+                 {"T": Contract(-HALF, HALF, given=("G",)), "G": Contract(-HALF, HALF)})
+
+
+def test_a_contract_given_a_released_tag_is_arbitrary():
+    assert all(isinstance(certify(GIVEN, x_of(), released), NarrowingCertificate) for released in ({"T"}, {"G"}))
+    assert certify(GIVEN, x_of(), {"T", "G"}) == ("['T'] may fail arbitrarily (no contract, or one given a "
+                                                  "released tag)")
+    narrowed = release(GIVEN, x_of())
+    assert (narrowed.kept, verified(narrowed)) == (frozenset({"T"}), [])

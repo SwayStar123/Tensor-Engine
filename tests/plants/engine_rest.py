@@ -833,6 +833,8 @@ PARAMETRIC = {
             region=ParameterRegion(positive=(form(-1, 0),))))), lambda: _atlas(SYMBOLIC), "no representative point"),
         _problems(lambda: _atlas(PIECEWISE, lambda atlas: _regions(atlas, _certificate_with(region=ParameterRegion()))),
                   lambda: _atlas(PIECEWISE), "active piece is not guarded"),
+        _problems(lambda: verify_atlas(replace(B6[0], failures=((0,),)), _explored(B6[0])), lambda: _atlas(B6[0]),
+                  "failure worlds"),
         _problems(lambda: verify_atlas(B6[0], ()), lambda: verify_atlas(*B6), "does not cover"),
         _problems(lambda: verify_atlas(B6[0], B6[1][::2]), lambda: verify_atlas(*B6), "does not cover"),
         _problems(lambda: _atlas(B6[0], lambda atlas: replace(atlas, tree=AtlasEmpty())), lambda: _atlas(B6[0]),
