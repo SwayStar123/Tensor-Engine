@@ -2305,3 +2305,27 @@ def test_a_sum_is_centred_where_every_term_is_given_the_others():
     assert centred_write(plain, x) is not None and centred_write(mixed, x) is None
 
 
+def _reused_sinkhorn(blocks: int):
+    """`sinkhorn_logit_range` of the premised mHC stream whose block's two updates share one Sinkhorn matrix, at
+    ``blocks`` blocks."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    d = _premised_mhc(logit_scale=0.05, reuse_mixing=True)
+    model = ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": blocks}, batch=4, seq=4, inputs_are_data=True)
+    return sinkhorn_logit_range(model, seeds=1)
+
+
+@pytest.mark.parametrize("blocks", [BLOCKS, 2 * BLOCKS])
+def test_a_sinkhorn_matrix_shared_by_two_updates_runs_once_per_block_so_only_the_base_build_is_measured(blocks):
+    """The check counts the producer's executions (its block's base count), not its consumers: two updates reusing one
+    Sinkhorn matrix still run it BLOCKS times at the base build, and a build of twice the blocks is not the base."""
+    found = _reused_sinkhorn(blocks)
+    if blocks == BLOCKS:
+        assert list(found.margins) == ["B"] and not found.unmeasured
+    else:
+        assert not found.margins and "not the base build" in found.unmeasured["B"]
+
+
+def test_mean_retention_withholds_a_scalar_stream():
+    """n = 1 has no x = sqrt(n - 1) > 0 for the proved closed form: no bound, and no division by zero."""
+    from tensor_engine.primitives.sinkhorn import mean_retention
+    assert mean_retention(1, 1e-6, 20, 0.1) is None

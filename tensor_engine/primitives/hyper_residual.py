@@ -509,12 +509,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
                       streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
-                      logit_scale: float | None = None, final: str = "rms", width: int | None = None) -> Graph:
+                      logit_scale: float | None = None, final: str = "rms", width: int | None = None, reuse_mixing: bool = False) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
     graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
     ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind.
-    ``width``: the base size of the width dims."""
+    ``width``: the base size of the width dims. ``reuse_mixing``: a second update of the block by the same mixing."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", base_size=width, width=1), g.dim("n", base_size=streams)
     d_ff = g.dim("d_ff", base_size=width, width=1)
@@ -536,6 +536,9 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
+    if reuse_mixing:
+        branch2 = g.linear(g.act(g.linear(h, d_ff, "W_up2"), "relu", name="act2"), d, "W_down2")
+        X = g.hyper_residual(X, B, C, branch2, "res2", scale=scale)
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
     y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f", kind=final)
