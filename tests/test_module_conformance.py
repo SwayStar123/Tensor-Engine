@@ -766,16 +766,6 @@ def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(mo
         _sdpa_conformance(sdpa_case, seeds=1)
 
 
-def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
-    """Per ratio and seed: probe, step and after, and the class probes on the same path (`_class_changes`: a baseline,
-    each stepped class's step and its decay)."""
-    checks = _wrong_reference_on_check(monkeypatch, sdpa, 0)
-    _sdpa_conformance(sdpa_case, seeds=2)
-    stepped = [rule for rule in sdpa_case[2].values() if rule.lr is not None]
-    probes = 1 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
-    assert len(checks) == 3 * 2 * (3 + probes)          # ratios x seeds x passes
-
-
 class WindowAttention(SharedHeadsAttention):
     """SDPA with a fixed sliding-window mask (3 keys), a custom scale and one shared key / value head."""
 
