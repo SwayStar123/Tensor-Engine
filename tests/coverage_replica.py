@@ -115,9 +115,11 @@ def memory_gb(root: Path = Path("/")) -> float:
     enforced by an invisible ancestor is not seen; the run then fails loudly by OOM, never with a wrong verdict."""
     limits = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
     membership = root / "proc/self/cgroup"
-    for line in membership.read_text().splitlines() if membership.exists() else ():
-        _, controllers, path = line.split(":", 2)
-        for controller in set(controllers.split(",")) & CGROUP_LIMITS.keys():
+    lines = [line.split(":", 2) for line in membership.read_text().splitlines()] if membership.exists() else []
+    on_v1 = any("memory" in controllers.split(",") for _, controllers, _ in lines)
+    for _, controllers, path in lines:
+        # memory sits in one hierarchy: on v1, the v2 line (listed even when unmounted) carries none
+        for controller in set(controllers.split(",")) & CGROUP_LIMITS.keys() - ({""} if on_v1 else set()):
             limits += _limits(root, controller, path)
     return min(limits) / 1e9
 
