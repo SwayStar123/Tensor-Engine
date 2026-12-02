@@ -103,7 +103,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         regimes.append(Regime(flips, early, premise if early is not None else (), orders, far))
         for name, (order, *_) in readings.items():     # each moment moves at its order up to the new start
             if terms[name] is not None and early is not None and start is not None:
-                terms[name] += [(Fraction(early), -order)] + ([(Fraction(start), order)] if start != 1.0 else [])
+                terms[name] += [(Fraction(early), -order), (Fraction(start), order)]
         current, start = far, early
 
 

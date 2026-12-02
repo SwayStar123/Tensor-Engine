@@ -3409,11 +3409,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        d.derived_by = ("derive_for", optimizer, assumptions)     # before certify: its rules read the far side
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
-    d.derived_by = ("derive_for", optimizer, assumptions)
     return d
 
 
