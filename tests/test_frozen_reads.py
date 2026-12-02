@@ -363,3 +363,16 @@ def test_a_formal_proof_holds_at_every_read():
     with solve.formal({axis}):
         formal = saturated(Mono.of(**{axis: -1}))
     assert [v.kind for v, _ in formal.coeffs] == ["M"]
+
+
+def test_a_current_saturation_keeps_the_divisor_in_its_relative_arm():
+    ctx = solve._LPContext(Assumptions(), {"t": Mono.of(width=-1)})
+    ctx.current_divisors = frozenset({"t"})
+    op = SimpleNamespace(output=SimpleNamespace(name="y"))
+    divisor = Var("F", "t")
+    relative = -Affine.var(divisor)
+    result = ctx.saturate(op, relative, Mono())
+
+    assert solve._binding_reads(ctx) == [divisor]
+    assert not ctx.known_reads
+    assert ctx.disjunctions[0].alternatives == (relative - result, -result)

@@ -189,9 +189,30 @@ class Unattained:
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
+        self.table = attains_table()
+        self.update_passthrough = frozenset(key[:2] for key, (how, _) in self.table.items()
+                                           if key[2] == "passthrough" and how == "upper_only"
+                                           and re.search(r"\bmu\b", key[4]))
         self.rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}     # by (op kind, direction, source, index)
-        for key, value in attains_table().items():
+        for key, value in self.table.items():
             self.rows.setdefault(key[:4], []).append((Key(*key), value))
+
+    def needs_roles(self, op: Op, used, direction: str) -> bool:
+        """Whether claim-level typing misses an upper-only use of a two-sided claim or direct update."""
+        return ((op.kind, direction) in self.update_passthrough
+                or any(c.bounds not in (Bounds.UPPER, Bounds.LOWER) and self.upper(c, op, direction)
+                       for c in dict.fromkeys(used)))
+
+    def witnesses(self, op: Op, readings: list[Reading]) -> bool:
+        """Whether the returned term's roles witness it, including the solver's stated readings."""
+        found = {}
+        for reading in readings:
+            for factor in reading.factors:
+                for key in factor:
+                    if key in self.table:
+                        how, detail = gated(key, self.table[key], lambda: self.structure().met(op))
+                        found[key] = ("lower" if how == "conditional" else how, detail)
+        return bool(readings) and attained((tuple(readings),), found)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The upper-only keys at this use. An unlisted UPPER term gets a key with role None."""
@@ -326,21 +347,33 @@ def forward_attained(op: Op, role: Affine, values: dict, found: list | None, tab
     raises, as does a rule refusing the symbolic configuration (``found`` None)."""
     if found is None:
         raise DerivationError(f"{op.output.name}: {op.kind}'s forward rule refuses its symbolic re-run")
-    readings, wholes = [], {}
-    for f in found:
-        reading = Reading(tuple(tuple(Key(op.kind, "forward", c, i, f.role) for c, i in factor)
-                                for factor in f.factors), f.instances)
-        if concrete(f.term, values) == role:
-            readings.append(reading)
-        elif f.returned is not f.term and concrete(f.returned, values) == role:
-            wholes.setdefault(id(f.returned), []).append(reading)
-    readings = readings or [whole(parts) for parts in wholes.values()]
+    readings = returned_readings(op, "forward", role, found, lambda term: concrete(term, values))
     keys = {key for reading in readings for factor in reading.factors for key in factor if key in table}
     lacking = missing(readings, table)
     if not readings or lacking:
         raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
                               f"({lacking or 'no rule term of that value'})")
     return attained((tuple(readings),), {key: gated(key, table[key], lambda: init.met(op)) for key in keys})
+
+
+def returned_readings(op: Op, direction: str, value: Affine, attributed: list, project: Callable, slot: str = "",
+                      saturate: Callable | None = None) -> list[Reading]:
+    """Readings of the matched result. For a saturation both arms are needed, even where one ties the result."""
+    readings, wholes = [], {}
+    for f in attributed:
+        if f.slot != slot:
+            continue
+        reading = Reading(tuple(tuple(Key(op.kind, direction, c, i, f.role) for c, i in factor)
+                                for factor in f.factors), f.instances)
+        if saturate is not None and f.saturation is not None:
+            if saturate(*f.saturation) == value:
+                wholes.setdefault(id(f.returned), []).append(reading)
+        elif project(f.term) == value:
+            readings.append(reading)
+        elif f.returned is not f.term and project(f.returned) == value:
+            wholes.setdefault(id(f.returned), []).append(reading)
+    combined = [whole(parts) for parts in wholes.values()]
+    return readings + combined if saturate is not None else readings or combined
 
 
 def whole(parts: list[Reading]) -> Reading:
@@ -390,13 +423,14 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from (a passthrough term: its own, per slot and role)."""
+    come from (a passthrough term: its own, per slot and role). A returned saturation keeps its ordered arguments."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
     instances: frozenset[str]
+    saturation: tuple[Mono, Mono] | None = None
 
 
 class _Log:
@@ -406,6 +440,7 @@ class _Log:
         self.helper_coefs = []     # claim terms whose coefficients the current helper read
         self.gains = {}            # tag axis -> (the gain's factors, its helper call)
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
+        self.saturations = {}      # id of the returned minimum -> its ordered arms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
         self.depth = 0
@@ -429,7 +464,10 @@ class _SymbolicContext:
         return sym("factor")
 
     def saturate(self, op, x, cap):
-        return x.min(cap)
+        out = x.min(cap)
+        out = Mono(out.powers) if is_mono(out) else Envelope(out.groups)
+        self.log.saturations[id(out)] = (out, (x, cap))
+        return out
 
     def require_le(self, *args):
         pass
@@ -574,7 +612,9 @@ class Symbolic:
                 instances = instances or frozenset({f"passthrough {role}"})
                 if order is not None:
                     role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
-                found.append(Attributed(slot, role, term, t, factors, instances))
+                saturation = self.log.saturations.get(id(t))
+                found.append(Attributed(slot, role, term, t, factors, instances,
+                                        None if saturation is None else saturation[1]))
         return found
 
     @staticmethod
@@ -610,6 +650,9 @@ class Symbolic:
 
     def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, frozenset, Mono]]:
         rec = self.log
+        if (saturation := rec.saturations.get(id(t))) is not None:
+            _, (left, cap) = saturation
+            return self._attribute(left, used) + self._attribute(cap, used)
         for n, (a, b, r) in enumerate(rec.maxes):
             if n not in used and n not in rec.consumed and r is t and a != b:
                 return self._attribute(a, used | {n}) + self._attribute(b, used | {n})

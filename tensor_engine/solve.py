@@ -81,7 +81,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                operand_names, sym)
+                                operand_names, returned_readings, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -101,7 +101,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run, upper_only
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -706,7 +706,78 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
+def _delta_roles(unattained: Unattained, op: Op, xs, change, live, frozen, ctx, terms: dict) -> Typed:
+    """Type the returned delta terms by role, including passthroughs and saturation arms. Unmatched terms are upper-only."""
+    if not any(terms.values()):
+        return Typed(terms, terms, {c: [] for c in CHANNELS}, False)
+    operands = rules.operands(op)
+    inputs = operand_names(op)
+    same = rule_memo.token(ctx.assumptions)
+    # Project onto the same minimum variables without changing the LP being classified.
+    projection = _scratch(ctx, ctx.exact) if isinstance(ctx, _LPContext) else ctx
+    if isinstance(projection, _LPContext):
+        projection.known = dict(dict.items(ctx.known))
+
+    def project(t, values):
+        value = concrete(t, values)
+        return None if value is None else projection.sound(value)
+
+    def saturate(x, cap, values, channel):
+        left, right = concrete(x, values), concrete(cap, values)
+        if left is None or right is None:
+            return None
+        if isinstance(projection, _LPContext):
+            projection.channel = channel
+            return projection.sound(projection.saturate(op, left, right))
+        return Affine(mono_min([left.const, right.const]))
+
+    deviations = {(i, axis): value for (t, axis), value in ctx.deviations.items()
+                  for i, operand in enumerate(operands) if t is operand}
+    deviating = {key: value is None for key, value in deviations.items()}
+    calls = []
+    for c in CHANNELS:
+        p = live if c == Channel.SHARED else frozen
+        keys = ("sigma", "mu", "grown")
+        params = {} if p is None else {k: getattr(p, k) for k in keys if getattr(p, k) is not None}
+        symbolic = None if p is None else ParamScales(*(sym(k) if k in params else None for k in keys))
+        present = tuple(change[t][c] is not None for t in operands)
+        key = ("symbolic delta", op, id(same), c, tuple(params), present, ctx.deviation_axis,
+               tuple(deviating.items()))
+        found = rule_memo.once(key, same, lambda: Symbolic().run(
+            op, "delta", c, ctx.assumptions, symbolic, present, deviation_axis=ctx.deviation_axis, deviating=deviating))
+        if not found:
+            continue
+        values = {f"x{n}": x for n, x in zip(inputs, xs)}
+        values.update({f"dx{n}": change[t][c] for n, t in zip(inputs, operands) if change[t][c] is not None})
+        values.update({f"dev{inputs[i]}": value for (i, axis), value in deviations.items()
+                       if axis == ctx.deviation_axis and value is not None})
+        values.update(params)
+        if any(SYM + "factor" in f.term.axes for f in found):
+            values["factor"] = ctx.factor(op)
+        calls.append((c, found, values))
+    lo, rest = {c: [] for c in CHANNELS}, {c: [] for c in CHANNELS}
+    for c, returned in terms.items():
+        for term in returned:
+            value = term if isinstance(term, Affine) else Affine(term)
+            matched = []
+            for source, found, values in calls:
+                slots = ("", f"emit {c}: ") if source == c else (f"emit {c}: ",)
+                roles = [r for slot in slots for r in returned_readings(
+                    op, "delta", value, found, lambda t: project(t, values), slot,
+                    lambda x, cap: saturate(x, cap, values, source))]
+                if roles:
+                    matched.append(unattained.witnesses(op, roles))
+            (lo if matched and all(matched) else rest)[c].append(term)
+    return Typed(terms, lo, rest, any(rest.values()))
+
+
 _formal_axes: ContextVar[frozenset[str]] = ContextVar("_formal_axes", default=frozenset())     # `formal`
+_current_divisors: ContextVar[tuple[Graph, frozenset[str]] | None] = ContextVar("_current_divisors", default=None)
+
+
+def _current_reads(graph: Graph) -> frozenset[str]:
+    current = _current_divisors.get()
+    return current[1] if current is not None and current[0] is graph else frozenset()
 
 
 @contextmanager
@@ -773,6 +844,7 @@ class _LPContext(_Channels):
         # the exact affine forward scales so far (single-term rules on the whole path, witnessed): what a negative
         # read takes
         self.divisors = Divisors()
+        self.current_divisors: frozenset[str] = frozenset()  # keep these forward reads current even in saturations
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
@@ -837,8 +909,8 @@ class _LPContext(_Channels):
 
     def _known_reads(self, expr: Affine, hold: bool = True) -> Affine:
         """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
-        variable (held at one of its terms; without ``hold``, the previous solve's), and every trained scale at the
-        previous solve's forward scale."""
+        variable held at one of its terms. Without ``hold`` only ``current_divisors`` are held. Remaining reads take
+        the previous solve's scales."""
         exact, held, known = self.read_values(expr, hold)
         self.held.update(dict.fromkeys(held))
         self.used_known = self.used_known or bool(known)
@@ -854,7 +926,8 @@ class _LPContext(_Channels):
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner].terms[0] for v in negative if v.kind == "F" and v.owner in self.divisors}
-        held = [v for v in negative if v.kind == "F" and v not in exact] if hold else []
+        held = [v for v in negative if v.kind == "F" and v not in exact
+                and (hold or v.owner in self.current_divisors)]
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         return exact, held, known
 
@@ -862,9 +935,8 @@ class _LPContext(_Channels):
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
-        minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
-        form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
-        add a case split per stream tensor."""
+        minimum (`minimum`). The negative reads in x take their exact affine forms or the previous solve's scales.
+        A retry holds witnessed forward divisors at their current terms through the split."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
@@ -1568,7 +1640,7 @@ def _strictly_below(low, high) -> bool:
 
 
 def _attained_change(unattained: Unattained, op, xs, change, live, frozen, partial, carried, update_ok, claims_ok, a,
-                     known, ctx, exact) -> dict:
+                     known, ctx, exact, by_role: bool) -> dict:
     """The change terms per channel of ``op`` that rest on attained claims and updates only: its delta rule re-run with
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
     attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
@@ -1583,14 +1655,17 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     if _in_stream(op):
         return {}
     inputs = {t: change[t] if t not in partial else partial[t] if carried else NO_CHANGE for t in rules.operands(op)}
+    p = live.get(name) if update_ok else frozen.get(name)
     runs = []
 
     def run() -> dict:
         scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs} if exact is not None else {})
         runs.append(scratch)
-        return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                            scratch)
-    terms = run() if claims_ok else _attained_terms(unattained, op, run)
+        terms = _delta_terms(op, xs, inputs, p, frozen.get(name), scratch)
+        if by_role:
+            return _delta_roles(unattained, op, xs, inputs, p, frozen.get(name), scratch, terms).lo
+        return terms
+    terms = run() if claims_ok or by_role else _attained_terms(unattained, op, run)
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
@@ -1603,6 +1678,7 @@ def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
     variables."""
     scratch = _LPContext(ctx.assumptions, ctx.known)
     scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
+    scratch.current_divisors = ctx.current_divisors
     scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
     scratch.feeds = ctx.rows               # `RowLog.keep`
     return scratch
@@ -1674,6 +1750,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     (`Derivation.degenerate` / `lazy` check it on the derived point)."""
     known = _Recorded(known)
     ctx = _LPContext(a, known)
+    ctx.current_divisors = _current_reads(graph)
     desiderata: list[Desideratum] = []
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
@@ -1764,18 +1841,29 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-            upper = bool(readings.inputs(op, used, "forward")) or _reads_upper(affine_terms, op, forward_typed)
-            # each term's claim classification below also takes its inputs' and updates' types: an upper-only term is
-            # no attained divisor
-            forward_metadata[out] = (op, affine_terms, claims_attained,
-                                     [typed([t], _reads_upper([t], op, forward_typed), weak_updates)[0]
-                                      for t in affine_terms])
+            p = live.get(name)
+            if readings.needs_roles(op, used, "forward"):
+                symbolic = _symbolic_readings(op, p, a, ctx, own_of.get(out), means_of.get(out))
+                with unlogged():
+                    roles = _role_terms(op, p, a, known, len(affine_terms), own_of.get(out), means_of.get(out))
+                local = [claims_attained and any(
+                    readings.witnesses(op, returned_readings(op, "forward", role, found or (),
+                                                            lambda t: concrete(t, values)))
+                    for values, found in _readings_of(role, symbolic)) for role in roles]
+            else:
+                local = [not readings.inputs(op, used, "forward")] * len(affine_terms)
+            inputs_typed = [typed([t], _reads_upper([t], op, forward_typed), weak_updates)[0] for t in affine_terms]
+            typed_terms = [t if ok else upper_only(t) for t, ok in zip(inputs_typed, local)]
+            upper = any(map(marked, typed_terms))
+            forward_metadata[out] = (op, affine_terms, claims_attained, inputs_typed)
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
             forward_terms_of[out] = forward_terms
             if out in imposed_ancestors:
-                forward_alternatives[out] = typed(_forward_paths(op, forward_terms, forward_alternatives), upper,
-                                                  weak_updates)
+                forward_alternatives[out] = list(dict.fromkeys(
+                    path for term, classified in zip(forward_terms, typed_terms)
+                    for path in typed(_forward_paths(op, [term], forward_alternatives), marked(classified),
+                                      weak_updates)))
             for index in op.attrs.get("imposed_scale_inputs", ()):
                 if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
                     continue
@@ -1799,7 +1887,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                              and means_of.get(out) is None
                                              else []))   # equal terms: one
             exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
-            forward_typed[out] = typed([exact[out]] if exact[out] is not None else forward_terms, upper, weak_updates)
+            forward_typed[out] = (typed([exact[out]], upper, weak_updates) if exact[out] is not None else
+                                  [typed([t], marked(r), weak_updates)[0] for t, r in zip(forward_terms, typed_terms)])
             if exact[out] is not None and (divisor := lower(forward_typed[out], f"divisor {out.name}")):
                 ctx.divisors[out.name] = divisor        # an upper-only one is held or read at the previous solve's
             if out in graph.unit_tensors:
@@ -1835,8 +1924,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
         # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
-        claims_ok = not readings.inputs(op, used[delta_before:], "delta")
-        attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
+        delta_claims = used[delta_before:]
+        by_role = readings.needs_roles(op, delta_claims, "delta")
+        claims_ok = (not _delta_roles(readings, op, operand_xs, change, p, frozen.get(name), ctx, terms).tagged
+                     if by_role else not readings.inputs(op, delta_claims, "delta"))
+        attained = claims_ok and all(local)
         if not attained:
             exempt.append(out.name)
         carries = claims_ok and name not in weak_params and not any(t in partial and t not in streamed
@@ -1905,6 +1997,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.current_divisors = ctx.current_divisors
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
@@ -1979,7 +2072,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             attained_terms_of[out] = own_terms if whole else _attained_change(
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 name not in weak_params, claims_ok, a, known, ctx,
-                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
+                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None, by_role)
             if out in seeds and op.param is not None and name not in weak_params and None not in nonzero.values():
                 # its own update's witnessed change alone (`_attained_change`'s, whatever else its rule reads): what
                 # its inputs' changes build reads their bounds
@@ -2133,8 +2226,8 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     # `Envelope`s that print differently), both kept alive by the entry; scales by representation (`Envelope` equality
     # is semantic); ``structure`` is not keyed: it is a function of the graph and ``zero``
     same = rule_memo.token(a)
-    key = ("build", graph, id(same), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
-           tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
+    key = ("build", graph, id(same), _current_reads(graph), tuple((n, exact_key(v)) for n, v in known.items()),
+           frozenset(zero), tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
         made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
         memo[key] = (same, made, logs)
@@ -4887,9 +4980,34 @@ class _UnverifiedInits(DerivationError):
     `_derive` derives again with them held (envelope-valued shares need not commute with the projection to a ray)."""
 
 
+class _UnsettledForward(DerivationError):
+    """A failed forward iteration with the moving frozen divisors eligible to hold current."""
+
+    def __init__(self, message: str, divisors: frozenset[str]):
+        super().__init__(message)
+        self.divisors = divisors
+
+
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                  init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
                  couplings: bool = True, hold_inits: bool = False) -> Derivation:
+    """If the forward iteration fails, hold its moving witnessed saturation divisors in the LP and retry."""
+    args = (graph, assumptions, init_independent_of, init, given, pretrained, couplings, hold_inits)
+    try:
+        return _derive_at_scales(*args)
+    except _UnsettledForward as error:
+        if not error.divisors:
+            raise
+        token = _current_divisors.set((graph, error.divisors))
+        try:
+            return _derive_at_scales(*args)
+        finally:
+            _current_divisors.reset(token)
+
+
+def _derive_at_scales(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                      init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
+                      couplings: bool, hold_inits: bool) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
     derivations of frozen weights start from (kept in ``pretrained`` across calls). ``couplings``: also look for
     coupled rules (`_couplings`)."""
@@ -4954,9 +5072,11 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         ("the streams outgrowing their start's init are derived at the held inits", derive_starts and streams))
         if applies)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
+        previous, previous_build = known, []
         with _recording_solves():
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False,
+                                builds=previous_build)
         starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
@@ -5017,8 +5137,14 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
-    raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
-                          f"last issues: {derivation.issues}")
+    frozen = previous_build[0].frozen_reads
+    moving = {v.owner for v in frozen if v.kind == "F" and known.get(v.owner) != previous.get(v.owner)}
+    divisors = frozenset(name for name in moving if name in derivation.attained_forward
+                         and derivation.attained_forward[name] == known[name])
+    missing = [name for name in graph.tensors if name in moving - divisors]
+    premise = f"; {attained_divisors(missing).statement}" if missing else ""
+    raise _UnsettledForward(f"forward scales did not settle between solves; last state: {derivation.forward}; "
+                            f"last issues: {derivation.issues}{premise}", divisors)
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
@@ -9138,7 +9264,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),
                                           ctx)
-        claims_ok = not unattained.inputs(op, used, "delta")
+        by_role = unattained.needs_roles(op, used, "delta")
+        claims_ok = (not _delta_roles(unattained, op, operand_xs, change, scales.get(name), frozen.get(name), ctx,
+                                     terms).tagged if by_role else not unattained.inputs(op, used, "delta"))
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
         whole = (claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
@@ -9165,17 +9293,19 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 inputs = {t: change[t] if t not in kept else kept[t] if carried else NO_CHANGE
                           for t in rules.operands(op)}
 
-                def run() -> dict:
+                def run(by_role=False):
                     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
-                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
-                                                 scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                                                 scratch)
-                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
-                if claims_ok:
+                    p = scales.get(name) if update_ok else frozen.get(name)
+                    terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs, p, frozen.get(name), scratch)
+                    return (_delta_roles(unattained, op, operand_xs, inputs, p, frozen.get(name), scratch, terms)
+                            if by_role else terms)
+
+                typed = run(True) if by_role else None if claims_ok else typed_run(unattained, op, "delta", run)
+                if claims_ok and not by_role:
                     attained = {c: mono_max(terms) for c, terms in run().items()}
                 else:
-                    attained = NO_CHANGE if typed is None or not typed.tagged else {
+                    attained = NO_CHANGE if typed is None or not (by_role or typed.tagged) else {
                         c: mono_max(typed.lo[c]) for c in CHANNELS}
                 if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
                     # only its upper-only claims' terms are unattained: they bound that part (else the whole change)
