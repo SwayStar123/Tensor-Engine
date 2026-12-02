@@ -9,12 +9,18 @@ from flint import arb
 from tensor_engine import constants
 from tensor_engine.errors import DerivationError
 from tensor_engine.gaussian_forms import ErfForm, Piecewise, _erf_inner, certified_corr
-from tensor_engine.scalar_integrals import determined, interpolation_root
+from tensor_engine.scalar_integrals import GaussianImage, determined, interpolation_root, laplace_root
 from tensor_engine.step_constants import Column
 from tests.plants import guards
 
 RELU = Piecewise((F(0),), ((), (0, 1)))
 GELU = ErfForm((), (0, 1), (), F(1))
+
+
+class _Overstated(GaussianImage):
+    """relu's law declaring an atom of 3/4 at 0 (its own is 1/2)."""
+    def zero(self):
+        return arb(3) / 4
 
 
 def _moment(error: float):
@@ -36,6 +42,10 @@ PLANTS = {
     "tensor_engine.gaussian_forms:certified_corr": guards(certified_corr, (RELU, 1.0, 0.5), [(RELU, 1.0, 1.5)]),
     "tensor_engine.scalar_integrals:determined": guards(
         lambda radius: determined(arb(1.5, radius), "a planted ball"), (2.0 ** -54,), [(2.0 ** -52,)], DerivationError),
+    "tensor_engine.scalar_integrals:laplace_root": guards(
+        lambda law, k: laplace_root(law, k), (GaussianImage(RELU, 1.0), 2),
+        {(GaussianImage(GELU, 1.0), 2): DerivationError, (GaussianImage(RELU, 1.0), 0): ValueError,
+         (_Overstated(RELU, 1.0), 2): DerivationError}),
     "tensor_engine.scalar_integrals:interpolation_root": guards(interpolation_root, (0.5, 1.0, 1.0),
                                                                 [(-0.5, 1.0, 1.0), (0.5, -1.0, 1.0)]),
 }
