@@ -2266,8 +2266,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
-- **O17(e) validation nulls (2026-12-02).** No draw left: the collision tail is exact (Cantelli's bound past its work
-  budget), the sign-flip test an exact block-subgroup bracket; grid: 58 of 144 confirmed (60 drawn; findings).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the
@@ -2292,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O17(e) validation nulls (2026-12-02).** No draw left: the collision tail is exact (Cantelli's bound past its work
+  budget), the sign-flip test a block-subgroup bracket and Chernoff bound, linear in the examples; undecided reads
+  unmeasured; grid: 58 of 144 confirmed (60 drawn; findings).
