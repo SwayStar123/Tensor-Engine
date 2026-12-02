@@ -3,6 +3,10 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Correction: the dropped Chernoff bound of 2026-11-17 was not certified
+
+Its arithmetic was float, so "certified" there meant a bound proved in real arithmetic with float roundoff not enclosed.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
