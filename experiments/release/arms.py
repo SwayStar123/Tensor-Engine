@@ -397,10 +397,11 @@ def _update_entry(optimizer, param, geometry):
 
 
 def engine_conformance(cfg, **options):
-    """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
+    """``validate.module_conformance`` of the engine's rules for ``cfg`` at its ``seq`` positions (ratios, seeds, steps,
+    base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
     traced, derivation, rules = engine(cfg)
-    return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
+    return module_conformance(builder, example, traced, derivation, rules, ADAM, seq_len=cfg.seq, **options)
 
 
 class EngineRefusal(RuntimeError):

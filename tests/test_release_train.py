@@ -37,9 +37,9 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
-from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
+from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace, validate
 from tensor_engine.assumptions import NotMaximal
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
@@ -1630,6 +1630,37 @@ def deepseek_engine(tmp_path_factory):
 ENCODER_KV = "enc.0.attn.body.kv_norm.weight"
 ENCODER_FLOOR = "enc.0.attn.norm.weight"        # the source of its floored rows' premise
 GLOBAL_KV = "kv_global_norm.weight"     # on the encoder Sinkhorns too; unlocated (c_norm's location is unknown)
+
+
+class _Measured(Exception):
+    """Stops a conformance run at its first measure, once the evidence it reads is recorded."""
+
+
+@pytest.mark.parametrize("positions", ["cfg.seq", "none"])
+def test_the_release_gate_reads_the_sinkhorn_bound_at_its_positions(deepseek_engine, positions, monkeypatch):
+    """Gate 1a.1's conformance (`arms.engine_conformance`) composes the logits' bound at the config's positions, so
+    every measure reads both encoder locations' premise groups held, the release's own evidence (`base_evidence`);
+    without positions `module_conformance` refuses, naming the groups, rather than reading them unmeasured."""
+    from tensor_engine.validate import module_conformance
+    from tests.test_norm_eps_dominance import _logit_group
+    cfg, traced, derivation, rules = deepseek_engine
+    groups = {_logit_group(derivation, ENCODER_KV), _logit_group(derivation, GLOBAL_KV)}
+    read = []
+
+    def measured(*args, logits_bounded, **kwargs):
+        read.append(logits_bounded)
+        raise _Measured
+    monkeypatch.setattr(validate, "_module_measure", measured)
+    ratios = {axis: validate.STACK_RATIOS for axis in set(traced.stacks.values())}     # as the gate's (`coord`)
+    if positions == "none":
+        build, example = arms._builders(arms._engine_key(cfg))
+        with pytest.raises(UnsupportedMeasurementError, match="seq_len") as refused:
+            module_conformance(build, example, traced, derivation, rules, ADAM, ratios, seeds=1)
+        assert all(group in str(refused.value) for group in groups) and not read
+        return
+    with pytest.raises(_Measured):
+        arms.engine_conformance(cfg, ratios=ratios, seeds=1)
+    assert read == [arms.base_evidence(cfg, traced, derivation, rules)] and read[0] == groups
 
 
 def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_are_unlocated(deepseek_engine):

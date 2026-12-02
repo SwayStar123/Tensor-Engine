@@ -249,6 +249,22 @@ def _misused(build=BiaslessMLP, example=EXAMPLE, layout="BF", axes=None, law=Non
     return module_conformance(build, example, traced, d, rules, ADAM, **{"seeds": 1, **options})
 
 
+def _unpositioned():
+    """`module_conformance` of a module whose norm's location rests on Sinkhorn premises, with no ``seq_len``."""
+    from tests.test_norm_eps_dominance import _MixedStreams
+
+    def build(width, depth):
+        return _MixedStreams(width, depth, 0.01)
+
+    def example(model):
+        return (torch.randint(0, 64, (2, 8)),)
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    return module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, seeds=1,
+                              ratios={"width": (1, 2, 4), "depth": V.STACK_RATIOS}, axes=("width",))
+
+
 def _hidden(hidden: bool):
     """`_biasless` under SGD (no eps rows), one seed, allowing unobservable quantities, its executor's reading injected
     empty; with ``hidden``, a trace hiding every quantity, its parameters' gradients included: an axis with no check;
@@ -289,7 +305,7 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
            (ValueError, lambda: _misused(ReluStack, _stack_example, "BTF", {"width": (8, 16), "depth": (1, 2)},
                                          law=CROSS_ENTROPY, ratios={"depth": (1, 2, 4)})),
            (ValueError, lambda: module_conformance(BiaslessMLP, EXAMPLE, *_biasless(), ADAM, seeds=1, axes=["bogus"])),
-           (U, lambda: _hidden(False)), (ValueError, lambda: _hidden(True)), (U, _dropped))
+           (U, lambda: _hidden(False)), (ValueError, lambda: _hidden(True)), (U, _dropped), (U, _unpositioned))
 
 
 def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:

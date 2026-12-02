@@ -3449,6 +3449,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
     # the eps checks' reading: `_module_measure` records the gradients before any step, whatever ``steps``
     compared = gradient_reading(derivation, gradient_scale, True)[0].params
+    if seq_len is None and (sites := sorted({p.site(op.output.name) for op, found in _premised(derivation).items()
+                                             for p in found if p.check == SINKHORN_RANGE_CHECK})):
+        raise UnsupportedMeasurementError(f"Sinkhorn premises {sites}: their logit bound composes a certificate at "
+                                          "seq_len positions, and none is given")
     bounded = sinkhorn_logit_bound(UserModule(build, example, traced, derivation, rules, device, init_law,
                                               seq_len=seq_len)).held      # seed-free: once for every axis
     for axis in axes if measured_axes is None else measured_axes:

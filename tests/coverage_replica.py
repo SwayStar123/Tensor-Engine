@@ -51,7 +51,8 @@ def build_conformance(capability: str) -> bytes:
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
     traced, derivation, rules = derived()
     return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, derivation, rules, ADAM,
-                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
+                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",),
+                                           seq_len=REPLICAS["deepseek_v41"].seq))
 
 
 def _payload():
