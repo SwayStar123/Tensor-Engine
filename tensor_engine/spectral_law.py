@@ -46,7 +46,7 @@ CERTIFIED = 1e-5            # the solved law's mass, mean and second moment agai
 INSIDE = 1e-4               # singular values per unit log tau above which a grid point lies in the law's support
 SINGLE = 1e-3               # a support component holds one singular value when its mass is within this of 1
 NORM_NODES = 24             # Gauss-Legendre nodes per factor of a single value's norm fluctuation
-NORM_RANGE = 7.0            # their range in the norm's widths: beyond it the Gaussian tail is below 1e-11
+NORM_RANGE = 7.0            # their range in the norm's widths: beyond it the tail is below 1e-8 (a half-normal's)
 
 
 @dataclass(frozen=True)
@@ -94,15 +94,17 @@ class SpectralLaw:
     # the mass below tau goes as tau^edge as tau -> 0 (1/2: the rank fills two of the ensemble's sizes; 1/3: all three);
     # None: the nonzero singular values are bounded away from 0
     edge: float | None
+    gap: float                  # the second smallest of the ensemble's sizes less the rank (0 where ``edge`` is set)
     single: np.ndarray          # the grid points that are one singular value alone in its support component
     norms: tuple[float, ...]    # per Gaussian factor, the Gamma shape of a unit direction's squared norm over its mean
 
     def values(self, f, power: float = 0.0) -> np.ndarray:
         """E[(||G||_F^2 / E ||G||_F^2)^power f(tau_j)] per grid point. The law's tau is the sizes' limit; at the
         sizes a single value (``single``) still moves: with the factors' Gaussian vectors a_i along its direction,
-        its square is its mean times xi = prod_i |a_i|_Xi^2 / E |a_i|_Xi^2 (exactly so for a rank-one gradient, to
-        leading order for an isolated value), and ||G||_F^2 moves with it, by D = 1 + tau (xi - 1), so every tau
-        moves to tau / D. Each |a_i|^2 is read Gamma at its mean and variance (chi^2 for a flat factor), integrated
+        its square is its mean times xi = prod_i |a_i|_Xi^2 / E |a_i|_Xi^2 (its exact law for a rank-one gradient,
+        its leading order for an isolated value), and ||G||_F^2 moves with it, by D = 1 + tau (xi - 1), so every tau
+        moves to tau / D. Each |a_i|^2 is read Gamma at its mean and variance (exact, chi^2, for a flat factor
+        only), integrated
         on `NORM_NODES` nodes (`_norm_rule`); several single values add at first order."""
         base = f(self.tau)
         out = np.array(base, dtype=float)
@@ -133,6 +135,9 @@ class SpectralLaw:
 def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
     """Nodes and weights of Gamma(shape) / shape, by Gauss-Legendre in its root t (density t^(2 shape - 1)
     exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape))."""
+    if shape < 0.5:
+        raise FirstStepRefused(f"a single value's norm over a factor of effective size {2 * shape:.3g} < 1: its law "
+                               "is one coordinate's or less, not a Gamma the rule integrates")
     width = 0.5 / math.sqrt(shape)
     lo, hi = max(1.0 - NORM_RANGE * width, 0.0), 1.0 + NORM_RANGE * width
     u, w = np.polynomial.legendre.leggauss(NORM_NODES)
@@ -317,7 +322,9 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
     tau, weights, response, single = _single_values(x / (base.size * m1), weights, response, inside)
     norms = tuple(x.size * x.moment(1) ** 2 / (2 * x.moment(2)) for x in factors)
-    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, single, norms)
+    sizes = sorted((base.size, *(x.size for x in factors)))
+    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, sizes[1] - rank,
+                       single, norms)
 
 
 def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, inside: np.ndarray):

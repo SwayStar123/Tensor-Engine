@@ -101,8 +101,9 @@ def pairing_counts(k: int) -> dict[tuple[int, ...], dict[tuple[tuple[int, ...], 
     return table
 
 
-def _power_sums(spectrum, kmax: int) -> list[float]:
-    """Power sums p_0..p_kmax of a spectrum given as values or as (values, multiplicities)."""
+def _power_sums(spectrum, kmax: int) -> list[Fraction]:
+    """Power sums p_0..p_kmax of a spectrum given as values or as (values, multiplicities), over the exact rationals
+    of its floats."""
     if isinstance(spectrum, tuple) and len(spectrum) == 2 and np.ndim(spectrum[0]) == 1:
         values, mult = (np.asarray(part, dtype=float) for part in spectrum)
     else:
@@ -110,15 +111,19 @@ def _power_sums(spectrum, kmax: int) -> list[float]:
         mult = np.ones_like(values)
     if values.ndim != 1 or values.shape != mult.shape or (values < 0).any() or (mult < 0).any():
         raise ValueError("a spectrum is a 1-d array of nonnegative eigenvalues (with matching multiplicities)")
-    return [float(np.sum(mult * values ** j)) for j in range(kmax + 1)]
+    distinct, inverse = np.unique(values, return_inverse=True)
+    counts = [Fraction(float(c)) for c in np.bincount(inverse, weights=mult, minlength=len(distinct))]
+    exact = [Fraction(float(v)) for v in distinct]
+    return [sum((c * v ** j for c, v in zip(counts, exact)), Fraction(0)) for j in range(kmax + 1)]
 
 
-def _product(sums: list[float], partition: tuple[int, ...]) -> float:
+def _product(sums: list[Fraction], partition: tuple[int, ...]) -> Fraction:
     return math.prod(sums[part] for part in partition)
 
 
-def trace_moments(kmax: int, rows, cols, uses=None) -> list[float]:
-    """E tr(G G^T)^k for k = 1..kmax, exact in the Wick counts, for G = R^(1/2) Z B^(1/2) or the two-factor ensemble.
+def trace_moments(kmax: int, rows, cols, uses=None) -> list[Fraction]:
+    """E tr(G G^T)^k for k = 1..kmax, exact (the Wick counts over the spectra's exact rationals), for
+    G = R^(1/2) Z B^(1/2) or the two-factor ensemble.
 
     `rows`, `cols`, `uses` hold the eigenvalues of R, B, C = M^T M, each as an array or as (values,
     multiplicities); with `uses` given, G = R^(1/2) Z1 M Z2^T B^(1/2) with Z1 (m x K) and Z2 (n x K) independent.
@@ -134,7 +139,7 @@ def trace_moments(kmax: int, rows, cols, uses=None) -> list[float]:
                                for (lam, nu), count in top.items()))
             continue
         inner = pairing_counts(k)
-        total = 0.0
+        total = Fraction(0)
         for (lam, nu), count in top.items():
             inner_mean = sum(c * _product(col_sums, lam2) * _product(use_sums, nu2)
                              for (lam2, nu2), c in inner[nu].items())

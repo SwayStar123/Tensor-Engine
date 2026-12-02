@@ -119,7 +119,7 @@ def test_one_factor_matches_isserlis_brute_force():
     inner = mat_mul(mat_mul(mat_mul(z, constant(a, nvars)), transpose(z)), constant(b, nvars))
     exact = [trace_power_mean(inner, k) for k in (1, 2, 3)]
     eigs = (np.linalg.eigvalsh(np.array(b, dtype=float)), np.linalg.eigvalsh(np.array(a, dtype=float)))
-    got = gm.trace_moments(3, *eigs)
+    got = np.array(gm.trace_moments(3, *eigs), dtype=float)
     np.testing.assert_allclose(got, [float(v) for v in exact], rtol=1e-12)
 
 
@@ -139,7 +139,7 @@ def test_two_factor_matches_isserlis_brute_force():
     def eig(x):
         return np.linalg.eigvalsh(np.array(x, dtype=float))
     c = np.array(mm, dtype=float)
-    got = gm.trace_moments(2, eig(r), eig(b), np.linalg.eigvalsh(c.T @ c))
+    got = np.array(gm.trace_moments(2, eig(r), eig(b), np.linalg.eigvalsh(c.T @ c)), dtype=float)
     np.testing.assert_allclose(got, exact, rtol=1e-12)
 
 
@@ -175,7 +175,7 @@ def generic_rank(*spectra):
 
 @pytest.mark.parametrize("rows,cols,uses", SPECTRA)
 def test_two_factor_moments_match_monte_carlo(rows, cols, uses):
-    exact = gm.trace_moments(KMAX, rows, cols, uses)
+    exact = np.array(gm.trace_moments(KMAX, rows, cols, uses), dtype=float)
     mean, se = monte_carlo(rows, cols, uses, 300_000, 11,
                            lambda lam: np.stack([(lam ** k).sum(-1) for k in range(1, KMAX + 1)], axis=-1))
     assert np.all(np.abs(np.array(exact) - mean) <= 5 * se), (exact, mean, se)
@@ -184,7 +184,7 @@ def test_two_factor_moments_match_monte_carlo(rows, cols, uses):
 
 @pytest.mark.parametrize("rows,cols", [(SPECTRA[0][0], SPECTRA[0][1]), (SPECTRA[1][0], SPECTRA[1][1])])
 def test_one_factor_moments_match_monte_carlo(rows, cols):
-    exact = gm.trace_moments(KMAX, rows, cols)
+    exact = np.array(gm.trace_moments(KMAX, rows, cols), dtype=float)
     mean, se = monte_carlo(rows, cols, None, 300_000, 5,
                            lambda lam: np.stack([(lam ** k).sum(-1) for k in range(1, KMAX + 1)], axis=-1))
     assert np.all(np.abs(np.array(exact) - mean) <= 5 * se), (exact, mean, se)
