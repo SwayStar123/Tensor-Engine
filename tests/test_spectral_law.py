@@ -393,6 +393,14 @@ def test_a_rank_one_gradient_is_exact_under_the_norm_motion(sizes):
     assert max(rank_one_gaps(law, sizes)) <= 1e-12
 
 
+def test_a_rank_one_gradient_over_a_factor_of_less_than_one_coordinate_is_refused():
+    """A factor whose form has effective size 0.04 (a coordinate of multiplicity 0.01 holds it) is no Gamma: the closed
+    form refuses it as the rule does; the same factor at multiplicity 1 (effective size 1.02) reads."""
+    with pytest.raises(FirstStepRefused, match="effective size 0.0396 < 1"):
+        spectral_law(Spectrum.of([1.0]), (Spectrum.of([1.0, 100.0], [1.0, 0.01]),)).sum(np.sqrt, 0.5)
+    spectral_law(Spectrum.of([1.0]), (Spectrum.of([1.0, 100.0]),)).sum(np.sqrt, 0.5)
+
+
 def test_the_rank_one_check_fails_without_the_norm_motion():
     """Planted: the unmoved law reads E sqrt(xi) as 1, off by the factors' Jensen gap (1 - chi_4^2 / 4 = 0.12)."""
     law = rank_one(4, 4)

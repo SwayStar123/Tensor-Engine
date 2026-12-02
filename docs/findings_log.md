@@ -23,7 +23,7 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   forms (read as the factors' alone, a single row over 8 uses was 17% low).
 - **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm. Against
   the executed normalisation (10,000 draws per shape) the gain is within 1.8% and the size within 1.8% on 7
-  calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16), and the worst gap plus its sampling error there (2.0%,
+  calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16), and the worst gap plus its sampling error there, frozen (2.1%,
   2.1%; the rank cap's count 1.7% at the claim's cut, 4.2% at a cut through the bulk) holds on 7 and 6 held-out shapes
   and other seeds (gain within 1.7%, size 1.6%, counts 1.6% and 3.1%): a calibrated band, no bound. Where the
   equivalent holds singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2 overflowed the

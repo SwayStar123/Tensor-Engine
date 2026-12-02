@@ -7,7 +7,8 @@ B - 1, E + B F once); ``rows`` = p (m entries), ``cols`` = s (n entries). With C
 d = C_d^(1/2) P u and x = C_x^(1/2) Q v (u, v standard) make every form diagonal: d . x = Sum sigma_k u_k v_k,
 d^T C_x d = Sum sigma_k^2 u_k^2, x^T C_d x = Sum sigma_k^2 v_k^2, and Sum_use x_use^2 = Sum_kl r_kl v_k v_l with
 r = Q^T C_x Q. Each step below is a function of these forms, so its expectations are those of Gaussian quadratic forms
-(`quadratic_forms`). ``spaces=None``: independent entries G_ij = (p_i s_j)^(1/2) z_ij (a lookup's columns).
+(`quadratic_forms`), or the forms' fixed values on a side of one magnitude (``laws``, below). ``spaces=None``:
+independent entries G_ij = (p_i s_j)^(1/2) z_ij (a lookup's columns).
 
 Gains are E <G, U> per unit gradient scale (multiply by k rms(delta) rms(x)); sizes are ||U||_F. A population mean on
 G (`GradientLaw.mean`) is not covered: it makes a row's norm noncentral, whose mean over the row's d is no Gaussian
@@ -71,7 +72,7 @@ def coordinates(spaces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def _independent(spaces) -> bool:
     """Both sides' K x K use covariances diagonal, so the whitened coordinates are the uses themselves: every
     subspace's D the same diagonal matrix, and every S (a part shared across sequences, F != 0, makes the mean
-    subspace's differ from the rest; equal to rounding)."""
+    subspace's differ from the rest): diagonals equal to rounding, off-diagonal entries exactly 0."""
     blocks = [[np.atleast_2d(np.asarray(m, dtype=float)) for m in (d, s)] for _, d, s in spaces]
     return all(m.shape == first.shape and np.allclose(m, np.diag(np.diagonal(first)), rtol=1e-12, atol=0.0)
                for pair in blocks for m, first in zip(pair, blocks[0]))

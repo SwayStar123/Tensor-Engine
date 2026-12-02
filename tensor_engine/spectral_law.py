@@ -151,8 +151,17 @@ class SpectralLaw:
         return self.values(f, power) @ self.response
 
 
+def _gamma_shape(shape: float) -> float:
+    """``shape``, refused below 1/2: a form of effective size under one coordinate is not read as a Gamma."""
+    if shape < 0.5:
+        raise FirstStepRefused(f"a single value's norm over a factor of effective size {2 * shape:.3g} < 1: its law "
+                               "is one coordinate's or less, not a Gamma")
+    return shape
+
+
 def _gamma_moment(shape: float, power: float) -> float:
     """E x^power of x ~ Gamma(shape) / shape (mean 1): Gamma(shape + power) / (Gamma(shape) shape^power)."""
+    shape = _gamma_shape(shape)
     return math.exp(math.lgamma(shape + power) - math.lgamma(shape) - power * math.log(shape))
 
 
@@ -160,9 +169,7 @@ def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
     """Nodes and weights of Gamma(shape) / shape, by Gauss-Legendre in its root t (density t^(2 shape - 1)
     exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape)),
     renormalised to unit mass: a numerical rule without an enclosure."""
-    if shape < 0.5:
-        raise FirstStepRefused(f"a single value's norm over a factor of effective size {2 * shape:.3g} < 1: its law "
-                               "is one coordinate's or less, not a Gamma the rule integrates")
+    shape = _gamma_shape(shape)
     width = 0.5 / math.sqrt(shape)
     lo, hi = max(1.0 - NORM_RANGE * width, 0.0), 1.0 + NORM_RANGE * width
     u, w = np.polynomial.legendre.leggauss(NORM_NODES)

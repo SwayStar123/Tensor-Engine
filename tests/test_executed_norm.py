@@ -29,7 +29,6 @@ from tests.patching import patch_claim, with_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-Z = bands.z(tests=40)       # two-sided normal quantile, Bonferroni over the comparisons of this file
 FLOAT32 = 1e-6              # relative rounding of the executed float32 quintic
 DRAWS = 10000
 CALIBRATION = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (32, 16, 16)]   # (uses, rows, cols)
@@ -42,9 +41,16 @@ CAP_HELD_OUT = [(12, 12, 12), (24, 24, 24), (6, 8, 16), (12, 6, 12), (6, 24, 24)
 CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction counts) and one that cuts a bulk's middle
 # the rule's output on CALIBRATION and, per delta, on CAP_GRID, frozen 2026-12-02: re-frozen only from those shapes,
 # with a change of the law
-BUDGETS = {"gain": 0.02048, "size": 0.02098}
-COUNT_BUDGETS = {None: 0.01664, 0.15: 0.04164}
+BUDGETS = {"gain": 0.02059, "size": 0.02106}
+COUNT_BUDGETS = {None: 0.01667, 0.15: 0.04177}
 FAULT = 1.05                    # planted: a law whose gain is 5% high on every shape
+PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
+# the file's clean two-sided bands: gain and size per held-out shape, rank-one shape and once for their calibration;
+# per delta a count and the size's two ends per held-out shape and the count's calibration; a norm root per profile
+# and the flat one
+COMPARISONS = (2 * (len(HELD_OUT) + len(RANK_ONE) + 1) + len(CAP_DELTAS) * (3 * len(CAP_HELD_OUT) + 1)
+               + len(PROFILES) + 1)
+Z = bands.z(tests=COMPARISONS)  # two-sided normal quantile, Bonferroni over them
 
 
 def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) -> GradientLaw:
@@ -288,7 +294,6 @@ def test_the_count_check_tells_the_expected_norm_from_the_executed_one(case):
 # ----- a rank-one gradient: one value at tau = 1, ||G||_F^2 over its mean a product of Gaussian quadratic forms
 
 RANK_ONE_DRAWS = 1_000_000
-PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
 
 
 def norm_root_draws(profile, cols: int) -> tuple[float, float]:

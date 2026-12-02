@@ -326,6 +326,20 @@ def test_factored_and_balanced_limits_read_a_constant_magnitude_side(laws):
         assert not _converges([formula(m, n, use_limit.BOTH_GAUSSIAN) for m, n in DOUBLINGS], estimates), transform
 
 
+@pytest.mark.parametrize("block, laws", [("rows", CONSTANT_SIGNALS), ("columns", CONSTANT_INPUTS),
+                                         ("entry", CONSTANT_SIGNALS)])
+def test_post_moment_limit_over_the_polar_factor_reads_a_constant_magnitude_side(block, laws):
+    """The polar factor's step over its block's moment on 8 flat uses with one side Rademacher: the gain converges
+    as O(K / min(m, n)) at that side's fixed form; planted: the Gaussian reading of it."""
+    polar, scale = INNERS["polar"].orthogonaliser.rules.singular_value_map, 1 / math.sqrt(1 - POST_BETA)
+    estimates = [executed(f"polar_{block}", m, n, "flat", 1500, laws=laws)["gain"] for m, n in MAPPED_SIZES]
+    estimates = [(e.mean, e.se) for e in estimates]
+    for read, converges in ((laws, True), (use_limit.BOTH_GAUSSIAN, False)):
+        gains = [scale * use_limit.normalised_step(spaces("flat"), *ones(m, n), block, polar, laws=read)[0]
+                 for m, n in MAPPED_SIZES]
+        assert _converges(gains, estimates) == converges, read
+
+
 def test_formulas_refuse_the_laws_they_do_not_cover():
     """A row step needs Gaussian inputs (its rows are Gaussian given the signals only then), a column step Gaussian
     signals, an entry step one of them; a Sinkhorn's dropped rows (tau > 0) Gaussian inputs; a constant side

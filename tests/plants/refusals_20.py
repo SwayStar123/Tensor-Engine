@@ -144,7 +144,9 @@ PLANTS = {
     "tensor_engine.use_limit:balanced_step": guards(
         lambda spaces, iterations, size: UL.balanced_step(spaces, np.ones(size), np.ones(size), iterations, 1e-3),
         (FLAT, 11, 64), {(FLAT, 10, 64): ValueError, (COHERENT, 11, 4096): FirstStepRefused}),
-    "tensor_engine.spectral_law:_norm_rule": guards(SL._norm_rule, (0.5,), [(0.49,)], FirstStepRefused),
+    "tensor_engine.spectral_law:_gamma_shape": (
+        *guards(SL._norm_rule, (0.5,), [(0.49,)], FirstStepRefused),
+        *guards(SL._gamma_moment, (0.5, 0.5), [(0.49, 0.5)], FirstStepRefused)),
     "tensor_engine.spectral_law:Spectrum.of": guards(
         SL.Spectrum.of, ([1.0, 2.0],), [([1.0, 2.0], [1.0]), ([1.0, float("nan")],), ([1.0, 2.0], [1.0, -1.0])]),
     "tensor_engine.spectral_law:spectral_law": (

@@ -1011,8 +1011,9 @@ ASSUMPTION_DISPOSITIONS = {
                                      "column's use vector rests on 'Gaussian use vectors'"),
     "Gaussian use vectors": ("conditional modelling assumption — a first step read on each row's and column's own "
                              "use vector (`use_limit`) takes them Gaussian where its formula needs their law; "
-                             "kurtosis and declared atoms can only contradict it (refused), a constant-magnitude "
-                             "side on independent uses needs none"),
+                             "a kurtosis, declared E|x| or atom can only contradict it (refused); a "
+                             "constant-magnitude side on independent uses is read at its fixed forms, the other "
+                             "side still taken Gaussian"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction, to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "
