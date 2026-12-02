@@ -500,6 +500,8 @@ class Derivation(DesiderataReport):
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
+    # the derivations whose results its LP reads (`_pretraining`'s): it rests on what they rest on
+    upstream: tuple[Derivation, ...] = field(default=(), repr=False, compare=False)
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
@@ -4740,7 +4742,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     with rule_memo.scope(), built_ceilings():         # one memo and one record of refused budgets for both attempts
         _check_gradient_free_rays(graph)
         try:
-            return held(False)
+            derivation = held(False)
         except _UnverifiedInits as error:
             derivation = held(True)
             crossed = _crossed_fans(graph)
@@ -4748,7 +4750,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             derivation.joint_optimality_unchecked.append(Verdict(
                 Checked.HELD, tuple(name for name, gaps in crossed.items() if _crosses(gaps, axes)),
                 f"every crossed fan's init: held, as the coupled derivation {error}"))
-            return derivation
+    derivation.upstream = pretrained["upstream"]
+    return derivation
 
 
 def _held_outcome(graph: Graph, d: Derivation) -> None:
@@ -4921,9 +4924,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     if not pretrained:
-        pretrained["factors"], pretrained["trained_with"] = {}, {}
+        pretrained["factors"], pretrained["trained_with"], upstream = {}, {}, []
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
-                                                 pretrained["trained_with"])
+                                                 pretrained["trained_with"], upstream)
+        pretrained["upstream"] = tuple(upstream)
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
@@ -5302,7 +5306,8 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
 
 
 def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
-                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None) -> dict[str, tuple]:
+                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None,
+                 upstream: list | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
@@ -5310,7 +5315,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
-    structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
+    structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with.
+    ``upstream``: filled with each pretraining derivation (`Derivation.upstream`)."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -5330,6 +5336,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
+        if upstream is not None:
+            upstream.append(d)
         for name in names:
             if name in d.unstepped:
                 why = "; ".join(s.name for s in d.unstepped[name]) or "its gradient is cut by the graph's structure"

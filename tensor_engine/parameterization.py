@@ -48,7 +48,7 @@ class Gauge:
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
     # its rendered coefficients whose value reads the solve's scales: hand-declared for the class's own `multiplier`
-    # (`solve_reads`), executed by the probe of `tests/test_verification.py`
+    # and every helper it calls (`solve_reads`), executed by the probe of `tests/test_verification.py`
     reads_solve = ("multiplier", "init_std")
 
     def multiplier(self, r: ParamResult) -> Mono:
@@ -574,11 +574,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 
 def solve_reads(gauge: Gauge) -> tuple[str, ...]:
-    """``gauge``'s `Gauge.reads_solve` where the class declaring it defines the `multiplier` it renders by; else every
-    coefficient a gauge renders (a subclass overriding the multiplier is charged in full)."""
-    mro = type(gauge).__mro__
-    declared = next(k for k in mro if "reads_solve" in vars(k))
-    return declared.reads_solve if declared is next(k for k in mro if "multiplier" in vars(k)) else GAUGED
+    """``gauge``'s `Gauge.reads_solve` where the `multiplier` it renders by is the declaring class's own; else (a
+    subclass's or an instance's override, or no declaration) every coefficient a gauge renders."""
+    declared = next((k for k in type(gauge).__mro__ if "reads_solve" in vars(k)), None)
+    own = None if declared is None else vars(declared).get("multiplier")
+    bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
+    return declared.reads_solve if own is not None and bound is own else GAUGED
 
 
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:

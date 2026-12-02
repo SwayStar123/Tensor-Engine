@@ -10,7 +10,7 @@ import pytest
 
 from tensor_engine import (ADAM, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, validate,
                            verification)
-from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER
+from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER, Decided, Decision
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PRODUCT_COEFFICIENTS, MultiplierFree, UnitInit,
@@ -47,7 +47,8 @@ def test_every_coefficient_shares_the_derivation_existing_on_every_link_of_the_s
     lp = verification.exists(d)
     assert set(lp.stated) == {s.name for s in verification.charged(d, {})} == {s.name for s in d.stated}
     assert {c for c in d.claims_read if not verification.credited(c)} <= set(lp.uncredited)
-    assert lp.issues == tuple(map(str, d.unresolved)) and lp.stated and lp.uncredited
+    assert lp.issues == (*map(str, d.unresolved), *verification.open_decisions(d.decided))
+    assert lp.stated and lp.uncredited
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         assert all(v.exists == lp for v in rule.verification.values())
@@ -131,6 +132,22 @@ def test_load_does_not_check_which_coefficient_a_premise_is_attributed_to(adam_m
         load_rules(data)
 
 
+def test_load_checks_the_existence_part_against_the_export_s_records(adam_mlp):
+    """`rules_data._require_exists`: an assumption outside derivation_rests_on, an open decision dropped and a made-up
+    issue are refused; the claims (no record beside them) are taken as stored."""
+    d, rules = adam_mlp
+    data = _exported(d, rules)
+    data["exists"]["uncredited"] = []
+    assert load_rules(copy.deepcopy(data)).rules["W_h1"].verification["lr"].exists.uncredited == ()
+    for damage, match in ((lambda e: e["stated"].append("made-up assumption"), "not among derivation_rests_on"),
+                          (lambda e: e["issues"].pop(0), "open decisions"),
+                          (lambda e: e["issues"].append("made-up issue"), "neither open decisions nor diagnostics")):
+        tampered = copy.deepcopy(data)
+        damage(tampered["exists"])
+        with pytest.raises(ValueError, match=match):
+            load_rules(tampered)
+
+
 def test_a_pruning_premise_reaches_every_coefficient():
     """A parameter `unstepped_graph` drops under the loss's invariance changes the solved graph for every coefficient:
     its premises are in the shared existence part."""
@@ -139,6 +156,33 @@ def test_a_pruning_premise_reaches_every_coefficient():
     assert d.unstepped["b_k"] == (LOSS_INVARIANT_PARAMETER,)
     for rule in parameterize(d, ADAM).values():
         assert all(LOSS_INVARIANT_PARAMETER.name in v.exists.stated for v in rule.verification.values())
+
+
+def test_a_pretraining_derivation_s_premises_and_issues_reach_every_coefficient():
+    """A pretrained weight's (sigma, grown) come from its own derivation (`Derivation.upstream`), which fixes the main
+    LP: every coefficient rests on what it rests on."""
+    from tests.models_pretrained import pretrained_mlp
+    d = derive_for(pretrained_mlp(), ADAM)
+    (sub,) = d.upstream
+    own = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
+                            *(s for f in d.unstepped.values() for s in f))}
+    only = {s.name for s in verification.charged(sub, {})} - own
+    issues = {*map(str, sub.unresolved), *verification.open_decisions(sub.decided)}
+    assert only and issues      # premises and issues the main derivation does not state itself: the case under test
+    for rule in parameterize(d, ADAM).values():
+        assert all(only <= set(v.exists.stated) and issues <= set(v.exists.issues) for v in rule.verification.values())
+
+
+def test_a_decision_the_engine_did_not_derive_is_an_issue_of_every_coefficient(adam_mlp):
+    """A failed or bounded `Decided` obligation is unresolved: an issue of the existence part, which keeps it stated."""
+    d, rules = adam_mlp
+    found = verification.open_decisions(d.decided)
+    assert any(o.outcome is Decision.FAILED for o in d.decided) and len(found) == sum(
+        o.outcome is not Decision.DERIVED for o in d.decided)
+    assert verification.open_decisions((Decided("x", Decision.DERIVED, "r"),)) == ()
+    for rule in rules.values():
+        assert all(set(found) <= set(v.exists.issues) and v.exists.level is Level.STATED
+                   for v in rule.verification.values())
 
 
 def _shifted(d):
@@ -201,6 +245,9 @@ def test_a_gauge_overriding_its_declared_multiplier_is_charged_in_full(adam_mlp)
             return ONE
     d, _ = adam_mlp
     assert solve_reads(Overriding()) == GAUGED and solve_reads(MultiplierFree()) == ("init_std",)
+    overridden = MultiplierFree()
+    overridden.multiplier = lambda r: r.sigma        # an instance's own multiplier
+    assert solve_reads(overridden) == GAUGED and solve_reads(SimpleNamespace(multiplier=lambda r: ONE)) == GAUGED
     lp = verification.exists(d)
     for rule in parameterize(d, ADAM, Overriding()).values():
         assert all(set(lp.stated) <= set(rule.verification[c].value.stated) for c in GAUGED if c in rule.verification)
@@ -250,7 +297,7 @@ def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
 
 def _bare(graph, claims, stated=(), issues=()):
     return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           param_stated={}, unstepped={}, unresolved=list(issues))
+                           param_stated={}, unstepped={}, upstream=(), decided=(), unresolved=list(issues))
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):
@@ -353,4 +400,5 @@ def test_the_summary_counts_each_value_part_once_and_the_shared_existence(adam_m
     assert list(found) == ["proved", "derived", "stated"] and int(found["proved"]) and int(found["stated"])
     assert sum(map(int, found.values())) == sum(len(r.verification) for r in rules.values())
     lp = verification.exists(d)
-    assert shared == f"stated ({len(lp.stated)} assumptions, {len(lp.uncredited)} uncredited claims, 0 issues)"
+    assert shared == (f"stated ({len(lp.stated)} assumptions, {len(lp.uncredited)} uncredited claims, "
+                      f"{len(lp.issues)} issues)")

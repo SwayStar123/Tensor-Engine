@@ -2,8 +2,10 @@
 
 `Verification.exists`, shared by every coefficient of a derivation: that the derivation exists and evaluates. It rests
 on every claim the solve read (`Derivation.claims_read`), the rules of every op kind declaring no claim
-(`Primitive.claims`), every assumption the derivation states and its unresolved issues: LP rows carry no assumption
-provenance and the LP couples them, so no narrowing to the rows a coefficient enters is proved.
+(`Primitive.claims`), every assumption the derivation states (`stated`, `param_stated`, the pruning's `unstepped`), its
+unresolved issues and decisions it did not derive (`open_decisions`), and all of these of every derivation its LP
+reads (`Derivation.upstream`: pretraining): LP rows carry no assumption provenance and the LP couples them, so no
+narrowing to the rows a coefficient enters is proved.
 `Verification.value`, per coefficient: what its rendered value reads given that. A coefficient reading the solve
 (`Reads.solve`) takes every LP link; every coefficient takes the claims the rendering read (`parameterize`) where it
 reads the solve or a rendering computation (`Reads.rendering`), and the assumptions only its rendering states.
@@ -17,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from .assumptions import Stated
+from .assumptions import Decision, Stated
 from .checks import Passed
 from .claims.credit import BRIDGES
 
@@ -103,10 +105,18 @@ def credited(claim: str) -> bool:
 
 def charged(d, rules: Mapping) -> tuple:
     """Every assumption ``d`` and its rendering state: the derivation's, every parameter's (`Derivation.param_stated`),
-    the pruning's that shaped the solved graph (`Derivation.unstepped`) and every rendered rule's (`Rule.assumes`)."""
+    the pruning's that shaped the solved graph (`Derivation.unstepped`), every derivation's its LP reads
+    (`Derivation.upstream`) and every rendered rule's (`Rule.assumes`)."""
     return tuple(dict.fromkeys((*d.stated, *(s for found in d.param_stated.values() for s in found),
                                 *(s for found in d.unstepped.values() for s in found),
+                                *(s for sub in d.upstream for s in charged(sub, {})),
                                 *(s for rule in rules.values() for s in rule.assumes))))
+
+
+def open_decisions(decided) -> tuple[str, ...]:
+    """The ``decided`` obligations (`Decided`) the engine did not derive, a bounded or failed one, as issues: each is
+    unresolved, not a named assumption, so it keeps a part at most `STATED`."""
+    return tuple(f"{o.name} {o.outcome.value}: {o.reason}" for o in decided if o.outcome is not Decision.DERIVED)
 
 
 def _uncredited(claims) -> tuple[str, ...]:
@@ -114,11 +124,15 @@ def _uncredited(claims) -> tuple[str, ...]:
 
 
 def exists(d) -> Part:
-    """The part every coefficient of ``d`` shares: every link of the solve."""
+    """The part every coefficient of ``d`` shares: every link of the solve and of the derivations it reads."""
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
-    return Part((*_uncredited(d.claims_read), *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims})),
-                tuple(dict.fromkeys(s.name for s in charged(d, {}))), tuple(str(issue) for issue in d.unresolved))
+    upstream = [exists(sub) for sub in d.upstream]
+    claims = (*_uncredited(d.claims_read), *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
+    return Part(tuple(dict.fromkeys((*claims, *(c for part in upstream for c in part.uncredited)))),
+                tuple(dict.fromkeys(s.name for s in charged(d, {}))),
+                tuple(dict.fromkeys((*map(str, d.unresolved), *open_decisions(d.decided),
+                                     *(i for part in upstream for i in part.issues)))))
 
 
 def verified(d) -> Verification:
