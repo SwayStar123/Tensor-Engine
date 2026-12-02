@@ -1240,8 +1240,8 @@ def _use_ensemble(law: GradientLaw):
     """The law's Gaussian ensemble as `use_limit` reads it, (spaces, rows, cols, scale): its uses' invariant subspaces
     (`use_spaces`; None for a lookup's independent columns), the rows' and columns' relative variances (as
     `gradient_ensemble`'s; a lookup's active columns' energies, zero for the rest) and the gradient's scale per unit
-    of them, |k| rms(delta) rms(x) (|k| rms(delta) for a lookup); None for a zero gradient. States
-    `GRADIENT_ENSEMBLE`."""
+    of them, sqrt(E ||G||_F^2 over the unit ensemble's): |k| rms(delta) rms(x) for a dense law, and a lookup's whole
+    energy on its rounded count of active columns; None for a zero gradient. States `GRADIENT_ENSEMBLE`."""
     if law.mean or law.mean_sd:
         raise FirstStepRefused("a first step read in its uses' width limit (`use_limit`) of a gradient with a "
                                "population mean: its rows' norms are noncentral, whose means are no Gaussian "
@@ -1250,15 +1250,19 @@ def _use_ensemble(law: GradientLaw):
         return None
     if law.context is not None:
         law.context.state(GRADIENT_ENSEMBLE)
-    scale = abs(law.multiplier) * law.delta.rms
     if law.x is not None:
-        spaces = [(space.count, space.signals, space.inputs) for space in use_spaces(law)]
-        return spaces, _row_scale(law), _spectrum(law.x, int(law.cols)), scale * law.x.rms
+        spaces = use_spaces(law)
+        rows, cols = _row_scale(law), _spectrum(law.x, int(law.cols))
+        energy = rows.sum() * cols.sum() * sum(space.count * space.population.sum() for space in spaces)
+        return [(space.count, space.signals, space.inputs) for space in spaces], rows, cols, math.sqrt(
+            law.grad_f2() / energy)
     cols = np.zeros(int(round(law.cols)))
     active = [c.energy / c.active for c in law.columns for _ in range(round(c.count * c.active))]
+    if not active:
+        return None
     cols[:len(active)] = active
     rows = np.ones(law.rows) if law.delta.profile is None else law.delta.profile
-    return None, rows, cols, scale
+    return None, rows, cols, math.sqrt(law.grad_f2() / (rows.sum() * cols.sum()))
 
 
 def use_step(law: GradientLaw, read: Callable, transposed: bool = False) -> StepResponse:
