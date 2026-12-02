@@ -400,8 +400,8 @@ def test_the_rank_one_check_fails_without_the_norm_motion():
 
 
 def test_every_population_eigenvalue_carries_one_singular_value_when_the_uses_are_the_rank():
-    """Uses 20 < rows, cols: no population direction has an atom at zero, so each carries mass one (to the mass
-    certificate of the law)."""
+    """Uses 20 < rows, cols: no population direction has an atom at zero, so each carries mass one (to the law's
+    mass check)."""
     base = Spectrum.of([2.0, 1.0, 0.3], [5, 10, 5])
     law = spectral_law(base, (flat(60), Spectrum.of([0.5, 2.0], [40, 40])))
     assert law.rank == 20.0
@@ -454,7 +454,7 @@ def test_a_law_that_does_not_settle_is_refused(monkeypatch, fresh):
         spectral_law(flat(30), (flat(60),))
 
 
-def test_a_smoothed_real_axis_is_refused_by_the_certificate(monkeypatch, fresh):
+def test_a_smoothed_real_axis_is_refused_by_the_moment_check(monkeypatch, fresh):
     """Planted: the density read 1e-3 off the real axis is Cauchy smoothed; the closed-form moments catch it."""
     assert mp_gap(100, 400) <= 1.0
     spectral_law.cache_clear()
