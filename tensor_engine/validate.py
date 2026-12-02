@@ -84,8 +84,9 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
-                       stack_member, stack_stream, stream_inputs, trace)
+from .forward_check import entries
+from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, node_block,
+                       original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
 
 
@@ -3266,6 +3267,21 @@ def _rng_kept() -> Iterator[None]:
         _set_rng_state(state)
 
 
+def _checked_mode(executed, checked) -> None:
+    """Raise unless ``executed`` (the forward traced in eval mode, where rows run) holds ``checked``'s operations and
+    numbers (traced in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change
+    either, an epsilon included."""
+    ran, held = (entries(gm, lambda node: None) for gm in (executed, checked))
+    if len(ran) != len(held):
+        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(ran)} operations, not the {len(held)} "
+                                          "the frontend checked (`Traced.init_`)")
+    if differ := next(((a, b) for a, b in zip(ran, held) if (a.op, a.target, a.numbers) != (b.op, b.target, b.numbers)),
+                      None):
+        a, b = differ
+        raise UnsupportedMeasurementError(f"in eval mode {a.described()} reads numbers {a.numbers}, where the frontend "
+                                          f"checked {b.described()} reading {b.numbers} (`Traced.init_`)")
+
+
 def _rng_state() -> tuple:
     """The global torch generators' states (CPU, CUDA): what a replay restores (not Python's, numpy's or a module's
     own generator)."""
@@ -4377,8 +4393,11 @@ class UserModule:
                 inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
                                for x in inputs)
             multipliers = dict(_MULTIPLIERS)
+            checked = _symbolic_trace(model, inputs, use_export=self.traced.use_export)  # as `Traced.init_` checked it
             self.traced.hold_modes(model.eval())
-            graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
+            graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
+            _checked_mode(graph, checked)
+            _canonical(graph, model, inputs)
             if self.ratios:
                 _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
