@@ -1009,8 +1009,9 @@ ASSUMPTION_DISPOSITIONS = {
                                      "normalisations by exact formulas on that ensemble (forms by quadrature), the "
                                      "rest width limits; random matrix theory, not proved; a reading of a row's or "
                                      "column's use vector rests on 'Gaussian use vectors'"),
-    "Gaussian use vectors": ("conditional modelling assumption — a first step read on each row's and column's own "
-                             "use vector (`use_limit`) takes them Gaussian where its formula needs their law; "
+    "Gaussian use vectors": ("conditional modelling assumption — a first step's gain, size or action ratio read "
+                             "on each row's and column's own use vector (`use_limit`) takes a side Gaussian where "
+                             "its formula reads that side's law; "
                              "a kurtosis, declared E|x| or atom can only contradict it (refused); a "
                              "constant-magnitude side on independent uses is read at its fixed forms, nothing "
                              "assumed of it"),

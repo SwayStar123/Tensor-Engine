@@ -80,10 +80,11 @@ def _quadrature_with(**patched):
 
 
 def _use_laws(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
-    """`SC.use_laws` on a dense law of 4 uses whose signals and inputs have the given kurtoses (an entry atom and a mean
-    absolute value on the inputs)."""
+    """`SC.use_law` of both sides of a dense law of 4 uses whose signals and inputs have the given kurtoses (an entry
+    atom and a mean absolute value on the inputs)."""
     x = SC.Stat(1.0, kurt=input_kurt, atom=atom, abs_mean=abs_mean)
-    return SC.use_laws(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x))
+    law = SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
+    return SC.use_law(law, 0), SC.use_law(law, 1)
 
 
 def _gain_bounds(exponent: float):
@@ -157,7 +158,7 @@ PLANTS = {
         Plant(lambda: _law(_flat(30), (_flat(60),), _moments=_moments_off_by_a_thousandth),
               lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused),
         Plant(lambda: _law_with_response(1.01), lambda: _law_with_response(1.0), raises=FirstStepRefused)),
-    "tensor_engine.step_constants:use_laws": guards(
+    "tensor_engine.step_constants:use_law": guards(
         _use_laws, (1.0, 3.0), [(6.0, 3.0), (3.0, 1.8), (3.0, 3.0, SC.PointMass(2 / 3, zero=True)),
                                 (3.0, 3.0, None, 0.5)], FirstStepRefused),
     "tensor_engine.use_limit:_premise": guards(

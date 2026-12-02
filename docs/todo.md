@@ -248,12 +248,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
     reached master). Open, each a refusal or a stated approximation today:
-    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain and size rest
-      on `GAUSSIAN_USES`, an assumption tied to each formula (a row step: Gaussian inputs, and the signals' form as a
+    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain, size and
+      action ratio rest on `GAUSSIAN_USES`, an assumption tied to each formula (a row step: Gaussian inputs, and the signals' form as a
       Gaussian's or, at kurtosis 1 where both sides' uses are uncorrelated, its constant), refused where a side's
       kurtosis, declared E|x| or atom contradicts it: most nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn
-      at K > 1; their action ratios still read both sides Gaussian, as the sign step's, and a lookup's entries are
-      read Gaussian). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and
+      at K > 1; a lookup's entries are read Gaussian, and the sign step's own action ratio reads Gaussian inputs
+      under its claim `positions_sign_action`, ungated). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and
       a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals, shared means,
       atoms; an undeclared atom at kurtosis 3 passes unseen). A row step's Gaussian inputs could be a width limit in
       the columns instead of a refusal. Until then no shipped-path conformance of these gains at K > 1 runs (every

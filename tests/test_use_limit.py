@@ -340,6 +340,94 @@ def test_post_moment_limit_over_the_polar_factor_reads_a_constant_magnitude_side
         assert _converges(gains, estimates) == converges, read
 
 
+@pytest.mark.parametrize("block", ["rows", "entry"])
+def test_row_and_entry_actions_read_the_signals_form_at_its_law(block):
+    """Rademacher signals with Gaussian inputs on uses of unequal strengths, shaped rows and columns: the action
+    ratio's exact formula at the signals' fixed form against the executed step; planted: their Gaussian reading."""
+    mc = executed(block, 24, 40, "unequal", 2000, True, CONSTANT_SIGNALS)["action"]
+    read = functools.partial(use_limit.normalised_action, spaces("unequal"), profile(24, True), profile(40, True), block)
+    assert within(mc, read(laws=CONSTANT_SIGNALS)) and not within(mc, read())
+
+
+def _action_series(transform, formula, uses, laws, read):
+    """`_converges`'s arguments for ``formula(m, n, read)`` against the executed action on entries drawn from
+    ``laws``."""
+    estimates = [executed(transform, m, n, uses, 2000, laws=laws)["action"] for m, n in DOUBLINGS]
+    return [formula(m, n, read) for m, n in DOUBLINGS], [(e.mean, e.se) for e in estimates]
+
+
+@pytest.mark.parametrize("transform, laws", [("columns", CONSTANT_INPUTS), ("factored", CONSTANT_INPUTS),
+                                             ("factored", BOTH_CONSTANT)])
+def test_action_limits_read_a_constant_magnitude_side(transform, laws):
+    """The columns step's action (the inputs' forms) and Adafactor's (each side's) converge as O(1/m + 1/n) at a
+    constant side's fixed forms; planted: the Gaussian reading."""
+    def formula(m, n, read):
+        if transform == "factored":
+            return use_limit.factored_action(spaces("flat"), *ones(m, n), laws=read)
+        return use_limit.normalised_action(spaces("flat"), *ones(m, n), "columns", laws=read)
+    assert _converges(*_action_series(transform, formula, "flat", laws, laws))
+    assert not _converges(*_action_series(transform, formula, "flat", laws, use_limit.BOTH_GAUSSIAN))
+
+
+def test_factored_action_limit_with_constant_signals():
+    """Adafactor's action on Rademacher signals with Gaussian inputs (uses of unequal strengths) converges at the
+    signals' fixed form. Their Gaussian reading sits under 1% away and is not separated at these sizes; planted: the
+    sign step's action."""
+    def formula(m, n, factored):
+        if factored:
+            return use_limit.factored_action(spaces("unequal"), *ones(m, n), laws=CONSTANT_SIGNALS)
+        return use_limit.normalised_action(spaces("unequal"), *ones(m, n), "entry", laws=CONSTANT_SIGNALS)
+    assert _converges(*_action_series("factored", formula, "unequal", CONSTANT_SIGNALS, True))
+    assert not _converges(*_action_series("factored", formula, "unequal", CONSTANT_SIGNALS, False))
+
+
+class Unread:
+    """Laws whose ``refused`` sides refuse when a formula reads them, as `step_constants.UseLaws` on a contradicted
+    side; the others are Gaussian."""
+
+    def __init__(self, *refused: int):
+        self.refused = refused
+
+    def __getitem__(self, side: int) -> str:
+        if side in self.refused:
+            raise FirstStepRefused(f"side {side} read")
+        return use_limit.GAUSSIAN
+
+
+def test_action_formulas_read_only_the_laws_they_declare():
+    """Rows and entry actions need Gaussian inputs and read the signals' form; the columns action reads the inputs
+    alone; Adafactor's both; one live column, or a row step on one use, none (the ratio is n)."""
+    flat, one_use, (p, s) = spaces("flat"), [(1, np.ones((1, 1)), np.ones((1, 1)))], ones(16, 16)
+    for block in ("rows", "entry"):
+        with pytest.raises(FirstStepRefused, match="only for Gaussian inputs"):
+            use_limit.normalised_action(flat, p, s, block, laws=CONSTANT_INPUTS)
+        for side in (0, 1):
+            with pytest.raises(FirstStepRefused, match=f"side {side} read"):
+                use_limit.normalised_action(flat, p, s, block, laws=Unread(side))
+    use_limit.normalised_action(flat, p, s, "columns", laws=Unread(0))
+    with pytest.raises(FirstStepRefused, match="side 1 read"):
+        use_limit.normalised_action(flat, p, s, "columns", laws=Unread(1))
+    for side in (0, 1):
+        with pytest.raises(FirstStepRefused, match=f"side {side} read"):
+            use_limit.factored_action(flat, p, s, laws=Unread(side))
+    one_column = np.eye(16)[0]
+    for block in use_limit.BLOCKS:
+        assert use_limit.normalised_action(flat, p, one_column, block, laws=Unread(0, 1)) == 16
+    assert use_limit.normalised_action(one_use, p, s, "rows", laws=Unread(0, 1)) == 16
+    with pytest.raises(FirstStepRefused, match="side 1 read"):
+        use_limit.normalised_action(one_use, p, s, "columns", laws=Unread(0, 1))
+
+
+def test_the_columns_action_does_not_read_the_signals_law():
+    """Why the columns action leaves the signals unjudged: with signals of the kurtosis-3 atom law (`ATOM`) and
+    Gaussian inputs the executed action converges to the same formula; planted: the rows step's action."""
+    def formula(m, n, block):
+        return use_limit.normalised_action(spaces("flat"), *ones(m, n), block)
+    laws = (ATOM, use_limit.GAUSSIAN)
+    assert _converges(*_action_series("columns", formula, "flat", laws, "columns"))
+    assert not _converges(*_action_series("columns", formula, "flat", laws, "rows"))
+
+
 def test_formulas_refuse_the_laws_they_do_not_cover():
     """A row step needs Gaussian inputs (its rows are Gaussian given the signals only then), a column step Gaussian
     signals, an entry step one of them; a Sinkhorn's dropped rows (tau > 0) Gaussian inputs; a constant side
@@ -376,7 +464,8 @@ def test_a_constant_side_on_uses_sharing_a_part_is_not_its_constant_form():
 def test_an_input_with_a_gaussians_kurtosis_can_break_the_premise():
     """Negative control of `step_constants.GAUSSIAN_USES`: inputs 0 w.p. 2/3 and +-sqrt(3) w.p. 1/6 each have unit
     variance and kurtosis 3, yet on 8 uses a column of G is identically zero w.p. (2/3)^8, so the executed column step's
-    ||U||_F^2 is m n (1 - (2/3)^8), not the Gaussian reading's m n: the kurtosis cannot establish the premise."""
+    ||U||_F^2 is m n (1 - (2/3)^8), not the Gaussian reading's m n, and the executed sign step's action is not the
+    Gaussian reading's (E[sign(d . x) x | d] is another vector): the kurtosis cannot establish the premise."""
     m, n = 16, 16
     sample = ENTRIES[ATOM](np.random.default_rng(0), 400_000)
     fourth = np.mean(sample ** 4) / np.mean(sample ** 2) ** 2
@@ -385,6 +474,9 @@ def test_an_input_with_a_gaussians_kurtosis_can_break_the_premise():
     _, size = use_limit.normalised_step(spaces("flat"), *ones(m, n), "columns")
     assert within(mc["size2"], m * n * (1 - (2 / 3) ** 8))
     assert not within(mc["size2"], size ** 2)
+    entry = use_limit.normalised_action(spaces("flat"), *ones(m, n), "entry")
+    assert within(executed("entry", m, n, "flat", 4000)["action"], entry)
+    assert not within(executed("entry", m, n, "flat", 4000, laws=(use_limit.GAUSSIAN, ATOM))["action"], entry)
 
 
 # ----- one live row or column, and unconcentrated rows or columns -------------------------------------------------------

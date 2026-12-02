@@ -52,7 +52,8 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored; rows
   and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So the
   premise is a stated assumption per formula (`GAUSSIAN_USES`) that the statistics can only contradict: a kurtosis
-  that is neither 3 nor 1, a declared E|x| off a Gaussian's, or a declared atom refuses the gain and size. Kurtosis 3
+  that is neither 3 nor 1, a declared E|x| off a Gaussian's, or a declared atom refuses each reading of that side (gain,
+  size, action ratio). Kurtosis 3
   does not establish it: an input 0 w.p. 2/3 and +-sqrt(3) otherwise has it, and on 8 uses a column step's ||U||_F^2
   is m n (1 - (2/3)^8), not m n. Kurtosis 1 (one magnitude) makes that side's forms constants where both sides' uses
   are uncorrelated (Rademacher signals with Gaussian inputs: a gradient row is exactly Gaussian given its signals; the

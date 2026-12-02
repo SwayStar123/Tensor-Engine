@@ -2274,32 +2274,42 @@ def test_adafactor_on_eight_uses_refuses_each_formerly_listed_weight(name):
         ADAFACTOR.transform.first_step(law, DEFAULT_BETAS)
 
 
-def _use_law(signals: float = 3.0, inputs: float = 3.0, atom=None, context=None):
-    """`_law`'s 8 flat uses on 16 x 16 with the signals' and inputs' kurtoses, and an entry atom on the inputs."""
+def _use_law(signals: float = 3.0, inputs: float = 3.0, atom=None, context=None, uses: int = 8):
+    """`_law`'s flat uses (8) on 16 x 16 with the signals' and inputs' kurtoses, and an entry atom on the inputs."""
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
     x = Stat(1.0, kurt=inputs, atom=atom)
-    return GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1, kurt=signals), 8.0, True, x, context=context)
+    return GradientLaw(16, dense_columns(16, uses, x), 1.0, Stat(0.1, kurt=signals), float(uses), True, x,
+                       context=context)
 
 
 def test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_contradicted():
-    """`GAUSSIAN_USES`: stated by a gain read on a side taken Gaussian, not where both sides have constant magnitude
-    (nothing assumed) nor by an action ratio (`GRADIENT_ENSEMBLE`'s); a kurtosis that is neither 3 nor 1 or a declared
-    entry atom contradicts it and refuses; the kurtosis-3 atom law of
+    """`GAUSSIAN_USES`, for gains and action ratios alike: stated by a reading that takes a side Gaussian, not where
+    both sides have constant magnitude (nothing assumed) nor where the formula reads no law (a row step's action on one
+    use); a kurtosis that is neither 3 nor 1 or a declared entry atom contradicts it and refuses each reading of that
+    side, while a column step's action, which does not read the signals, reads on; the kurtosis-3 atom law of
     `tests/test_use_limit.py::test_an_input_with_a_gaussians_kurtosis_can_break_the_premise`, undeclared, passes
     with the premise stated: it is an assumption, which its kurtosis cannot establish."""
     from tensor_engine.calculus import Elementwise
     from tensor_engine.step_constants import GAUSSIAN_USES, PointMass, StepContext
-    rows, factored = Elementwise(moment="rows"), Elementwise(power=2, moment="factored")
-    for transform, method, kurtoses, stated in ((rows, "first_step", (3.0, 3.0), True),
-                                                (rows, "first_step", (1.0, 3.0), True),
-                                                (factored, "first_step", (1.0, 1.0), False),
-                                                (rows, "action_ratio", (3.0, 3.0), False)):
+    rows, columns, factored = (Elementwise(moment="rows"), Elementwise(moment="columns"),
+                               Elementwise(power=2, moment="factored"))
+    for transform, method, law, stated in ((rows, "first_step", {}, True),
+                                           (rows, "first_step", {"signals": 1.0}, True),
+                                           (factored, "first_step", {"signals": 1.0, "inputs": 1.0}, False),
+                                           (rows, "action_ratio", {}, True),
+                                           (rows, "action_ratio", {"signals": 1.0}, True),
+                                           (factored, "action_ratio", {"signals": 1.0, "inputs": 1.0}, False),
+                                           (columns, "action_ratio", {"signals": 6.0}, True),
+                                           (rows, "action_ratio", {"signals": 6.0, "inputs": 6.0, "uses": 1}, False)):
         sc = StepContext(None, 1, 1, tracked=frozenset())
-        getattr(transform, method)(_use_law(*kurtoses, context=sc), DEFAULT_BETAS)
-        assert (GAUSSIAN_USES in sc.stated) == stated, (method, kurtoses)
+        getattr(transform, method)(_use_law(**law, context=sc), DEFAULT_BETAS)
+        assert (GAUSSIAN_USES in sc.stated) == stated, (method, law)
     for law in (_use_law(signals=6.0), _use_law(inputs=1.8), _use_law(atom=PointMass(2 / 3, zero=True))):
-        with pytest.raises(FirstStepRefused, match=PREMISE):
-            rows.first_step(law, DEFAULT_BETAS)
+        for read in (rows.first_step, rows.action_ratio):
+            with pytest.raises(FirstStepRefused, match=PREMISE):
+                read(law, DEFAULT_BETAS)
+    with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
+        columns.action_ratio(_use_law(inputs=1.8), DEFAULT_BETAS)
 
 
 def test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms():

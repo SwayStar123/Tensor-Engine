@@ -937,7 +937,7 @@ STEP = {
     "tensor_engine.step_constants:_use_ensemble": guards(
         lambda mean: sc_module._use_ensemble(_law(mean=mean)), (0.0,), [(0.05,)], FirstStepRefused),
     "tensor_engine.step_constants:use_action": guards(
-        lambda delta: use_action(_law(delta=delta), lambda *ensemble: 1.0), (Stat(0.1),), [(Stat(0.0),)],
+        lambda delta: use_action(_law(delta=delta), lambda *ensemble, laws: 1.0), (Stat(0.1),), [(Stat(0.0),)],
         FirstStepRefused),
     "tensor_engine.step_constants:_loss_stat": guards(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
                                                       ((0.25,) * 4,), [((0.5, 0.5),)]),

@@ -1615,7 +1615,8 @@ class Elementwise(Transform):
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it). The factored step is the sign step on one use; a vector
         in one block is a scalar rescaling of g, SGD's ratio; the other factored and block steps are read on the
-        law's Gaussian ensemble (`use_limit.normalised_action`, `use_limit.factored_action`)."""
+        law's ensemble (`use_limit.normalised_action`, `use_limit.factored_action`, under
+        `step_constants.GAUSSIAN_USES` where they read a side's law)."""
         if law.x is None:
             return 1.0
         if self.moment.whole_vector(law):
@@ -1625,7 +1626,7 @@ class Elementwise(Transform):
             from .step_constants import use_action
             if self.moment is SecondMoment.FACTORED:
                 return use_action(law, use_limit.factored_action)
-            return use_action(law, lambda *ensemble: use_limit.normalised_action(*ensemble, self.moment.value))
+            return use_action(law, functools.partial(use_limit.normalised_action, block=self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action

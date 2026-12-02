@@ -844,7 +844,7 @@ class PostSecondMoment(Wrapper):
         from . import use_limit
         from .step_constants import use_action
         singular_map, block = self._spectral_inner(), self.block.value
-        return use_action(law, lambda *ensemble: use_limit.normalised_action(*ensemble, block, singular_map))
+        return use_action(law, functools.partial(use_limit.normalised_action, block=block, singular_map=singular_map))
 
     def _one_use_closed_form(self, law) -> bool:
         """One use without a population part, under an inner declaring a one-use direction (`first_step`)."""

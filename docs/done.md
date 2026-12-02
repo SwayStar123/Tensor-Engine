@@ -2272,7 +2272,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   rows, columns and uses); power statistics sit inside interval-arithmetic enclosures from six exact moments
   (`gaussian_moments`); a spectral step's mean response replaces the drawn Stein divergence. Row / column steps are
   exact formulas on the Gaussian ensemble (forms by quadrature, `quadratic_forms`), factored, Sinkhorn and post-moment
-  steps the uses' width limit (`use_limit`); their gain and size rest on a stated Gaussian premise per formula,
+  steps the uses' width limit (`use_limit`); gain, size and action ratio rest on a Gaussian premise stated per formula,
   refused where a side's statistics contradict it, a constant-magnitude side read at its fixed form. The drawn path,
   its seeds, `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because

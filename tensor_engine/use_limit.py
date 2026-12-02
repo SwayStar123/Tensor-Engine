@@ -21,17 +21,22 @@ so the limit's error is O(1 / m_eff + 1 / n_eff), not bounded; a limit is refuse
 (an effective count at most 2, `_concentrates`) unless one row or column is live, a rank-one G read by an exact
 formula.
 
-What each formula takes of a side's use vectors (``laws``: the signals', the inputs'; `GAUSSIAN` or `CONSTANT`):
+What each formula takes of a side's use vectors (``laws``: the signals', the inputs'; `GAUSSIAN` or `CONSTANT`; a
+formula asks only for the sides it reads, `_premise`):
 * a row step conditions on a row's d: its gradient row is Gaussian given d only for Gaussian inputs, and its norm
   then reads the law of d^T C_x d, a Gaussian's quadratic form or, for signals of constant magnitude where both sides'
   uses are uncorrelated (d_u^2 fixed, as Rademacher signs), its constant value; a column step is the transpose, an
   entry step either;
 * a factored or Sinkhorn limit reads each side through E[u_k^2 f(Q)] alone (its row and column sums are laws of
-  large numbers over the other axis, whatever that axis's law): Gaussian forms, or 1 * f(tr) for a constant side.
+  large numbers over the other axis, whatever that axis's law): Gaussian forms, or 1 * f(tr) for a constant side;
+* a row or entry step's action splits each input into its regression on the step's row plus independent noise:
+  Gaussian inputs, and the signals' form; a column step's action reads the inputs' forms alone (its sums over rows
+  are laws of large numbers, whatever the signals' law); a factored step's each side's forms; one live column, or
+  a row step on inputs of rank one across uses, reads no law (the ratio is the columns' count).
 A row's (column's) statistic is a function of its own K-use vector, which no sum over the other axis averages, so
 another law of it moves the reading at leading order (a cross-entropy readout's two-point signals at 8 uses: 2.1x at
-64 classes, findings 2026-12-02). Gaussian is an assumption the caller states and refuses where the law's statistics
-contradict it (`step_constants.use_step`); the action ratios read both sides Gaussian (`step_constants.use_action`).
+64 classes, findings 2026-12-02). Gaussian is an assumption the caller states where a formula reads it and refuses
+where the law's statistics contradict it (`step_constants.use_step`, `step_constants.use_action`).
 """
 from __future__ import annotations
 
@@ -79,22 +84,25 @@ def _independent(spaces) -> bool:
                for pair in blocks for m, first in zip(pair, blocks[0]))
 
 
-def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = ()) -> None:
-    """Refuses ``reading`` on ``laws`` its formula does not cover: a side in ``gaussian`` (the one whose Gaussian use
-    vectors make the gradient's rows or columns Gaussian given the other side) that is not Gaussian, or a constant
-    side where either side's uses are correlated (`_independent`: a form over them is then not fixed). Independent
-    entries (``spaces`` None) carry no use vectors."""
-    if any(law not in (GAUSSIAN, CONSTANT) for law in laws):
-        raise ValueError(f"laws {laws!r}: each of {GAUSSIAN!r}, {CONSTANT!r}")
+def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = (), sides: tuple[int, ...] = (0, 1)) -> tuple:
+    """The laws ``reading``'s formula takes of ``sides``' use vectors (None for a side it does not read: ``laws`` is
+    never asked for it). Refused: a side in ``gaussian`` (the one whose Gaussian use vectors make the gradient's rows
+    or columns Gaussian given the other side) that is not Gaussian, or a constant side where either side's uses are
+    correlated (`_independent`: a form over them is then not fixed). Independent entries (``spaces`` None) carry no
+    use vectors."""
     if spaces is None:
-        return
+        return BOTH_GAUSSIAN
+    taken = tuple(laws[side] if side in sides else None for side in range(len(SIDES)))
+    if any(law not in (GAUSSIAN, CONSTANT, None) for law in taken):
+        raise ValueError(f"laws {taken!r}: each of {GAUSSIAN!r}, {CONSTANT!r}")
     for side in gaussian:
-        if laws[side] != GAUSSIAN:
+        if taken[side] != GAUSSIAN:
             raise FirstStepRefused(f"{reading}: its gradient is Gaussian along the {SIDES[side]}' axis given the "
                                    f"{SIDES[1 - side]} only for Gaussian {SIDES[side]}, not ones of constant magnitude")
-    if CONSTANT in laws and not _independent(spaces):
+    if CONSTANT in taken and not _independent(spaces):
         raise FirstStepRefused(f"{reading}: a side of constant magnitude on correlated uses, over which its forms "
                                "are not fixed")
+    return taken
 
 
 def _root_mean(form: np.ndarray, counts: np.ndarray, law: str) -> float:
@@ -207,8 +215,8 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=B
         sign = float(np.sign(singular_map(np.ones(1))[0]))
         return sign * gain, abs(sign) * size
     # the side whose Gaussian use vectors the formula conditions the gradient on; the other's law is the form's
-    given = {"rows": 1, "columns": 0, "entry": 1 if laws[1] == GAUSSIAN else 0}[block]
-    _premise(spaces, laws, f"the {block} step", (given,))
+    given = {"rows": 1, "columns": 0, "entry": 1 if spaces is None or laws[1] == GAUSSIAN else 0}[block]
+    form_law = _premise(spaces, laws, f"the {block} step", (given,))[1 - given]
     row_mean = _norm_mean(s)
     if spaces is None:
         phi = 1.0
@@ -217,10 +225,9 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=B
     else:
         sigma2, counts, _, pi = _coefficients(spaces, p, s, singular_map)
         if singular_map is None:
-            phi = _root_mean(sigma2, counts, laws[1 - given])
+            phi = _root_mean(sigma2, counts, form_law)
         else:
-            phi = float(np.sum(counts * np.sqrt(sigma2) * pi
-                               * _weights(pi ** 2, counts, inverse_root_weights, laws[1 - given])))
+            phi = float(np.sum(counts * np.sqrt(sigma2) * pi * _weights(pi ** 2, counts, inverse_root_weights, form_law)))
     live_rows, live_cols = np.count_nonzero(p), np.count_nonzero(s)
     if block == "rows":
         return (math.sqrt(s.size) * np.sqrt(p).sum() * row_mean * phi, math.sqrt(s.size * live_rows))
@@ -229,32 +236,42 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=B
     return math.sqrt(2 / math.pi) * np.sqrt(p).sum() * np.sqrt(s).sum() * phi, math.sqrt(live_rows * live_cols)
 
 
-def normalised_action(spaces, rows, cols, block: str, singular_map=None) -> float:
+def normalised_action(spaces, rows, cols, block: str, singular_map=None, *, laws=BOTH_GAUSSIAN) -> float:
     """E_u ||U x_u||^2 / (||U||_F^2 E x^2) of `normalised_step`'s U. With Gamma = Sum_k pi_k^2 r_kk E[u_k^2 / Sum pi^2 u^2]
     (the mean over d of |Cov(x, Y_ij)|^2 / Var Y_ij): rows [Gamma (Sum s - t) + t tr C_x] / (tr C_x mean s), t = Sum s_j^2
     E[z_j^2 / Sum s z^2], an exact formula for Y = G (a row's input splits into its regression on Y's row plus noise);
     entry [Sum s tr C_x + ((Sum s^(1/2))^2 - Sum s) (2/pi) Gamma] / (n' tr C_x mean s), n' the nonzero columns, exact for
-    Y = G; columns the same with Gamma's E[u_k^2 / sqrt(.)]^2 for (2/pi) E[u_k^2 / (.)], a limit m -> inf (two columns'
-    cosine read as its limit, O(1 / m_eff), refused for m_eff <= 2; one live row: sign(G) sqrt(m), the entry ratio,
-    and one live column has no pair, exact). A spectral map: also its limit (`normalised_step`); on a rank-one G, G's.
-    The exact formulas' forms are evaluated as `normalised_step`'s (`quadratic_forms`), both sides read Gaussian."""
+    Y = G; columns the same with Gamma's E[v_k^2 / sqrt(.)]^2 for (2/pi) E[u_k^2 / (.)], a limit m -> inf (two columns'
+    cosine read as its limit, O(1 / m_eff), refused for m_eff <= 2; one live row: sign(G) sqrt(m), the entry ratio).
+    A spectral map: also its limit (`normalised_step`); on a rank-one G, G's. The exact formulas' forms are evaluated
+    as `normalised_step`'s (`quadratic_forms`).
+    ``laws``: rows and entry need Gaussian inputs (the regression's noise is independent only then; u over the
+    signals' law); columns read the inputs' forms (v) and nothing of the signals (their sums over rows are laws of
+    large numbers). No law is read where no pair of columns is (one live column) or, by a row step, on inputs of
+    rank one across uses (r has one entry, exactly: the input is its regression): the ratio is n."""
     if block not in BLOCKS:
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if spaces is None:
         raise FirstStepRefused("action ratio on independent entries: no per-use inputs")
     if singular_map is not None and _rank_one(p, s):
-        return normalised_action(spaces, p, s, block)
+        return normalised_action(spaces, p, s, block, laws=laws)
     if block == "columns" and np.count_nonzero(p) == 1:
-        return normalised_action(spaces, p, s, "entry")
-    if block == "columns" and np.count_nonzero(s) > 1:
+        return normalised_action(spaces, p, s, "entry", laws=laws)
+    if np.count_nonzero(s) == 1:
+        return float(s.size)
+    if block == "columns":
         _concentrates(p, "rows")
     sigma2, counts, r, pi = _coefficients(spaces, p, s, singular_map)
+    if block == "rows" and counts[r > 0].sum() <= 1:
+        return float(s.size)
     trace = float(counts @ r)
     if block == "columns":
-        gamma = float(np.sum(counts * pi ** 2 * r * _weights(pi ** 2, counts, inverse_root_weights) ** 2))
+        _, inputs = _premise(spaces, laws, "the columns step's action", sides=(1,))
+        gamma = float(np.sum(counts * pi ** 2 * r * _weights(pi ** 2, counts, inverse_root_weights, inputs) ** 2))
     else:
-        gamma = float(np.sum(counts * pi ** 2 * r * _weights(pi ** 2, counts, inverse_weights)))
+        signals, _ = _premise(spaces, laws, f"the {block} step's action", (1,))
+        gamma = float(np.sum(counts * pi ** 2 * r * _weights(pi ** 2, counts, inverse_weights, signals)))
     if block == "rows":
         t = float(np.sum(s ** 2 * _weights(s, np.ones_like(s), inverse_weights)))
         return (gamma * (s.sum() - t) + t * trace) / (trace * s.mean())
@@ -278,7 +295,7 @@ def factored_step(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> tuple[float, flo
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if _rank_one(p, s):
         return normalised_step(spaces, p, s, "entry", laws=laws)
-    _premise(spaces, laws, "a factored step")
+    taken = _premise(spaces, laws, "a factored step")
     _concentrates(p, "rows")
     _concentrates(s, "columns")
     live = np.count_nonzero(p) * np.count_nonzero(s)
@@ -286,40 +303,47 @@ def factored_step(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> tuple[float, flo
         return float(np.sqrt(p).sum() * np.sqrt(s).sum()), math.sqrt(live)
     sigma2, counts, _ = coordinates(spaces)
     trace = float(counts @ sigma2)
-    h, g = (_weights(sigma2, counts, inverse_root_weights, law) for law in laws)
-    e, f = (_weights(sigma2, counts, inverse_weights, law) for law in laws)
+    h, g = (_weights(sigma2, counts, inverse_root_weights, law) for law in taken)
+    e, f = (_weights(sigma2, counts, inverse_weights, law) for law in taken)
     gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h * g))
     return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e * f)))
 
 
-def factored_action(spaces, rows, cols) -> float:
-    """`normalised_action` of `factored_step`'s limit U: [((Sum s^(1/2))^2 - Sum s) X + Sum s D] / (n' Sum sigma^2 e^2
+def factored_action(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> float:
+    """`normalised_action` of `factored_step`'s limit U: [((Sum s^(1/2))^2 - Sum s) X + Sum s D] / (n' Sum sigma^2 e f
     tr C_x mean s), X = Sum_k sigma_k^2 h_k^2 e_k r_kk (a row's coherent part over its columns), D = E[Sum_k sigma_k^2
-    e_k v_k^2 v^T r v / Q(v)] (one entry's), whose fourth moments E[v_k^2 v_l^2 / Q] are E[1 / Q] with the counts of
-    k and l raised by 2 (a coordinate's z^2 tilts chi^2_1 to chi^2_3; E[v_k^4 / Q] = 3 E[1 / Q] with k's raised by
-    4). The same limit as `factored_step`; free of the rows' variances, which U's limit divides out. One
-    live row or column: sign(G)'s (`normalised_action`), exactly."""
+    e_k v_k^2 v^T r v / Q(v)] (one entry's; e over the signals' law, h, f and D over the inputs': ``laws``). Gaussian
+    inputs: D's fourth moments E[v_k^2 v_l^2 / Q] are E[1 / Q] with the counts of k and l raised by 2 (a coordinate's
+    z^2 tilts chi^2_1 to chi^2_3; E[v_k^4 / Q] = 3 E[1 / Q] with k's raised by 4); inputs of constant magnitude:
+    |x|^2 and Q are fixed and E_x (d . x)^2 = d^T C_x d, so D = tr C_x / Sum sigma^2. The same limit as
+    `factored_step`; free of the rows' variances, which U's limit divides out. One live row or column: sign(G)'s
+    (`normalised_action`), exactly."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if spaces is None:
         raise FirstStepRefused("action ratio on independent entries: no per-use inputs")
     if _rank_one(p, s):
-        return normalised_action(spaces, p, s, "entry")
+        return normalised_action(spaces, p, s, "entry", laws=laws)
     _concentrates(p, "rows")
     _concentrates(s, "columns")
+    signals, inputs = _premise(spaces, laws, "a factored step's action")
     sigma2, counts, r = coordinates(spaces)
-    h, e = (_weights(sigma2, counts, kind) for kind in (inverse_root_weights, inverse_weights))
+    trace = float(counts @ r)
+    e = _weights(sigma2, counts, inverse_weights, signals)
+    h, f = (_weights(sigma2, counts, kind, inputs) for kind in (inverse_root_weights, inverse_weights))
 
     @cache
     def tilted(a: float, b: float) -> float:
         return inverse_mean(np.append(sigma2, [a, b]), np.append(counts, [2.0, 2.0])).value
 
-    live = sigma2 > 0
-    diagonal = sum(counts[k] * sigma2[k] * e[k] * (sum(counts[l] * r[l] * tilted(*sorted((sigma2[k], sigma2[l])))
-                                                       for l in range(sigma2.size))
-                                                   + 2 * r[k] * tilted(sigma2[k], sigma2[k]))
-                   for k in np.flatnonzero(live))
+    if inputs == GAUSSIAN:
+        diagonal = sum(counts[k] * sigma2[k] * e[k] * (sum(counts[l] * r[l] * tilted(*sorted((sigma2[k], sigma2[l])))
+                                                           for l in range(sigma2.size))
+                                                       + 2 * r[k] * tilted(sigma2[k], sigma2[k]))
+                       for k in np.flatnonzero(sigma2 > 0))
+    else:
+        diagonal = trace / float(counts @ sigma2)
     coherent = float(np.sum(counts * sigma2 * h ** 2 * e * r))
-    denominator = np.count_nonzero(s) * float(np.sum(counts * sigma2 * e ** 2)) * float(counts @ r) * s.mean()
+    denominator = np.count_nonzero(s) * float(np.sum(counts * sigma2 * e * f)) * trace * s.mean()
     return ((np.sqrt(s).sum() ** 2 - s.sum()) * coherent + s.sum() * diagonal) / denominator
 
 
@@ -347,7 +371,7 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float, *, laws=BOTH_
     size = math.sqrt(np.count_nonzero(p) * s.size)
     if _rank_one(p, s):
         return scale * normalised_step(spaces, p, s, "entry", laws=laws)[0], size
-    _premise(spaces, laws, "a Sinkhorn balance")
+    signals, inputs = _premise(spaces, laws, "a Sinkhorn balance")
     _concentrates(p, "rows")
     _concentrates(s, "columns")
     functional = 1.0
@@ -355,10 +379,10 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float, *, laws=BOTH_
         sigma2, counts, _ = coordinates(spaces)
         row_form = sigma2
         for _ in range(iterations // 2):
-            col_form = sigma2 * _weights(row_form, counts, inverse_weights, laws[0])
-            row_form = sigma2 * _weights(col_form, counts, inverse_weights, laws[1])
-        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights, laws[0])
-                                  * _weights(col_form, counts, inverse_root_weights, laws[1])))
+            col_form = sigma2 * _weights(row_form, counts, inverse_weights, signals)
+            row_form = sigma2 * _weights(col_form, counts, inverse_weights, inputs)
+        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights, signals)
+                                  * _weights(col_form, counts, inverse_root_weights, inputs)))
     return scale * np.sqrt(p).sum() * np.sqrt(s).sum() * functional, size
 
 
@@ -370,10 +394,10 @@ def _dropped_rows(spaces, p: np.ndarray, s: np.ndarray, tau: float, laws=BOTH_GA
     Chernoff, e^(t a Sum s) E e^(-t W), for Gaussian inputs (refused otherwise)."""
     if tau == 0:
         return 0.0
-    _premise(spaces, laws, "a Sinkhorn balance's dropped rows", (1,))
+    signals, _ = _premise(spaces, laws, "a Sinkhorn balance's dropped rows", (1,))
     sigma2, counts = (np.ones(1), np.ones(1)) if spaces is None else coordinates(spaces)[:2]
     live = sigma2 > 0
-    root_q = _root_mean(sigma2, counts, laws[0])
+    root_q = _root_mean(sigma2, counts, signals)
     mean_rms = np.sqrt(p).sum() / p.size * root_q * _norm_mean(s) / math.sqrt(s.size)
     a = np.geomspace(1e-12, 0.999, 120)
     t = (1 / a - 1) / (2 * s.mean())
@@ -382,7 +406,7 @@ def _dropped_rows(spaces, p: np.ndarray, s: np.ndarray, tau: float, laws=BOTH_GA
     total = 0.0
     for value, count in zip(values, multiplicity):
         b = tau ** 2 * mean_rms ** 2 * s.size / value / (a * s.sum())
-        if spaces is None or laws[0] == CONSTANT:
+        if spaces is None or signals == CONSTANT:
             small_q = (b >= float(counts @ sigma2)).astype(float)
         else:
             each = np.minimum(1.0, np.sqrt(2 * b[:, None] / (math.pi * sigma2[live])))
