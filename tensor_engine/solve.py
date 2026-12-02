@@ -7520,9 +7520,11 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
-    layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
-                                                    ctx, grad, param_grads)
+    layers, tensor_layers, missing, earliest = _read_earliest(graph, scales, assumptions, factors, fwd, change,
+                                                              solved, seen, ctx, grad, param_grads)
     ctx.issues.extend(missing)
+    for key, found in _earliest_eps_crossovers(graph, fwd, earliest, assumptions).items():
+        crossovers[key] = _union(crossovers.get(key, ()), found)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in free:    # reached only through parts read at none
@@ -7593,20 +7595,21 @@ EARLIEST_DEPTH = 8
 
 def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    fwd: dict, change: dict, grad: dict, streams: dict, seen: dict, forward_at=None
-                   ) -> tuple[dict, dict, dict, _EvalContext]:
+                   ) -> tuple[dict, dict, dict, _EvalContext, dict]:
     """Each stream block's ops (its start's too) read at the block's earliest layer (`EARLIEST_LAYER`,
     `Assumptions.earliest`) with the same rules and scales, every other op held at the representative's ``fwd``,
     ``change``, gradient ``grad`` (a floor: what the later copies send) and state reads ``seen`` (`read_states`), the
     streams at their solved gradients ``streams``: the
     blocks' tensors' gradients by name, each block's reading by parameter of its ops (one copy per layer), the
     combined gradient by parameter used outside it (one gradient, the copies' sum: the earliest copy beside the later
-    copies' floor), and a context with the evaluations' issues; a block whose earliest layer gives no reading
-    (unsettled, or its forward refused) is unsettled there.
+    copies' floor), a context with the evaluations' issues, and each block's forward scales there (by the
+    block's names); a block whose earliest layer gives no reading (unsettled, or its forward refused) is unsettled
+    there.
     ``forward_at(assumptions, held)``: the forward scales by name at a state the rules do not propagate to (an onset
     step's, `onset._forward_at`), else propagated."""
     from .roles import blocks
     own = set(graph.params) - set(_tied_gradient_gains(graph, assumptions))
-    grads, params, combined = {}, {}, {}
+    grads, params, combined, forwards = {}, {}, {}, {}
     out = _EvalContext(graph, assumptions, factors)
     for block in blocks(graph).values():
         names = tuple(op.output.name for op in (block.stream.producer, *block.ops))
@@ -7635,23 +7638,24 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             key: v for key, v in read_states(graph, at_scales).items() if key[0] in inside}
         uses = _param_uses(graph, at_grad, acts, ctx, at_seen, own)
         grads.update({t.name: g for t, g in at_grad.items() if t.name in names})
+        forwards[names] = {t: v for t, v in at_fwd.items() if t.name in names}
         for name, by in uses.items():
             (params if name in layered else combined).setdefault(name, []).append(mono_max(by.values()))
-    return grads, params, {name: mono_max(found) for name, found in combined.items()}, out
+    return grads, params, {name: mono_max(found) for name, found in combined.items()}, out, forwards
 
 
 def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    fwd: dict, change: dict, solved: dict | None, seen: dict, ctx: _EvalContext, grad: dict,
-                   param_grads: dict, forward_at=None) -> tuple[dict, dict, tuple[str, ...]]:
+                   param_grads: dict, forward_at=None) -> tuple[dict, dict, tuple[str, ...], dict]:
     """``grad`` and ``param_grads`` raised in place to their earliest layers' readings (`earliest_layer` at the
     streams' ``solved`` gradients and the state reads ``seen``), its issues added to ``ctx``: by parameter whose layers
     read it differently (one copy per layer), the representative's gradient then each differing earliest one (a
     parameter of one gradient is raised alone); the same by tensor (None: no representative gradient); why a block
-    gave no reading. ``forward_at``: see `earliest_layer`."""
+    gave no reading; each block's forward scales at its earliest layer. ``forward_at``: see `earliest_layer`."""
     if solved is None:      # unsettled: nothing is read off it
-        return {}, {}, ()
-    grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
-                                                        seen, forward_at)
+        return {}, {}, (), {}
+    grads, params, combined, evaluated, forwards = earliest_layer(graph, scales, assumptions, factors, fwd, change,
+                                                                  grad, solved, seen, forward_at)
     ctx.issues.extend(evaluated.issues)
     tensor_layers = {}
     for t in grad:
@@ -7671,7 +7675,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     for name, g in combined.items():        # one gradient: raised, no reading of its own
         if name in param_grads:
             param_grads[name] = mono_max([param_grads[name], g])
-    return layers, tensor_layers, tuple(evaluated.unsettled)
+    return layers, tensor_layers, tuple(evaluated.unsettled), forwards
 
 
 def at_init(scales: dict[str, ParamScales]) -> dict[str, ParamScales]:
@@ -7773,8 +7777,9 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
-        read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
-                                          fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at)
+        read, _, missing, _ = _read_earliest(d.graph, scales if earliest is None else earliest, a,
+                                             d.evaluated_factors, fwd, change, ctx.stream_gradients, seen, ctx, grad,
+                                             param_grads, forward_at)
         if missing:
             raise InvalidState("invalid training state: " + "; ".join(missing))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
@@ -8242,9 +8247,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     a falling one. Its location is derived only where the base value bounds the
     moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
     exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
-    is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
-    moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
-    input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
+    is read only over the interval where every upstream divisor whose output reads it (`Primitive.divisor_sets_output`)
+    holds its reading (`_inside`; outside it the moment moves at another order). A moment of exponent 0 has none: both
+    branches share the exponents. Read at init: an input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
     (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
@@ -8281,8 +8286,28 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
-            supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
+            if primitive.divisor_sets_output(op):
+                supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
     return out
+
+
+def _earliest_eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono], earliest: dict[tuple[str, ...], dict],
+                             assumptions: Assumptions) -> dict:
+    """By row, the floored divisors' crossovers at each stream block's earliest layer (`_eps_crossovers` at its
+    forward, ``earliest`` by the block's names, every other op at the representative's ``fwd``) that the
+    representative's lacks, closed like theirs (`rests_on`): a row read at either layer rests on both, so a layer
+    between, whose moment lies between theirs (`EARLIEST_LAYER`), is refused past the first of them."""
+    moved = {names: at for names, at in earliest.items() if any(fwd[t] != v for t, v in at.items())}
+    if not moved:
+        return {}
+    represented = _eps_crossovers(graph, fwd)
+    own: dict[tuple[str, str], tuple] = {}
+    for names, at in moved.items():
+        for key, found in _eps_crossovers(graph, fwd | at).items():
+            if key[1] in names and (extra := tuple(replace(c, under=c.under + (EARLIEST_LAYER,)) for c in found
+                                                   if c not in represented.get(key, ()))):
+                own[key] = _union(own.get(key, ()), extra)
+    return rests_on(graph, own, assumptions) if own else {}
 
 
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived

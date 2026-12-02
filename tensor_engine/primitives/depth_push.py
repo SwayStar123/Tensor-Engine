@@ -22,7 +22,8 @@ from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
+from .base import (first_order, AT_LEAST, EXACT, MOVES_COORDINATES, Base, BaseValue, Dependence, KeepsStreamMoment,
+                   Primitive, Sums, backward_sum, centred_write, gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
@@ -40,7 +41,7 @@ UNCORRELATED = Stated(
     "depth-tied writes of a residual")
 
 
-class DepthPush(Gather, Primitive):
+class DepthPush(BaseValue, KeepsStreamMoment, Gather, Primitive):
     kind = "depth_push"
     assumes = ()
     sums_operands = False
@@ -119,6 +120,17 @@ class DepthPush(Gather, Primitive):
         """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
         return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
+
+    def keeps_stream_moment(self, op):
+        """The state plus an entry centred given the stack (`centred_write`): E |S + b|^2 = E |S|^2 + E |b|^2."""
+        return centred_write(op.inputs[1], op.inputs[0]) is not None
+
+    def base_value(self, op, bases, graph):
+        """The state's: at least its stack input's where it keeps the state's mean square (`keeps_stream_moment`)."""
+        x = bases[0]
+        if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
+            return None
+        return Base(x.value, AT_LEAST)
 
     def carried(self, op):
         return op.inputs

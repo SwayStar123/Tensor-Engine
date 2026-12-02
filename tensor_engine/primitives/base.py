@@ -571,6 +571,11 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
+    def divisor_sets_output(self, op: Op) -> bool:
+        """Whether its output at init reads its floored divisor (`eps_moment`), so past the divisor's crossover it moves
+        at another order (`solve._eps_crossovers`). Default: yes."""
+        return True
+
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
@@ -2018,18 +2023,26 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
-def _write_source(b: Tensor) -> tuple[Op | None, bool]:
-    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
-    whether those ops keep its entries' dims."""
+def _odd_through(b: Tensor) -> tuple[Tensor, bool]:
+    """The tensor ``b`` is odd in through parameter-free ops odd in their one input, and whether those ops keep its
+    entries' dims."""
     from . import of
     kept = True
     while b.producer is not None and b.producer.param is None:
         op = b.producer
         if len(op.inputs) != 1 or 0 not in of(op).odd_slots(op):
-            return None, kept
+            break
         kept = kept and op.output.dims == op.inputs[0].dims
         b = op.inputs[0]
-    return b.producer, kept
+    return b, kept
+
+
+def _write_source(b: Tensor) -> tuple[Op | None, bool]:
+    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
+    whether those ops keep its entries' dims."""
+    source, kept = _odd_through(b)
+    op = source.producer
+    return (op if op is not None and op.param is not None else None), kept
 
 
 def zero_write(b: Tensor) -> bool:
@@ -2069,13 +2082,18 @@ def fresh_use(op: Op) -> bool:
 
 
 def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
-    """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
-    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries
-    are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops); else
-    None."""
+    """Where ``b`` is zero at init (`zero_write`), odd in a fresh zero-mean draw used nowhere else
+    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, or a sum of such writes (a parameter-free
+    `Primitive.flip_sum` op, through odd ops: linearity), so E[x . b] = 0: the dims over which its entries are centred
+    and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops; none for a sum, whose
+    terms may correlate); else None."""
     from . import of
     if zero_write(b):
         return frozenset(b.dims)
+    source, _ = _odd_through(b)
+    if source.producer is not None and source.producer.param is None and of(source.producer).flip_sum:
+        terms = source.producer.inputs
+        return frozenset() if all(centred_write(t, x) is not None for t in terms) else None
     op, kept = _write_source(b)
     if (op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op))
             or op.param.name in _upstream_params(x)):

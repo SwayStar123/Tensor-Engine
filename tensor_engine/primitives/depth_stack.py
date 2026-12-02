@@ -26,8 +26,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, same_axes
+from .base import first_order, MOVES_COORDINATES, BaseValue, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
+from .stream import Stream
 
 
 def stack_start(t: Tensor):
@@ -40,7 +41,7 @@ def stack_depth(t: Tensor) -> Mono:
     return stack_start(t).attrs["depth"]
 
 
-class DepthStack(Gather, Primitive):
+class DepthStack(BaseValue, Gather, Primitive):
     kind = "depth_stack"
     assumes = ()
     sums_operands = False
@@ -85,6 +86,9 @@ class DepthStack(Gather, Primitive):
         backward=(G,),                      # the first entry's gradient: the stack's
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
+
+    # the state's: at least its start's where every push keeps the state's mean square (as a residual stream's)
+    base_value = Stream.base_value
 
     def stream_depth(self, op):
         return op.attrs["depth"]

@@ -1153,7 +1153,9 @@ def _traced_attnres(attnres: bool = True):
 
 def test_frontend_traces_block_attnres_along_width_and_depth():
     """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1.
-    Its groups cover the base model; a deeper one is refused, past its floored divisors' underived crossovers."""
+    Its groups cover the base model. Its norms' ends along depth are located (each reads a zero query's read of a
+    stack pushed centred writes); its keys' are not (their sources' base values are not derived), so a deeper build
+    is refused, naming the keys alone."""
     t = _traced_attnres()
     assert t.stacks == {"blocks": "depth"}
     kinds = [op.kind for op in t.graph.ops]
@@ -1178,9 +1180,18 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
     groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             reference=t.bases, stock=True)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
-    with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio"):
-        t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+    kind = {op.output.name: op.kind for op in t.graph.ops}
+    past = {p.tensor: p for rule in rules.values() for p in rule.past_crossover}
+    keys = {name for name in past if kind[name] == "depth_read"}
+    norms = [p for name, p in past.items() if kind[name] == "norm"]
+    assert len(keys) == 3 and all(past[name].at is None for name in keys) and len(norms) == 5
+    for p in norms:
+        assert not p.excludes({"width": 1, "depth": 3}) and p.excludes({"width": 1, "depth": 2 * p.at}), p
+    with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as refused:
+        t.param_groups(AttnResGPT(32, 3), rules, {"width": 32, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                        reference=t.bases, stock=True)
+    named = set(re.findall(r"branch of (\S+) \(", str(refused.value)))
+    assert named == keys, named
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------

@@ -50,8 +50,9 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
+from .base import (first_order, AT_LEAST, EXACT, UNIT, Base, BaseValue, Dependence, Primitive, Sums, backward_sum,
+                   centred_write, floor_read, gradient_formed, product_sum, weight_gradient, same_axes, use_positions,
+                   declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -175,7 +176,12 @@ def _partial(op) -> bool:
     return len(op.inputs) == 2
 
 
-class DepthRead(Primitive):
+def _zero_query(op) -> bool:
+    """Whether its query starts at zero (weights exactly 1/n at init)."""
+    return op.param.zero_init and op.param.pretrained is None
+
+
+class DepthRead(BaseValue, Primitive):
     kind = "depth_read"
     sums_operands = False
     unit_constant = False
@@ -254,6 +260,20 @@ class DepthRead(Primitive):
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
 
+    def base_value(self, op, bases, graph):
+        """At a zero query the mean of its n sources (claims.DEPTHMIX_UNIFORM_WEIGHTS): (S + p) / n, S the stack's
+        state, p the partial sum, with E |S + p|^2 >= E |S|^2 where p is centred given the stack (`centred_write`), so
+        at least the state's over n. n <= the base build's blocks + 1 entries (`Graph.base_depths`) plus the partial,
+        at every layer; at r times the base depth the n of a read is at most r times that bound, so the bound scaled
+        by r^-1 stays one there. A random query's weights are only within a constant of 1/n: not derived."""
+        state = bases[0]
+        if (graph is None or not _zero_query(op) or state is None
+                or state.side not in (EXACT, AT_LEAST)
+                or _partial(op) and centred_write(op.inputs[1], op.inputs[0]) is None):
+            return None
+        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
+        return None if blocks is None else Base(state.value / (blocks + len(op.inputs)), AT_LEAST)
+
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
@@ -265,9 +285,13 @@ class DepthRead(Primitive):
         """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
         return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
+    def divisor_sets_output(self, op):
+        return not _zero_query(op)          # weights 1/n whatever the keys
+
     def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
+        """Each source's keys divide by sqrt(ms + eps). The stack's base value is its state's, no entry's, and no rule
+        gives the entries' (the blocks' sums) or the partial sum's: the rule reads the keys at unit, the eps-free
+        branch."""
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):

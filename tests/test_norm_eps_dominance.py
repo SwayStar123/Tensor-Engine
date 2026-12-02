@@ -2092,3 +2092,119 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     for name, bound in (("s", 1.0), ("res", 1.0), ("var", 1 - 1 / 32)):
         values = np.array(found[name])
         assert values.mean() + 3 * values.std(ddof=1) / np.sqrt(len(values)) >= bound, (name, values)
+
+
+# ----- O26: base values through depth stacks -----
+
+def _stack(write: str = "fresh", zero_query: bool = True) -> Graph:
+    """tokens -> embed -> a depth stack (2 base blocks) whose block reads it (``zero_query``: a zero-initialised query)
+    and pushes ``write``: "fresh" W(gelu(norm(read))), "self" the read times -1/2 (not independent of the stack) ->
+    a final read -> norm -> U."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), n, "embed"), "stack", depth=Mono.of(depth=1))
+    r = g.depth_read(stack, "read", zero_init=zero_query)
+    entry = (g.scale(r, Mono(), "write", base_factor=-0.5) if write == "self" else
+             g.linear(g.act(g.norm(r, "ln", eps=1e-12), "gelu", name="act"), n, "W"))
+    g.loss(g.linear(g.norm(g.depth_read(g.depth_push(stack, entry, "push"), "read_out", zero_init=zero_query), "ln_f",
+                           eps=1e-12), vocab, "U"), CROSS_ENTROPY)
+    g.base_depths = {"stack": 2}
+    return g
+
+
+def _located(d) -> dict:
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    return {c.tensor: c.crossover for (row, name), found in d.crossovers.items() for c in found
+            if row == "forward" and c.tensor == name and c.claim == FLOORED_DIVISOR}
+
+
+@pytest.mark.parametrize("write, zero_query, kept", [("fresh", True, True), ("fresh", False, True),
+                                                     ("self", True, False)])
+def test_a_depth_stack_keeps_its_starts_moment_and_a_zero_query_reads_it_over_its_sources(write, zero_query, kept):
+    """Under pushes centred given the stack the state keeps at least the embedding's mean square; a zero query's read
+    is the mean of its sources (at most the base blocks + 1 entries), so at least the state's over that count, and
+    the norm after it is located there. A random query's read, or any read of a stack pushed a write computed from
+    it, has no base value: its norm's location stays unknown."""
+    d = derive_for(_stack(write, zero_query), ADAM)
+    t, start = d.graph.tensors, declared_base(d.graph.tensors["embed"], d.graph)
+    for name in ("stack", "push"):
+        base = declared_base(t[name], d.graph)
+        assert (base is not None and base[:2] == (start.value, AT_LEAST)) is kept
+    reads = {name: declared_base(t[name], d.graph) for name in ("read", "read_out")}
+    if not (kept and zero_query):
+        assert reads == {"read": None, "read_out": None} and _located(d)["ln_f"] is None
+        return
+    assert all(base[:2] == (start.value / 3, AT_LEAST) for base in reads.values())     # 2 base blocks + 1 entries
+    assert _located(d) == {name: pytest.approx(start.value / 3 / math.sqrt(1e-12)) for name in ("ln", "ln_f")}
+
+
+def _depth_squares(d, name: str, depths, seeds: int) -> dict[int, np.ndarray]:
+    """Per stack depth, per seed and layer, ``name``'s mean square in one float64 backward pass of the shipped base
+    widths."""
+    from tensor_engine.validate import _backward_pass
+    stack = next(op.output.name for op in d.graph.ops if op.kind == "depth_stack")
+    return {depth: np.array([[x.detach().pow(2).mean().item() for x in _backward_pass(
+        d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=8, seed=seed, base_depth={stack: depth},
+        data=None, derivation=d, init_independent_of=())[-2][name]] for seed in range(seeds)]) for depth in depths}
+
+
+DEPTHS = (2, 4, 8)      # stack depths (the base build's 2 blocks first)
+
+
+def test_the_depth_reads_lower_sides_hold_on_the_shipped_executor():
+    """AttnRes's located divisors (its norms; its keys' sources have no base value, unlocated): at the base build and
+    at 2x and 4x its depth, every layer's read keeps a mean square of at least its base value scaled by the derived
+    order, (b r^-1)^2 (the seeds' mean within 3 standard errors). Their own located branch is confirmed at the base.
+    Negative control: pushing the read times -1/2 (a write computed from the stack) leaves the location unknown, and
+    there the executed mean square falls to a fifth of that would-be bound and below."""
+    from tensor_engine.validate import at_measurement, floor_branch
+    d = derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=4, seq=8), ADAM)
+    located = _located(d)
+    keys = {"read_mlp0", "read_attn1", "read_mlp1"}
+    assert {name for name, at in located.items() if at is None} == keys
+    norms = {name for name in located if name not in keys}
+    assert norms == {"ln_attn0", "ln_mlp0", "ln_attn1", "ln_mlp1", "ln_f"}
+    assert floor_branch(ShippedModel(d, ADAM, dict(ATTNRES_BASE), {"stack": 2}, batch=2, seq=8, inputs_are_data=True),
+                        seeds=SEEDS).confirmed
+    for name in norms:
+        read = _norm(d, name).inputs[0]
+        base = declared_base(read, d.graph)
+        assert base.side == AT_LEAST
+        for depth, squares in _depth_squares(d, read.name, DEPTHS, SEEDS).items():
+            mean, se = squares.mean(0), squares.std(0, ddof=1) / np.sqrt(SEEDS)
+            assert (mean + 3 * se >= (base.value * DEPTHS[0] / depth) ** 2).all(), (name, depth, squares)
+    control = derive_for(_stack("self"), ADAM)
+    assert _located(control)["ln_f"] is None
+    would = declared_base(control.graph.tensors["embed"], control.graph).value / 3
+    for depth, squares in _depth_squares(control, "read_out", DEPTHS, SEEDS).items():
+        assert (squares <= (would * DEPTHS[0] / depth) ** 2 / 5).all(), (depth, squares)
+
+
+def test_a_divisor_is_located_at_its_blocks_earliest_layer_too(monkeypatch):
+    """At AttnRes's earliest layer each read is over O(1) sources (forward 1, against the representative's L^-1): its
+    norms' moments are flat along depth there and the earliest reading adds no end (the representative's divisor
+    crosses first). A forward of the earliest layer moving its moment where the representative's does not (here a read
+    falling like L^-2) adds that layer's own end, stated under `EARLIEST_LAYER`, on the rows resting on it."""
+    from tensor_engine import solve
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import at_measurement
+    seen = []
+
+    def spy(graph, fwd, earliest, assumptions):
+        found = original(graph, fwd, earliest, assumptions)
+        seen.append((graph, fwd, earliest, assumptions, found))
+        return found
+    original = solve._earliest_eps_crossovers
+    monkeypatch.setattr(solve, "_earliest_eps_crossovers", spy)
+    derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=4, seq=8), ADAM)
+    graph, fwd, earliest, assumptions, found = seen[0]
+    ((names, at),) = earliest.items()
+    reads = {t: v for t, v in at.items() if t.producer.kind == "depth_read"}
+    assert reads and all(v == ONE and fwd[t] == Mono.of(depth=-1) for t, v in reads.items()) and found == {}
+    read = graph.tensors["read_attn0"]
+    falling = original(graph, fwd, {names: {**at, read: Mono.of(depth=-2)}}, assumptions)
+    (end,) = [c for c in falling["forward", "ln_attn0"] if c.tensor == "ln_attn0"]
+    base = declared_base(read, graph).value
+    assert end.claim == FLOORED_DIVISOR and solve.EARLIEST_LAYER in end.under
+    assert end.crossover == pytest.approx((base ** 2 / 1e-12) ** 0.25)
+    assert any(c == end for key, cs in falling.items() if key[0] == "grad" for c in cs)
