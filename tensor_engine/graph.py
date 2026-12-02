@@ -148,15 +148,25 @@ def selected_positions(selector) -> range | None:
 
 
 def repeats_positions(op) -> bool:
-    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
-    indices (which may coincide; the extent is not read)."""
-    index = op.attrs.get("position_index")
-    index = index[1] if isinstance(index, tuple) else index
-    if index is None or isinstance(index, (Integral, slice)):
+    """Whether a position table may name an entry twice, resolving signed aliases at a fixed extent."""
+    selection = op.attrs.get("position_index")
+    if selection is None:
+        return False
+    axis, index = selection
+    if isinstance(index, (Integral, slice)):
         return False
     table = np.asarray(index)
-    return table.dtype != bool and (len(np.unique(table)) < table.size
-                                    or bool((table < 0).any() and (table >= 0).any()))
+    if table.dtype == bool:
+        return False
+    if len(np.unique(table)) < table.size:
+        return True
+    if not ((table < 0).any() and (table >= 0).any()):
+        return False
+    extent = op.attrs.get("position_index_extent")
+    layout = op.inputs[0].physical_layout
+    if extent is None and layout is not None and -len(layout) <= axis < len(layout):
+        extent = exact_count(layout[axis])
+    return extent is None or len(np.unique(np.where(table < 0, table + extent, table))) < table.size
 
 
 @dataclass(frozen=True)

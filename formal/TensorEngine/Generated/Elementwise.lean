@@ -451,7 +451,7 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice).
+/-- The executed product change (`Ops.mulElem`) is (a + da)(b + db) - a b = da b + a db + da db. For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) unconditionally, with equality for a = b = da = db equal to any nonzero vector. Reading each product tensor from its factors' RMS exponents requires `product change moments`; concentrated factors can violate it at init or in training. Attaining the largest term also requires that the terms do not cancel to lower order.
     Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
     Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
 def mul_delta_identity : Prop :=

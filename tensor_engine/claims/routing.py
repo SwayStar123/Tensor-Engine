@@ -432,6 +432,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
+_ROUTE_PRODUCT = "upper_only: the selected members' weight-change times value-change products can sum to zero"
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
@@ -476,18 +477,22 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
-       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+       for role in ("dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
        for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
-       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+       for role in ("dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    **{("route", "delta", "equicorrelated_sum", i, role): _ROUTE_PRODUCT
+       for i in (0, 1) for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
     # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)
     **{("route", "delta", "mul_delta", term, role): TIES_CONDITIONAL for term, roles in (
-        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
-        (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
+        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")))
+       for role in roles},
+    **{("route", "delta", "mul_delta", 2, role): _ROUTE_PRODUCT
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
     **{("route", "delta", "route_weight_change", 0, role):
        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
        for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
@@ -510,9 +515,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain+x1"):
         "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
-       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+       for role in ("dx0+factor+gain+x1", "dx1+factor+gain+x0")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
-       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+       for role in ("dx0+factor+gain+x1", "dx1+factor+gain+x0")},
 }
 
 

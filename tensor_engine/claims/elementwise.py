@@ -775,14 +775,11 @@ MUL_DELTA = Claim(
     bounds=Bounds.UPPER,
     used_by=("the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their "
              "sum gain)"),
-    statement=("The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: "
-               "(a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' "
-               "product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) "
-               "(deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales "
-               "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
-               "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
-               "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
-               "index does not suffice)."),
+    statement=("The executed product change (`Ops.mulElem`) is (a + da)(b + db) - a b = da b + a db + da db. "
+               "For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) unconditionally, with equality "
+               "for a = b = da = db equal to any nonzero vector. Reading each product tensor from its factors' "
+               "RMS exponents requires `product change moments`; concentrated factors can violate it at init "
+               "or in training. Attaining the largest term also requires that the terms do not cancel to lower order."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",

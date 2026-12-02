@@ -323,6 +323,26 @@ def test_growing_position_selection_is_rejected(selection, check):
               (8, 16), {"x": "BTF"}, check=check)
 
 
+@pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])
+@pytest.mark.parametrize("tensor_index", [False, True])
+def test_signed_position_selection_uses_the_traced_extent(index, repeated, tensor_index):
+    from tensor_engine.graph import repeats_positions
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.up = nn.Linear(4, width, bias=False)
+            if tensor_index:
+                self.register_buffer("index", torch.tensor(index))
+
+        def forward(self, x):
+            return self.up(x)[:, self.index if tensor_index else index, :]
+
+    traced = trace(Selection, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if "position_index" in op.attrs)
+    assert repeats_positions(op) is repeated
+
+
 def test_runtime_id_comparison_is_rejected():
     class RuntimeMask(nn.Module):
         def __init__(self, width):

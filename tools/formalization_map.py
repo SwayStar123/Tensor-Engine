@@ -476,10 +476,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
-    "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
-                           "its copies' gradients: the scatter's exponent is an upper bound "
-                           "(reshape_backward_repeated, Cauchy-Schwarz over the table's fixed multiplicity), read as "
-                           "attained (the copies do not cancel): an attainment reading, premise of no claim"),
+    "repeated selection": ("conditional modelling assumption — scattered energy is at least a positive, "
+                           "width-independent fraction of incoming energy, attaining the exponent of the "
+                           "fixed-multiplicity upper bound (reshape_backward_repeated)"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
@@ -511,10 +510,8 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian weight entries at init scale": "conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py",
     "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
     "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
-    "aligned routed product": ("conditional modelling approximation — the weights' and values' changes' product over "
-                               "the members is summed aligned, an upper bound (count <= k, routed_count_bounds) read "
-                               "as attained; their cross-correlation is not derived. Premise of no claim: mul_delta's "
-                               "per-member bound holds without it"),
+    "aligned routed product": ("the selected members' weight-change times value-change products have aligned upper "
+                               "gain k (routed_count_bounds); attainment depends on their cross-correlation"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",

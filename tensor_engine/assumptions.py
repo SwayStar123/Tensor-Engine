@@ -609,9 +609,10 @@ def declared_positions(positions: Mono) -> Stated:
 
 ACTIVATION_ALIGNMENT = Stated(
     "activation alignment",
-    "A change of an activation contracts with another activation or change over a growing count K with the coherence "
-    "`Assumptions.activation_alignment` declares (`rules.sum_gains`): aligned, gain K (LLN: training correlates them, "
-    "the muP reading behind 1/d attention), an upper bound that overstates the change where they are unrelated; "
+    "The actual summands (after any selection or weighting) of an activation change contracting with another "
+    "activation or change over a growing count K have the coherence `Assumptions.activation_alignment` declares "
+    "(`rules.sum_gains`): aligned, gain K (LLN: training correlates them, the muP reading behind 1/d attention), "
+    "an upper bound that may overstate the change; "
     "independent, gain K/2 (CLT), which understates it where training aligns them.")
 
 
@@ -815,12 +816,11 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 
 REPEATED_SELECTION = Stated(
     "repeated selection",
-    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (claims.RESHAPE_BACKWARD_REPEATED, "
-    "Cauchy-Schwarz; r the table's largest multiplicity, at most its length, fixed), so the scatter's exponent is an "
-    "upper bound, read as attained: the copies' gradients are read as not cancelling (stated through "
-    "`positivity.READINGS` where a table repeats; like `product change moments`, an attainment reading conditions no "
-    "upper claim).",
+    "For a fixed position table with repeats, the energy after scattering is at least c times the incoming "
+    "gradient energy, for some c > 0 independent of the scaling axes (energy is the sum of squared entries). "
+    "Same-sign gradients within each fibre suffice with c = 1. This attains the scatter backward's exponent "
+    "together with the fixed-multiplicity upper bound.",
+    consequence=("reshape_backward_repeated",),
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
@@ -1264,11 +1264,11 @@ MOMENTUM_NONCANCELLATION = Stated(
 
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
-    "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "
-    "factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; "
-    "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
-    "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
-    "operands typically share kept axes (batch), and the mean over them is this assumption.",
+    "Each product tensor in a change (da b, a db, da db) has mean square within uniform constant factors of the "
+    "product of the factor mean squares the rule reads. Concentrated factors can exceed the upper bound, and a "
+    "gate can suppress a change below the lower bound. For summed products this premise concerns the actual "
+    "summands, including any selection and shared axes such as batch.",
+    consequence=("mul_delta",),
 )
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:

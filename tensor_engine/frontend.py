@@ -9810,6 +9810,8 @@ class _Builder:
         if position_index is not None or (select and inserted_axes):
             output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, select or None,
                                   position_index=position_index)
+            if position_index is not None and isinstance(position_index[1], (list, tuple)):
+                output.producer.attrs["position_index_extent"] = self.sizes(n.args[0], position_index[0])[0]
             storage_axes = list(x.storage_axes)
             if position_index is not None and isinstance(position_index[1], int):
                 storage_axes.pop(position_index[0])
@@ -9929,12 +9931,14 @@ class _Builder:
         if x.axes[k].role != "pos":
             raise FrontendError(BATCH_COUPLING.format(f"{n.name}: a gather") if x.axes[k].role == "batch" else
                                 f"{n.name}: a gather of features at a fixed index table is not modelled")
-        if len(set(self.sizes(n.args[0], k))) != 1:
+        extents = self.sizes(n.args[0], k)
+        if len(set(extents)) != 1:
             raise FrontendError(f"{n.name}: a gather from a position axis whose extent differs between builds")
         x = self.position_layout(n, x, n.args[0])
         axes = list(x.axes)
         axes[k] = Axis("pos")      # a fixed extent
         output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, position_index=(k, index.tolist()))
+        output.producer.attrs["position_index_extent"] = extents[0]
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 

@@ -1251,7 +1251,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
-    # a repeated table's accumulated copies: attained where they do not cancel (`REPEATED_SELECTION`)
+    # a repeated table's scatter attains the exponent under its width-uniform energy lower bound
     REPEATED_KEY: f'conditional: {REPEATED_KEY[2]} given {REPEATED_SELECTION.name}',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',

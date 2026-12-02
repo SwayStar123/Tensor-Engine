@@ -3098,6 +3098,41 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
 
 
+@pytest.mark.parametrize("k", [4, 16])
+def test_normalised_route_cross_products_can_cancel_within_the_selected_members(k):
+    from tensor_engine.claims import MUL_DELTA
+    from tensor_engine.claims.attainment import Unattained, attains_table
+
+    s = torch.tensor([1.0, 1.0, -1.0, -1.0], dtype=torch.float64).repeat(k // 4)
+    t = torch.tensor([1.0, -1.0, 1.0, -1.0], dtype=torch.float64).repeat(k // 4)
+    index = torch.arange(k)
+    scores, ds = torch.ones_like(s), s / 2
+    dv = t[:, None]
+    values = 2 + dv
+    before = torch_ops.route(scores, values, k, normalize=True, index=index)
+    after = torch_ops.route(scores + ds, values + dv, k, normalize=True, index=index)
+    torch.testing.assert_close(before, torch.full_like(before, 2))
+    torch.testing.assert_close(after, before)
+
+    # Both score sums equal k, so the change of each normalised weight is ds / k.
+    dw = ds / k
+    assert (dw[:, None] * dv).square().mean().sqrt().item() == pytest.approx(1 / (2 * k))
+    for weights, member_values in ((dw, values), (scores / k, dv), (dw, dv)):
+        term = torch_ops.route(weights, member_values, k, normalize=False, index=index)
+        torch.testing.assert_close(term, torch.zeros_like(term), atol=0, rtol=0)
+
+    table = attains_table()
+    role = "dx0+dx1+factor+gain-x0"
+    for claim, term in (("mul_delta", 2), ("equicorrelated_sum", 0), ("equicorrelated_sum", 1)):
+        assert table["route", "delta", claim, term, role][0] == "upper_only"
+    graph = Graph()
+    members, d = graph.dim("members", base_size=k), graph.dim("d", base_size=1)
+    scores = graph.input("scores", members, encoding="dense")
+    values = graph.input("values", (members, d), encoding="dense")
+    op = graph.route(scores, values, members, members, "route", normalize=True).producer
+    assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
+
+
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
     """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
     regimes) is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on

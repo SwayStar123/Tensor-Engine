@@ -567,6 +567,51 @@ def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
         rules.backward(repeated, [X], G, None, None, TRAINING)
 
 
+@pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])
+def test_signed_position_aliases_use_the_known_extent(index, repeated):
+    from tensor_engine.graph import repeats_positions
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    source = graph.input("source", d, encoding="dense")
+    picked = graph.slice(source, (d,), "picked", position_index=(1, index))
+    assert repeats_positions(picked.producer)  # The position extent is unknown.
+    source.layout = ("batch", 3, d)
+    assert repeats_positions(picked.producer) is repeated
+
+    x = torch.zeros(1, 3, 1, requires_grad=True)
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    selected = model.execute(picked.producer, [x], 0)
+    (dx,) = torch.autograd.grad(selected.sum(), x)
+    expected = [0.0, 0.0, 2.0] if repeated else [1.0, 0.0, 1.0]
+    torch.testing.assert_close(dx.flatten(), torch.tensor(expected))
+
+
+@pytest.mark.parametrize("n", [16, 256])
+def test_repeated_scatter_can_lose_energy_without_zero_fibre_sums(n):
+    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.claims.positivity import READINGS, REPEATED_KEY
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    source = graph.input("source", d, encoding="dense")
+    source.layout = ("batch", 1, d)
+    picked = graph.slice(source, (d,), "picked", position_index=(1, [0, 0]))
+    model = GraphModel(graph, None, {}, Shape({"d": 16}, {"width": n / 16}, {}))
+    x = torch.zeros(1, 1, n, dtype=torch.float64, requires_grad=True)
+    row = torch.ones_like(x)
+    dy = torch.cat((row, (-1 + 1 / n) * row), dim=1)
+    selected = model.execute(picked.producer, [x], 0)
+    (dx,) = torch.autograd.grad(selected, x, dy)
+    torch.testing.assert_close(dx, row / n)
+    energy_ratio = (dx.square().sum() / dy.square().sum()).item()
+    assert energy_ratio == pytest.approx(1 / (n**2 + (n - 1)**2), abs=0)
+    assert READINGS[REPEATED_KEY] is REPEATED_SELECTION
+    assert REPEATED_KEY[2] in REPEATED_SELECTION.consequence
+
+
 # needs rule integration
 def test_act_relu_constant_is_exact():
     """constants.act_rms('relu') is claims.ACT_RELU_FORWARD's exact sqrt(1/2) (it is Gauss-Hermite quadrature
@@ -994,6 +1039,30 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
     assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
     assert not stated("add")        # no product
+
+
+@pytest.mark.parametrize("n", [16, 256])
+def test_mul_change_can_exceed_the_factor_rms_reading(n):
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    from tensor_engine.claims.credit import BRIDGES
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    a, b = (graph.input(name, d, encoding="dense") for name in ("a", "b"))
+    product = graph.mul(a, b, "product").producer
+    model = GraphModel(graph, None, {}, Shape({"d": 16}, {"width": n / 16}, {}))
+    e0 = torch.zeros(1, 1, n, dtype=torch.float64)
+    e0[..., 0] = 1
+    before = model.execute(product, [e0, e0], 0)
+    change = model.execute(product, [2 * e0, 2 * e0], 0) - before
+    torch.testing.assert_close(change, 3 * e0)
+    torch.testing.assert_close(change.square().mean(), 9 * before.square().mean())
+    factor_rms_product = e0.square().mean().item()
+    assert factor_rms_product == pytest.approx(1 / n)
+    assert change.square().mean().sqrt().item() / (3 * factor_rms_product) == pytest.approx(math.sqrt(n))
+    assert MUL_DELTA.name in PRODUCT_CHANGE_MOMENTS.consequence
+    assert BRIDGES[MUL_DELTA.name] == "conditional"
 
 
 def test_exp_subgaussian_claims_hold_on_gaussian_samples():

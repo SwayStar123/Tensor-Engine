@@ -317,8 +317,8 @@ UNCORRELATED_OWN_CHANGES = Stated(
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
-    "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
-    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
+    "the k selected members' products (weights' change x values' change) have aligned upper gain k "
+    "(`route.PRODUCT`): their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
     "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
     "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
     "labels (D the stream width, F the members' hidden width): "
@@ -330,9 +330,7 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
-    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative. "
-    "An attainment reading of the members' gain (count <= k: claims.ROUTED_COUNT_BOUNDS), not a premise of "
-    "claims.MUL_DELTA's per-member bound")
+    "The rule reads this sum as upper-only (count <= k: claims.ROUTED_COUNT_BOUNDS).")
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
@@ -385,7 +383,8 @@ RANKING, STEP = Input(2), Change(2)
 SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
+# The cross term has an aligned upper gain over the executed TOP; smaller gains assume coherence of these products.
+PRODUCT = Sum(DA_DB, GAIN)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
