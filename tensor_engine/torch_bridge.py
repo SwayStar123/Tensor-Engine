@@ -19,7 +19,8 @@ from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, horizon_bound_record, validate_base_coefficients
+from .sde import (H, Undetermined, clock_bound_record, equal_beta_bound_record, horizon_bound_record,
+                  validate_base_coefficients)
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -116,8 +117,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if base_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
-        on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
-        if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
+        equal_beta = bool(clock) and clock == [equal_beta_bound_record(tuple(base_betas), base_eps)]
+        on_run_clock = bool(clock) and clock == [horizon_bound_record(tuple(base_betas), base_eps)]
+        if clock and not (equal_beta or on_run_clock or clock == [clock_bound_record(tuple(base_betas), base_eps)]):
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
@@ -131,6 +133,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+        if equal_beta and (rule.one_minus_beta1 != rule.one_minus_beta2 or not betas[0] == betas[1] > 0):
+            raise DerivationError(f"{name}: its equal-beta step bound needs one clock and equal positive rendered "
+                                  f"betas, got {betas}")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
             clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
@@ -150,6 +155,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
+        rendered_eps = group.get("eps")
+        if clock and (rendered_eps is None or not torch.tensor(rendered_eps, dtype=p.dtype, device="cpu").item() > 0):
+            raise DerivationError(f"{name}: its moving-beta step bound needs positive rendered eps in {p.dtype}, "
+                                  f"got {rendered_eps}")
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:

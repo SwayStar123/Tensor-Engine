@@ -5,25 +5,31 @@ extremal history attaining it."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
-                                       Decision, Rung)
+from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, DECAY_STEP_STATIONARITY, MOVING_BETA_STEP_BOUND,
+                                       REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Decision, Rung)
 from tensor_engine.calculus import H, Chain, Elementwise, MemoryClocks, transform_rule_data
-from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
+from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND
+from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import Exposure, TrainingScale, clock_bound_record, horizon_bound_record, schedule
+from tensor_engine.sde import (FILTERED_RMS, STEP_DIFFUSION_RESPONSE, Exposure, TrainingScale, clock_bound_record,
+                               equal_beta_bound_record, horizon_bound_record, schedule)
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 
 @pytest.mark.parametrize("optimizer, betas, eps, record", [
     pytest.param(ADAM, (0.9, 0.99), 1e-8, clock_bound_record, id="ordered"),
+    pytest.param(ADAM, (0.9, 0.9), 1e-8, equal_beta_bound_record, id="equal"),
     pytest.param(ADAM, (0.99, 0.9), 1e-8, horizon_bound_record, id="reversed-on-run-clock"),
     pytest.param(Chain(ADAM.transform, memory_clocks=MemoryClocks(H * Fraction(1, 2), H * Fraction(1, 2))),
                  (0.99, 0.9), 1e-8, None, id="reversed-off-run-clock"),
@@ -46,6 +52,77 @@ def test_parameterize_charges_the_clock_bound_exactly_where_it_is_stated(optimiz
         assert (RUN_WITHIN_STEPS in rule.assumes) is (record is horizon_bound_record)
         assert rule.verification
         assert all((premise.name in v.stated) is (record is None) for v in rule.verification.values())
+        if record is not None:
+            modelling = {FILTERED_RMS, DECAY_STEP_STATIONARITY, STEP_DIFFUSION_RESPONSE, ATTAINED_STEP_MAGNITUDE}
+            assert modelling <= set(rule.assumes)
+            assert all({item.name for item in modelling} <= set(v.stated) for v in rule.verification.values())
+
+
+def _mlp_model(betas, eps, *, dtype=torch.float64, ratios=None):
+    graph = mlp(depth=1, biases=False)
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM, training=MATCHED_SCALE, base_betas=betas, base_eps=eps)
+    shape = Shape({"in": 2, "hidden": 2, "out": 2}, {"width": 1, "batch": 1, "tokens": 1, **(ratios or {})}, {})
+    return GraphModel(graph, derivation, rules, shape).to(dtype=dtype)
+
+
+def test_equal_beta_decision_binds_the_groups_and_the_executed_direction():
+    equal, reversed_betas, eps = (0.9, 0.9), (0.75, 0.5), 1e-8
+    decided = _mlp_model(equal, eps)
+    assert equal_beta_bound_record(equal, eps) in decided.rules["W_in"].decided
+    for betas, other_eps in ((reversed_betas, eps), (equal, 1e-6)):
+        with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
+            param_groups(decided, 1.0, other_eps, optimizer=ADAM, base_betas=betas)
+
+    def last_step(model, betas):
+        group = param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]
+        (weight,) = group["params"]
+        opt = EngineOptimizer([group])
+        for g in _extremal(*reversed_betas, 50):
+            before = weight.detach().clone()
+            weight.grad = torch.zeros_like(weight)
+            weight.grad[0, 0] = 1e8 * g
+            opt.step()
+        return abs((weight.detach() - before)[0, 0].item() / group["lr"])
+
+    assert 0 < last_step(decided, equal) <= 1.0 + 1e-12
+    control = _mlp_model(None, eps)
+    assert MOVING_BETA_STEP_BOUND in control.rules["W_in"].assumes
+    assert last_step(control, reversed_betas) > 2 * math.exp(2)
+
+
+@pytest.mark.parametrize("different_clocks", [False, True], ids=["zero-rendered-betas", "different-clocks"])
+def test_equal_beta_decision_needs_same_clock_and_positive_rendered_betas(different_clocks):
+    betas, eps = (0.5, 0.5), 1e-8
+    model = _mlp_model(betas, eps, ratios={"batch": 1 if different_clocks else 2})
+    rule = model.rules["W_in"]
+    assert equal_beta_bound_record(betas, eps) in rule.decided
+    if different_clocks:
+        model.rules["W_in"] = replace(rule, one_minus_beta1=Mono())
+    with pytest.raises(DerivationError, match="needs one clock and equal positive rendered betas"):
+        param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)
+
+
+def test_decided_adam_requires_eps_positive_in_the_executed_denominator_dtype():
+    betas, eps = (0.9, 0.99), 1e-50
+    model = _mlp_model(betas, eps, dtype=torch.float32)
+    assert clock_bound_record(betas, eps) in model.rules["W_in"].decided
+    with pytest.raises(DerivationError, match="needs positive rendered eps in torch.float32"):
+        param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)
+
+    for probe, finite in ((_mlp_model(None, eps, dtype=torch.float32), False), (model.double(), True)):
+        group = param_groups(probe, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]
+        (weight,) = group["params"]
+        opt = EngineOptimizer([group])
+        weight.grad = weight.new_tensor([[0, 1], [1, 1]])
+        before = weight.detach().clone()
+        opt.step()
+        assert torch.equal(opt.state[weight]["v"] == 0, weight.grad == 0)
+        assert torch.isfinite(weight[weight.grad != 0]).all()
+        if finite:
+            assert weight[0, 0] == before[0, 0]
+        else:
+            assert torch.isnan(weight[0, 0])
 
 
 @pytest.mark.parametrize("options, message", [
@@ -61,15 +138,14 @@ def test_parameterize_validates_base_optimizer_coefficients(options, message):
 
 
 def _clock(scheduled) -> str:
-    """How `schedule` treats the moving-beta step bound at this use: "decided" (an `adam_clock_bound` record in
-    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record), "stated", or "" (neither:
-    equal betas at a positive eps)."""
+    """How `schedule` treats the moving-beta step bound at this use."""
     stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
     records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
     assert not (stated and records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
     if not records:
         return "stated" if stated else ""
-    return {ADAM_CLOCK_BOUND.name: "decided", ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
+    return {ADAM_CLOCK_BOUND.name: "decided", ADAM_DIRECTION_BOUND.name: "equal",
+            ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
@@ -197,7 +273,7 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "decided"
 
 
-def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
+def test_equal_betas_decide_the_bound_only_at_a_positive_eps():
     """Equal betas give S_t = 1 (`adam_direction_bound` (c)) only where the step is defined: at eps = 0 a zero state
     and g = 0 are 0/0 = nan on the executed step, so the bound stays stated without a positive eps."""
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
@@ -206,7 +282,7 @@ def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
     def clock(**kwargs):
         return _clock(schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs))
 
-    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == ""
+    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "equal"
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -415,7 +491,7 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     for eps in (low, 2 * floor):
         scheduled = schedule(Elementwise(), scale, betas=betas, eps=eps)
         assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
-        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "")
+        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "equal")
 
 
 def test_the_rendered_bfloat16_clock_keeps_representability_stated():

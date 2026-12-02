@@ -1363,16 +1363,13 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
-    "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
-    "the separate representable second moment premise), for the gradients training produces. Proved over every "
-    "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
-    "eps > 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
-    "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
-    "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
-    "declared steps`). Elsewhere the worst case can be "
+    "duration rules, for the gradients training produces. For Adam on one clock, `adam_clock_bound` covers ordered "
+    "base betas 0 <= b1 < b2 < 1, and `adam_direction_bound` bounds each entry by 1 at constant equal betas in "
+    "(0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D from base and rendered betas in "
+    "[1/2, 1), under `run within its declared steps`. The decisions bind the base betas and eps at rendering, require "
+    "positive rendered eps in the denominator dtype, and retain `representable second moment`. Elsewhere the worst case can be "
     "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
-    special_cases=("adam_clock_bound", "adam_horizon_bound"),
+    special_cases=("adam_clock_bound", "adam_direction_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(

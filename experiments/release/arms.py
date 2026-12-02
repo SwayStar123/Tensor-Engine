@@ -119,6 +119,9 @@ def make_groups(cfg, model, info):
     if cfg.arm in {"sp", "mup"}:
         return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
+    if cfg.engine_hold_betas:
+        rules = {name: replace(rule, one_minus_beta1=ONE, one_minus_beta2=ONE, verification=None)
+                 if rule.lr is not None else rule for name, rule in rules.items()}
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
@@ -131,9 +134,6 @@ def make_groups(cfg, model, info):
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     apply_role_lr(traced, groups, roles, cfg.role_lr)
     apply_group_lr(traced, groups, rules, cfg.group_lr)
-    if cfg.engine_hold_betas:
-        for group in groups:
-            group["betas"] = tuple(cfg.betas)
     info["groups"] = [
         {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
@@ -282,7 +282,8 @@ def _engine_key(cfg):
 def derived(cfg):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
     included (`engine` refuses them)."""
-    return _cached_engine(_engine_key(cfg), tuple(cfg.betas), cfg.eps)
+    base_betas = None if cfg.engine_hold_betas else tuple(cfg.betas)
+    return _cached_engine(_engine_key(cfg), base_betas, cfg.eps)
 
 
 def engine(cfg):
@@ -398,11 +399,13 @@ def _update_entry(optimizer, param, geometry):
 
 
 def engine_conformance(cfg, **options):
-    """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
+    """Exponent checks at the config's betas by default, with diagnostic eps normalized by sequence length."""
     builder, example = _builders(_engine_key(cfg))
     traced, derivation, _ = engine(cfg)
-    # The diagnostic chooses its render-time eps from the first executed sequence length on each axis.
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
+    options.setdefault("base_betas", tuple(cfg.betas))
+    # The diagnostic normalizes eps at execution, so leave the clock bound stated here.
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
+                         base_betas=options["base_betas"])
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 

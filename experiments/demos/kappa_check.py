@@ -23,6 +23,7 @@ from tensor_engine import ADAM
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp.kappa import REPLICAS, TAIL, VIRTUAL, executed, first_steps
 from tests.test_demos_dryrun import tiny
 
@@ -31,7 +32,7 @@ OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_check"
 
 def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL, replicas: int = REPLICAS) -> dict:
     cfg = tiny(variant)
-    model = architecture_part.graph_model(cfg)
+    model = architecture_part.graph_model(replace(cfg, eps=DEFAULT_EPS))
     probe = {"betas": tuple(cfg.betas), "batch": cfg.batch_seqs, "seq_len": cfg.seq,
              "data": architecture_part.data_law(model)}
     limit = first_steps(model, ADAM, **probe, replicas=replicas, virtual=virtual, groups=groups)

@@ -251,6 +251,8 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert stated(Elementwise(moment="rows"), betas=(0.9, 0.95))     # not Adam's per-entry step
     assert stated(clocked(-2, -1), betas=(0.9, 0.95))                # different clocks: kappa -> 0
     assert not stated(Elementwise(), betas=(0.9, 0.9), eps=1e-8)     # proved: adam_direction_bound (c)
+    for other in (AdEMAMix(), Corrected(Elementwise()), Elementwise(moment="rows"), Elementwise(power=2)):
+        assert stated(other, betas=(0.9, 0.9), eps=1e-8)
     assert stated(Elementwise(), betas=(0.9, 0.9))                   # no eps given: 0/0 at a zero state
     assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
     assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment

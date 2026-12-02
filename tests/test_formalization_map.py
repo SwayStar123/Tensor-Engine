@@ -729,11 +729,22 @@ class P:
 
 
 def test_release_rules_render_every_release_model():
-    """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
-    objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""
+    """Release Adam uses its configured clock decision and retains the second-moment premise."""
+    from experiments.demos.predictions import proxy_config
+    from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS
+    from tensor_engine.sde import BETA_CLOCK_KEPT, clock_bound_record
     from tests.known_misses import RELEASE_MODELS
+    cfg = proxy_config("dense")
+    expected = clock_bound_record(tuple(cfg.betas), cfg.eps)
+    retained = {REPRESENTABLE_SECOND_MOMENT, BETA_CLOCK_KEPT}
     found = fm.release_rules()
     assert set(found) == set(RELEASE_MODELS)
     for model, rules in found.items():
         stepped = [rule for rule in rules.values() if rule.lr is not None]
-        assert stepped and all(rule.verification for rule in stepped), model
+        assert stepped, model
+        for rule in stepped:
+            assert [item for item in rule.decided if item.name == MOVING_BETA_STEP_BOUND.name] == [expected], model
+            assert retained <= set(rule.assumes), model
+            assert {MOVING_BETA_STEP_BOUND, RUN_WITHIN_STEPS}.isdisjoint(rule.assumes), model
+            assert rule.verification and all({item.name for item in retained} <= set(v.stated)
+                                             for v in rule.verification.values()), model

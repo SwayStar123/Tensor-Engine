@@ -286,8 +286,11 @@ def _batch(spec: Task, teacher, c: float, noise: float, n: int, gen: torch.Gener
 def _groups(model, ratios: dict, lr: float, eps: float, rule: str, eps_scale: float = 1.0) -> list[dict]:
     """The engine's rendered groups; the paper rule multiplies every eps by PAPER_EPS."""
     groups = param_groups(model, lr, eps, optimizer=ADAM, base_betas=BETAS)
-    for group in groups:
-        group["eps"] *= eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
+    factor = eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
+    if factor != 1.0:
+        for group in groups:
+            group["eps"] *= factor
+            group.pop("verification", None)
     return groups
 
 
@@ -298,7 +301,7 @@ def run(rb: int, rd: int, seed: int, lr: float | None = None, eps: float | None 
     torch.set_num_threads(1)
     spec = TASKS[task]
     base_eps = spec.eps0 if eps is None else eps
-    model, ratios = _model(rb, rd, seed, task, base_eps=base_eps)
+    model, ratios = _model(rb, rd, seed, task, base_eps=base_eps if rule != "paper" and eps_scale == 1.0 else None)
     teacher = spec.teacher(model, seed)
     groups = _groups(model, ratios, spec.lr0 if lr is None else lr, base_eps, rule, eps_scale)
     params = [p for group in groups for (p,) in [group["params"]]]   # one parameter per group (`param_groups`)
@@ -888,7 +891,7 @@ def paper_flow(seed: int, rd: int, steps: int = P_ODE_STEPS) -> float:
     s_i e_i is its expectation), Euler with ``steps`` steps."""
     torch.set_num_threads(1)
     spec = TASKS["linear"]
-    model, ratios = _model(1, rd, seed, base_eps=EPS0)
+    model, ratios = _model(1, rd, seed)
     teacher = spec.teacher(model, seed)
     tau, c1 = _flow_constants(model, ratios)
     (w,) = model.parameters()

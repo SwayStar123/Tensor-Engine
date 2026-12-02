@@ -84,6 +84,26 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
+def test_dense_kappa_check_reaches_the_executed_pilot_at_its_probe_eps(monkeypatch):
+    from types import SimpleNamespace
+
+    from experiments.demos import kappa_check
+    from tensor_engine.tp import kappa
+
+    def limit(model, *args, **kwargs):
+        group = next(name for name, rule in model.rules.items() if rule.lr is not None)
+        return {group: SimpleNamespace(kappa=1.0, se=0.0, error=1.0, bias=0.0, step_error=0.0,
+                                       a_error=0.0, b_error=0.0, stated=())}
+
+    def stop_at_pilot(change):
+        raise kappa.LimitRefusal("reached the pilot after rendering and stepping")
+
+    monkeypatch.setattr(kappa_check, "first_steps", limit)
+    monkeypatch.setattr(kappa, "_pilot", stop_at_pilot)
+    (row,) = kappa_check.check("dense", widths=(1,), seeds=2)["groups"].values()
+    assert "reached the pilot after rendering and stepping" in row["executed"][1]["refused"]
+
+
 
 
 def _paired(variant):

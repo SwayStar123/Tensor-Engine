@@ -13,7 +13,7 @@ from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -1039,6 +1039,13 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> Decided:
+    """Adam's unit direction bound at equal positive rendered betas (`adam_direction_bound` (c))."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_DIRECTION_BOUND.name}: Adam's |step| <= 1 on one clock from base betas "
+                   f"{betas[0]} = {betas[1]} and eps {eps} > 0")
+
+
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
     `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
@@ -1125,28 +1132,22 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     second_moves = beta2 != Mono()
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
-    # eps > 0 excludes executed 0/0; representability at rendered coefficients remains a numerical premise.
-    damped = eps is not None and eps > 0
-    equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_sized and second_moves:
-        # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
-        # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
-        # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
-        one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        adam_step = damped and data.transform.step_form is StepForm.ADAM
-        proved = one_slow_clock and adam_step
-        # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
-        # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`
-        run_clock = (adam_step and not proved and not equal_betas and beta1 == beta2 == horizon
-                     and betas is not None and all(0.5 <= b < 1 for b in betas))
-        if proved and not equal_betas:     # decided at this use, under its guard
-            decided.append(clock_bound_record(betas, eps))
-        elif run_clock:
-            decided.append(horizon_bound_record(betas, eps))
-            assumptions.append(RUN_WITHIN_STEPS)
-        elif not (equal_betas and damped):
+        bound = None
+        if (data.transform.step_form is StepForm.ADAM and beta1 == beta2 and betas is not None
+                and eps is not None and eps > 0):
+            a, b = betas
+            if 0 < a == b < 1:
+                bound = equal_beta_bound_record(betas, eps)
+            elif 0 <= a < b < 1:
+                bound = clock_bound_record(betas, eps)
+            elif beta1 == horizon and 0.5 <= b < a < 1:
+                bound = horizon_bound_record(betas, eps)
+                assumptions.append(RUN_WITHIN_STEPS)
+        if bound is None:
             assumptions.append(MOVING_BETA_STEP_BOUND)
-        if proved or run_clock or (equal_betas and damped):
+        else:
+            decided.append(bound)
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope

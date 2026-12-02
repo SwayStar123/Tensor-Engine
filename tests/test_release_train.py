@@ -40,7 +40,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -546,6 +546,43 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
     assert all(group["betas"] == cfg.betas for group in logged.values())
+
+
+def test_held_beta_adamw_runs_the_counterexample_without_a_horizon_decision(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "held-beta-horizon", batch_seqs=4, tokens=50 * 4 * 128,
+                          reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 4 * 4 * 128},
+                          betas=[0.75, 0.5], weight_decay=0.0, engine_hold_betas=True)
+    _, groups, info = build(cfg)
+    opt = torch.optim.AdamW(groups)
+    group = next(g for g in opt.param_groups if g["name"] == "out.weight")
+    (weight,) = group["params"]
+    rule = info["rules"][info["traced"].engine_name(group["name"])]
+    assert group["betas"] == tuple(cfg.betas)
+    assert "verification" not in group
+    assert MOVING_BETA_STEP_BOUND in rule.assumes
+    assert all(item.name != MOVING_BETA_STEP_BOUND.name for item in rule.decided)
+    steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
+    c1, c2 = (arms.reference_run(cfg).steps() * (1 - beta) for beta in cfg.betas)
+    for k in range(steps):
+        before = weight[0, 0].item()
+        weight.grad = torch.zeros_like(weight)
+        weight.grad[0, 0] = 1e8 * 1.5 ** (steps - 1 - k)
+        opt.step()
+    assert abs(weight[0, 0].item() - before) / group["lr"] > (1 + c1) * math.exp(c2)
+
+
+def test_engine_conformance_uses_release_betas_with_a_stated_clock_bound(tmp_path, monkeypatch):
+    cfg, _ = _tiny_config(tmp_path, "conformance-betas")
+    assert tuple(cfg.betas) != (0.9, 0.99)
+
+    def measure(builder, example, traced, derivation, rules, optimizer, *, base_betas):
+        assert base_betas == tuple(cfg.betas)
+        stepped = [rule for rule in rules.values() if rule.lr is not None]
+        assert stepped and all(MOVING_BETA_STEP_BOUND in rule.assumes for rule in stepped)
+        return stepped
+
+    monkeypatch.setattr(arms, "module_conformance", measure)
+    assert arms.engine_conformance(cfg)
 
 
 def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):

@@ -117,8 +117,11 @@ MUON_OPERATOR_NORM = Claim(
 
 ADAM_DIRECTION_BOUND = Claim(
     name="adam_direction_bound",
+    discharges=("moving-beta step bound",),
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
-             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants"),
+             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
+             "`sde.schedule` uses (c) for Adam at renderer-checked equal positive betas and positive eps, with "
+             "representable second moments stated"),
     statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1, "
