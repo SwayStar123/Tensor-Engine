@@ -93,12 +93,39 @@ def draw(uses: Uses, batch: int, rows: int, rng, variances, law: str = use_limit
     return np.sqrt(variances)[:, None] * (ENTRIES[law](rng, (rows, colour.shape[0])) @ colour.T)
 
 
-def finite_step(g: np.ndarray, u: np.ndarray) -> np.ndarray:
-    """The executed step ``u`` on ``g`` with the 0 / 0 entries of g's identically zero rows and columns read as their
-    eps > 0 limit, 0; every other entry is asserted finite."""
-    dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
-    assert np.isfinite(u[~dead]).all()
-    return np.where(dead & ~np.isfinite(u), 0.0, u)
+def zero_denominators(transform, g: np.ndarray) -> np.ndarray:
+    """Where ``transform``'s first step is 0 / 0 at eps = 0: its block's second moment vanishes on g's zero rows (a
+    rows block), zero columns (a columns block) or either (an entry block, and the factored and balanced steps, which
+    divide by both)."""
+    block = getattr(transform, "block", getattr(transform, "moment", None))
+    rows = np.zeros(g.shape[0], bool) if block is SecondMoment.COLUMNS else ~g.any(axis=1)
+    cols = np.zeros(g.shape[1], bool) if block is SecondMoment.ROWS else ~g.any(axis=0)
+    return rows[:, None] | cols[None, :]
+
+
+def finite_step(transform, g: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """``transform``'s executed step ``u`` on ``g`` with its 0 / 0 entries (`zero_denominators`) read as their
+    eps > 0 limit, 0: no entry may be infinite, and none outside them NaN."""
+    assert not np.isinf(u).any() and not np.isnan(u[~zero_denominators(transform, g)]).any()
+    return np.nan_to_num(u, nan=0.0)
+
+
+def test_finite_step_reads_only_the_blocks_own_zero_denominators():
+    """A columns step divides a column by its own norm: a zero column is 0 / 0, read as 0; a zero row of live columns
+    is 0 over a positive norm, so a NaN there fails, as an infinity does anywhere."""
+    columns = TRANSFORMS["columns"]
+
+    def step(g):
+        return columns.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+    zero_row, zero_column = np.ones((3, 3)), np.ones((3, 3))
+    zero_row[0], zero_column[:, 0] = 0.0, 0.0
+    assert np.array_equal(finite_step(columns, zero_row, step(zero_row)), step(zero_row))
+    assert np.isnan(step(zero_column)[:, 0]).all() and not finite_step(columns, zero_column, step(zero_column))[:, 0].any()
+    for g, bad in ((zero_row, np.nan), (zero_row, np.inf), (zero_column, np.inf)):
+        planted = step(g)
+        planted[0, 0] = bad
+        with pytest.raises(AssertionError):
+            finite_step(columns, g, planted)
 
 
 @functools.cache
@@ -123,7 +150,8 @@ def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int,
         delta = draw(signals, batch, len(rows), rng, np.array(rows), laws[0])
         x = draw(inputs, batch, len(cols), rng, np.array(cols), laws[1])
         g = delta @ x.T
-        u = finite_step(g, TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy())
+        u = finite_step(TRANSFORMS[transform], g,
+                        TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy())
         samples.append((np.sum(g * u), np.sum(u * u), np.mean(np.sum((u @ x) ** 2, axis=0)),
                         np.sum(u * u) * np.mean(x * x)))
     a = np.array(samples)
@@ -369,16 +397,18 @@ def test_action_limits_read_a_constant_magnitude_side(transform, laws):
     assert not _converges(*_action_series(transform, formula, "flat", laws, use_limit.BOTH_GAUSSIAN))
 
 
-def test_factored_action_limit_with_constant_signals():
-    """Adafactor's action on Rademacher signals with Gaussian inputs (uses of unequal strengths) converges at the
-    signals' fixed form. Their Gaussian reading sits under 1% away and is not separated at these sizes; planted: the
-    sign step's action."""
-    def formula(m, n, factored):
-        if factored:
-            return use_limit.factored_action(spaces("unequal"), *ones(m, n), laws=CONSTANT_SIGNALS)
-        return use_limit.normalised_action(spaces("unequal"), *ones(m, n), "entry", laws=CONSTANT_SIGNALS)
-    assert _converges(*_action_series("factored", formula, "unequal", CONSTANT_SIGNALS, True))
-    assert not _converges(*_action_series("factored", formula, "unequal", CONSTANT_SIGNALS, False))
+def test_factored_action_reads_the_signals_form_at_its_law():
+    """Adafactor's action moves by about 1% between Rademacher and Gaussian signals (Gaussian inputs, uses of unequal
+    strengths), less than its finite-size gap, so the two are compared at one size: the executed difference against
+    the formulas' (the two gaps cancel to the draws' error here, measured, not derived). Planted: one reading of the
+    signals for both."""
+    m = n = 32
+    constant, gaussian = (executed("factored", m, n, "unequal", 4000, laws=laws)["action"]
+                          for laws in (CONSTANT_SIGNALS, use_limit.BOTH_GAUSSIAN))
+    difference = Estimate(constant.mean - gaussian.mean, math.hypot(constant.se, gaussian.se))
+    read = functools.partial(use_limit.factored_action, spaces("unequal"), *ones(m, n))
+    assert within(difference, read(laws=CONSTANT_SIGNALS) - read())
+    assert not within(difference, 0.0)
 
 
 class Unread:
@@ -414,18 +444,40 @@ def test_action_formulas_read_only_the_laws_they_declare():
     for block in use_limit.BLOCKS:
         assert use_limit.normalised_action(flat, p, one_column, block, laws=Unread(0, 1)) == 16
     assert use_limit.normalised_action(one_use, p, s, "rows", laws=Unread(0, 1)) == 16
+    for uses in (2, 3, 5):          # inputs identical across uses: rank one, to the eigensolver's rounding
+        shared = [(1, np.diag(np.arange(1.0, uses + 1)), np.ones((uses, uses)))]
+        assert use_limit.normalised_action(shared, p, s, "rows", laws=Unread(0, 1)) == 16
     with pytest.raises(FirstStepRefused, match="side 1 read"):
         use_limit.normalised_action(one_use, p, s, "columns", laws=Unread(0, 1))
 
 
 def test_the_columns_action_does_not_read_the_signals_law():
-    """Why the columns action leaves the signals unjudged: with signals of the kurtosis-3 atom law (`ATOM`) and
-    Gaussian inputs the executed action converges to the same formula; planted: the rows step's action."""
+    """Signals of the kurtosis-3 atom law (`ATOM`) with Gaussian inputs on uses of unequal strengths: the executed
+    columns action still converges to the formula, which leaves the signals unjudged, while the executed rows
+    action leaves its exact Gaussian formula (it reads the signals' form, and refuses them once declared)."""
     def formula(m, n, block):
-        return use_limit.normalised_action(spaces("flat"), *ones(m, n), block)
+        return use_limit.normalised_action(spaces("unequal"), *ones(m, n), block)
     laws = (ATOM, use_limit.GAUSSIAN)
-    assert _converges(*_action_series("columns", formula, "flat", laws, "columns"))
-    assert not _converges(*_action_series("columns", formula, "flat", laws, "rows"))
+    assert _converges(*_action_series("columns", formula, "unequal", laws, "columns"))
+    assert within(executed("rows", 64, 64, "unequal", 3000)["action"], formula(64, 64, "rows"))
+    assert not within(executed("rows", 64, 64, "unequal", 3000, laws=laws)["action"], formula(64, 64, "rows"))
+
+
+LARGE = ((64, 64), (128, 128), (256, 256))
+
+
+@pytest.mark.parametrize("laws, sizes, seeds", [(CONSTANT_SIGNALS, LARGE, 400), (CONSTANT_INPUTS, LARGE, 400),
+                                                (BOTH_CONSTANT, DOUBLINGS, 2000)])
+def test_factored_size_reads_each_sides_law_on_unequal_uses(laws, sizes, seeds):
+    """Adafactor's ||U||_F^2 / (m n) -> tr Sum sigma^2 e f, e over the signals' law and f over the inputs': 1 where a
+    side has constant magnitude, 1.0095 for two Gaussian sides on these uses. The executed size converges to the
+    reading at the sides' laws; planted: the Gaussian reading, from sizes whose gap is below the two limits'
+    difference (one constant side: 64 on; two, whose gap falls faster: 16 on)."""
+    estimates = [executed("factored", m, n, "unequal", seeds, laws=laws)["size2"] for m, n in sizes]
+    estimates = [(e.mean, e.se) for e in estimates]
+    for read, converges in ((laws, True), (use_limit.BOTH_GAUSSIAN, False)):
+        sizes2 = [use_limit.factored_step(spaces("unequal"), *ones(m, n), laws=read)[1] ** 2 for m, n in sizes]
+        assert _converges(sizes2, estimates) == converges, read
 
 
 def test_formulas_refuse_the_laws_they_do_not_cover():
@@ -607,7 +659,7 @@ def test_independent_entries():
             g = np.sqrt(np.outer(rows, cols)) * np.random.default_rng(seed).standard_normal((m, n))
             for name, values in gains.items():
                 u = TRANSFORMS[name].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-                values.append(np.sum(g * finite_step(g, u)))
+                values.append(np.sum(g * finite_step(TRANSFORMS[name], g, u)))
         for name, formula in formulas.items():
             laws[name].append(formula(rows, cols))
             flat_laws[name].append(formula(np.ones(m), np.ones(n)))
@@ -658,7 +710,7 @@ def test_independent_entries_under_a_spectral_map():
             for seed in range(400):
                 g = np.sqrt(cols) * np.random.default_rng(seed).standard_normal((m, 32))
                 u = transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-                gains.append(np.sum(g * finite_step(g, u)))
+                gains.append(np.sum(g * finite_step(transform, g, u)))
             mc = Estimate(float(np.mean(gains)), float(np.std(gains, ddof=1) / math.sqrt(len(gains))))
             value = scale * use_limit.normalised_step(None, np.ones(m), cols, "rows", singular_map)[0]
             gaps.append(((mc.mean - value) / value, mc.se / value))

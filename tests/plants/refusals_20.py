@@ -158,6 +158,9 @@ PLANTS = {
         Plant(lambda: _law(_flat(30), (_flat(60),), _moments=_moments_off_by_a_thousandth),
               lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused),
         Plant(lambda: _law_with_response(1.01), lambda: _law_with_response(1.0), raises=FirstStepRefused)),
+    "tensor_engine.step_constants:_uncontradicted": Plant(
+        lambda: SC._uncontradicted(SC.Stat(1.0, kurt=6.0)), lambda: SC._uncontradicted(SC.Stat(1.0)),
+        fired=lambda taken: taken is None, silent=lambda taken: taken == UL.GAUSSIAN),
     "tensor_engine.step_constants:use_law": guards(
         _use_laws, (1.0, 3.0), [(6.0, 3.0), (3.0, 1.8), (3.0, 3.0, SC.PointMass(2 / 3, zero=True)),
                                 (3.0, 3.0, None, 0.5)], FirstStepRefused),
@@ -166,7 +169,8 @@ PLANTS = {
             (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a row step", (1,)): FirstStepRefused,
             (CORRELATED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (SHARED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
-            (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError}),
+            (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError,
+            (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a column step's action", (1,), (1,)): FirstStepRefused}),
     "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(

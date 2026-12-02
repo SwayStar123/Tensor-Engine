@@ -2289,8 +2289,9 @@ def test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_cont
     side, while a column step's action, which does not read the signals, reads on; the kurtosis-3 atom law of
     `tests/test_use_limit.py::test_an_input_with_a_gaussians_kurtosis_can_break_the_premise`, undeclared, passes
     with the premise stated: it is an assumption, which its kurtosis cannot establish."""
-    from tensor_engine.calculus import Elementwise
+    from tensor_engine.calculus import Elementwise, Orthogonal, SecondMoment
     from tensor_engine.step_constants import GAUSSIAN_USES, PointMass, StepContext
+    from tensor_engine.update_norms import PostSecondMoment
     rows, columns, factored = (Elementwise(moment="rows"), Elementwise(moment="columns"),
                                Elementwise(power=2, moment="factored"))
     for transform, method, law, stated in ((rows, "first_step", {}, True),
@@ -2304,12 +2305,43 @@ def test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_cont
         sc = StepContext(None, 1, 1, tracked=frozenset())
         getattr(transform, method)(_use_law(**law, context=sc), DEFAULT_BETAS)
         assert (GAUSSIAN_USES in sc.stated) == stated, (method, law)
+    post = PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"), SecondMoment("rows"), beta=0.95)
     for law in (_use_law(signals=6.0), _use_law(inputs=1.8), _use_law(atom=PointMass(2 / 3, zero=True))):
-        for read in (rows.first_step, rows.action_ratio):
+        for read in (rows.first_step, rows.action_ratio, factored.action_ratio, post.action_ratio):
             with pytest.raises(FirstStepRefused, match=PREMISE):
                 read(law, DEFAULT_BETAS)
     with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
         columns.action_ratio(_use_law(inputs=1.8), DEFAULT_BETAS)
+
+
+def test_the_sign_steps_action_states_how_it_reads_its_inputs():
+    """The sign step's own action ratio reads its inputs Gaussian (claim `positions_sign_action`) and is not gated
+    (todo O33): it states `GAUSSIAN_USES` where their statistics allow it and `SIGN_ACTION_SUBSTITUTION` where they
+    contradict it or have one magnitude, returning the same number."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import GAUSSIAN_USES, SIGN_ACTION_SUBSTITUTION, PointMass, StepContext
+    ratios = []
+    for law, stated in (({}, GAUSSIAN_USES), ({"signals": 6.0}, GAUSSIAN_USES), ({"inputs": 1.8}, SIGN_ACTION_SUBSTITUTION),
+                        ({"inputs": 1.0}, SIGN_ACTION_SUBSTITUTION),
+                        ({"atom": PointMass(2 / 3, zero=True)}, SIGN_ACTION_SUBSTITUTION)):
+        sc = StepContext(None, 1, 1, tracked=frozenset())
+        ratios.append(Elementwise().action_ratio(_use_law(**law, context=sc), DEFAULT_BETAS))
+        assert set(sc.stated) & {GAUSSIAN_USES, SIGN_ACTION_SUBSTITUTION} == {stated}, law
+    assert ratios == [ratios[0]] * len(ratios)
+
+
+def test_a_scaled_constant_magnitude_signal_stays_one():
+    """`scaled` leaves an undeclared E|x| undeclared: a Rademacher signal times a constant (kurtosis 1, no E|x|
+    declared) is still read at its fixed form by Adam-mini's row step, not refused on a Gaussian E|x| filled in."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import Stat, scaled
+    signal = scaled(Stat(0.05, kurt=1.0), 2.0)
+    assert (signal.rms, signal.abs_mean, signal.kurt) == (0.1, None, 1.0)
+    assert scaled(Stat(0.05, abs_mean=0.05, kurt=1.0), 2.0).abs_mean == 0.1
+    law = _use_law(signals=1.0)
+    rows = Elementwise(moment="rows")
+    step = rows.first_step(dataclasses.replace(law, delta=signal), DEFAULT_BETAS)
+    assert (step.gain, step.fro) == pytest.approx(dataclasses.astuple(rows.first_step(law, DEFAULT_BETAS))[:2], rel=1e-12)
 
 
 def test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms():

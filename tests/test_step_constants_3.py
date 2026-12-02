@@ -46,6 +46,8 @@ from tests.step_constants_cases import (
     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
     test_adafactor_on_eight_uses_refuses_each_formerly_listed_weight,
     test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_contradicted,
+    test_the_sign_steps_action_states_how_it_reads_its_inputs,
+    test_a_scaled_constant_magnitude_signal_stays_one,
     test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms,
     test_constant_magnitude_signals_on_inputs_sharing_a_part_are_refused,
     test_adamuon_refuses_several_uses,

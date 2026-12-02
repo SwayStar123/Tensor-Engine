@@ -306,11 +306,12 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    """``stat`` times a constant factor: RMS, a declared mean absolute value (an undeclared one stays undeclared) and
+    atom floor scale, the kurtosis and the correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    abs_mean = None if stat.abs_mean is None else abs(factor) * stat.abs_mean
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs_mean, **atoms)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -1011,25 +1012,26 @@ GRADIENT_ENSEMBLE = Stated(
     "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
     "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
     "accuracy (a factored size reads 20% low at m_eff = 2.1). A row, column, entry, factored, Sinkhorn or "
-    "post-moment gain, size and action ratio on dense uses rests on `GAUSSIAN_USES`; a spectral map and a lookup's "
-    "rows and columns read sums over independent rows, columns or entries as Gaussian; "
+    "post-moment gain, size and action ratio on dense uses rests on `GAUSSIAN_USES` (the sign step's own action "
+    "ratio, where its inputs contradict it, on `SIGN_ACTION_SUBSTITUTION`); a spectral map and a lookup's rows and "
+    "columns read sums over independent rows, columns or entries as Gaussian; "
     "the ensemble also misses a scale a row or column shares across uses: on K << rows, cols uses a factored gain "
     "goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
-    "a first step read on each row's and column's own K-use vector (`use_limit`: row, column, entry, factored, "
-    "Sinkhorn, post-moment over a spectral map; dense uses) takes a side's use vectors Gaussian where its formula "
-    "needs their law: a row step the inputs' (its gradient rows are then Gaussian given the signals) and the "
-    "signals' quadratic form d^T C_x d, a column step the transpose, an entry step either, a factored or Sinkhorn "
-    "limit each side's forms; a row or entry step's action ratio the inputs' and the signals' form, a column "
-    "step's the inputs' forms alone, a factored step's each side's, and none where no pair of columns is or, for "
-    "a row step, on inputs of rank one across uses. Assumed, not derived, and no sum over the other axis averages "
-    "a violation away (two-point signals at 8 uses read 2.1x). The law's statistics can only contradict it, for the "
-    "sides a formula reads (`use_law`): a side whose kurtosis is not 3, whose mean absolute value is not a Gaussian's, or with a declared atom is refused, "
-    "except entries of one magnitude (kurtosis 1) where both sides' uses are uncorrelated, whose forms are their "
-    "constants; a law with a Gaussian's statistics and no declared atom passes while violating it (an input 0 "
-    "w.p. 2/3, +-sqrt(3) otherwise: a column is identically zero w.p. (2/3)^K, read as live)")
+    "a first step's gain, size or action ratio read on each row's and column's own K-use vector (`use_limit`), and "
+    "the sign step's action ratio, take a side's use vectors Gaussian where the formula reads their law. Assumed: "
+    "no sum over the other axis averages a violation away. The law's statistics can only contradict it (`use_law`: "
+    "kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses is read at its constants); a violation "
+    "at a Gaussian's kurtosis passes unless one is declared")
+
+SIGN_ACTION_SUBSTITUTION = Stated(
+    "sign action Gaussian substitution",
+    "the sign step's action ratio (claim `positions_sign_action`: Gaussian inputs) is read on dense inputs whose "
+    "statistics contradict `GAUSSIAN_USES` or have one magnitude, as if they were Gaussian: an estimate of a ratio "
+    "that enters the function-space energy alone, where the readers of `use_limit` refuse the same law; not gated "
+    "while its definition is open (docs/todo.md O33)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1327,19 +1329,37 @@ def _mean_abs(stat: Stat, ratio: float) -> bool:
     return stat.abs_mean is None or math.isclose(stat.abs_mean, ratio * stat.rms)
 
 
+def _uncontradicted(stat: Stat) -> str | None:
+    """`use_law`'s reading of one side's statistics, None where they contradict both readings."""
+    from .use_limit import CONSTANT, GAUSSIAN
+    atom = stat.atom or stat.row_atom
+    if math.isclose(stat.kurt, 1.0) and _mean_abs(stat, 1.0) and atom is None and stat.spectrum is None:
+        return CONSTANT
+    if math.isclose(stat.kurt, 3.0) and _mean_abs(stat, sign_mean()) and atom is None:
+        return GAUSSIAN
+    return None
+
+
+def state_sign_action(law: GradientLaw) -> None:
+    """States what the sign step's action ratio (`calculus.Elementwise.action_ratio`) takes of its dense inputs' use
+    vectors, which it reads Gaussian: `GAUSSIAN_USES` where their statistics allow it, `SIGN_ACTION_SUBSTITUTION`
+    where they do not."""
+    from .use_limit import GAUSSIAN
+    if law.context is not None:
+        law.context.state(GAUSSIAN_USES if _uncontradicted(law.x) == GAUSSIAN else SIGN_ACTION_SUBSTITUTION)
+
+
 def use_law(law: GradientLaw, side: int) -> str:
     """The signals' (``side`` 0) or the inputs' (1) use-vector law as `use_limit` takes it, from the dense law's
     statistics: `use_limit.CONSTANT` for entries of one magnitude (kurtosis 1: E x^4 = (E x^2)^2 only then) in their
     own coordinates (no probe spectrum, whose eigenbasis mixes them), `use_limit.GAUSSIAN` where nothing contradicts
     it (`GAUSSIAN_USES`: assumed); refused where the kurtosis, the mean absolute value or a declared atom does, the
     vectors' law not being carried."""
-    from .use_limit import CONSTANT, GAUSSIAN, SIDES
+    from .use_limit import SIDES
     stat = (law.delta, law.x)[side]
+    if (taken := _uncontradicted(stat)) is not None:
+        return taken
     atom = stat.atom or stat.row_atom
-    if math.isclose(stat.kurt, 1.0) and _mean_abs(stat, 1.0) and atom is None and stat.spectrum is None:
-        return CONSTANT
-    if math.isclose(stat.kurt, 3.0) and _mean_abs(stat, sign_mean()) and atom is None:
-        return GAUSSIAN
     raise FirstStepRefused(
         f"a first step read on the use vectors of {law.uses:g} uses whose {SIDES[side]} have kurtosis "
         f"{stat.kurt:.3g}" + ("" if stat.abs_mean is None else f", E|x| / rms {stat.abs_mean / stat.rms:.3g}")

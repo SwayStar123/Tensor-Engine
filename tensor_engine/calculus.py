@@ -1627,6 +1627,8 @@ class Elementwise(Transform):
             if self.moment is SecondMoment.FACTORED:
                 return use_action(law, use_limit.factored_action)
             return use_action(law, functools.partial(use_limit.normalised_action, block=self.moment.value))
+        from .step_constants import state_sign_action
+        state_sign_action(law)
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action

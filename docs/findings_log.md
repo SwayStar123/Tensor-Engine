@@ -23,17 +23,29 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   forms (read as the factors' alone, a single row over 8 uses was 17% low).
 - **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm. Against
   the executed normalisation (10,000 draws per shape) the gain is within 1.7% and the size within 1.8% on 7
-  calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16), and the worst gap plus its sampling error there, frozen
-  (2.0%, 2.1%; the rank cap's count 1.6% at the claim's cut, 4.0% at a cut through the bulk), holds on 7 and 6
-  held-out shapes on their own seeds (gain within 1.7%, size 1.4%, counts 1.7% and 3.2%): a calibrated band, no bound.
-  The count at the claim's cut on 12 uses of 12 x 12 (1.72 +- 0.05%) lies above every calibration gap (1.48%) and
-  inside the band by its sampling allowances alone (0.07%; outside by 4e-6 at per-function quantiles): among
-  exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so "every held-out shape
-  inside" has no level of its own. Where the equivalent holds singular values above ||G||_F (layers of a few rows or
-  uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben Arous-Peche
-  transition the equivalent has no separate value: its merged component's top is 12%, 7.5% and 4.9% above the top
-  value's mean at 32, 64 and 128 columns (rows twice that); well above it the single value agrees with the draws
-  inside their standard errors and sits 1 / (7 N) from the finite-rank location.
+  calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16); the worst upper confidence limit there is frozen as the
+  budget (1.9%, 2.1%; the rank cap's count 1.6% at the claim's cut, 3.9% at a cut through the bulk), and a held-out
+  shape, on its own seed, has to establish it with its own upper limit. 25 of 26 do (the gain on 24 uses of 12 x 16 by
+  0.006%); the count at the claim's cut on 12 uses of 12 x 12 does not (1.72 +- 0.05% against 1.57%, a strict xfail):
+  among exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so the budget has no
+  coverage over shapes: calibrated, no bound. Where the equivalent holds singular values above ||G||_F (layers of a
+  few rows or uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben
+  Arous-Peche transition the equivalent has no separate value: its merged component's top is 12%, 7.5% and 4.9% above
+  the top value's mean at 32, 64 and 128 columns (rows twice that); well above it the single value agrees with the
+  draws inside their standard errors and sits 1 / (7 N) from the finite-rank location.
+- **Muon at finite sizes, where a derivation stops** (flat rows and columns; a subagent's derivation, each identity
+  checked against draws, none in Lean): the nonzero s_j^2 are the eigenvalues of W_a W_b, real Wisharts of dimension r
+  = min(uses, rows, cols) with the other two sizes as degrees of freedom, and each factor's trace is independent of
+  its direction, so u_j = s_j^2 / ||G||_F^2 is a function of the two directions and the gain factors as E sqrt(T_a) E
+  sqrt(T_b) E[sqrt(S) Sum sqrt(u_j) p(sqrt(u_j))], S = tr(W^_a W^_b). Derived: r = 2, a three-dimensional integral;
+  the count at the claim's cut where both other sizes are at least r + 2, r - E count <= delta^2 r c_a c_b with c = (r
+  d - 2) / (d - r - 1) (inverse Wishart means; under 3e-4 of r on the tests' non-square shapes). Not derived for r >=
+  3: the integral over the factors' relative rotation is the real two-matrix Harish-Chandra-Itzykson-Zuber integral,
+  for which we know no closed form (the determinantal Meijer-G kernels are for complex factors); enclosures from the
+  self-normalised moments are 76% wide at 20 moments on 8 x 8 x 8 (the quintic rises over u ~ 1e-6); a Lipschitz bound
+  through S costs sup |t p'(t)| = 8.6 times its spread; and a square factor's count (7.68 of 8 on 8 x 8 x 8) needs the
+  finite-size hard-edge density of a real product. Gain, size and the square shapes' count therefore keep the
+  calibrated budget.
 - **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
   rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.
@@ -52,8 +64,8 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored; rows
   and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So the
   premise is a stated assumption per formula (`GAUSSIAN_USES`) that the statistics can only contradict: a kurtosis
-  that is neither 3 nor 1, a declared E|x| off a Gaussian's, or a declared atom refuses each reading of that side (gain,
-  size, action ratio). Kurtosis 3
+  that is neither 3 nor 1, a declared E|x| off a Gaussian's, or a declared atom refuses each reading of that side
+  (gain, size, action ratio; the sign step's own action ratio states the substitution instead, todo O33). Kurtosis 3
   does not establish it: an input 0 w.p. 2/3 and +-sqrt(3) otherwise has it, and on 8 uses a column step's ||U||_F^2
   is m n (1 - (2/3)^8), not m n. Kurtosis 1 (one magnitude) makes that side's forms constants where both sides' uses
   are uncorrelated (Rademacher signals with Gaussian inputs: a gradient row is exactly Gaussian given its signals; the

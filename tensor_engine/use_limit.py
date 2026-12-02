@@ -47,6 +47,7 @@ import numpy as np
 
 from .errors import FirstStepRefused
 from .quadratic_forms import inverse_mean, inverse_root_weights, inverse_weights, root_mean
+from .spectral_law import resolved
 
 BLOCKS = ("rows", "columns", "entry")
 GAUSSIAN, CONSTANT = "gaussian", "constant"     # a side's use vectors: Gaussian, or entries of one fixed magnitude
@@ -123,9 +124,16 @@ def _weights(form: np.ndarray, counts: np.ndarray, kind, law: str = GAUSSIAN) ->
     return out
 
 
+def _side_weights(form: np.ndarray, counts: np.ndarray, kind, laws: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """`_weights` of ``kind`` at the signals' and the inputs' laws, evaluated once where they are one law."""
+    signals = _weights(form, counts, kind, laws[0])
+    return signals, signals if laws[1] == laws[0] else _weights(form, counts, kind, laws[1])
+
+
 def _concentrates(v: np.ndarray, side: str) -> None:
     """Refuses a limit that reads a second moment summed over ``side`` ("rows" or "columns", variances v) as
-    deterministic where its relative variance 2 / m_eff (n_eff; module docstring) is at least 1."""
+    deterministic where its relative variance, 2 / m_eff for Gaussian use vectors (n_eff; module docstring), is at
+    least 1: a gate, not an accuracy, and another law's variance is not judged."""
     if v.sum() > 0:
         effective = float(v.sum() ** 2 / np.sum(v ** 2))
         if effective <= 2.0:
@@ -248,7 +256,8 @@ def normalised_action(spaces, rows, cols, block: str, singular_map=None, *, laws
     ``laws``: rows and entry need Gaussian inputs (the regression's noise is independent only then; u over the
     signals' law); columns read the inputs' forms (v) and nothing of the signals (their sums over rows are laws of
     large numbers). No law is read where no pair of columns is (one live column) or, by a row step, on inputs of
-    rank one across uses (r has one entry, exactly: the input is its regression): the ratio is n."""
+    rank one across uses (r has one entry above its eigensolver's rounding, `spectral_law.resolved`: the input is its
+    regression): there ||U x_u||^2 = n ||U||_F^2 x_u^2 / n per realisation, the ratio n."""
     if block not in BLOCKS:
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
@@ -263,7 +272,7 @@ def normalised_action(spaces, rows, cols, block: str, singular_map=None, *, laws
     if block == "columns":
         _concentrates(p, "rows")
     sigma2, counts, r, pi = _coefficients(spaces, p, s, singular_map)
-    if block == "rows" and counts[r > 0].sum() <= 1:
+    if block == "rows" and counts[resolved(r) > 0].sum() <= 1:
         return float(s.size)
     trace = float(counts @ r)
     if block == "columns":
@@ -303,8 +312,7 @@ def factored_step(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> tuple[float, flo
         return float(np.sqrt(p).sum() * np.sqrt(s).sum()), math.sqrt(live)
     sigma2, counts, _ = coordinates(spaces)
     trace = float(counts @ sigma2)
-    h, g = (_weights(sigma2, counts, inverse_root_weights, law) for law in taken)
-    e, f = (_weights(sigma2, counts, inverse_weights, law) for law in taken)
+    (h, g), (e, f) = (_side_weights(sigma2, counts, kind, taken) for kind in (inverse_root_weights, inverse_weights))
     gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h * g))
     return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e * f)))
 
@@ -328,8 +336,8 @@ def factored_action(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> float:
     signals, inputs = _premise(spaces, laws, "a factored step's action")
     sigma2, counts, r = coordinates(spaces)
     trace = float(counts @ r)
-    e = _weights(sigma2, counts, inverse_weights, signals)
-    h, f = (_weights(sigma2, counts, kind, inputs) for kind in (inverse_root_weights, inverse_weights))
+    e, f = _side_weights(sigma2, counts, inverse_weights, (signals, inputs))
+    h = _weights(sigma2, counts, inverse_root_weights, inputs)
 
     @cache
     def tilted(a: float, b: float) -> float:
