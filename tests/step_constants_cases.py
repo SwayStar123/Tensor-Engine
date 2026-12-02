@@ -1525,6 +1525,58 @@ def _flat_ensemble(law):
     return [(law.uses, one, one)], np.ones(law.rows), np.ones(int(law.cols)), scale
 
 
+INVERSE_DRAWS = 10000
+INVERSE_BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
+
+
+def _inverse_case(signals, inputs, batch, rows, cols):
+    """A law with multiplier 0.7 and signal / input RMS 1.3 / 0.4 over the given use structures (None: independent
+    uses), the population C_d C_x's eigenvalues, and the Monte Carlo mean and standard error of Sum_j s_j^-2 over draws of
+    G = k rms_d rms_x Z1 Z2^T (Z1, Z2 coloured by the structures, `test_use_limit.draw`)."""
+    from tensor_engine.step_constants import Stat, dense_columns
+    from tensor_engine.use_kernels import coherence
+    from tests.test_use_limit import SINGLE, draw, use_matrix
+    k, rms_d, rms_x = 0.7, 1.3, 0.4
+    signals, inputs = signals or SINGLE, inputs or SINGLE
+    x = Stat(rms_x)
+    law = dataclasses.replace(_law(batch * signals.seq, rows, cols), multiplier=k, delta=Stat(rms_d), x=x,
+                              columns=dense_columns(cols, batch * signals.seq, x),
+                              coherence=coherence(inputs, signals, batch) if signals.seq > 1 else None)
+    population = np.linalg.eigvals(use_matrix(signals, batch) @ use_matrix(inputs, batch)).real
+    rng = np.random.default_rng(0)
+    sums = np.empty(INVERSE_DRAWS)
+    for i in range(INVERSE_DRAWS):
+        g = k * rms_d * rms_x * draw(signals, batch, rows, rng, np.ones(rows)) @ draw(inputs, batch, cols, rng,
+                                                                                      np.ones(cols)).T
+        sums[i] = np.sum(np.linalg.svd(g, compute_uv=False)[:population.size] ** -2.0)     # the rank's K values
+    return law, population, sums.mean(), sums.std() / math.sqrt(INVERSE_DRAWS), (k * rms_d * rms_x) ** 2
+
+
+INVERSE_CASES = {"flat 4 uses on 16 x 24": (4, None, None, 4, 16, 24), "flat 6 uses on 12 x 12": (6, None, None, 6, 12, 12),
+                 "correlated 3 x 2 uses on 14 x 16": (6, "signals", "inputs", 3, 14, 16)}
+
+
+@pytest.mark.parametrize("name", INVERSE_CASES)
+def test_the_inverse_step_has_the_exact_wishart_size_and_the_rank_as_gain(name):
+    """Power -1 (U (Sigma^-1) V^T): its gain is the rank and size^2 = E Sum s^-2 = tr((C_d C_x)^-1) / (k rms_d rms_x)^2
+    (m - K - 1)(n - K - 1), the Wishart inverse mean; against a Monte Carlo mean within `INVERSE_BAND` standard errors
+    (each factor size is at least K + 4: the draws' variance is finite). Planted: d - K in place of d - K - 1 is
+    outside the band."""
+    from tensor_engine.step_constants import spectral_response
+    from tensor_engine.use_kernels import Uses, equicorrelated
+    uses, signals, inputs, batch, rows, cols = INVERSE_CASES[name]
+    structures = {"signals": Uses(equicorrelated(2, 0.3), 0.1), "inputs": Uses(equicorrelated(2, 0.4), 0.2)}
+    law, population, mean, error, scale = _inverse_case(
+        structures.get(signals), structures.get(inputs), batch, rows, cols)
+    response = spectral_response(law, -1.0)
+    assert response.gain == pytest.approx(uses, rel=1e-6)
+    assert abs(response.fro ** 2 - mean) < INVERSE_BAND * error
+    assert response.fro ** 2 == pytest.approx(
+        np.sum(1 / population) / scale / ((rows - uses - 1) * (cols - uses - 1)), rel=1e-9)
+    planted = np.sum(1 / population) / scale / ((rows - uses) * (cols - uses))
+    assert abs(planted - mean) > INVERSE_BAND * error
+
+
 def test_transform_first_steps_are_spectral_functions_of_the_law():
     """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the
     norm's size with the direction's gain per step), checked against the law of the singular values they all read
@@ -2281,16 +2333,16 @@ def test_step_constants_requires_betas_and_states_them():
 # ----- GPT-like graph ----------------------------------------------------------------------------------------------------
 
 def test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection():
-    from tensor_engine.use_kernels import dense
+    from tests.test_use_limit import use_matrix
 
     graph, base = gpt(1), {"vocab": 8, "ctx": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
     result = predict(graph, ADAM, base, {"width": 1.0}, 1, 2)
     law = result.params[("W_v0", 0)].law
     assert law.delta.loss_kernel is not None
-    inputs = dense(law.coherence.inputs, 1)
-    signals = dense(law.coherence.signals, 1)
-    gram = dense(law.delta.gram, 1)
-    kernel = dense(law.delta.loss_kernel, 1)
+    inputs = use_matrix(law.coherence.inputs, 1)
+    signals = use_matrix(law.coherence.signals, 1)
+    gram = use_matrix(law.delta.gram, 1)
+    kernel = use_matrix(law.delta.loss_kernel, 1)
     uses = inputs.shape[0]
     expected_effective_uses = float(np.trace(signals @ inputs))
     spread = law.coherence.inputs.spread_within

@@ -61,6 +61,7 @@ from tests.step_constants_cases import (
     test_group_constants_equalise_the_group_gains,
     test_step_constants_requires_betas_and_states_them,
     test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection,
+    test_the_inverse_step_has_the_exact_wishart_size_and_the_rank_as_gain,
     test_gpt_matrix_gains_match_the_measured_first_step_for_adam,
     test_gpt_matrix_gains_match_the_measured_first_step_for_sgd,
     test_hyperp_head_and_embedding_gains_on_the_sphere,

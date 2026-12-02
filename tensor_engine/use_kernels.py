@@ -143,12 +143,6 @@ class Coherence:
     rounded: bool = False       # a trace within the entries' rounding read as 0 though not exactly 0 (`_variance`)
 
 
-def dense(u: Uses, batch: int) -> np.ndarray:
-    """The K x K matrix of a use structure (sequence-major uses): within-sequence blocks ``within``, ``across`` elsewhere."""
-    b = Block.of(u, batch)
-    return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
-
-
 def finite_width(s: Uses, n: float) -> Uses:
     """The realised correlation of two uses' inputs over n coordinates, r_ab = x_a . x_b / (n ms), is random around the
     correlation of the model with variance (1 + S_ab^2) / n (Gaussian coordinates): the step depends on the realised Gram

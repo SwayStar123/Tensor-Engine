@@ -1,5 +1,5 @@
 """`use_limit` against Monte Carlo of the shipped transforms executed on `step_constants.gradient_ensemble`'s Gaussian
-ensemble (G = Delta X^T, the uses coloured by their covariance, `use_kernels.dense`), its closed forms and its refusals.
+ensemble (G = Delta X^T, the uses coloured by their covariance, `use_matrix`), its closed forms and its refusals.
 Exact formulas must sit within a t-quantile band of the Monte Carlo standard error. A limit of stated order O(1/m + 1/n)
 (or O(K / min(m, n))) is held to a convergence statement at sizes s, 2s, 4s of fixed aspect, with no fitted constant: its
 gap at s is resolved by the draws, and the gap at 4s is at most half of that plus the draws' noise
@@ -19,7 +19,7 @@ from tensor_engine.calculus import Elementwise, Orthogonal, SecondMoment
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, chi_mean, dense_columns
 from tensor_engine.update_norms import Balanced, PostSecondMoment
-from tensor_engine.use_kernels import Uses, dense, equicorrelated
+from tensor_engine.use_kernels import Block, Uses, equicorrelated
 from tests.test_spectral_law import convergence_excess, resolved
 
 BETAS = (0.9, 0.999)
@@ -66,10 +66,16 @@ class Estimate:
         return abs(value - self.mean)
 
 
+def use_matrix(u: Uses, batch: int) -> np.ndarray:
+    """The K x K matrix of a use structure (sequence-major uses): within-sequence blocks ``within``, ``across`` elsewhere."""
+    b = Block.of(u, batch)
+    return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
+
+
 def draw(uses: Uses, batch: int, rows: int, rng, variances) -> np.ndarray:
-    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_kernels.dense` (sequence-major), row i scaled
+    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_matrix` (sequence-major), row i scaled
     by variances_i^(1/2)."""
-    w, v = np.linalg.eigh(dense(uses, batch))
+    w, v = np.linalg.eigh(use_matrix(uses, batch))
     colour = v * np.sqrt(np.clip(w, 0.0, None))
     return np.sqrt(variances)[:, None] * (rng.standard_normal((rows, colour.shape[0])) @ colour.T)
 

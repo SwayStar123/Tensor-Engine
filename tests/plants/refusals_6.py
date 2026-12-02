@@ -860,7 +860,12 @@ STEP = {
     "tensor_engine.step_constants:gradient_spectrum": guards(
         lambda mean: sc_module.gradient_spectrum(_law(mean=mean)), (0.0,), [(0.05,)], FirstStepRefused),
     "tensor_engine.step_constants:spectral_response": guards(
-        lambda uses: sc_module.spectral_response(case_law(uses, rows=16, cols=16), -0.5), (8,), [(64,)],
+        lambda power: sc_module.spectral_response(case_law(4, rows=16, cols=24), power), (-1.0,), [(-0.5,)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:inverse_square_sum": guards(
+        lambda uses, rows, cols, profile: sc_module.inverse_square_sum(
+            replace(case_law(uses, rows=rows, cols=cols), delta=Stat(0.1, profile=profile))),
+        (13, 16, 16, None), [(15, 16, 16, None), (20, 8, 30, None), (4, 16, 24, np.arange(1.0, 17.0))],
         FirstStepRefused),
     "tensor_engine.step_constants:_use_ensemble": guards(
         lambda mean: sc_module._use_ensemble(_law(mean=mean)), (0.0,), [(0.05,)], FirstStepRefused),

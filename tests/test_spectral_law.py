@@ -3,6 +3,7 @@ closed forms (Marchenko-Pastur, the free product of two of them), its own closed
 ensembles it models, as a convergence statement: the law is exact as the sizes grow, so its gap to the draws must fall."""
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable
 
@@ -275,6 +276,64 @@ def test_the_rows_response_has_its_closed_form_first_moment():
     np.testing.assert_allclose(law.carried(lambda tau: tau, 1.0), expected, rtol=RELATIVE, atol=0.0)
     carried = (law.tau @ law.weights) / np.array(base.counts)
     assert float(np.max(np.abs(carried / expected - 1.0))) > 100 * RELATIVE
+
+
+KERNEL_ROWS, KERNEL_COLS, KERNEL_POPULATION = ((0.3, 1.0, 2.5), (3, 1, 2)), ((0.5, 1.5), (8, 8)), ((1.0, 0.4), (6, 6))
+KERNEL_DRAWS = 2000
+
+
+@functools.cache
+def response_kernel_draws(scale: int, seed: int) -> tuple[list[float], np.ndarray]:
+    """Per population eigenvalue, E diag Y over draws of Y = W_d0 W_x psi(W_d W_x), psi = lambda^(-1/2) on the nonzero
+    eigenvalues (W_d0 = Z1^T Z1, W_d = Z1^T R Z1, W_x = X^T B X, X = Z2 C^1/2; rows 6s < uses 12s < columns 16s, so W_d
+    is singular), as (the law's sqrt(E ||G||_F^2) carried(sqrt, 1/2) and the draws' (mean, standard error)) per
+    eigenvalue. psi(W_d W_x) = W_x^-1/2 psi(S) W_x^1/2 with S = W_x^1/2 W_d W_x^1/2 symmetric (a non-symmetric product
+    of a singular W_d is defective in floating point)."""
+    rows, cols, c = (np.repeat(v, np.array(n) * scale) for v, n in (KERNEL_ROWS, KERNEL_COLS, KERNEL_POPULATION))
+    law = spectral_law(Spectrum.of(KERNEL_POPULATION[0], np.array(KERNEL_POPULATION[1]) * scale),
+                       (Spectrum.of(KERNEL_ROWS[0], np.array(KERNEL_ROWS[1]) * scale),
+                        Spectrum.of(KERNEL_COLS[0], np.array(KERNEL_COLS[1]) * scale)))
+    rng = np.random.default_rng(seed)
+    groups = np.array([c == v for v in law.population.values], dtype=float)
+    groups /= groups.sum(axis=1, keepdims=True)
+    diagonals = np.empty((KERNEL_DRAWS, len(c)))
+    for i in range(KERNEL_DRAWS):
+        z, x = rng.standard_normal((len(rows), len(c))), rng.standard_normal((len(cols), len(c))) * np.sqrt(c)
+        w_x = x.T @ (cols[:, None] * x)
+        values, vectors = np.linalg.eigh(w_x)
+        root = (vectors * np.sqrt(values)) @ vectors.T
+        lam, v = np.linalg.eigh(root @ (z.T @ (rows[:, None] * z)) @ root)
+        psi = np.where(lam > 1e-9 * lam.max(), np.abs(lam) ** -0.5, 0.0)
+        diagonals[i] = np.diag(z.T @ z @ root @ ((v * psi) @ v.T) @ root)
+    drawn = diagonals @ groups.T
+    energy = rows.sum() * cols.sum() * c.sum()
+    return (math.sqrt(energy) * law.carried(np.sqrt, 0.5), math.sqrt(energy) * (np.sqrt(law.tau) @ law.weights)
+            / np.array(law.population.counts)), drawn
+
+
+def kernel_comparison(flat_kernel: bool) -> list[tuple[list[float], list[tuple[float, float]]]]:
+    """Per population eigenvalue: the law's (or the flat kernel's) values and the draws' (mean, standard error) at s, 2s, 4s."""
+    runs = [response_kernel_draws(scale, 7 + i) for i, scale in enumerate(SIZES)]
+    return [([run[0][flat_kernel][k] for run in runs],
+             [(run[1][:, k].mean(), run[1][:, k].std() / math.sqrt(KERNEL_DRAWS)) for run in runs])
+            for k in range(len(KERNEL_POPULATION[0]))]
+
+
+def test_the_rows_response_kernel_has_the_shape_of_the_mean_response_of_nonflat_rows():
+    """E[W_d0 W_x psi(W_d W_x)] (the polar map, chi = sqrt) along each population eigenvector is the law's
+    sqrt(E ||G||_F^2) carried(sqrt, 1/2): its gap falls with the size (a convergence statement at s, 2s, 4s, resolved at
+    s), for strongly non-flat rows where the first moment alone does not fix the kernel."""
+    for laws, estimates in kernel_comparison(flat_kernel=False):
+        assert resolved(laws, estimates)
+        assert convergence_excess(laws, estimates) <= 0.0
+
+
+def test_the_response_kernel_check_fails_for_the_flat_kernel():
+    """Planted: the carried density without the rows' theta (what the law would give were the rows flat) is far from
+    the draws at every size."""
+    for laws, estimates in kernel_comparison(flat_kernel=True):
+        assert convergence_excess(laws, estimates) > 0.0
+        assert all(abs(law - mean) / law > 0.1 for law, (mean, _) in zip(laws, estimates))
 
 
 # `_norm_rule`'s worst relative error over the checks below (mass, E x, E x^2, E sqrt x at the shapes of the test) was
