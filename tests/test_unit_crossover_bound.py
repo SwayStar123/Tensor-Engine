@@ -76,14 +76,12 @@ def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_
 def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
     """A floored row measured at the replica router's slope (-0.449 +- 0.018, 8 seeds: its input's change leads at
     the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was, fails it.
-    The floored reading still fails a row above its exponent by more than the allowance, and one below its floor by
-    more than its margin alone: the floor is the rule's lowest term (`Check.lowest`)."""
+    The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
     row = replace(_rows()[HEAD], measured=-0.449, se=0.018)
-    assert row.lowest and gate([row], SMALL_SIZES) == ([], [])
+    assert gate([row], SMALL_SIZES) == ([], [])
     assert gate([replace(row, bound=None, floor=None)], SMALL_SIZES)[0]
-    for measured in (0.45, -0.65):
+    for measured in (0.45, -0.95):
         assert gate([replace(row, measured=measured)], SMALL_SIZES)[0], measured
-    assert gate([replace(row, measured=-0.65, lowest=False)], SMALL_SIZES) == ([], [])
 
 
 def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():

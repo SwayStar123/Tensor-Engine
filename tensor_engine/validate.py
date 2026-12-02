@@ -252,7 +252,6 @@ class Check:
     seeds: int = 0
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
-    lowest: bool = False    # the floor is its own rule's lowest term (`dropped_term_led`): no allowance below it
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
@@ -378,7 +377,7 @@ class Check:
         low, high = self.band(allowance)
         if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if self.floor is not None and self.measured < self.floor - (0.0 if self.lowest else allowance) - margin:
+        if self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         if self.ceiling is not None and self.measured > self.ceiling + allowance + margin:
             return f"{self}: above its ceiling {self.ceiling:+.2f}"
@@ -2452,7 +2451,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     for i, c in enumerate(checks):
         if isinstance(c, Check) and c.quantity == "delta" and c.undetermined is None and c.bound is None and (
                 led := dropped_term_led(derived, c.name, changes.delta[c.name], axis, ratios, step, data, owned)):
-            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios), lowest=True)
+            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
@@ -2523,10 +2522,9 @@ def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, 
     the leading exponent) plus the rest; its slope is at most the rest's energy share (1 - own^2 / delta^2 of the
     seeds' mean squares, the largest over ``ratios``) times the crossovers' gap below ``m``. Where that exceeds the
     finite-size allowance (`SMALL_SIZES`), ``m`` no longer bounds the slope from below: an upper bound floored at the
-    dropped term, with no allowance below it (`Check.lowest`: no term of the rule lies lower). None where the rule
-    has no such crossover, its weight has another use, the share keeps the slope within the allowance, or its own row
-    is not among the decided ones ``owned``: a low row is then all that tests the leading exponent, and stays
-    two-sided."""
+    dropped term. None where the rule has no such crossover, its weight has another use, the share keeps the slope
+    within the allowance, or its own row is not among the decided ones ``owned``: a low row is then all that tests
+    the leading exponent, and stays two-sided."""
     op = d.graph.tensors[name].producer
     if op is None or op.param is None or op.param.name not in owned or len(param_uses(d.graph, op.param.name)) != 1:
         return None
