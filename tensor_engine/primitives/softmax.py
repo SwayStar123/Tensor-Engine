@@ -359,7 +359,8 @@ def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
         return keys
     count = mono_min([keys, queries])
     if not is_mono(count):
-        raise DerivationError(f"a causal softmax's rows see min({keys}, {queries}) keys, which differs by ray")
+        raise DerivationError(f"a causal softmax's rows see min({keys}, {queries}) keys, which differs by ray "
+                              "(a min of power laws no rule reads): scale queries and keys on one shared axis")
     return count
 
 

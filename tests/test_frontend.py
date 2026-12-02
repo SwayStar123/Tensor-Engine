@@ -4600,8 +4600,13 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
     assert expected == {"none": Mono.of(query=1), "causal": Mono.of(query=1),
                         "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
-    traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
-                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
+    run = lambda: trace(lambda **config: AttendingRoute(route, **config), example, widths=None,  # noqa: E731
+                        axes=axes, layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
+    if route.endswith("causal"):         # its rows' count min(query, key) differs by ray (`softmax.row_count`)
+        with pytest.raises(FrontendError, match=r"rows see min\(key, query\) keys, which differs by ray"):
+            run()
+        return
+    traced = run()
     kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
     for kind in kinds:
         assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
@@ -4922,7 +4927,6 @@ def test_gather_with_index_tensors_rejects_precisely():
                                 "(e.g. message passing over an edge-list input), which no primitive models")
 
 
-CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
 CAUSAL_ROUTES = ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"]
 
 
@@ -4968,15 +4972,19 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
 @pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
+def test_causal_attention_traces_saturated_rows_and_refuses_independently_scaled_ones(route, case):
     if case == "more_queries_shared_law":
         build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
     else:
         build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
-    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
-                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
-    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
-    assert softmax.attrs["mask"] == "causal"
+    run = lambda: trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},  # noqa: E731
+                        layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
+    if case == "queries_le_keys_independent_laws":      # the rows' count min(query, key) differs by ray
+        with pytest.raises(FrontendError, match=r"rows see min\(key, query\) keys, which differs by ray"):
+            run()
+        return
+    softmax = next(op for op in run().graph.ops if op.kind == "softmax")
+    assert softmax.attrs["mask"] == "causal" and softmax.attrs["keys"] == Mono.of(length=1)
 
 
 class ProjectedCausal(nn.Module):
