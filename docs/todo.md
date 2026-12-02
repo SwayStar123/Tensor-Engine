@@ -308,14 +308,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `saturate`'s rows), then the evaluation's `mono_min`, together.
   - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
     a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
-    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
-    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
-    (docs/research/feature_softmax_joint_growth.md).
+    rules as each axis's added, `JOINT_RAY_READING`. Muon's change row sat 0.12 above the experts alone, but the
+    change's sharpness factor leaves the band both ways on that ray (`sharpness_change_deviation`, O30), so that gate
+    neither refutes nor confirms it. Have `solve` leave such sampled rays undetermined instead, keeping the per-axis
+    coefficients, and drop the stated reading (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's change factor (2026-11-28).** At a sharp base the softmax's change factor moves along an
     axis that shrinks its logits, by a slope set by the logits' change's law against p: its self term J_p g through the
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
-    the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
-    meets; findings 2026-11-28).
+    the slope (`joint_router` along the width; findings 2026-11-28). Its change row is two-sided under `SPREAD_MEMBERS`;
+    until then `sharpness_change_deviation` opens it as far as `sharpness_bracket` reaches, and leaves it unread where
+    that bracket leaves the band both ways (the ray).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
