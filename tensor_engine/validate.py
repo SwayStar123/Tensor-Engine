@@ -70,7 +70,7 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
+from .primitives.base import branch_stated, floor_bound, floored_sources, forward_eps, other_eps, weights_logits
 from .primitives.softmax import plain_rows
 from .primitives.route import eps_selections, selects_every_member
 from .rules import reselects, update_gains
@@ -1960,7 +1960,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
         name = op.output.name
         why = [f"{name}: its executed rows left the {FLOORED_DIVISOR}'s branch its rule reads"] if name in measured else []
         if branch_stated(op, d) in d.stated and (other := other_eps(op, d, dtype)) is not None:
-            moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
+            moment = forward_eps(op, d.graph, lambda t: d.forward[t.name])[0]
             if moment.get(axis) != 0:
                 why.append(f"{name}: {other}")
         if why:
@@ -4022,7 +4022,8 @@ class GradientPass:
 @dataclass(frozen=True)
 class ShippedModel:
     """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
-    laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
+    laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's); or at the
+    build ``ratios`` past it (each axis's size over the base build's), its derived coefficients scaled there.
     ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
     targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
     declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
@@ -4036,11 +4037,13 @@ class ShippedModel:
     data: object = None
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
+    ratios: Mapping[str, float] | None = None
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
     def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the base build the checks execute."""
-        return self._base_build()[0][d.name]
+        """Dim ``d``'s size at the build the checks execute."""
+        base, base_depth = self._base_build()
+        return Shape(base, _ratios_of(self.ratios or {}), base_depth).size(self.derivation.graph, d.name)
 
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
@@ -4053,16 +4056,17 @@ class ShippedModel:
         return base, base_depth
 
     def _built(self, seed: int, dtype: torch.dtype | None = None) -> tuple | str:
-        """(the model at the base build at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is none."""
+        """(the model at its build at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is none."""
         build = self._base_build()
         if isinstance(build, str):
             return build
         base, base_depth = build
         graph = self.derivation.graph
         independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
-        model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
-                                          base_depth=base_depth, data=self.data, derivation=self.derivation,
-                                          init_independent_of=independent, init_law=self.init_law)
+        model, inputs = _model_and_inputs(graph, self.optimizer, base, self.ratios or {}, batch=self.batch,
+                                          seq=self.seq, seed=seed, base_depth=base_depth, data=self.data,
+                                          derivation=self.derivation, init_independent_of=independent,
+                                          init_law=self.init_law)
         if dtype is not None:
             model, inputs = model.to(dtype), {name: x.to(dtype) for name, x in inputs.items()}
         return model, inputs
@@ -4133,7 +4137,7 @@ class ShippedModel:
         base, base_depth = self._base_build()
         d = self.derivation
         model = GraphModel(d.graph, d, _unrefused(parameterize(d, self.optimizer)),
-                           Shape(base, _ratios_of({}), base_depth), init_law=self.init_law)
+                           Shape(base, _ratios_of(self.ratios or {}), base_depth), init_law=self.init_law)
         return model.predicted_rms(seq, batch=batch)
 
 
@@ -4510,6 +4514,21 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
+
+
+def own_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.own_floor_rows` checked at the build ``model`` executes: per floored divisor whose eps-free base
+    branch ends at a recorded crossover (located or not), each seed's smallest ratio of a row's normalising moment to
+    the larger of the traced epsilon and the one its run executes, at least 1: every row above both. Its ``held``
+    is what that build passes as ``confirmed`` (`parameterization.require_branch`)."""
+    d = model.derivation
+    ended = {c.tensor for cs in d.crossovers.values() for c in cs
+             if c.claim == FLOORED_DIVISOR and c.holds == "below" and c.leading != 0}
+    return _row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
+                        first_seed, machine=True)
+
+
+own_floor_rows.checks = CHECKS[own_floor_rows.__name__]
 
 
 def param_uses(graph, name: str) -> list:

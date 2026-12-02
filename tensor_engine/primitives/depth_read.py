@@ -50,9 +50,9 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, EXACT, UNIT, Base, BaseValue, Dependence, Primitive, Sums, backward_sum,
-                   centred_write, floor_read, gradient_formed, product_sum, weight_gradient, same_axes, use_positions,
-                   declared_positions)
+from .base import (first_order, at_least, AT_LEAST, EXACT, UNIT, BaseValue, Dependence, Primitive, Sums, backward_sum,
+                   centred_write, floor_ratio, floor_read, gradient_formed, product_sum, weight_gradient, same_axes,
+                   use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -261,24 +261,23 @@ class DepthRead(BaseValue, Primitive):
         return op.attrs["positions"]
 
     def base_value(self, op, bases, graph):
-        """At a zero query the mean of its n sources (claims.DEPTHMIX_UNIFORM_WEIGHTS): (S + p) / n, S the stack's
-        state, p the partial sum, with E |S + p|^2 >= E |S|^2 where p is centred given the stack (`centred_write`), so
-        at least the state's over n. At every layer n <= 1 + k B entries plus the partial, B the base build's blocks
-        (`Graph.base_depths`), k the pushes per block; at r >= 1 times the base depth a read's n is at most r times
-        that, so the bound scaled by r^-1 stays one there. A random query's weights are only within a constant of 1/n:
-        not derived."""
+        """At a zero query, with every partial centred given the stack (`centred_write`) and the stack's entries growing
+        by e >= 0 per axis (`stack_depth`): at least its start's over 1 + k (B + 1/2) + p, B the base blocks
+        (`Graph.base_depths`), k the pushes per block, p the partials, at the start's order minus e. Argument: the
+        read is (S + P) / n (claims.DEPTHMIX_UNIFORM_WEIGHTS) with E|S + P|^2 >= E|S|^2 >= the start's, and
+        n <= 1 + k (B r^e + 1/2) + p <= that count times r^e at r >= 1 (blocks rounded to the nearest)."""
         from . import of
-        state = bases[0]
-        if (graph is None or not _zero_query(op) or state is None
-                or state.side not in (EXACT, AT_LEAST)
-                or _partial(op) and centred_write(op.inputs[1], op.inputs[0]) is None):
-            return None
+        state, partials = bases[0], op.inputs[1:]
         start = stack_start(op.inputs[0])
-        blocks = graph.base_depths.get(start.output.name)
-        if blocks is None:
+        growth = stack_depth(op.inputs[0])
+        blocks = None if graph is None else graph.base_depths.get(start.output.name)
+        if (blocks is None or not _zero_query(op) or state is None or state.side not in (EXACT, AT_LEAST)
+                or any(e < 0 for _, e in growth.powers)
+                or any(centred_write(p, op.inputs[0]) is None for p in partials)):
             return None
         pushes = sum(of(o).stream_role == "update" and graph.stream_of(o.output) is start.output for o in graph.ops)
-        return Base(state.value / (1 + pushes * blocks + len(op.inputs) - 1), AT_LEAST)
+        count = 1 + pushes * (blocks + 0.5) + len(partials)
+        return at_least(state.scaled(1 / count), op.output, start.inputs[0], -growth)
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
@@ -294,11 +293,23 @@ class DepthRead(BaseValue, Primitive):
     def divisor_sets_output(self, op):
         return not _zero_query(op)          # weights 1/n whatever the keys
 
+    def eps_sources(self, op, graph):
+        """Every source its keys normalise: the stack's entries (its start's and each push's) and the partial sum."""
+        from . import of
+        start = stack_start(op.inputs[0])
+        pushed = tuple(o.inputs[1] for o in graph.ops
+                       if of(o).stream_role == "update" and graph.stream_of(o.output) is start.output)
+        return (start.inputs[0], *pushed, *op.inputs[1:])
+
     def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps). The stack's base value is its state's, no entry's, and no rule
-        gives the entries' (the blocks' sums) or the partial sum's: the rule reads the keys at unit, the eps-free
-        branch."""
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
+        """Each source's keys divide by sqrt(ms + eps): the smallest source's moment. Its base value is at least the
+        least of the sources' where each is exact or a lower bound (the moving source's is among them); else not
+        derived (unit, the eps-free branch)."""
+        moment = functools.reduce(Mono.min, ins) * 2
+        if any(b is None or b.side not in (EXACT, AT_LEAST) for b in bases):
+            return moment, KEY_EPS, UNIT
+        least = min(bases, key=lambda b: b.value)
+        return moment, floor_ratio(KEY_EPS, least), EXACT if len(bases) == 1 else AT_LEAST
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

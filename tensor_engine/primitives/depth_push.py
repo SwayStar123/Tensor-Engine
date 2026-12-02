@@ -22,7 +22,7 @@ from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, EXACT, MOVES_COORDINATES, Base, BaseValue, Dependence, KeepsStreamMoment,
+from .base import (first_order, at_least, AT_LEAST, EXACT, MOVES_COORDINATES, BaseValue, Dependence, KeepsStreamMoment,
                    Primitive, Sums, backward_sum, centred_write, gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
@@ -130,7 +130,7 @@ class DepthPush(BaseValue, KeepsStreamMoment, Gather, Primitive):
         x = bases[0]
         if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
             return None
-        return Base(x.value, AT_LEAST)
+        return at_least(x, op.output, op.inputs[0])
 
     def carried(self, op):
         return op.inputs

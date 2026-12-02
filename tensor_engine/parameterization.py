@@ -18,7 +18,8 @@ from fractions import Fraction
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived,
+                          Stated, own_floor_rows)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -117,9 +118,10 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where that build ``confirmed`` its premise. A selection's, a transfer to it from ``reference``, the build the
-        base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
-        (`SelectionTail.refusal`)."""
+        where that build ``confirmed`` its premise; and not past an eps-free base branch's end, located or not, where
+        that build confirmed this divisor itself (`assumptions.own_floor_rows`). A selection's, a transfer to it from
+        ``reference``, the build the base values hold at (None: the base build), of a run ``steps`` long there, that
+        its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
@@ -129,6 +131,8 @@ class PastCrossover:
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
+        if self.side == "past" and self.branch == "eps-dominated" and self.tensor in confirmed:
+            return False        # its own rows above eps there: on its eps-free base branch (`own_floor_rows`)
         at = self.at if set(self.premise) <= confirmed else None
         if at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
@@ -162,13 +166,12 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         for c in d.crossovers.get(key, ()):
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    from .primitives import of
-    from .primitives.base import floored_sources
+    from .primitives.base import floored_sources, forward_eps
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
         op = ops[name]
-        moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
+        moment = forward_eps(op, d.graph, lambda t: d.forward[t.name])[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
     def premise(c: Crossover) -> tuple[str, ...]:
@@ -220,15 +223,20 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
-    `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
-    here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
-    hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-           for p in rule.past_crossover
-           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if off:
-        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
+    ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
+    `validate.upstream_floor_rows` or `validate.own_floor_rows` on that build; the caller's obligation: a reading of
+    another build confirms nothing here): only these confirm a premised location (`PastCrossover.premise`), and
+    admit a divisor past its own eps-free branch's end (`assumptions.own_floor_rows`). ``reference``: the build the
+    base values hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
+    crossed = [p for p in rule.past_crossover
+               if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
+    if crossed:
+        off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}" for p in crossed]
+        admits = {p.tensor: own_floor_rows(p.tensor) for p in crossed
+                  if p.side == "past" and p.branch == "eps-dominated"}
+        hint = "".join(f"; {name} is admitted where `validate.{s.check}` executed at this build holds it ({s.name}: "
+                       "pass its held as confirmed)" for name, s in admits.items())
+        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}{hint}")
 
 
 class Status(Enum):

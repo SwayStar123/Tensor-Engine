@@ -173,6 +173,7 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
+          "own_floor_rows": ("own floored rows above eps",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1919,6 +1920,18 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
                   "the trace and target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their "
                   "output base value, else only an upper bound, is one from below too. It places this crossover's "
                   "location only.", check="upstream_floor_rows")
+
+
+def own_floor_rows(name: str) -> Stated:
+    """What admitting a build past the end of ``name``'s eps-free base branch rests on (`PastCrossover.excludes` with
+    ``name`` confirmed): no coefficient reads it."""
+    return Stated("own floored rows above eps",
+                  f"{name}: every row of its normalising moment is above its epsilon at the target build, executed "
+                  "there at init: that build is on the eps-free branch its base moment selects, and the moment being "
+                  "a monotone power of the size ratios, so is every build between it and the base. It admits that "
+                  "build whether the branch's end is located or not and sets no coefficient (the derived eps-free "
+                  "ones apply). It admits no build past an onset or off an eps-dominated base branch (rows above eps "
+                  "say nothing there).", check="own_floor_rows")
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:

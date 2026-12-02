@@ -29,6 +29,7 @@ from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELL
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
+from tensor_engine.primitives import depth_read as depth_read_module
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
@@ -1008,9 +1009,9 @@ DEGENERATE = re.compile(r"degenerate: norm (\S+) reads its input (\S+) below its
 
 def eps_notes(d) -> set[str]:
     """The ops of d's eps crossovers, which must all be along depth: every norm reads the stack's state over n (L^-1 at
-    init), every partial sum's key a sum of branch outputs (L^-1), whose second moment a fixed eps outgrows. d's only
-    issues are the norms reading a depth read reported degenerate on the depth ray (the read vanishes there:
-    `desiderata.regimes`, a norm over a vanishing input)."""
+    init), every key of a partial or pushed sum a sum of branch outputs (L^-1), whose second moment a fixed eps
+    outgrows. d's only issues are the norms reading a depth read reported degenerate on the depth ray (the read
+    vanishes there: `desiderata.regimes`, a norm over a vanishing input)."""
     found = d.eps_crossovers()
     assert {axis for _, axis in found} <= {"depth"}, found
     reading = {(op.output.name, op.inputs[0].name) for op in d.graph.ops
@@ -1021,11 +1022,12 @@ def eps_notes(d) -> set[str]:
 
 
 def graph_eps(graph) -> set[str]:
-    """The ops `eps_notes` expects: the norms reading a depth read and the reads whose keys normalise an in-block
-    partial sum (a sum of branch outputs at L^-1)."""
+    """The ops `eps_notes` expects: the norms reading a depth read and the reads whose keys normalise a sum of branch
+    outputs (L^-1): an in-block partial sum or a pushed block's sum."""
     reads = {op.output.name for op in graph.ops if op.kind == "depth_read"}
+    pushed = any(op.kind == "depth_push" for op in graph.ops)
     return ({op.output.name for op in graph.ops if op.kind == "norm" and op.inputs[0].name in reads}
-            | {op.output.name for op in graph.ops if op.kind == "depth_read" and len(op.inputs) == 2})
+            | {op.output.name for op in graph.ops if op.kind == "depth_read" and (pushed or len(op.inputs) == 2)})
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
@@ -1151,11 +1153,19 @@ def _traced_attnres(attnres: bool = True):
                  axes={"width": (32, 64), "depth": (1, 2)})
 
 
-def test_frontend_traces_block_attnres_along_width_and_depth():
+def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1.
-    Its groups cover the base model. Its norms' ends along depth are located (each reads a zero query's read of a
-    stack pushed centred writes); its keys' are not (their sources' base values are not derived), so a deeper build
-    is refused, naming the keys alone."""
+    Its groups cover the base model. Its floored divisors and which are located match the graph-built model's at its
+    measurement build: its norms' ends along depth are located (each reads a zero query's read of a stack pushed
+    centred writes); its keys' are not (the blocks' sums have no base value), so a deeper build is refused, naming the
+    keys alone and the check that admits them. `validate.own_floor_rows` executed at depth 3 (the shipped model of the
+    traced graph there, its derived coefficients scaled to 3) holds every key: passed as confirmed, the crossovers
+    admit that build, and its depth-moving inits, lrs and eps are the base values times 3 to the rule's exponents. Every parameter's group but q_out's: its eps envelope's branches move apart along
+    depth and width alike (open constants, refused at every build off the base, independent of the crossovers).
+    Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
+    from tensor_engine.errors import OpenBranchConstants
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.validate import ShippedModel, at_measurement, own_floor_rows
     t = _traced_attnres()
     assert t.stacks == {"blocks": "depth"}
     kinds = [op.kind for op in t.graph.ops]
@@ -1176,22 +1186,57 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         hidden = r["blocks.0.layers.0.qkv.weight"].lr
         assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         assert r["blocks.0.layers.0.q_attn"].init_std is None
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    d = derive_for(t.graph, ADAM)
+    rules = parameterize(d, ADAM)
     groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             reference=t.bases, stock=True)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
-    kind = {op.output.name: op.kind for op in t.graph.ops}
-    past = {p.tensor: p for rule in rules.values() for p in rule.past_crossover}
-    keys = {name for name in past if kind[name] == "depth_read"}
-    norms = [p for name, p in past.items() if kind[name] == "norm"]
-    assert len(keys) == 3 and all(past[name].at is None for name in keys) and len(norms) == 5
-    for p in norms:
-        assert not p.excludes({"width": 1, "depth": 3}) and p.excludes({"width": 1, "depth": 2 * p.at}), p
-    with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as refused:
+
+    def divisors(derivation, rules):
+        order = {op.output.name: (k, op.kind) for k, op in enumerate(derivation.graph.ops)}
+        past = {p.tensor: p for rule in rules.values() for p in rule.past_crossover}
+        return past, [(order[name][1], p.at is None) for name, p in sorted(past.items(), key=lambda x: order[x[0]])]
+    measured = derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=2, seq=16), ADAM)
+    past, found = divisors(d, rules)
+    assert found == divisors(measured, parameterize(measured, ADAM))[1] == [("depth_read", True), ("norm", False)] * 5
+    keys = {name for name, p in past.items() if p.at is None}
+    for p in past.values():
+        if p.at is not None:
+            assert not p.excludes({"width": 1, "depth": 3}) and p.excludes({"width": 1, "depth": 2 * p.at}), p
+
+    def refused(width, confirmed=frozenset()):
+        with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as found:
+            t.param_groups(AttnResGPT(width, 3), rules, {"width": width, "depth": 3}, 1e-3, 1e-8,
+                           base_betas=(0.9, 0.99), reference=t.bases, stock=True, confirmed=confirmed)
+        assert set(re.findall(r"branch of (\S+) \(", str(found.value))) == keys, str(found.value)
+        assert set(re.findall(r"; (\S+) is admitted where `validate.own_floor_rows`", str(found.value))) == keys
+    refused(64)
+    refused(32)
+    shipped = ShippedModel(d, ADAM, batch=2, seq=16, inputs_are_data=True, ratios={"depth": 3})
+    held = frozenset(own_floor_rows(shipped).held)
+    assert keys <= held
+    with pytest.raises(OpenBranchConstants, match="q_out.eps"):
         t.param_groups(AttnResGPT(32, 3), rules, {"width": 32, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                       reference=t.bases, stock=True)
-    named = set(re.findall(r"branch of (\S+) \(", str(refused.value)))
-    assert named == keys, named
+                       reference=t.bases, stock=True, confirmed=held)
+    model = AttnResGPT(32, 3)
+    _, at = t._check_built_at(model, {"width": 32, "depth": 3}, frozenset())
+    params = {name: p for name, p in model.named_parameters() if name != "q_out"}
+    groups = {g["name"]: g for g in param_groups(
+        params, rules, at, 1e-3, 1e-8, base_betas=(0.9, 0.99), graph=t.graph, engine_name=t.engine_name,
+        transposed=t.transposed, confirmed=held, branch_ratios=at, stock=True)}
+    assert groups.keys() == params.keys()
+    base = {name: value for name, _, value in t.init_plan(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1})}
+    deep = {name: value for name, _, value in t.init_plan(model, rules, {"width": 32, "depth": 3}, confirmed=held)}
+    for layer in range(3):
+        for name in branch:
+            rule, key = rules[name], name.replace("blocks.0.", f"blocks.{layer}.")
+            assert groups[key]["lr"] == pytest.approx(1e-3 * 3 ** rule.lr.get("depth"))
+            assert groups[key]["eps"] == pytest.approx(1e-8 * 3 ** rule.eps.get("depth"))
+            assert deep[key] == pytest.approx(base[name] * 3 ** rule.init_std.get("depth"), rel=1e-6)
+    monkeypatch.setattr(depth_read_module, "KEY_EPS", 10.0)
+    dominated = own_floor_rows(shipped)
+    assert not keys & dominated.held and all(min(dominated.margins[name]) < 1 for name in keys)
+    refused(32, frozenset(dominated.held))
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------

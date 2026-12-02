@@ -14,7 +14,7 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
+from tensor_engine.validate import ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -109,6 +109,13 @@ def _upstream(input_factor: float):
                                seeds=eps.SEEDS)
 
 
+def _own(width: float):
+    """B's divisor's own rows at ``width`` times its base width: its eps-free branch ends at 100x."""
+    d = derive_for(eps._scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    return own_floor_rows(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, ratios={"width": width}),
+                          seeds=eps.SEEDS)
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -144,6 +151,7 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:own_floor_rows": Plant(lambda: _own(128), lambda: _own(1)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

@@ -8,10 +8,10 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE)
+from .base import (first_order, at_least, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE,
+                   RELEASED, SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal,
+                   heavier, mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   union_restrictions, visible_keys, zero_write, NONPOSITIVE)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -42,7 +42,7 @@ class Add(BaseValue, InitRows, Primitive):
                 return base
             write = centred_write(other, op.inputs[i])
             if write is not None and base.side in (EXACT, AT_LEAST):
-                return Base(base.value, AT_LEAST, centred=base.centred & write)
+                return at_least(base, op.output, op.inputs[i], centred=base.centred & write)
         return None
 
     def axis_links(self, op):

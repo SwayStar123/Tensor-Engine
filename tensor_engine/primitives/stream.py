@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, Base, BaseValue, Dependence, InitRows, KeepsStreamMoment,
+from .base import (first_order, at_least, AT_LEAST, CARRIES, EXACT, BaseValue, Dependence, InitRows, KeepsStreamMoment,
                    Primitive, Sums, centred_write, own_first, rescaled, same_axes)
 from .base import ForwardSum
 
@@ -72,7 +72,7 @@ class Stream(InitRows, BaseValue, Primitive):
         if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
             return None
         centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
-        return Base(start.value, AT_LEAST, centred=centred)
+        return at_least(start, op.output, op.inputs[0], centred=centred)
 
     def stream_depth(self, op):
         return op.attrs["depth"]

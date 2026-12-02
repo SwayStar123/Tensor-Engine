@@ -571,6 +571,11 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
+    def eps_sources(self, op: Op, graph) -> tuple[Tensor, ...]:
+        """The tensors whose forward scales and base values its floored quantity (`eps_moment`) reads, in ``graph``.
+        Default: its inputs."""
+        return op.inputs
+
     def divisor_sets_output(self, op: Op) -> bool:
         """Whether its output at init reads its floored divisor (`eps_moment`), so past the divisor's crossover it moves
         at another order (`solve._eps_crossovers`). Default: yes."""
@@ -1677,11 +1682,14 @@ class Base(NamedTuple):
     `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
     places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
     and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
-    entry's share of the moment."""
+    entry's share of the moment. ``premise``: (a, b, offset) triples of tensor names and orders: a lower side proved at
+    every build at b's derived forward order plus offset holds at a's derived order only where that is at most it
+    (`extrapolates`)."""
     value: float
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
+    premise: frozenset = frozenset()
 
     def scaled(self, factor: float) -> "Base":
         return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
@@ -1690,7 +1698,19 @@ class Base(NamedTuple):
         """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
         if self.side != AT_MOST:
             return self
-        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred, premise=self.premise)
+
+    def extrapolates(self, order) -> "Base | None":
+        """Itself where each premise holds at the derived forward orders ``order`` (a tensor name's), else None: read
+        at the derived order a lower side proved at a lower one overstates the moment past the base."""
+        held = all((a := order(x)) is not None and (b := order(y)) is not None and a.le(b + offset)
+                   for x, y, offset in self.premise)
+        return self if held else None
+
+
+def at_least(bound: "Base", out: Tensor, term: Tensor, offset: Mono = ONE, **fields) -> "Base":
+    """A lower side ``bound``'s value at every build, proved at ``term``'s forward order plus ``offset``, on ``out``."""
+    return Base(bound.value, AT_LEAST, premise=bound.premise | {(out.name, term.name, offset)}, **fields)
 
 
 def bounding(*sides: str) -> str:
@@ -1774,8 +1794,7 @@ def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
     level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
     if level is None:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                              [declared_base(t, d.graph) for t in op.inputs])
+    found = forward_eps(op, d.graph, lambda t: d.forward[t.name], lambda t: declared_base(t, d.graph))
     onset = provenance.count_grows(found[0]) and not above_floor(found)
     return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
             + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
@@ -1805,6 +1824,14 @@ def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bo
     return False
 
 
+def forward_eps(op: Op, graph, scale, base=lambda t: None):
+    """``op``'s `Primitive.eps_moment` at the forward scales ``scale(t)`` and base values ``base(t)`` of the tensors its
+    quantity reads (`Primitive.eps_sources`)."""
+    from . import of
+    sources = of(op).eps_sources(op, graph)
+    return of(op).eps_moment(op, [scale(t) for t in sources], [base(t) for t in sources])
+
+
 def floor_ratio(eps: float, base: Base | None) -> float | None:
     """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
     return None if base is None else eps / base.value ** 2 if base.value else math.inf
@@ -1813,8 +1840,8 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
     """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
     from . import of
-    bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
+    bases = {t.name: declared_base(t, d.graph) for t in of(op).eps_sources(op, d.graph)}
+    found = forward_eps(op, d.graph, lambda t: d.forward[t.name], lambda t: bases[t.name])
     if found is None or not found[0].axes:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
@@ -1838,12 +1865,10 @@ def default_eps(op: Op, dtype=None) -> float | None:
 def other_eps(op: Op, d: Derivation, dtype) -> str | None:
     """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
     another default epsilon than the one the base moment was read against. None: the same, or none was read."""
-    from . import of
     read = default_eps(op)
     if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                              [declared_base(t, d.graph) for t in op.inputs])
+    found = forward_eps(op, d.graph, lambda t: d.forward[t.name], lambda t: declared_base(t, d.graph))
     if found[2] == UNIT:
         return None
     return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
@@ -2084,13 +2109,17 @@ def fresh_use(op: Op) -> bool:
 def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
     """Where ``b`` is zero at init (`zero_write`), odd in a fresh zero-mean draw used nowhere else
     (`sign_symmetric_draw`, untied) that ``x`` is not computed from, or a sum of such writes (a parameter-free
-    `Primitive.flip_sum` op, through odd ops: linearity), so E[x . b] = 0: the dims over which its entries are centred
-    and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops; none for a sum, whose
-    terms may correlate); else None."""
+    `Primitive.flip_sum` op, through parameter-free ops linear in their one input, `Primitive.linear_inputs`: an odd
+    nonlinear op above a sum of correlated terms breaks it), so E[x . b] = 0: the dims over which its entries are
+    centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops; none for a
+    sum, whose terms may correlate); else None."""
     from . import of
     if zero_write(b):
         return frozenset(b.dims)
-    source, _ = _odd_through(b)
+    source = b
+    while (op := source.producer) is not None and op.param is None and len(op.inputs) == 1 \
+            and 0 in of(op).linear_inputs(op):
+        source = op.inputs[0]
     if source.producer is not None and source.producer.param is None and of(source.producer).flip_sum:
         terms = source.producer.inputs
         return frozenset() if all(centred_write(t, x) is not None for t in terms) else None

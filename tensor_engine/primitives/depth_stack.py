@@ -87,7 +87,7 @@ class DepthStack(BaseValue, Gather, Primitive):
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
-    # the state's: at least its start's where every push keeps the state's mean square (as a residual stream's)
+    # the state is a residual stream started at its first entry and pushed its entries (a stream's base value)
     base_value = Stream.base_value
 
     def stream_depth(self, op):

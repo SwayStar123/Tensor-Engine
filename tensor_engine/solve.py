@@ -73,7 +73,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
-                              backward_cuts, loss_key_count, pairwise_contractions,
+                              forward_eps, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -7523,7 +7523,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     layers, tensor_layers, missing, earliest = _read_earliest(graph, scales, assumptions, factors, fwd, change,
                                                               solved, seen, ctx, grad, param_grads)
     ctx.issues.extend(missing)
-    for key, found in _earliest_eps_crossovers(graph, fwd, earliest, assumptions).items():
+    for key, found in _earliest_eps_crossovers(graph, fwd, earliest, crossovers, assumptions).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
@@ -8244,20 +8244,24 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     eps and the branch the rules read (`primitives.base.floor_bound`) changes, on whichever side of the base the moment
     moves toward eps: the eps-free branch holds below it for a falling moment and above it (an onset, below the base
     when the base is above eps) for a growing one; the floor-bound one below it for a growing moment and above it for
-    a falling one. Its location is derived only where the base value bounds the
-    moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
-    exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
-    is read only over the interval where every upstream divisor whose output reads it (`Primitive.divisor_sets_output`)
-    holds its reading (`_inside`; outside it the moment moves at another order). A moment of exponent 0 has none: both
-    branches share the exponents. Read at init: an input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
-    (`parameterization.PastCrossover`)."""
+    a falling one. Its location is derived only where the base value bounds the moment on the side that makes it
+    conservative (the eps-free branch: exact or a lower bound, at the derived order: `Base.extrapolates`; the
+    floor-bound one: exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it
+    unknown (None). It is read only over the interval where every upstream divisor whose output reads it
+    (`Primitive.divisor_sets_output`) holds its reading (`_inside`; outside it the moment moves at another order). A
+    moment of exponent 0 has none: both branches share the exponents. Read at init: an input's change adds to the
+    moment. Fields resting on a crossover are undetermined on its far side (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
+
+    def base(t):
+        found = declared_base(t, graph)
+        return None if found is None else found.extrapolates(lambda name: fwd.get(graph.tensors[name]))
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
+        found = forward_eps(op, graph, fwd.__getitem__, base)
         if found is None:
             continue
         moment, eps, side = found
@@ -8266,8 +8270,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
         if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
-            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+            lower = forward_eps(op, graph, fwd.__getitem__, lambda t: None if (b := base(t)) is None else b.premised())
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
                 premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
@@ -8292,15 +8295,15 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
 
 
 def _earliest_eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono], earliest: dict[tuple[str, ...], dict],
-                             assumptions: Assumptions) -> dict:
+                             represented: dict, assumptions: Assumptions) -> dict:
     """By row, the floored divisors' crossovers at each stream block's earliest layer (`_eps_crossovers` at its
     forward, ``earliest`` by the block's names, every other op at the representative's ``fwd``) that the
-    representative's lacks, closed like theirs (`rests_on`): a row read at either layer rests on both, so a layer
-    between, whose moment lies between theirs (`EARLIEST_LAYER`), is refused past the first of them."""
+    representative's records (``represented``) lack, closed like theirs (`rests_on`): a row read at either layer
+    rests on both, so a layer between, whose moment lies between theirs (`EARLIEST_LAYER`), is refused past the first
+    of them."""
     moved = {names: at for names, at in earliest.items() if any(fwd[t] != v for t, v in at.items())}
     if not moved:
         return {}
-    represented = _eps_crossovers(graph, fwd)
     own: dict[tuple[str, str], tuple] = {}
     for names, at in moved.items():
         for key, found in _eps_crossovers(graph, fwd | at).items():
