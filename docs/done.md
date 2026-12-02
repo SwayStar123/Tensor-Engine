@@ -2299,3 +2299,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   modules' attributes by value, sparing only dropout's training flag; a refused build reaches gradient checks per row.
 - **Eval-mode configuration by value (2026-12-02).** `_configuration` namespaces arguments apart from the node's target,
   copies tensors, get_attr values and leaf parameters and buffers by their bits, and refuses any other object.
+- **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
+  class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.

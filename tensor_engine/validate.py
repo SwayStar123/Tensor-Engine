@@ -3275,11 +3275,12 @@ class _Entries:
 def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
     """Per FX node of ``gm``, copied when read (a later mode switch leaves it): its op; its target (a function by
     qualified name); each argument (keyed apart from those two), by name where the target's signature binds them; a
-    get_attr node's value; a called module's public attributes, parameters and buffers. Values are compared as None,
-    bools, numbers, strings, torch dtypes and devices, a tensor's dtype, shape and bits (`_Entries`), a node as its
-    index and containers of these; any other value raises (not compared). Left out: a dropout's ``training`` argument
-    and a module's ``training`` flag, since eval mode drops the dropout mask (rows are read without it) and the
-    modules reading the flag otherwise are batch norms, held by `Traced.hold_modes`."""
+    get_attr node's value; a called module's class, public attributes, parameters and buffers. Values are compared as
+    None, bools, numbers, strings, Ellipsis, torch dtypes and devices, a tensor's dtype, shape and bits (`_Entries`), a
+    node as its index and containers of these; any other value raises (not compared). A dropout's ``training``
+    argument (its default applied) and a module's ``training`` flag are kept apart as ``("training",)``, which
+    `_checked_mode` lets switch off only: eval mode drops a dropout mask (rows are read without it), and the modules
+    reading the flag otherwise are batch norms, held by `Traced.hold_modes`."""
     index = {node: k for k, node in enumerate(gm.graph.nodes)}
     dropout = PRIMITIVES["dropout"].traced()
 
@@ -3296,7 +3297,7 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
             return "slice", plain(value.start, where), plain(value.stop, where), plain(value.step, where)
         if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)):
             return repr(value)
-        if value is None or isinstance(value, (bool, numbers.Number, str)):
+        if value is None or value is Ellipsis or isinstance(value, (bool, numbers.Number, str)):
             return value
         raise UnsupportedMeasurementError(f"{where}: a {type(value).__qualname__} is not compared between modes")
 
@@ -3306,15 +3307,19 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
             arguments = dict(inspect.signature(node.target).bind(*node.args, **node.kwargs).arguments)
         except (TypeError, ValueError):     # a string target (module, method, attribute) or no Python signature
             arguments = {"*args": node.args, **node.kwargs}
+        entry = {("op",): node.op, ("target",): node.target if isinstance(node.target, str) else qualified(node.target)}
         if node.op == "call_function" and node.target in dropout:
             arguments.pop("training", None)
-        entry = {("op",): node.op, ("target",): node.target if isinstance(node.target, str) else qualified(node.target),
-                 **{("argument", key): plain(v, f"{node.name} argument {key}") for key, v in arguments.items()}}
+            bound = inspect.signature(node.target).bind(*node.args, **node.kwargs)
+            bound.apply_defaults()
+            entry[("training",)] = plain(bound.arguments["training"], f"{node.name} argument training")
+        entry |= {("argument", key): plain(v, f"{node.name} argument {key}") for key, v in arguments.items()}
         if node.op == "get_attr":
             entry[("value",)] = plain(reduce(getattr, node.target.split("."), gm), f"{node.name} value")
         if node.op == "call_module":
             module = gm.get_submodule(node.target)
             held = {**vars(module), **module._parameters, **module._buffers}
+            entry |= {("class",): qualified(type(module)), ("training",): module.training}
             entry |= {("attribute", key): plain(v, f"{node.target}.{key}") for key, v in held.items()
                       if not key.startswith("_") and key != "training"}
         found.append(entry)
@@ -3323,7 +3328,8 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
 
 def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
     """Raise unless ``executed`` (the `_configuration` of the forward in eval mode, where rows run) is ``checked``'s
-    (read in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change it."""
+    (read in the mode `Traced.init_` compared with the trace), but for a ``training`` flag switched off (a dropout
+    mask dropped): a forward reading ``self.training`` may change it."""
     if len(executed) != len(checked):
         raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(executed)} operations, not the "
                                           f"{len(checked)} the frontend checked (`Traced.init_`)")
@@ -3332,7 +3338,8 @@ def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
 
     for k, (ran, held) in enumerate(zip(executed, checked)):
         if differ := [f"{' '.join(key)} {shown(ran, key)}, checked {shown(held, key)}" for key in {**ran, **held}
-                      if key not in ran or key not in held or ran[key] != held[key]]:
+                      if key not in ran or key not in held or (ran[key] != held[key] and not (
+                          key == ("training",) and held[key] is True and ran[key] is False))]:
             raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held[('target',)]}) runs "
                                               f"{'; '.join(differ)} (`Traced.init_`)")
 
