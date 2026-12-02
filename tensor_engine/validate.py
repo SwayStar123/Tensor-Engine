@@ -3257,37 +3257,67 @@ def _rng_kept() -> Iterator[None]:
         _set_rng_state(state)
 
 
-def _configuration(gm) -> list[dict]:
-    """Per FX node of ``gm``, by value (a later mode switch leaves it as read): its op, target, arguments (by name where
-    its target's signature binds them; a node as its index) and a called module's public attributes. Left out: a
-    dropout's ``training`` argument and a module's ``training`` flag, since eval mode drops the dropout mask (rows are
-    read without it) and the modules reading the flag otherwise are batch norms, held by `Traced.hold_modes`."""
+class _Entries:
+    """A copy of a tensor (dtype, shape and bits), equal only to one with the same."""
+
+    def __init__(self, t: torch.Tensor):
+        self.dtype, self.shape = t.dtype, tuple(t.shape)
+        self.bits = t.detach().cpu().clone().contiguous().reshape(-1).view(torch.uint8)
+
+    def __eq__(self, other) -> Passed:
+        return (isinstance(other, _Entries) and (self.dtype, self.shape) == (other.dtype, other.shape)
+                and torch.equal(self.bits, other.bits))
+
+    def __repr__(self) -> str:
+        return f"a {self.dtype} tensor of shape {self.shape}"
+
+
+def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
+    """Per FX node of ``gm``, copied when read (a later mode switch leaves it): its op; its target (a function by
+    qualified name); each argument (keyed apart from those two), by name where the target's signature binds them; a
+    get_attr node's value; a called module's public attributes, parameters and buffers. Values are compared as None,
+    bools, numbers, strings, torch dtypes and devices, a tensor's dtype, shape and bits (`_Entries`), a node as its
+    index and containers of these; any other value raises (not compared). Left out: a dropout's ``training`` argument
+    and a module's ``training`` flag, since eval mode drops the dropout mask (rows are read without it) and the
+    modules reading the flag otherwise are batch norms, held by `Traced.hold_modes`."""
     index = {node: k for k, node in enumerate(gm.graph.nodes)}
     dropout = PRIMITIVES["dropout"].traced()
 
-    def plain(value) -> object:
+    def plain(value, where: str) -> object:
         if isinstance(value, torch.fx.Node):
             return "node", index[value]
+        if isinstance(value, torch.Tensor):
+            return _Entries(value)
         if isinstance(value, (tuple, list)):
-            return type(value).__name__, tuple(map(plain, value))
+            return type(value).__name__, tuple(plain(item, where) for item in value)
         if isinstance(value, dict):
-            return "dict", tuple((key, plain(item)) for key, item in value.items())
+            return "dict", tuple((key, plain(item, where)) for key, item in value.items())
         if isinstance(value, slice):
-            return "slice", plain(value.start), plain(value.stop), plain(value.step)
-        return value if value is None or isinstance(value, (bool, numbers.Number, str)) else qualified(value)
+            return "slice", plain(value.start, where), plain(value.stop, where), plain(value.step, where)
+        if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)):
+            return repr(value)
+        if value is None or isinstance(value, (bool, numbers.Number, str)):
+            return value
+        raise UnsupportedMeasurementError(f"{where}: a {type(value).__qualname__} is not compared between modes")
 
     found = []
     for node in gm.graph.nodes:
         try:
             arguments = dict(inspect.signature(node.target).bind(*node.args, **node.kwargs).arguments)
         except (TypeError, ValueError):     # a string target (module, method, attribute) or no Python signature
-            arguments = {"args": node.args, **node.kwargs}
+            arguments = {"*args": node.args, **node.kwargs}
         if node.op == "call_function" and node.target in dropout:
             arguments.pop("training", None)
-        module = vars(gm.get_submodule(node.target)) if node.op == "call_module" else {}
-        found.append({"op": node.op, "target": plain(node.target), **{key: plain(v) for key, v in arguments.items()},
-                      **{f"{node.target}.{key}": plain(v) for key, v in module.items()
-                         if not key.startswith("_") and key != "training"}})
+        entry = {("op",): node.op, ("target",): node.target if isinstance(node.target, str) else qualified(node.target),
+                 **{("argument", key): plain(v, f"{node.name} argument {key}") for key, v in arguments.items()}}
+        if node.op == "get_attr":
+            entry[("value",)] = plain(reduce(getattr, node.target.split("."), gm), f"{node.name} value")
+        if node.op == "call_module":
+            module = gm.get_submodule(node.target)
+            held = {**vars(module), **module._parameters, **module._buffers}
+            entry |= {("attribute", key): plain(v, f"{node.target}.{key}") for key, v in held.items()
+                      if not key.startswith("_") and key != "training"}
+        found.append(entry)
     return found
 
 
@@ -3297,10 +3327,13 @@ def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
     if len(executed) != len(checked):
         raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(executed)} operations, not the "
                                           f"{len(checked)} the frontend checked (`Traced.init_`)")
+    def shown(entry: dict, key: tuple) -> str:
+        return repr(entry[key]) if key in entry else "absent"
+
     for k, (ran, held) in enumerate(zip(executed, checked)):
-        if differ := [f"{key} {ran.get(key)!r}, checked {held.get(key)!r}" for key in {**ran, **held}
-                      if ran.get(key, ...) != held.get(key, ...)]:
-            raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held['target']}) runs "
+        if differ := [f"{' '.join(key)} {shown(ran, key)}, checked {shown(held, key)}" for key in {**ran, **held}
+                      if key not in ran or key not in held or ran[key] != held[key]]:
+            raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held[('target',)]}) runs "
                                               f"{'; '.join(differ)} (`Traced.init_`)")
 
 
