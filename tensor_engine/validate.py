@@ -4335,7 +4335,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
                 unmeasured.setdefault(op.output.name, found)
                 continue
             if len(found) != (blocks := _base_blocks(graph, op)):
-                unmeasured.setdefault(op.output.name, f"not the base build: {len(found)} blocks, not {blocks}")
+                unmeasured.setdefault(op.output.name, _not_base(len(found), blocks))
                 continue
             for xs, *_ in found:
                 largest = xs[0].abs().max().item()
@@ -4343,6 +4343,13 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
                     raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
                 margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
     return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
+
+
+def _not_base(executed: int, blocks: int | None) -> str:
+    """Why ``executed`` executions are not the base build's ``blocks`` (None: its stream declares no base count)."""
+    if blocks is None:
+        return "no base build: its stream declares no base block count"
+    return f"not the base build: {executed} executions, not {blocks}"
 
 
 def _base_blocks(graph, op) -> int | None:
@@ -4410,7 +4417,7 @@ def _theta(certificate, graph, op, sizes: list) -> frozenset[str] | str:
     even function of its draw; or why they are no uniform bound on the base build."""
     executed = len(certificate.layers.get(op.output.name, ()))
     if executed != (blocks := _base_blocks(graph, op)):
-        return f"not the base build: {executed} executions, not {blocks}"
+        return _not_base(executed, blocks)
     if reasons := sorted({r for size in sizes for r in size.reasons}):
         return f"its logits have no magnitude bound: {'; '.join(reasons)}"
     read = set().union(*(size.symbols() for size in sizes))
