@@ -23,12 +23,13 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
+from .key_law import KeyLaw
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
-                      visible_rows)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, row_moments,
+                      softmax_of)
 
 
 def _grows_apart(grows, fixed) -> bool:
@@ -365,25 +366,41 @@ def attend(p, v):
 ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
 
 
-def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
-                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
-    ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
-    the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
-    return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
-
-
-def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    overlap = law.pairs("a", "a", [], "tu")
-    # without a sink a row's mass is exactly 1: softmax rows sum to 1 and `visible_rows` raises on a keyless row
-    mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
-    return np.diag(overlap).copy(), overlap, mass
+def weight_moments(law: KeyLaw, score_rms, sink: float | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(S_t, M_tu, R_tu) of independent query rows over their visible keys' ``law``, scores i.i.d. N(0, score_rms_t^2)
+    at Gaussian keys, 0 at constant ones, a sink slot of logit ``sink`` dropped: S_t = M_tt = E Sum_k p_tk^2, M_tu =
+    E[p_t . p_u] = E p_t . E p_u for t != u, and the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink;
+    below it, and 0 on a keyless row, with one). The expectation over the law is a finite sum at its rational
+    probabilities, of the row moment tables (`softmax.row_moments`) at each composition."""
+    rms = np.broadcast_to(np.asarray(score_rms, dtype=float), (len(law.rows),))
+    energy, mean = np.zeros(len(law.rows)), np.zeros((len(law.rows), len(law.constant)))
+    mass, square = np.zeros(len(law.rows)), np.zeros(len(law.rows))
+    for t, (outcomes, r) in enumerate(zip(law.rows, rms)):
+        for o in outcomes:
+            g, c, p = o.gaussian, o.constant, float(o.probability)
+            if not g + c and sink is None:
+                chance = "" if o.probability == 1 else f" with probability {o.probability}"
+                raise DerivationError(f"query row {t} sees no key and no sink{chance}: its softmax row is undefined")
+            m = row_moments(g, c, float(r), ATTEND_DEGREE, sink)
+            gaussian, constant = m[(1,), 0], m[(), 1]           # one key's mean weight by class
+            energy[t] += p * (g * m[(2,), 0] + c * m[(), 2])
+            mean[t] += p * o.inclusion * np.where(law.constant, constant, gaussian)
+            mass[t] += p * (g * gaussian + c * constant)
+            # constant keys share one weight: (Sum_G q + c w)^2
+            square[t] += p * (g * m[(2,), 0] + g * (g - 1) * m[(1, 1), 0] + 2 * g * c * m[(1,), 1] + c * c * m[(), 2])
+    overlap = mean @ mean.T
+    np.fill_diagonal(overlap, energy)
+    if sink is None:            # softmax rows sum to 1 exactly
+        return energy, overlap, np.ones_like(overlap)
+    masses = np.outer(mass, mass)
+    np.fill_diagonal(masses, square)
+    return energy, overlap, masses
 
 
 @lru_cache(maxsize=None)
 def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
-    return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
+    return weight_moments(mask.law(queries, keys), score_rms, mask.sink)
 
 
 # The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.

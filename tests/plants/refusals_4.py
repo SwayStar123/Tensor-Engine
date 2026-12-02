@@ -40,11 +40,13 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import MASKED, ZERO
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
+from tensor_engine.primitives.attend import weight_moments
+from tensor_engine.primitives.key_law import selection
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
 from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
-                                              row_law, row_visibility, softmax, softmax_pairs, visible_rows)
+                                              row_law, row_visibility, softmax, softmax_pairs)
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Coupling, step_constants
@@ -367,6 +369,9 @@ def _score_classes(scales=(1, 1, 1, 1), constant=(False,) * 4, keys=np.eye(4)) -
 COUPLED = np.array([[0, 0, 0, 0], [0, 1, 0.5, 0], [0, 0.5, 1, 0], [0, 0, 0, 1]])    # keys 1, 2 correlated; key 0 zero
 CAUSAL4 = np.tril(np.ones((4, 4), dtype=bool))
 BLOCKS = Visibility("blocks", block=2)          # query 0 sees no key
+TOPK = Visibility("topk", count=1)
+ROWS4 = np.ones((4, 4), dtype=bool)
+EXTENDED = Visibility("topk", count=1, block=2, extent=Visibility("causal"))   # a random composition per row
 
 
 def _classified(classes):
@@ -414,7 +419,7 @@ ATTENTION = {
                           (_score_classes(constant=(True, False, False, False), keys=COUPLED), FirstStepRefused))),
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
-        ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
+        ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,), (TOPK,)), FirstStepRefused),
     "tensor_engine.primitives.softmax:pairs_of": Plant(
         lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
         lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
@@ -431,9 +436,15 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:softmax_pairs": Plant(
         lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
         lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
-    "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
-                                                           lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
-                                                           raises=DerivationError),
+    "tensor_engine.primitives.attend:weight_moments": Plant(lambda: weight_moments(BLOCKS.law(4, 2), 1.0),
+                                                            lambda: weight_moments(BLOCKS.law(4, 2), 1.0, 0.0),
+                                                            raises=DerivationError),
+    "tensor_engine.primitives.key_law:KeyLaw.join": Plant(lambda: Visibility.join((EXTENDED, EXTENDED)).law(4, 8),
+                                                          lambda: Visibility.join((EXTENDED, TOPK)).law(4, 8),
+                                                          raises=DerivationError),
+    "tensor_engine.primitives.key_law:selection": Plant(lambda: selection(ROWS4[:, :3], 1, 2, ROWS4),
+                                                        lambda: selection(ROWS4[:, :2], 1, 2, ROWS4),
+                                                        raises=ValueError),
     "tensor_engine.primitives.keymask:Keymask.first_step": Plant(
         lambda: Keymask().first_step(_masked("topk")[1].producer, [], None, None),
         lambda: Keymask().first_step(_masked()[1].producer, [], None, None), raises=FirstStepRefused),
@@ -451,9 +462,12 @@ ATTENTION = {
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),
-    "tensor_engine.primitives.keymask:Visibility.mask": Plant(lambda: Visibility("planted").mask(4),
-                                                              lambda: Visibility("window", count=2).mask(4),
-                                                              raises=ValueError),
+    "tensor_engine.primitives.keymask:Visibility.law": Plant(lambda: Visibility.join((TOPK,)).law(4, 5),
+                                                             lambda: Visibility.join((TOPK,)).law(4, 4),
+                                                             raises=ValueError),
+    "tensor_engine.primitives.keymask:Visibility.mask": (
+        Plant(lambda: Visibility("planted").mask(4), lambda: Visibility("window", count=2).mask(4), raises=ValueError),
+        Plant(lambda: TOPK.mask(4), lambda: Visibility("window", count=2).mask(4), raises=DerivationError)),
     "tensor_engine.primitives.keymask:_within": Plant(lambda: _within(Mono.of(width=1), Mono.of(seq=1), "planted"),
                                                       lambda: _within(Mono.of(seq=1), Mono.of(seq=1), "planted"),
                                                       raises=DerivationError),

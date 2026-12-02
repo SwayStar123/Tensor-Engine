@@ -819,6 +819,9 @@ ASSUMPTION_DISPOSITIONS = {
                           "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
+    "uniform top-k selection at init": ("conditional modelling assumption — exchangeable selector entries give each "
+                                        "row a uniform selection; rows sharing the selector's keys are read as "
+                                        "independent. The forward moments are its exact expectation"),
     "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
                                                 "key counts, and a held change reaching the values' scale. "
                                                 "The convex_combination_diameter claim bounds the re-selection"),

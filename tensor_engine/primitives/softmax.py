@@ -687,19 +687,14 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
         raise UnsupportedFirstStepError(
             op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
                          f"({seq_len}), so {queries} queries have no forward moments")
+    if not mask.fixed:
+        raise UnsupportedFirstStepError(op.kind, op, "a top-k selection's visible keys are random: the score-row law "
+                                                     "reads one visible-key matrix (joint inclusions over the "
+                                                     "selection not derived)")
     visible = mask.mask(queries, keys)
     empty = _empty_rows(visible)
     if empty.size:
         raise UnsupportedFirstStepError(op.kind, op, f"query row {empty[0]} sees no key: the score-row law reads one")
-    return visible
-
-
-def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
-    """``mask``'s (queries, keys) visible keys; a row seeing none is defined only with a sink (all its weight on it)."""
-    visible = mask.mask(queries, keys)
-    empty = _empty_rows(visible)
-    if empty.size and mask.sink is None:
-        raise DerivationError(f"query row {empty[0]} sees no key and no sink: its softmax row is undefined")
     return visible
 
 

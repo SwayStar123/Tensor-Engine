@@ -9,6 +9,7 @@ import torch
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_sequence_covariance,
                                              attend_output_correlation, attend_value_covariance, weight_moments)
+from tensor_engine.primitives.key_law import fixed
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
@@ -173,10 +174,10 @@ def test_a_part_shared_by_every_key_cancels(mask):
                                   classes=classes)
     weights = p.detach().numpy()
     energy = (weights ** 2).sum(-1).mean(0)
-    _within(weight_moments(visible, row_rms)[0], energy, _energy_rtol(weights, queries))
+    _within(weight_moments(fixed(visible), row_rms)[0], energy, _energy_rtol(weights, queries))
     _assert_close(centred.query(lam), dq)
     uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
+    assert not np.allclose(weight_moments(fixed(visible), sigma)[0], energy, rtol=0.05)
     with pytest.raises(AssertionError, match=r"^(off-)?diagonal part [0-9.]+ off"):
         _assert_close(uncentred.query(lam), dq)
 
@@ -206,7 +207,7 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
-        energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
+        energy, overlap, _ = weight_moments(fixed(visible, constant), score_rms)
         weights, tests = p.numpy(), _sampled_tests(queries)
         _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
         mean = weights.mean(0)
@@ -221,7 +222,7 @@ def test_a_sink_is_a_dropped_constant_slot():
     score_rms = np.full(4, 1.5)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
-    energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
+    energy, overlap, _ = weight_moments(fixed(visible), score_rms, sink=0.7)
     weights, tests = p.numpy(), _sampled_tests(4)
     _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
     mean = weights.mean(0)
@@ -307,7 +308,7 @@ def test_a_single_query_row_has_the_declared_single_row_correlation():
 
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "no_sink"])
 def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
-    """Block causality leaves the first block's queries without a key (`softmax.visible_rows`): with a sink their
+    """Block causality leaves the first block's queries without a key (`attend.weight_moments`): with a sink their
     weight is all on it, a defined row with no key energy or mass, so the forward prediction reads them (its values:
     `test_attend_output_with_a_sink_reads_each_rows_mass`); without one the row is undefined and the prediction raises
     the engine's error."""

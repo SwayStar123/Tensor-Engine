@@ -26,7 +26,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
-                                              Visibility, keymask, objective, visible)
+                                              UNIFORM_SELECTION, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
@@ -303,7 +303,8 @@ def _assert_masked_vjp(scores, out, selector):
 
 def test_grouped_topk_selects_whole_groups_of_keys_and_passes_no_gradient():
     """With a block r, the top groups of the selector (one entry per group of r keys) are expanded to their member keys;
-    keys past the last complete group are never selected; the init-time `Visibility` draws whole allowed groups."""
+    keys past the last complete group are never selected; the init-time `Visibility` law selects whole allowed
+    groups, each with probability min(2, N) / N of the N allowed."""
     torch.manual_seed(0)
     r, Tk = 3, 11                                                               # 3 complete groups, a tail of 2
     scores = torch.randn(2, 4, 9, Tk, dtype=DT, requires_grad=True)
@@ -316,11 +317,12 @@ def test_grouped_topk_selects_whole_groups_of_keys_and_passes_no_gradient():
                                                                                    for s in range(i * r, i * r + r))
     _assert_masked_vjp(scores, out, sel)
     grouped = Visibility("topk", count=2, block=r, within=Visibility("blocks", block=r))
-    shown = grouped.mask(Tk)                                                    # the scores' full extent, Tk keys
-    assert grouped.keys(Tk) == Tk and shown.shape == (Tk, Tk) and not shown[:, Tk // r * r:].any()
-    for t in range(Tk):
-        groups = {s // r for s in np.flatnonzero(shown[t])}
-        assert len(groups) == min(2, t // r) and shown[t].sum() == r * len(groups) and max(groups, default=-1) < t // r
+    law = grouped.law(Tk)                                                       # the scores' full extent, Tk keys
+    assert grouped.keys(Tk) == Tk and len(law.rows) == Tk and len(law.constant) == Tk
+    for t, (row,) in enumerate(law.rows):           # every allowed group's keys all shown: one composition per row
+        allowed = t // r
+        assert row.gaussian == r * min(2, allowed) and not row.inclusion[allowed * r:].any()
+        assert (row.inclusion[:allowed * r] == min(2, allowed) / max(allowed, 1)).all()
 
 
 def test_topk_ranks_only_finite_selector_entries():
@@ -356,7 +358,9 @@ def test_grouped_topk_visibility_keeps_the_scores_own_mask(scaled):
         of(op).predict(op, [None] * len(op.inputs), ctx)
     executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1) * 2.0, "topk", count=2, block=2,
                        selector=torch.zeros(1, 4, 2, dtype=DT))
-    assert (ctx.notes[grouped].mask(4) == torch.isfinite(executed)[0].numpy()).all()
+    rows = ctx.notes[grouped].law(4).rows
+    assert all(len(row) == 1 for row in rows)           # both groups selected: one composition
+    assert (np.stack([row[0].inclusion for row in rows]) == torch.isfinite(executed)[0].numpy()).all()
 
 
 def test_grouped_topk_reads_exactly_the_complete_groups():
@@ -819,7 +823,7 @@ def test_only_a_top_k_mask_states_its_selection_assumptions():
     for mode in ("window", "blocks", "topk"):
         _, ops = _keymask_graph(mode)
         stated = of(ops["masked"]).stated(ops["masked"])
-        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
+        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE, UNIFORM_SELECTION} if mode == "topk" else set()), mode
 
 
 def _window_graph(seq=T):

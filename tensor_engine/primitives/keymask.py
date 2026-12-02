@@ -30,6 +30,7 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -45,6 +46,8 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, same_axes)
 from ..errors import DerivationError
+from . import key_law
+from .key_law import KeyLaw
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -53,6 +56,11 @@ SELECTION_FIXED = Stated(
     "selection fixed over a step",
     "The held-selection change is read as the change itself. Re-selection can cancel it, so attainment remains "
     "stated even where the upper bound is derived. The selector gets no gradient through selection.")
+UNIFORM_SELECTION = Stated(
+    "uniform top-k selection at init",
+    "Each query row's top-k selection is a uniformly random min(k, N) of its N allowed groups (the selector's "
+    "entries exchangeable over them), independent of the scores and across query rows. The forward moments are its "
+    "exact expectation (`key_law.selection`).")
 RESELECTION_UPPER_BOUND = Stated(
     "re-selection bounded by the held change",
     "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
@@ -130,10 +138,10 @@ class Keymask(Primitive):
                 links[k].append(("in", i, k))
         return links
 
-    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
+    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE, UNIFORM_SELECTION)
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
+        return self.assumes if op.attrs["mode"] == "topk" else ()     # all about the top-k selection
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":
@@ -518,9 +526,9 @@ def objective(x):
 @dataclass(frozen=True)
 class Visibility:
     """Which keys each query sees, as a function of the number of positions T (hashable, for the constants' cache):
-    ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
-    random among the ``within`` restriction, the selector being independent of the scores at init, of groups of
-    ``block`` keys among the scores' ``extent``, None: T), "joint" (the ``parts`` concatenated along keys); ``sink``:
+    ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection uniformly
+    random among the ``within`` restriction, `UNIFORM_SELECTION`, of groups of ``block`` keys among the scores'
+    ``extent``, None: T), "joint" (the ``parts`` concatenated along keys); ``sink``:
     the logit of a sink slot in the denominator (None: none)."""
     mode: str
     count: int = 0
@@ -548,8 +556,36 @@ class Visibility:
             return sum(p.keys(T) for p in self.parts)
         return T
 
-    def mask(self, T: int, keys: int | None = None):
+    @property
+    def fixed(self) -> bool:
+        """Whether the visible keys are one matrix (`mask`), not a random selection (`law`)."""
+        return self.mode != "topk" and all(p.fixed for p in self.parts)
+
+    def law(self, T: int, keys: int | None = None, constant=None) -> KeyLaw:
+        """The `key_law.KeyLaw` of the visible keys (``constant``: a bool per key, True at score exactly 0): a fixed
+        mask's point mass; a top-k selection's uniform choice among the ``within`` groups (`UNIFORM_SELECTION`)."""
         import numpy as np
+        keys = self.keys(T) if keys is None else keys
+        if self.mode == "joint":
+            sizes = [p.keys(T) for p in self.parts]
+            if keys != sum(sizes):
+                raise ValueError(f"a joint visibility of {sum(sizes)} keys read at {keys}")
+            split = np.split(np.zeros(keys, dtype=bool) if constant is None else np.asarray(constant, dtype=bool),
+                             np.cumsum(sizes)[:-1])
+            return functools.reduce(KeyLaw.join, (p.law(T, n, c) for p, n, c in zip(self.parts, sizes, split)))
+        if self.mode != "topk":
+            return key_law.fixed(self.mask(T, keys), constant)
+        groups = keys // self.block
+        allowed = self.within.mask(T, groups) if self.within is not None else np.ones((T, groups), dtype=bool)
+        shown = self.extent.mask(T, keys) if self.extent is not None else np.ones((T, keys), dtype=bool)
+        return key_law.selection(allowed, self.count, self.block, shown, constant)
+
+    def mask(self, T: int, keys: int | None = None):
+        """The (T, keys) visible keys of a fixed visibility."""
+        import numpy as np
+        if not self.fixed:
+            raise DerivationError("a top-k selection's visible keys are random: no one mask, read their law "
+                                  "(`Visibility.law`)")
         q = np.arange(T)[:, None]
         keys = self.keys(T) if keys is None else keys
         k = np.arange(keys)[None, :]
@@ -561,15 +597,6 @@ class Visibility:
             return (k <= q) & (q - k < self.count)
         if self.mode == "blocks":
             return np.broadcast_to(k < q // self.block, (T, keys)).copy()
-        if self.mode == "topk":
-            groups = keys // self.block
-            allowed = self.within.mask(T, groups) if self.within is not None else np.ones((T, groups), dtype=bool)
-            rng = np.random.default_rng(0)
-            out = np.zeros((T, keys), dtype=bool)
-            for t in range(T):
-                for group in rng.permutation(np.flatnonzero(allowed[t]))[:self.count]:
-                    out[t, group * self.block:(group + 1) * self.block] = True
-            return out if self.extent is None else out & self.extent.mask(T, keys)   # the scores' own mask stands
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")

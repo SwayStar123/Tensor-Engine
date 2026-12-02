@@ -162,7 +162,6 @@ def test_softmax_mask_is_executed_and_predicted(mask):
     input (`_shared_input_ms`): 1.4% (causal) and 4.6% (no mask) of the RMS at fan-in 64, measured 1.2% and 4.8% over
     200 held-out inits (residual -0.3% and +0.2%, unresolved at these inits); the band resolves the term."""
     from tensor_engine.primitives.keymask import Visibility
-    from tensor_engine.primitives.softmax import visible_rows
     graph = _attention(mask)
     sizes = {"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}
     ms = []
@@ -175,7 +174,7 @@ def test_softmax_mask_is_executed_and_predicted(mask):
         assert (later > 0).all() if mask == "none" else (later == 0).all()
         ms.append(rec["attn"][0].pow(2).mean().item())
     rms = model.predicted_rms(16)
-    keys = visible_rows(Visibility(mask), 16, 16).sum(axis=1).tolist()
+    keys = Visibility(mask).mask(16, 16).sum(axis=1).tolist()
     shared = _shared_input_ms(keys, rms["scores"][0], sizes["d"], rms["W_v"][0] ** 2, 1 / sizes["vocab"])
     _assert_rms_within_sampling(ms, math.sqrt(rms["attn"][0] ** 2 + shared), comparisons=2)
     assert _rms_outside_sampling(ms, rms["attn"][0], comparisons=2)
