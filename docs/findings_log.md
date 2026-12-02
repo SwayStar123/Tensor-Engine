@@ -9,10 +9,11 @@ The fixed-seed draw behind the spectral, block, factored, Sinkhorn and post-mome
 Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32-128-10, batch 8 and 256):
 - **Spectral steps** (Muon, exact polar, Shampoo, SOAP): gain and size within 1.0% of the ensemble mean. One draw sat
   0.5-4% off its own mean (its sd), so every shipped constant moved by about that.
-- **Row / column steps** (Adam-mini): exact for the Gaussian ensemble (within 0.5%, the old path's fixed-norm
-  draws apart). **Factored, Sinkhorn**: within 2.6%, a limit in the effective rows and columns (Sum p)^2 / Sum p^2:
-  one live row or column is the sign step (the limit read 1.21x there), 2 or fewer effective refuse. **Post-moment over Muon** (NorMuon): within 1% on 128 rows,
-  +5.7% on the 10-row readout at 8 uses (a fixed-uses limit); refused past min(rows, cols) uses.
+- **Row / column steps** (Adam-mini): exact for the Gaussian ensemble (within 0.5%, the old path's fixed-norm draws
+  apart). **Factored, Sinkhorn**: within 2.6%, a limit in the effective rows and columns (Sum p)^2 / Sum p^2: one live
+  row or column is the sign step (the limit read 1.21x there), 2 or fewer effective refuse. **Post-moment over Muon**
+  (NorMuon): within 1% on 128 rows, +5.7% on the 10-row readout at 8 uses (a fixed-uses limit); refused past min(rows,
+  cols) uses.
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's
@@ -41,12 +42,12 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
 - **Non-flat rows** (a probe's signal spectrum): the response kernel carries theta = E(1 - b r)^-1 / E r (1 - b r)^-1;
   the flat kernel is 20% off there.
 - **The Gaussian premise fails on the use vectors**: a row / column / entry / factored / Sinkhorn reading takes the
-  law of a side's K-use vector. On a cross-entropy readout (two-point signals, independent uses, Gaussian inputs,
-  8 uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored;
-  rows and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So a reading
-  refuses a side whose kurtosis is not a Gaussian's; a Gaussian kurtosis does not prove the premise. Adafactor's
-  two listed 1.20 misses on the gelu MLP were this (the draw read 3% under its ensemble's mean and one of them
-  passed the 0.15 band by that): both are refusals now and leave `tests/known_misses.py`.
+  law of a side's K-use vector. On a cross-entropy readout (two-point signals, independent uses, Gaussian inputs, 8
+  uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored; rows
+  and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So a
+  reading refuses a side whose kurtosis is not a Gaussian's; a Gaussian kurtosis does not prove the premise.
+  Adafactor's two listed 1.20 misses on the gelu MLP were this (the draw read 3% under its ensemble's mean and one of
+  them passed the 0.15 band by that): both are refusals now and leave `tests/known_misses.py`.
 - **Hidden by the draw**: Sign-then-Newton-Schulz on several uses has no fixed-uses
   limit (its lifted modes grow with the width; AdaMuon's sign agreement falls 0.62 -> 0.12 over widths 32-512):
   refused. The orthogonalisers' correlation maps: c1 rho <= f <= c1 rho + (1 - c1) rho^3 holds at the map's own
