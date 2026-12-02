@@ -166,10 +166,9 @@ def odd_step_positive(coefficients) -> bool:
     return b >= 0 or (c > 0 and b * b < 4 * a * c)
 
 
-def _spectral_descent(name: str, positive: str) -> InvariantDescent:
-    """An orthogonaliser's `InvariantDescent`: U p(t) V^T, t = S / (||R||_F + eps), with ``positive`` saying why p > 0."""
-    return InvariantDescent(Stated(
-        name,
+def _spectral_descent(positive: str) -> str:
+    """Why an orthogonaliser U p(t) V^T, t = S / (||R||_F + eps), has invariant descent; ``positive``: why p > 0."""
+    return (
         "The step U p(t) V^T, t = S / (||R||_F + eps) (R = U S V^T), is a function of its filtered state R alone, "
         "equivariant under O(m) x O(n) (R -> P R Q^T), which acts absolutely irreducibly on m x n matrices; "
         f"{positive}, so <T(R), R> = sum_i p(t_i) s_i > 0 for R != 0, and every row has <T(R)_i, R_i> = "
@@ -178,18 +177,16 @@ def _spectral_descent(name: str, positive: str) -> InvariantDescent:
         "A_f / sigma_f below sqrt(r) (m n)^-1/4 for a mean of rank r << min(m, n) (a Gaussian matrix's spike "
         "threshold), which reaches the entrywise threshold's order (`filtered first-moment dominance`) only for a "
         "mean of full rank with comparable singular values; above it those directions step at their mean (assumed "
-        "below it: the mean's rank and the shape are not read). The executed float rounding is not covered."),
-        rows=True)
+        "below it: the mean's rank and the shape are not read). The executed float rounding is not covered.")
 
 
-QUINTIC_DESCENT = _spectral_descent(
-    "newton-schulz quintic descends along its state",
+QUINTIC_DESCENT = InvariantDescent(Stated("newton-schulz quintic descends along its state", _spectral_descent(
     f"p, {NEWTON_SCHULZ_STEPS} steps of s -> a s + b s^3 + c s^5 at the stored (a, b, c) = {NEWTON_SCHULZ}, is positive "
     "on (0, inf): q(u) = a + b u + c u^2 > 0 for u > 0, decided exactly on the coefficients as rationals "
-    "(`odd_step_positive`), so each step maps (0, inf) into itself") if odd_step_positive(NEWTON_SCHULZ) else None
-POLAR_DESCENT = _spectral_descent(
-    "exact polar factor descends along its state",
-    "p = 1 on the singular values above its relative rank cut (`polar`, at least the largest) and 0 below")
+    "(`odd_step_positive`), so each step maps (0, inf) into itself")), rows=True) if odd_step_positive(
+        NEWTON_SCHULZ) else None
+POLAR_DESCENT = InvariantDescent(Stated("exact polar factor descends along its state", _spectral_descent(
+    "p = 1 on the singular values above its relative rank cut (`polar`, at least the largest) and 0 below")), rows=True)
 
 
 def orthogonal_saturated_branch() -> Stated:

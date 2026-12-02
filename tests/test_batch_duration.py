@@ -14,7 +14,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus, sde
-from tensor_engine.assumptions import Monotonicity, Stated
+from tensor_engine.assumptions import NORMALISED_DESCENT, ROW_NORMALISED_DESCENT, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -1047,7 +1047,9 @@ def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
     for scale in (filtered_noise(data), SIGNAL):     # the unconstrained step's rules
         assert schedule(data, scale).lr == schedule(MUON.transform, scale).lr
     weak = schedule(data, filtered_noise(data))
-    assert is_mono(weak.lr) and data.invariant_descent.why in weak.assumes and ISOTROPIC_INNOVATIONS in weak.assumes
+    kept = ROW_NORMALISED_DESCENT if per == "row" else NORMALISED_DESCENT
+    assert data.invariant_descent.premises == (MUON.transform.invariant_descent.why, kept)
+    assert is_mono(weak.lr) and {*data.invariant_descent.premises, ISOTROPIC_INNOVATIONS} <= set(weak.assumes)
     assert _sphere_data(MUON, step="tangent").invariant_descent is None
 
 

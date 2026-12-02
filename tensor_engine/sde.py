@@ -1074,7 +1074,7 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
         susceptibility = SIGN_SUSCEPTIBILITY if ball.blocks == "entries" else NORM_GRADIENT_SUSCEPTIBILITY
         certificate = (monotonicity.why, susceptibility, NONDEGENERATE_INNOVATIONS)
     elif data.invariant_descent is not None:
-        certificate = (data.invariant_descent.why, ISOTROPIC_INNOVATIONS)
+        certificate = (*data.invariant_descent.premises, ISOTROPIC_INNOVATIONS)
     else:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
                                      "mean susceptibility is only positive semidefinite")

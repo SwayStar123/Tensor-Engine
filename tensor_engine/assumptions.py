@@ -347,24 +347,34 @@ class InvariantDescent:
     """A step map T of its filtered state R alone, equivariant under a group of orthogonal maps acting absolutely
     irreducibly on the parameter's entries (its real commutant is the scalars), with <T(R), R> > 0 for almost every R:
     ``why`` proves both. ``rows``: the group holds the signed row permutations times a group absolutely irreducible
-    on a row, and every row has <T(R)_i, R_i> > 0 almost surely, so a per-row normaliser keeps both."""
+    on a row, and every row has <T(R)_i, R_i> > 0 almost surely, so a per-row normaliser keeps both. ``through``:
+    what keeps both through the normalisers applied after T (`normalised`)."""
     why: Stated
     rows: bool
+    through: tuple[Stated, ...] = ()
+
+    @property
+    def premises(self) -> tuple[Stated, ...]:
+        return (self.why, *self.through)
 
     def normalised(self, per_row: bool) -> InvariantDescent | None:
-        """T divided by its own norm, per matrix or (``per_row``) per row: a positive scalar invariant under the group
-        (per row, under the signed row permutations times the row's group), so both properties stay; None per row
-        without ``rows``."""
+        """T divided by its own norm, per matrix or (``per_row``) per row; None per row without ``rows``."""
         if per_row and not self.rows:
             return None
-        per = "row" if per_row else "matrix"
-        return InvariantDescent(Stated(
-            f"{self.why.name}, normalised per {per}",
-            f"{self.why.statement} Divided by its own Frobenius norm per {per}, a positive scalar invariant under "
-            + ("the signed row permutations times the row's group (still absolutely irreducible), the step keeps that "
-               "equivariance and <N(T(R))_i, R_i> > 0 row by row; rows stepped at unequal radii r_i give the positive "
-               "definite response chi diag(r_i) in place of chi I." if per_row else
-               "the group, the step keeps the equivariance and <N(T(R)), R> > 0.")), self.rows)
+        kept = ROW_NORMALISED_DESCENT if per_row else NORMALISED_DESCENT
+        return replace(self, through=(*self.through, kept))
+
+
+NORMALISED_DESCENT = Stated(
+    "invariant descent through its own norm",
+    "A step T of invariant descent divided by its own Frobenius norm, a positive scalar invariant under T's group, "
+    "keeps the equivariance and <N(T(R)), R> > 0.")
+ROW_NORMALISED_DESCENT = Stated(
+    "invariant descent through its rows' norms",
+    "A step T of invariant descent whose rows each descend, divided by its own Frobenius norm per row, a positive "
+    "scalar invariant under the signed row permutations times the row's group (still absolutely irreducible), keeps "
+    "that equivariance and <N(T(R))_i, R_i> > 0 row by row; rows stepped at unequal radii r_i give the positive "
+    "definite response chi diag(r_i) in place of chi I.")
 
 
 class ParamIssue(str):
