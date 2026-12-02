@@ -34,7 +34,8 @@ RMS_NORM_OUTPUT = Claim(
                "g^2 ms / eps, the lower bound per draw with ms <= eps (the branch's premise is E m <= eps at the "
                "base build; off such draws attainment stays `assumptions.floor_attained`): the bounds the "
                "floor-bound branch of `primitives.norm.through_floor` (exponent gain + x, the rule's own "
-               "arithmetic) rests on."),
+               "arithmetic) rests on. All per statistic group, linear in its moment: they lift to the whole "
+               "tensor's RMS by averaging (the lower one where every group has ms <= eps)."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -107,7 +108,10 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) <= mean(u^2) / eps, the lower bound per draw with ms <= eps (as for `rms_norm_output`) and "
                "for every radial share (its ATTAINS entry, conditional on the share, is conservative there): "
                "the bounds the floor-bound branch of `primitives.norm.through_floor` (exponent g + gain, the rule's "
-               "own arithmetic) rests on. With "
+               "own arithmetic) rests on. Per statistic group: the bounds by mean(u^2) / eps lift to the whole "
+               "tensor by averaging; mean(u^2) / (ms + eps) does not (a mean of per-group ratios), read at the "
+               "tensor's mean moment under `floored divisor gradient at its mean moment` for a floored norm, under "
+               "no stated assumption at eps = 0. With "
                "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
