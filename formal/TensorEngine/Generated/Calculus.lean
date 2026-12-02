@@ -351,40 +351,44 @@ def sgd_momentum_scaling : Prop :=
       (∀ t, m' (t + 1) = b * m' t + N ^ γ * g t) →
       ∀ t : ℕ, m' t = N ^ ((1 : ℝ) * γ) * m t
 
-/-- The per-entry second moment, the executed zero-initialised EMA v_t = b2 v + (1 - b2) (g^2 + eps1) (eps1 = 0 unless eps sits on g^2, `SecondMoment.update`), bias-corrected v_t/(1 - b2^t), is homogeneous of degree 2 in the gradients when eps1 scales as g^2: its root, what Adam's eps is added to, has the gradient's exponent and eps1 twice that (`Elementwise.eps` multiplies by `power`). So eps must be of the gradient's order for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, eps on sqrt(v)) scaling every gradient by c > 0 is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps. An eps at the run's smallest gradient exponent (`solve.size_eps`), at most kappa sqrt(v_hat) per entry at base scale, makes the executed step at a fixed step count (not duration) the undamped one times a factor in [1/(1 + kappa), 1].
-    Used by: calculus.Elementwise.eps (the per-entry estimator: Adam's eps is added to sqrt(v), exponent = the gradient's; eps on g^2 at power 2, twice that).
+/-- The per-entry second moment, the executed zero-initialised EMA v_t = b2 v + (1 - b2) g^2, bias-corrected v_t/(1 - b2^t), is homogeneous of degree 2 in the gradients: its root, what Adam's eps is added to (`Ops.adamUpdate`), has the gradient's exponent in every eps regime. On the executed update scaling every gradient by c > 0 is dividing eps by c, and scaling lr and eps with c scales the step by c. It says nothing about where eps should sit: the placement is `solve.size_eps`, backed where it applies by `adam_eps_placement`, and a row left unsized or flagged states `eps-damped onset`.
+    Used by: calculus.Elementwise.eps (Adam's plain step, the per-entry estimator with eps on sqrt(v): the damped quantity's exponent is the gradient's).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
-  (∀ (b2 c e : ℝ) (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * (g t ^ 2 + e)) →
-    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * ((c * g t) ^ 2 + c ^ 2 * e)) →
+  (∀ (b2 c : ℝ) (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+    (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+    (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
     ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
     (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
       Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
     (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
-        c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
+        c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t))
+
+/-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
+def adam_damping_scaling : Prop :=
+  ∀ (b2 N γ : ℝ), 0 < N →
+    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
+      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+
+/-- Per entry, eps outside the root (`Ops.adamUpdate`), at a fixed step count t (not the duration axis). (below) Gradients N^gamma_k a_k with every gamma_k >= delta, eps = N^delta eps0, N >= 1 and eps0 <= kappa sqrt(v_hat) at N = 1 (kappa per entry at the base scale; which entries carry a fixed share is `adam_step_bound`'s `attained step magnitude`): the executed step is the undamped one (eps = 0) times a factor in [1/(1 + kappa), 1], uniformly in N. (above) With eps fixed the update on gradients c a is (c / eps) m up to (c / eps)^2 |m| sqrt(v), m and v the bias-corrected moments of a: an eps too large for the gradient makes Adam momentum SGD with lr / eps, the regime of an unsized or still-damped row. Boundary: at step one with g = N^-1 and eps = 1 (delta = 0 > gamma = -1) the ratio to the undamped step is 1/(N + 1), outside (below), inside (above).
+    Used by: solve.size_eps (the eps placement: an eps sized at or below every gradient reading of its run leaves a per-entry Adam step undamped up to a bounded factor; a row it leaves unsized or flags states assumptions.EPS_DAMPED_ONSET, outside this claim). -/
+def adam_eps_placement_identity : Prop :=
+  (∀ (b1 b2 ε₀ κ N δ : ℝ) (γ a : ℕ → ℝ) (t : ℕ), 1 ≤ N → 0 ≤ b2 → b2 < 1 →
+    (∀ k, δ ≤ γ k) → 0 ≤ ε₀ → 0 ≤ κ →
+    ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) →
+    ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
+      Ops.adamUpdate b1 b2 (N ^ δ * ε₀) (fun k => N ^ γ k * a k) t
+        = θ * Ops.adamUpdate b1 b2 0 (fun k => N ^ γ k * a k) t) ∧
     (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
       |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
         (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
           Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 
-/-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
-def adam_damping_scaling : Prop :=
-  (∀ (b2 N γ : ℝ), 0 < N →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))) ∧
-    (∀ (b1 b2 ε₀ κ N δ : ℝ) (γ a : ℕ → ℝ) (t : ℕ), 1 ≤ N → 0 ≤ b2 → b2 < 1 →
-      (∀ k, δ ≤ γ k) → 0 ≤ ε₀ → 0 ≤ κ →
-      ε₀ ≤ κ * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) →
-      ∃ θ : ℝ, 1 / (1 + κ) ≤ θ ∧ θ ≤ 1 ∧
-        Ops.adamUpdate b1 b2 (N ^ ((1 : ℝ) * δ) * ε₀) (fun k => N ^ γ k * a k) t
-          = θ * Ops.adamUpdate b1 b2 0 (fun k => N ^ γ k * a k) t)
-
-/-- Adafactor's V = R C^T / sum R (R, C the EMAs of row / column sums of g^2 + eps1; V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1), bias-corrected, are homogeneous of degree 2 in the gradients when eps1 scales as g^2 (scaling reading: the root of a row block, of a column block and of V at eps1 = 0 has the gradient's exponent; `Elementwise.eps` multiplies by the transform's own `power`). Every estimator conserves the matrix total of g^2 + eps1 (its EMA). On a lookup a row block's reading rests on the stated `second-moment blocks are dense`, which the unread columns break: each row's mean is diluted by read / fan_in (`SecondMoment.statistics`). No Lean op: these estimators are executed in torch (`SecondMoment.update`).
-    Used by: calculus.Elementwise.eps (the factored (Adafactor) and row / column block (Adam-mini) estimators: the damped quantity's exponent is the gradient's, times `power`).
+/-- Adafactor's V = R C^T / sum R (R, C the EMAs of row / column sums of g^2 + eps1; V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1), bias-corrected, are homogeneous of degree 2 in the gradients when eps1 scales as g^2 (scaling reading: the root of a row block, of a column block and of V at eps1 = 0 has the gradient's exponent; `Elementwise.eps` multiplies by the transform's own `power`). The rows statement at n = 1 is the per-entry estimator with eps on g^2. Every estimator conserves the matrix total of g^2 + eps1 (its EMA). On a lookup a row block's reading rests on the stated `second-moment blocks are dense`, which the unread columns break: each row's mean is diluted by read / fan_in (`SecondMoment.statistics`). No Lean op: these estimators are executed in torch (`SecondMoment.update`).
+    Used by: calculus.Elementwise.eps (the factored (Adafactor) and row / column block (Adam-mini) estimators and the per-entry one with eps on g^2: the damped quantity's exponent is the gradient's, times `power`).
     Read by (generated): calculus.Elementwise.eps. -/
 def moment_estimator_damping_identity : Prop :=
   (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),

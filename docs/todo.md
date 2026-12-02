@@ -170,7 +170,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`independent scan inputs`), not computed (+0.8% to +9% measured). Item 3 Phase 2: the built fraction and a derived
     attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. The Lean transformer / attention Adam
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
-    it, uncovered (a limit with ε → 0 relative to the gradient for those groups); the engine's own `adam_damping`
+    it, uncovered (a limit with ε → 0 relative to the gradient for those groups); the engine's own `adam_eps_placement`
     covers an ε whose exponent is at most every step's gradient exponent on the executed per-entry op (the factored /
     block estimators have no Lean op). An explicit row-block estimator (`moment="rows"`) on a lookup-only matrix:
     each row's mean square is diluted by read / fan_in (`SecondMoment.statistics`) while `Elementwise.eps` and `entry`

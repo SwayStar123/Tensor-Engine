@@ -56,7 +56,7 @@ def test_every_claim_of_the_area_is_covered_here():
     assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
-                     "adam_damping", "moment_estimator_damping", "orthogonal_damping", "kronecker_damping",
+                     "adam_damping", "adam_eps_placement", "moment_estimator_damping", "orthogonal_damping", "kronecker_damping",
                      "graft_norm", "rotated_rank_one", "rotated_damping"}
 
 
@@ -76,7 +76,7 @@ def test_identity_and_elementwise_entries(g):
     assert Elementwise().entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).entry(g, N, N) == _scalar(SIGN_STEP, grad=g) == ONE
     assert Elementwise().eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) == g
-    assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # eps1 added to g^2
+    assert Elementwise(power=2).eps(g, N, N) == _scalar(MOMENT_ESTIMATOR_DAMPING, grad=g) * 2     # eps1 on g^2
     assert Elementwise(power=2, moment="factored").eps(g, N, N) == _scalar(MOMENT_ESTIMATOR_DAMPING, grad=g) * 2
     for moment in ("block", "rows", "columns"):                                                          # Adam-mini
         assert Elementwise(moment=moment).eps(g, N, N) == _scalar(MOMENT_ESTIMATOR_DAMPING, grad=g)
@@ -465,10 +465,10 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     assert Elementwise(damped=False).entry(g, N, N) == g
     _patch(monkeypatch, "ADAM_DAMPING", ADAM_DAMPING, grad=3)
     assert Elementwise().eps(g, N, N) == g * 3
-    assert Elementwise(power=2).eps(g, N, N) == g * 6
-    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 2      # the estimators' claim is separate
+    assert Elementwise(power=2).eps(g, N, N) == g * 2                        # the estimators' claim is separate
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 2
     _patch(monkeypatch, "MOMENT_ESTIMATOR_DAMPING", MOMENT_ESTIMATOR_DAMPING, grad=5)
-    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 10
+    assert Elementwise(power=2).eps(g, N, N) == Elementwise(power=2, moment="factored").eps(g, N, N) == g * 10
     assert Elementwise(moment="block").eps(g, N, N) == Elementwise(moment="rows").eps(g, N, N) == g * 5
     assert Elementwise(moment="columns").eps(g, N, N) == g * 5
     assert Elementwise().eps(g, N, N) == g * 3
@@ -881,7 +881,7 @@ def test_executed_adam_two_sided_regimes():
         assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)
 
 
-# ----- ADAM_DAMPING's executed-op conjuncts (Ops.adamUpdate) on the shipped Elementwise -----------------------------
+# ----- ADAM_DAMPING's and ADAM_EPS_PLACEMENT's executed-op conjuncts (Ops.adamUpdate) on the shipped Elementwise ----
 
 def _moments(grads, betas):
     """Per step: the shipped Elementwise's bias-corrected (m_hat, sqrt v_hat) over the rows of grads."""
@@ -924,7 +924,7 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
 @pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("kappa", [0.05, 1.0, 4.0])
 def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
-    """`adam_damping`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) at base scale keeps every entry's
+    """`adam_eps_placement`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) at base scale keeps every entry's
     update(eps) / update(0) on the same gradients in [1/(1 + kappa), 1] when each step's gradient grows by its own
     factor >= 1 with eps fixed, moving toward 1 under a common growing factor; an eps above kappa sqrt(v_hat) on some
     entry leaves the band."""
@@ -941,6 +941,20 @@ def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
     assert all((later > earlier).all() for earlier, later in zip(ratios[:3], ratios[1:4]))
     above = _update(grads, betas, (2 * kappa + 1) / kappa * eps)[-1] / _update(grads, betas, 0.0)[-1]
     assert (above < low).any()
+
+
+@pytest.mark.parametrize("n", [1.0, 10.0, 1e3, 1e6])
+def test_an_eps_above_the_gradient_leaves_the_placement_band_and_meets_the_small_gradient_bound(n):
+    """`adam_eps_placement`'s boundary: one step of g = 1/N at eps = 1 (delta = 0 > gamma = -1) gives
+    update(eps) / update(0) = 1/(N + 1), leaving every fixed band as N grows; the small-gradient conjunct's bound
+    (c = 1/N on a = 1) holds on it."""
+    grads, betas, eps = torch.full((1, 3), 1 / n, dtype=torch.float64), (0.9, 0.99), 1.0
+    (update,) = _update(grads, betas, eps)
+    ratio = update / _update(grads, betas, 0.0)[0]
+    assert torch.allclose(ratio, torch.full_like(ratio, 1 / (n + 1)), rtol=1e-12, atol=0)
+    ((m_hat, root),) = _moments(n * grads, betas)
+    c = 1 / n
+    assert ((update - c / eps * m_hat).abs() <= (c / eps) ** 2 * m_hat.abs() * root * (1 + 1e-12)).all()
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -987,6 +1001,7 @@ def test_a_lookups_unread_columns_dilute_the_row_blocks_not_the_column_blocks(re
 
 
 def test_adam_damping_is_credited_and_the_estimators_and_step_bound_stay_conditional():
+    from tensor_engine import claim_readers
     from tensor_engine.claims import credit
     from tools import formalization_map as fm
     assert credit.BRIDGES["adam_damping"] == "rule" and fm.conditions(ADAM_DAMPING) == ()
@@ -995,3 +1010,6 @@ def test_adam_damping_is_credited_and_the_estimators_and_step_bound_stay_conditi
     assert credit.BRIDGES["adam_step_bound"] == "conditional"
     assert {"attained step magnitude", "factored second moment tracks g^2", "second-moment blocks are dense",
             "moving-beta step bound"} <= set(fm.conditions(ADAM_STEP_BOUND))
+    # the placement claim proves a regime: no rule computes from it, so it carries no rule or executor credit
+    assert "adam_eps_placement" not in credit.BRIDGES and not claim_readers.readers().get("adam_eps_placement")
+    assert claim_readers.readers()["adam_damping"] == ("calculus.Elementwise.eps",)

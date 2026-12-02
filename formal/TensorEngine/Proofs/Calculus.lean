@@ -365,17 +365,17 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  intro b2 c e g v v' hv0 hv0' hv hv' t
-  rw [block_ema_scale b2 (c ^ 2) (fun t => g t ^ 2 + e) (fun t => (c * g t) ^ 2 + c ^ 2 * e) v v' hv0 hv0'
-    (fun t => by ring) hv hv' t, mul_div_assoc]
+  refine ⟨?_, adamUpdate_scale_damping, adamStep_scale⟩
+  intro b2 c g v v' hv0 hv0' hv hv' t
+  rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  refine ⟨fun b2 N γ hN g v v' hv0 hv0' hv hv' t => ?_, fun b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle => ?_⟩
-  · have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-    rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
-  · rw [one_mul]
-    exact adamUpdate_eps_below b1 b2 ε₀ κ N δ γ a t hN hb2 hb2' hδ hε hκ hle
+  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
+  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+  rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+
+theorem adam_eps_placement_identity_holds : adam_eps_placement_identity :=
+  ⟨adamUpdate_eps_below, adamUpdate_small_gradient⟩
 
 theorem moment_estimator_damping_identity_holds : moment_estimator_damping_identity := by
   refine ⟨?_, ?_, ?_, ?_⟩

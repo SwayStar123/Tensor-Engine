@@ -2266,10 +2266,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
-- **O6 Adam claims (2026-12-01).** `adam_damping` is credited for the per-entry estimator: EXACT; on `Ops.adamUpdate`
-  an ε at most every step's gradient exponent, with ε₀ ≤ κ√v̂ at the base scale, scales the step by a factor in
-  [1/(1+κ), 1]. The factored / block estimators read `moment_estimator_damping`, conditional on `second-moment blocks
-  are dense`; `adam_step_bound` stays conditional.
+- **O6 Adam claims (2026-12-01).** `adam_damping` is credited for the plain per-entry step: the damped quantity's
+  exponent, regime-free. `adam_eps_placement` proves the placement regime on `Ops.adamUpdate` (ε at most every step's
+  gradient exponent: factor in [1/(1+κ), 1]; a fixed ε: momentum SGD) and is read by no rule. Per-entry power 2,
+  factored and block estimators read `moment_estimator_damping` (conditional); `adam_step_bound` stays conditional.
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

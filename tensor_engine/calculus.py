@@ -1507,8 +1507,8 @@ class Elementwise(Transform):
     def eps(self, g, fi, fo):
         if not self.damped:
             return None
-        # the exponent of sqrt(V) (a row or column block's: when dense, `BLOCK_SECOND_MOMENT`); eps1 tracks g^2
-        (root,) = (ADAM_DAMPING if self.moment.entrywise else MOMENT_ESTIMATOR_DAMPING).exponent(grad=g)
+        # the exponent of sqrt(V): Adam's per-entry sqrt(v), else the estimator's (eps1 on g^2, factored, blocks)
+        (root,) = (ADAM_DAMPING if self.plain_step else MOMENT_ESTIMATOR_DAMPING).exponent(grad=g)
         return root * self.power
 
     def below_damping_degree(self):
