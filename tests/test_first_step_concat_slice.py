@@ -572,7 +572,8 @@ def test_rounded_feature_crop_at_the_reference_build_has_no_rms_rule():
     assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).readings()
 
 
-def test_crop_preserves_the_extent_for_a_second_selection():
+@pytest.mark.parametrize("stop", [1, 2])
+def test_crop_preserves_the_extent_for_a_second_selection(stop):
     import torch
 
     from tensor_engine import rules
@@ -584,9 +585,11 @@ def test_crop_preserves_the_extent_for_a_second_selection():
     graph = Graph(seq=Mono.of(width=1))
     d = graph.dim("d", base_size=2)
     x = graph.input("x", d, encoding="dense")
-    cropped = graph.slice(x, (d,), "crop", position_index=(1, slice(0, 1)))
-    op = graph.slice(cropped, (d,), "picked", position_index=(1, [0, 0])).producer
-    assert cropped.physical_layout == ("batch", 1, d)
+    cropped = graph.slice(x, (d,), "crop", position_index=(1, slice(0, stop)))
+    index = [-1, 0]
+    op = graph.slice(cropped, (d,), "picked", position_index=(1, index)).producer
+    extent = 1 if stop == 1 else ("slice", x.physical_layout[1], None, stop, None)
+    assert cropped.physical_layout == ("batch", extent, d)
     with claims_used() as used:
         assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
     assert {c.name for c in used} == {"reshape_backward_repeated"}
@@ -594,10 +597,9 @@ def test_crop_preserves_the_extent_for_a_second_selection():
     for n in (1, 8):
         value = torch.randn(1, n, 2, requires_grad=True)
         picked = model.execute(op, [model.execute(cropped.producer, [value], 0)], 0)
-        torch.testing.assert_close(picked, value[:, [0, 0]])
+        torch.testing.assert_close(picked, value[:, :stop][:, index])
         grad, = torch.autograd.grad(picked.sum(), value)
-        expected = torch.zeros_like(value)
-        expected[:, 0] = 2
+        expected = torch.zeros_like(value).index_add_(1, torch.tensor(index) % min(n, stop), torch.ones_like(picked))
         torch.testing.assert_close(grad, expected)
 
 

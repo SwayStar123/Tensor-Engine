@@ -289,9 +289,19 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         prefix = layout[:-len(x.dims)] if x.dims else layout
         if "position_index" in op.attrs and not _full_slice(_selected(op)[1]):
             selection = effective_selection(op)
-            if selection is None or selection.axis is None or selection.axis >= len(prefix):
+            if selection is not None:
+                axis, count = selection.axis, selection.selected_count
+            else:
+                # A literal slice can have a known layout even when it can be empty.
+                axis, index = _selected(op)
+                if not _is_integer(axis) or not -len(layout) <= axis < len(layout) or not isinstance(index, slice):
+                    return None
+                axis %= len(layout)
+                count = _slice_extent(layout[axis], index)
+                if count is None:
+                    return None
+            if axis is None or axis >= len(prefix):
                 return None
-            axis, count = selection.axis, selection.selected_count
             prefix = (*prefix[:axis], *((count,) if count is not None else ()), *prefix[axis + 1:])
         elif "position_index" not in op.attrs and not _keeps_positions(op):
             return None
@@ -847,13 +857,18 @@ def _effective_selection(op) -> Selection | None:
     extent = layout[axis]
     feature = axis - (len(layout) - len(x.dims))
     graph = op.graph
-    exact = exact_count(extent, None if graph is None else graph.position_extents)
+    # A recorded input extent gives a scaling law, but the native forward can run at other extents.
+    exact = exact_count(extent)
     if exact is not None:
         if exact <= 0:
             return None
         source = ONE
     else:
-        scales = None if graph is None else CountAnalysis(graph).positive(extent)
+        analysis = None if graph is None else CountAnalysis(graph)
+        scales = None if analysis is None else analysis.positive(extent)
+        if (scales is None and analysis is not None and not isinstance(selector, slice)
+                and analysis.raw(extent) == (ONE,)):
+            scales = (ONE,)  # A successful integer or nonempty table selection has a positive input count.
         if not scales:
             return None
         source = next((s for s in scales if ONE.le(s) and all(t.le(s) for t in scales)), None)
@@ -878,23 +893,29 @@ def _crop_count(size: int, lo, hi) -> int:
     return round(hi * size) - round(lo * size)
 
 
+def _slice_extent(extent, index: slice) -> tuple | None:
+    start, stop, step = index.start, index.stop, index.step
+    if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
+        return None
+    return ("slice", extent, start or None, stop, step)
+
+
 def _selected_size(index, source: Mono, exact: int | None, extent):
     """Count scale, possible aliasing, and output axis extent under PyTorch indexing."""
     if _is_integer(index):
         return (ONE, False, None) if exact is None or -exact <= index < exact else None
     if isinstance(index, slice):
-        start, stop, step = index.start, index.stop, index.step
-        if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
+        if (count := _slice_extent(extent, index)) is None:
             return None
         if exact is not None:
             count = len(range(exact)[index])
             return (ONE, False, count) if count else None
+        start, stop = index.start, index.stop
         if start is not None and start < 0 and stop is not None and stop >= 0:
             return None      # a negative start can overtake a fixed stop
         if not range(1)[index]:
             return None
         grows = (start is None or start >= 0) and (stop is None or stop < 0)
-        count = ("slice", extent, start or None, stop, step)
         if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
             count = limit
         return (source if grows else ONE), False, count
@@ -906,7 +927,8 @@ def _selected_size(index, source: Mono, exact: int | None, extent):
         return None
     if table.dtype == bool:
         count = int(table.sum())
-        return (ONE, False, count) if count and exact == table.size else None
+        # Boolean indexing itself requires the mask length to match the axis.
+        return (ONE, False, count) if count and source == ONE and exact in (None, table.size) else None
     if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
         return None
     signed = table < 0

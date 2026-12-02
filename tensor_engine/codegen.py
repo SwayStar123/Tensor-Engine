@@ -50,12 +50,12 @@ _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 def init_(model):
     """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
-    _init(model, INIT, INPUT_GUARDS)
+    _init(model, INIT)
 
 
 def param_groups(model):
     """One param group per trainable parameter, for STOCK_OPTIMIZER."""
-    return _groups(model, GROUPS, INPUT_GUARDS)
+    return _groups(model, GROUPS)
 
 
 def optimizer(model):
@@ -68,7 +68,7 @@ def optimizer(model):
 def apply_multipliers(model):
     """Apply parameter and free-module multipliers and write the numeric constants, once, in any order relative to
     init_/param_groups."""
-    return _apply(model, PARAMETER_MULTIPLIERS, FACTORS, NUMERIC_WRITES, INPUT_GUARDS)
+    return _apply(model, PARAMETER_MULTIPLIERS, FACTORS, NUMERIC_WRITES)
 
 
 def set_multipliers(store=None):
@@ -97,7 +97,6 @@ class Generated:
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
     numeric_constants: dict[str, dict] = field(default_factory=dict)
     writes: tuple[tuple[str, str, float, float], ...] = ()
-    input_guards: tuple = ()
     groups: tuple[dict, ...] = ()
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
@@ -123,7 +122,6 @@ class Generated:
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
                 "# (module path, attribute, traced value, value) of each constant apply_multipliers writes\n"
                 f"NUMERIC_WRITES = [\n{block(self.writes)}]\n\n"
-                f"INPUT_GUARDS = {self.input_guards!r}\n\n"
                 "# the torch.optim class that executes the engine's update on GROUPS\n"
                 f"STOCK_OPTIMIZER = {self.stock!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
@@ -170,6 +168,6 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                      multipliers=dict(plan.multipliers), factors=dict(plan.factors),
                      parameter_multipliers=dict(plan.parameter_multipliers),
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},
-                     writes=plan.writes, input_guards=plan.input_guards,
+                     writes=plan.writes,
                      groups=tuple(dict(group) for group in plan.groups), qualified_by=dict(plan.qualified_by),
                      note=f"scale {dict(scale)}", stated=plan.stated)

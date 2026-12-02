@@ -323,14 +323,14 @@ def test_growing_position_selection_is_rejected(selection, check):
               (8, 16), {"x": "BTF"}, check=check)
 
 
-@pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])
+@pytest.mark.parametrize("index, positions, repeated", [([-1, 2], (3,), True), ([-1, 0], (3, 1), True),
+                                                       ([0, 2], (3,), False)])
 @pytest.mark.parametrize("tensor_index", [False, True])
-def test_signed_position_selection_uses_the_traced_extent(index, repeated, tensor_index):
-    from tensor_engine import Assumptions, rules
+def test_position_selection_reads_possible_aliases_after_setup(index, positions, repeated, tensor_index):
+    from tensor_engine import rules
     from tensor_engine.assumptions import REPEATED_SELECTION
     from tensor_engine.claims.attainment import InitStructure
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.exponents import ONE
     from tensor_engine.graph import repeats_positions
     from tensor_engine.parameterization import Rule
     from tensor_engine.torch_model import GraphModel, Shape
@@ -354,39 +354,36 @@ def test_signed_position_selection_uses_the_traced_extent(index, repeated, tenso
     assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).readings()) is repeated
 
     native = Selection(16)
-    one_position = torch.randn(2, 1, 4)
-    if not repeated:
-        captured = []
-        handle = native.up.register_forward_hook(lambda _, args, output: captured.append(output))
-        try:
-            selected = native(one_position)
-        finally:
-            handle.remove()
-        assert torch.equal(selected[:, 0], selected[:, 1])
-        gate = torch.ones_like(selected)
-        gate[:, 1] = -1 + 1 / 16
-        grad, = torch.autograd.grad(selected, captured[0], gate)
-        assert grad.square().mean().sqrt().item() == pytest.approx(1 / 16)
-        assert gate.square().mean().sqrt().item() > 0.9
+    forward = native.forward
     rule = Rule("up.weight", "width × 4", Mono.of(width=-1), ONE, ONE, ONE, role=None, status=Status.STEPPED)
     traced.apply_multipliers(native, {rule.param: rule}, {"width": 16})
     assert parametrize.is_parametrized(native.up, "weight")
-    assert native(x=torch.randn(2, 3, 4)).shape == (2, 2, 16)
-    for forward in (native, native.forward):
-        with pytest.raises(ValueError, match="axis 1 has extent 1, expected 3"):
-            forward(one_position)
+    assert native.forward == forward
 
     traced.graph.freeze(*traced.graph.params)
-    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {"width": 1}, {}))
-    hidden = model.execute(op.inputs[0].producer, [torch.randn(2, 3, 4, requires_grad=True)], 0)
-    selected = model.execute(op, [hidden], 0)
-    gate = torch.ones_like(selected)
-    grad, = torch.autograd.grad(selected, hidden, gate)
-    expected = torch.zeros_like(hidden).index_add_(1, torch.tensor(index) % hidden.shape[1], gate)
-    torch.testing.assert_close(grad, expected)
-    assert grad.square().sum().item() == pytest.approx(gate.square().sum().item() * (2 if repeated else 1))
-    with pytest.raises(ValueError, match="selected axis 1 has extent 1, expected 3"):
-        model.execute(op, [hidden[:, :1]], 0)
+    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {"width": 2}, {}))
+    cap = len(index) if repeated else 1
+    for count in positions:
+        captured = []
+        with native.up.register_forward_hook(lambda _, args, output: captured.append(output)):
+            selected = native(x=torch.randn(2, count, 4))
+        hidden, = captured
+        executed = model.execute(op, [hidden], 0)
+        torch.testing.assert_close(executed, selected)
+        assert selected.shape == (2, len(index), 16)
+        gate = torch.ones_like(selected)
+        expected = torch.zeros_like(hidden).index_add_(1, torch.tensor(index) % count, gate)
+        for output in (selected, executed):
+            grad, = torch.autograd.grad(output, hidden, gate, retain_graph=count == 1)
+            torch.testing.assert_close(grad, expected)
+            energy_ratio = (grad.square().sum() / gate.square().sum()).item()
+            assert energy_ratio <= cap
+            if count == 1:
+                assert energy_ratio == cap == 2
+                gate_cancel = gate.clone()
+                gate_cancel[:, 1] = -1 + 1 / 16
+                cancelled, = torch.autograd.grad(output, hidden, gate_cancel)
+                torch.testing.assert_close(cancelled, torch.full_like(hidden, 1 / 16))
 
 
 def test_runtime_id_comparison_is_rejected():

@@ -62,7 +62,6 @@ class SetupPlan:
     premises' statements. ``stated``: what the plan rests on. A section not asked for is None."""
     numeric_constants: Mapping[str, Mapping]
     writes: tuple[tuple[str, str, float, float], ...] = ()
-    input_guards: tuple = ()
     init: tuple | None = None
     parameter_multipliers: Mapping[str, float] | None = None
     multipliers: Mapping[str, float] | None = None
@@ -100,7 +99,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                 raise FrontendError(f"{key}: the forward computes it as {Mono.from_dict(law)} of the scale, where the "
                                     f"derivation scales it as {factor} ({reason})")
             written[(op.output.name, attribute)] = constants[key]["value"]
-    plan = {"numeric_constants": MappingProxyType(constants), "input_guards": traced.input_guards(model, reached),
+    plan = {"numeric_constants": MappingProxyType(constants),
             "writes": traced.numeric_writes(model, written) if written else ()}
     told = ()
     if init:

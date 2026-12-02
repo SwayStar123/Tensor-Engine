@@ -972,50 +972,7 @@ class Traced:
                                      self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
-        placeholders = tuple(node.name for node in gm.graph.nodes if node.op == "placeholder")
-        shapes = tuple(tuple(value.shape) if isinstance(value, torch.Tensor) else None for value in inputs)
-        self.checked[model] = (key, fold.blocks, placeholders, shapes)
-
-    def input_guards(self, model: nn.Module, graph: Graph) -> tuple:
-        """Native input extents on which executed selector and concat counts depend."""
-        from .primitives.concat import broadcast_axes, position_axes
-        from .primitives.reshape import effective_selection
-
-        extents = []
-        for op in graph.ops:
-            if op.kind == "reshape" and (selection := effective_selection(op)) is not None:
-                if op.attrs.get("select") and not {"order", "physical_shape", "physical_identity",
-                                                  "physical_index"} & op.attrs.keys():
-                    extents.append(None)
-                if selection.extent is not None:
-                    extents.append(op.inputs[0].physical_layout[selection.axis])
-            if op.kind == "concat":
-                if op.attrs["along"] == "positions":
-                    extents.extend(position_axes(op) or (None,))
-                else:
-                    extents.extend(broadcast_axes(op))
-        if not extents:
-            return ()
-        _, _, placeholders, shapes = self.checked[model]
-        names = tuple(p.name for p in inspect.signature(model.forward).parameters.values()
-                      if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD))
-        if len(names) < len(shapes) or len(placeholders) != len(shapes):
-            raise FrontendError("shape-dependent coefficients require trace inputs bound to named tensor arguments")
-        axes = set()
-        for extent in extents:
-            if isinstance(extent, tuple) and extent[0] == "input" and extent[1] in placeholders:
-                key = extent[1:]
-                law = graph.position_extents.get(key)
-                aliases = [k for k, recorded in graph.position_extents.items() if recorded == law and law is not None]
-                axes.update((placeholders.index(name), axis) for name, axis in (aliases or [key])
-                            if name in placeholders)
-            else:
-                # A composed extent or crop can depend on several inputs.
-                axes.update((i, axis) for i, shape in enumerate(shapes) if shape is not None
-                            for axis in range(len(shape)))
-        if any(shapes[i] is None or not 0 <= axis < len(shapes[i]) for i, axis in axes):
-            raise FrontendError("a required shape extent has no tensor argument in the checked forward")
-        return tuple((i, names[i], len(shapes[i]), axis, shapes[i][axis]) for i, axis in sorted(axes))
+        self.checked[model] = (key, fold.blocks)
 
     def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
                      scale: Mapping[str, float]) -> None:
@@ -1128,7 +1085,7 @@ class Traced:
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving))
-        return setup_runtime.param_groups(model, plan.groups, plan.input_guards)
+        return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
                 confirmed: frozenset[str]) -> list[dict]:
@@ -1209,7 +1166,7 @@ class Traced:
         `torch_bridge.param_groups` takes it.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
-        setup_runtime.init_(model, plan.init, plan.input_guards)
+        setup_runtime.init_(model, plan.init)
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
@@ -1371,8 +1328,7 @@ class Traced:
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
                           multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
-        return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes,
-                                               plan.input_guards)
+        return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
@@ -2770,12 +2726,6 @@ def _isolated(model: nn.Module) -> nn.Module:
     for path, name, traced in _setup_writes(isolated):
         setattr(isolated.get_submodule(path), name, traced)
     for module in isolated.modules():
-        guard = vars(module).get("forward")
-        if is_setup(guard) and hasattr(guard, "input_guards"):
-            if guard.instance_forward:
-                module.forward = guard.__wrapped__
-            else:
-                del module.forward
         for key in [key for key, hook in module._forward_hooks.items() if is_setup(hook)]:
             del module._forward_hooks[key]
     isolated.__dict__.pop(APPLIED, None)
@@ -9987,9 +9937,12 @@ class _Builder:
             raise FrontendError(f"{n.name}: a gather from a position axis whose extent differs between builds")
         x = self.position_layout(n, x, n.args[0])
         axes = list(x.axes)
-        axes[k] = Axis("pos")      # a fixed extent
+        axes[k] = Axis("pos")
         output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, position_index=(k, index.tolist()))
-        output.layout = self.position_shape(n, axes)
+        if output.layout is None:
+            layout = list(self.position_shape(n, axes))
+            layout[k] = index.numel()
+            output.layout = tuple(layout)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def segment_base(self, n, base, source, k: int, method: str) -> None:
