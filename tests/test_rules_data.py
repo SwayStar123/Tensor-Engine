@@ -431,6 +431,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "value": {k: list(getattr(rule.verification["lr"].value, k)) for k in ("uncredited", "stated", "issues")},
         "conformance": [],
         "checked": [],
+        "alpha": None,
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr

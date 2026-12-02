@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -31,7 +32,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import (Level, ModuleCheck, Part, Verification, _follows_one, awarded, checked, failed,
-                                        follows, statuses, verified)
+                                        follows, overspent, statuses, summary, verified)
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
@@ -285,7 +286,18 @@ CHECKED = ModuleCheck("an assumption", "a planted test", "width", (1.0, 2.0), "f
                       (-0.1, 0.1))
 STRADDLING = replace(CHECKED, region=(0.2, 0.3))
 CONSISTENT = replace(CHECKED, region=None, power=0.9, departure=0.25)
-EARNED = replace(NOTED, level=Level.MODULE_CHECKED, checked=(CHECKED,))
+EARNED = replace(NOTED, level=Level.MODULE_CHECKED, checked=(CHECKED,), alpha=0.05)
+DEPTH = replace(CHECKED, axis="depth")      # another test of the same premise
+
+
+def _split_family(rules) -> dict:
+    """``rules`` with W_h1 and the rest checked in two calls, each spending 0.03 of the family level 0.05 on its own test
+    of a premise W_h1's lr states: 0.06 recorded."""
+    name = rules["W_h1"].verification["lr"].stated[0]
+    first = checked({"W_h1": rules["W_h1"]}, [replace(CHECKED, assumption=name, level=0.03)], 0.05)
+    rest = checked({n: r for n, r in rules.items() if n != "W_h1"},
+                   [replace(DEPTH, assumption=name, level=0.03)], 0.05)
+    return rules | first | rest
 
 
 @cache
@@ -442,7 +454,21 @@ PLANTS = {
     "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), (), _reads()),
                                                  lambda: statuses(*_credited(), (), _reads(stated=False)),
                                                  fired=_unproved),
-    "tensor_engine.verification:follows": Plant(lambda: _follows(True), lambda: _follows(False)),
+    "tensor_engine.verification:follows": (
+        Plant(lambda: _follows(True), lambda: _follows(False)),
+        # each coefficient within the family level, the two together over it
+        Plant(lambda: follows({"lr": EARNED, "eps": replace(EARNED, checked=(replace(DEPTH, level=0.045),))},
+                              {"lr": NOTED, "eps": NOTED}),
+              lambda: follows({"lr": EARNED, "eps": replace(EARNED, checked=(replace(DEPTH, level=0.03),))},
+                              {"lr": NOTED, "eps": NOTED}))),
+    "tensor_engine.verification:overspent": tuple(
+        Plant(lambda found=found: overspent(found),
+              lambda: overspent([EARNED, NOTED, replace(EARNED, checked=(CHECKED, DEPTH))])) for found in (
+            [replace(NOTED, checked=(CHECKED,))], [replace(NOTED, alpha=0.05)], [EARNED, replace(EARNED, alpha=0.06)],
+            [replace(EARNED, alpha=1.0)], [EARNED, replace(EARNED, checked=(replace(CHECKED, region=(-0.2, 0.2)),))],
+            [replace(EARNED, alpha=0.015, checked=(CHECKED, DEPTH))])),
+    "tensor_engine.verification:summary": Plant(lambda: summary(_split_family(_sgd_mlp()[1])),
+                                                lambda: summary(_sgd_mlp()[1]), raises=ValueError),
     "tensor_engine.verification:_follows_one": (
         Plant(lambda: _follows_one(replace(NOTED, level=Level.PROVED), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(NOTED, misses=MISSED.misses), NOTED), lambda: _follows_one(MISSED, NOTED)),
@@ -454,8 +480,11 @@ PLANTS = {
               lambda: _follows_one(replace(NOTED, checked=(CONSISTENT,)), NOTED))),
     "tensor_engine.verification:ModuleCheck.__post_init__": tuple(
         Plant(lambda change=change: replace(CHECKED, **change), lambda: replace(CHECKED), raises=ValueError)
-        for change in ({"level": 0.0}, {"window": ()}, {"region": (0.1, -0.1)}, {"power": 0.9}, {"power": 1.5,
-                                                                                               "departure": 0.25})),
+        for change in ({"level": 0.0}, {"window": ()}, {"region": (0.1, -0.1)}, {"power": 0.9},
+                       {"power": 1.5, "departure": 0.25}, {"region": (-math.inf, 0.1)},
+                       {"region": (-math.inf, math.inf), "acceptable": (-math.inf, math.inf)},
+                       {"acceptable": (-math.inf, 0.25)}, {"window": (1.0, math.nan)}, {"rejected": True},
+                       {"region": None, "power": 0.9, "departure": math.inf})),
     "tensor_engine.verification:ModuleCheck.inside": tuple(
         Plant(lambda fault=fault: fault.inside, lambda: CHECKED.inside) for fault in (STRADDLING, CONSISTENT)),
     "tensor_engine.verification:awarded": tuple(Plant(lambda fault=fault: awarded(fault), lambda: awarded(EARNED))
@@ -463,11 +492,12 @@ PLANTS = {
         replace(EARNED, checked=(STRADDLING,)), replace(EARNED, checked=(CONSISTENT,)), replace(EARNED, checked=()),
         replace(EARNED, value=replace(NOTED.value, uncredited=("a claim",))),
         replace(EARNED, value=replace(NOTED.value, issues=("violated: h is O(1)",))),
-        replace(EARNED, value=Part(stated=("an assumption", "another"))))),
+        replace(EARNED, value=Part(stated=("an assumption", "another"))), replace(EARNED, alpha=None),
+        replace(EARNED, alpha=0.005), replace(EARNED, checked=(CHECKED, replace(CONSISTENT, rejected=True))))),
     "tensor_engine.verification:checked": tuple(
         Plant(lambda args=args: checked(*args), lambda: checked(_sgd_mlp()[1], [CHECKED], 0.05),
               raises=ValueError)
-        for args in (({}, [CHECKED], 1.0), ({}, [replace(CHECKED, level=0.03)] * 2, 0.05),
+        for args in (({}, [CHECKED], 1.0), ({}, [replace(CHECKED, level=0.03), replace(DEPTH, level=0.03)], 0.05),
                      ({"W": SimpleNamespace(verification={"lr": EARNED})}, [CHECKED], 0.05))),
 }
 

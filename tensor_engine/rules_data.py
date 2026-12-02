@@ -27,7 +27,7 @@ from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import (Level, ModuleCheck, Outcome as Conformance, Part, Verification, awarded, charged, follows,
-                           verified, weakest)
+                           overspent, verified, weakest)
 
 SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -507,6 +507,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
+    if why := overspent(v for rule in rules.values() for v in rule.verification.values()):
+        raise ValueError(f"module checks: {why}")
     if uncontracted := sorted(name for name, rule in rules.items()
                               if _update(rule.contract) != _update(rendered[name].contract)):
         raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
@@ -545,6 +547,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
                 entries[coefficient]["checked"] = list(map(_module_data, found.checked))
+                entries[coefficient]["alpha"] = found.alpha
         # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
         # at load against the update's transform and manifold (`Rule.update_identity`).
         parameters[name] = {
@@ -654,7 +657,7 @@ def _module_data(c: ModuleCheck) -> dict:
 
 
 def _number(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def _load_span(x) -> tuple[float, float] | None:
@@ -670,6 +673,7 @@ def _load_checked(data, where: str) -> tuple[ModuleCheck, ...]:
     if not isinstance(data, list) or not all(
             isinstance(c, Mapping) and set(c) == set(names)
             and all(isinstance(c[k], str) for k in ("assumption", "check", "axis", "regime", "why"))
+            and isinstance(c["rejected"], bool)
             and isinstance(c["window"], list) and all(map(_number, c["window"])) and _load_span(c["acceptable"])
             and (c["region"] is None or _load_span(c["region"])) and _number(c["level"])
             and all(c[k] is None or _number(c[k]) for k in ("power", "departure")) for c in data):
@@ -746,9 +750,10 @@ def _parts(*found) -> bool:
 
 
 def _load_verification(level, links, value, where: str, *, undetermined: bool = False,
-                       checked: tuple[ModuleCheck, ...] = ()) -> Verification:
+                       checked: tuple[ModuleCheck, ...] = (), alpha=None) -> Verification:
     """A coefficient's `Verification` from its level, its owner's shared ``links``, its ``value`` part and the module
-    checks it records, its level the one they give (`verification.checked`): never a stronger one."""
+    checks it records at their family level ``alpha``, its level the one they give (`verification.checked`): never a
+    stronger one."""
     if (not isinstance(links, Mapping) or set(links) != set(LINKS) or not _strings(links["misses"])
             or not _parts(links["exists"], value)):
         raise ValueError(f"{where}.verification: expected {{exists: {{{', '.join(PART)}}}, misses}} and a value part "
@@ -758,9 +763,13 @@ def _load_verification(level, links, value, where: str, *, undetermined: bool = 
     except ValueError:
         raise ValueError(f"{where}.verification: unknown level {level!r}") from None
     exists, value = (Part(**{k: tuple(part[k]) for k in PART}) for part in (links["exists"], value))
-    found = Verification(level, value, exists, tuple(links["misses"]), checked=checked)
+    if alpha is not None and not _number(alpha):
+        raise ValueError(f"{where}.alpha: expected null or a finite number, got {alpha!r}")
+    found = Verification(level, value, exists, tuple(links["misses"]), checked=checked, alpha=alpha)
     if stray := sorted({c.assumption for c in checked} - set(found.stated)):
         raise ValueError(f"{where}.checked: checks of {stray}, which it does not state")
+    if why := overspent([found]):
+        raise ValueError(f"{where}.checked: {why}")
     if undetermined:
         expected = Level.UNDETERMINED
     elif links["misses"]:
@@ -880,7 +889,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                 verification[coefficient] = replace(_load_verification(
                     entry["level"], parameter.get("verification"), entry.get("value"), f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined),
-                    checked=_load_checked(entry.get("checked"), f"{name}.{coefficient}")),
+                    checked=_load_checked(entry.get("checked"), f"{name}.{coefficient}"), alpha=entry.get("alpha")),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
@@ -995,6 +1004,8 @@ def load_rules(data: Mapping) -> LoadedRules:
             or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf
                    for op, value in gains.items())):
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
+    if why := overspent(v for rule in result.values() for v in rule.verification.values()):
+        raise ValueError(f"module checks: {why}")
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises, factor_verification, dict(gains))

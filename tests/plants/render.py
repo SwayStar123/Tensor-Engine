@@ -23,7 +23,7 @@ from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant, guards
-from tests.plants.validate import CHECKED, STRADDLING
+from tests.plants.validate import CHECKED, STRADDLING, _split_family
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -177,6 +177,7 @@ EXPORT_FAULTS = (
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=None)),
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=replace(rules["W_h1"].contract, update=(
         *rules["W_h1"].contract.update, "planted item")))),
+    lambda: _exported(_split_family),
 )
 
 
@@ -185,6 +186,16 @@ def premised_json() -> str:
     """An MLP's export whose parameters carry premises (`tests.test_rules_data._premised_export`)."""
     with pytest.MonkeyPatch.context() as patch:
         return json.dumps(_premised_export(patch))
+
+
+def _overspent(data, p):
+    """Two parameters' first valued entries each record their own 0.03 test of a premise they state, at family level
+    0.05: 0.06 across the rules."""
+    for axis, parameter in zip(("width", "depth"), list(data["parameters"].values())[:2], strict=True):
+        entry = next(e for e in parameter["entries"].values() if "level" in e)
+        name = (parameter["verification"]["exists"]["stated"] + entry["value"]["stated"])[0]
+        entry["checked"] = [_module_data(replace(CHECKED, assumption=name, axis=axis, level=0.03))]
+        entry["alpha"] = 0.05
 
 
 SCALE = {"op": "fc1", "attribute": "scale", "expression": {"kind": "mono", "exponents": {}}, "reason": "planted"}
@@ -215,6 +226,7 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    _overspent,
 )
 
 
@@ -237,16 +249,17 @@ def _gains(drop: str | None):
 EMPTY = dict.fromkeys(PART, [])
 
 
-def _verification(level: str, undetermined: bool = False, misses=(), checked=(), **value):
-    """A coefficient's loaded verification at ``level`` with ``misses``, the module checks ``checked`` and the value
-    links ``value`` (each a list of names), its existence resting on nothing."""
+def _verification(level: str, undetermined: bool = False, misses=(), checked=(), alpha=None, **value):
+    """A coefficient's loaded verification at ``level`` with ``misses``, the module checks ``checked`` at family level
+    ``alpha`` and the value links ``value`` (each a list of names), its existence resting on nothing."""
     links = {"exists": EMPTY, "misses": list(misses)}
-    return _load_verification(level, links, EMPTY | value, "fc1.weight", undetermined=undetermined, checked=checked)
+    return _load_verification(level, links, EMPTY | value, "fc1.weight", undetermined=undetermined, checked=checked,
+                              alpha=alpha)
 
 
-def _checked(level: str, check=CHECKED):
-    """`_verification` stating `CHECKED`'s premise, ``check`` recorded on it."""
-    return _verification(level, checked=(check,), stated=[CHECKED.assumption])
+def _checked(level: str, check=CHECKED, alpha=0.05):
+    """`_verification` stating `CHECKED`'s premise, ``check`` recorded on it at family level ``alpha``."""
+    return _verification(level, checked=(check,), alpha=alpha, stated=[CHECKED.assumption])
 
 
 PLANTS = {
@@ -289,8 +302,9 @@ PLANTS = {
             lambda: _verification("proved", undetermined=True))),
         Plant(fault=lambda: _checked("module-checked", STRADDLING), clean=lambda: _checked("module-checked"),
               raises=ValueError),
-        Plant(fault=lambda: _checked("stated", replace(CHECKED, assumption="another")), clean=lambda: _checked("stated",
-              replace(CHECKED, region=None)), raises=ValueError)),
+        *(Plant(fault=fault, clean=lambda: _checked("stated", replace(CHECKED, region=None)), raises=ValueError)
+          for fault in (lambda: _checked("stated", replace(CHECKED, assumption="another")),
+                        lambda: _checked("stated", alpha="0.05"), lambda: _checked("stated", alpha=None)))),
     "tensor_engine.rules_data:_load_checked": guards(_load_checked, ([_module_data(CHECKED)], "W.lr"), (
         (None, "W.lr"), ([{**_module_data(CHECKED), "region": [1.0]}], "W.lr"),
         ([{**_module_data(CHECKED), "level": "0.01"}], "W.lr"))),
