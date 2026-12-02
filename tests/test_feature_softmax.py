@@ -582,25 +582,38 @@ JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
-@cache
-def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> tuple[dict, str | None]:
-    """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as `solve` samples it, fastest
-    axis at 1) over ``ratios``, by (quantity, name), the forward with its derived `sharpness_deviation` attached, the
-    change its `sharpness_change_deviation`; and that deviation's refusal, if it refuses (the change then bare)."""
+def _joint_graph(axis: str) -> tuple[Graph, str]:
+    """`joint_router` and the axis to measure along: ``axis``, or for "ray" the mixed ray as `solve` samples it (fastest
+    axis at 1), measured along "t"."""
     graph = joint_router()
-    if axis == "ray":
-        op = graph.tensors["p"].producer
-        ray = joint_ray(op.inputs[0], op.attrs["over"])
-        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
-    kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
-    checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+    if axis != "ray":
+        return graph, axis
+    op = graph.tensors["p"].producer
+    ray = joint_ray(op.inputs[0], op.attrs["over"])
+    return graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+
+
+def _joint_settings(ratios: tuple) -> dict:
+    return {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
+
+
+def _joint_change_deviation(optimizer, axis: str, ratios: tuple) -> tuple:
+    """`joint_router`'s change's `sharpness_change_deviation` along ``axis`` (`_joint_graph`)."""
+    graph, along = _joint_graph(axis)
+    return sharpness_change_deviation(graph, optimizer, "p", along, allowance=SMALL_SIZES, **_joint_settings(ratios))
+
+
+@cache
+def _joint_router_rows(optimizer, axis: str, ratios: tuple, read_change: bool = True) -> dict:
+    """`joint_router`'s weights' forward and change along ``axis`` (`_joint_graph`) over ``ratios``, by (quantity,
+    name), the forward with its derived `sharpness_deviation` attached, the change (``read_change``) its
+    `sharpness_change_deviation`."""
+    (graph, along), kwargs = _joint_graph(axis), _joint_settings(ratios)
+    checks = [c for c in conformance(graph, optimizer, along, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    try:
-        change, refused = sharpness_change_deviation(graph, optimizer, "p", axis, allowance=SMALL_SIZES, **kwargs), None
-    except DerivationError as error:
-        change, refused = (), str(error)
-    deviations = (*sharpness_deviation(graph, optimizer, "p", axis, **kwargs), *change)
-    return {(c.quantity, c.name): c for c in expect(checks, deviations, axis)}, refused
+    change = _joint_change_deviation(optimizer, axis, ratios) if read_change else ()
+    return {(c.quantity, c.name): c
+            for c in expect(checks, (*sharpness_deviation(graph, optimizer, "p", along, **kwargs), *change), along)}
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
@@ -609,20 +622,21 @@ def test_the_joint_routers_weights_conform_where_their_change_has_a_reading(opti
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
     (0). The forward, with its derived sharpness offset attached, must pass. Along the width the change passes, its
     lower side open as far as its sharpness factor can move (`sharpness_change_deviation`); on the ray that factor's
-    bracket leaves the band both ways, so the change has no reading there (O29, O30). The ray's rows rest on
+    bracket leaves the band both ways, so the change has no reading there to gate (O29, O30). The ray's rows rest on
     `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
-    if axis == "ray":
+    ray = axis == "ray"
+    if ray:
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed"
-    rows, refused = _joint_router_rows(optimizer, axis, (1, 2, 4))
+        with pytest.raises(DerivationError, match="on both sides"):
+            _joint_change_deviation(optimizer, axis, (1, 2, 4))
+    rows = _joint_router_rows(optimizer, axis, (1, 2, 4), read_change=not ray)
     forward, change = rows["forward", "p"], rows["delta", "p"]
-    assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
+    assert forward.engine == change.engine == (-1 if ray else 0), rows
     assert forward.expected is not None and forward.expected.derived, forward
     assert gate([forward], SMALL_SIZES) == ([], []), forward
-    if axis == "ray":
-        assert refused is not None and "on both sides" in refused and change.expected is None, (refused, change)
-        return
-    assert refused is None and change.expected.side == UPPER, (refused, change)
-    assert gate([change], SMALL_SIZES) == ([], []), change
+    if not ray:     # on the ray the theory leaves the change's slope open both ways: nothing to gate
+        assert change.expected.side == UPPER, change
+        assert gate([change], SMALL_SIZES) == ([], []), change
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -632,12 +646,11 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
     attached, the change two-sided (its sharpness bracket within the allowance there), and an exponent 1/2 off fires on
     either toward a row's closed side."""
-    near = _joint_router_rows(optimizer, "width", (1, 2, 4))[0]
+    near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
     change = near["delta", "p"].expected    # the change's factor: `sharpness_bracket` in [-0.96, 0.15] over (1, 2, 4)
     assert change.side == UPPER and change.cap == pytest.approx(0.96, abs=0.005) and not change.derived, near
-    far, refused = _joint_router_rows(optimizer, "width", (16, 32, 64))
-    assert refused is None, refused
+    far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows
     assert gate(rows, SMALL_SIZES) == ([], []), rows

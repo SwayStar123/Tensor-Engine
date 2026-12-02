@@ -479,9 +479,9 @@ def _pooled_rms(model, tensor: str, seq: int, batch: int) -> float:
 
 
 def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, ratios, **settings) -> tuple:
-    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` (`_sharpness_models`' settings): the
-    least-squares slope over ``ratios`` of its predicted RMS over its exponent's value. Empty where that correction does
-    not move (beyond roundoff)."""
+    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` for a run with ``settings`` (base, batch,
+    seq, base_depth, init_independent_of: `_sharpness_models`): the least-squares slope over ``ratios`` of its
+    predicted RMS over its exponent's value. Empty where that correction does not move (beyond roundoff)."""
     from ..validate import LOWER, UPPER, Deviation, _ratios
     d, _, models = _sharpness_models(graph, optimizer, softmax, axis, ratios=ratios, **settings)
     correction = [_pooled_rms(model, softmax, settings["seq"], settings["batch"])
@@ -495,17 +495,19 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, ratios, **
 
 def sharpness_change_deviation(graph, optimizer, softmax: str, axis: str, *, allowance: float, ratios,
                                **settings) -> tuple:
-    """Feature softmax ``softmax``'s change row's open side along ``axis`` (`_sharpness_models`' settings): where its
-    factor's slope (`sharpness_bracket` over the members and the logits' predicted RMS) can leave ``allowance``, capped
-    at that end of the bracket (the model's range, no bound of the true slope); refused where both ends leave it."""
+    """Feature softmax ``softmax``'s change row's open side along ``axis`` for a run with ``settings`` (as
+    `sharpness_deviation`'s): where its factor's slope (`sharpness_bracket` over the members and the logits' predicted
+    RMS) can leave ``allowance``, capped at that end of the bracket (the model's range, no bound of the true slope);
+    refused where both ends leave it."""
     from ..validate import LOWER, UPPER, Deviation
     _, op, models = _sharpness_models(graph, optimizer, softmax, axis, ratios=ratios, **settings)
     low, high = sharpness_bracket([model.ctx.size(op.attrs["over"]) for model in models],
                                   [_pooled_rms(model, op.inputs[0].name, settings["seq"], settings["batch"])
                                    for model in models], ratios)
     if low < -allowance and high > allowance:
-        raise DerivationError(f"sharpness_change_deviation: {softmax}'s change factor's slope in [{low:.3f}, "
-                              f"{high:.3f}] leaves the allowance {allowance} on both sides: no one-sided reading")
+        raise DerivationError(f"sharpness_change_deviation: {softmax}'s change factor's slope in "
+                              f"[{low:.3f}, {high:.3f}] leaves the allowance {allowance} on both sides: no one-sided "
+                              "reading")
     return tuple(Deviation("delta", softmax, side, SHARP_CHANGE, axis=axis, cap=cap)
                  for side, cap in ((UPPER, -low), (LOWER, high)) if cap > allowance)
 

@@ -199,9 +199,9 @@ class Deviation:
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, or at the end of a stated
-    model's range (`feature_softmax.sharpness_change_deviation`) is a tripwire, not a bound of the true slope. ``derived``: an offset the theory computes (a prediction, not a known
-    miss); ``premises``: what it is derived under, applied only in runs stating every one (`expect`) and checked by
-    them, not by being seen (`stale`)."""
+    model's range (`feature_softmax.sharpness_change_deviation`) is a tripwire, not a bound of the true slope.
+    ``derived``: an offset the theory computes (a prediction, not a known miss); ``premises``: what it is derived
+    under, applied only in runs stating every one (`expect`) and checked by them, not by being seen (`stale`)."""
     quantity: str
     name: str
     side: str
