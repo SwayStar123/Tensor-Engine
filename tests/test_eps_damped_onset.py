@@ -111,9 +111,10 @@ def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkey
         out = real_orders(d, optimizer, damping, reading, peak)
         if not damping:
             return out
-        grad = [dict(step) | {"W_q": step["W_q"] - Mono.of(width=1)} if step.get("W_q") is not None else step
-                for step in out.grad]
-        return replace(out, grad=grad)
+        readings = [step if (grad := step["grad"].get("W_q")) is None else
+                    step | {"grad": step["grad"] | {"W_q": replace(grad, value=grad.value - Mono.of(width=1))}}
+                    for step in out.readings]
+        return replace(out, readings=readings)
 
     monkeypatch.setattr(solve, "evaluate_resolved", zero)
     monkeypatch.setattr(onset, "orders", lowered)

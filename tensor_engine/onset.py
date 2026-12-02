@@ -25,7 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
+from .assumptions import (CROSS_ENTROPY_SHIFT, EPS_DAMPED_ONSET, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
@@ -36,7 +36,7 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, Estimate,
-                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
+                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, per_entry_eps,
                     state)
 
 
@@ -870,7 +870,7 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
     return tuple(p for p in parts if p.params)
 
 
-def _step_order(optimizer, param, geometry, mu: Mono, reading: Estimate | None, sized_by: Scale,
+def _step_order(optimizer, param, geometry, mu: Estimate, reading: Estimate | None, sized_by: Scale,
                 eps_at: Scale | None) -> Estimate | None:
     """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``)."""
     if reading is None:
@@ -880,13 +880,15 @@ def _step_order(optimizer, param, geometry, mu: Mono, reading: Estimate | None, 
     damped = optimizer.below_damping_degree(param, geometry) if eps_at is not None else None
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
     # continuous with the undamped step there
-    value = mu + (g - sized_by) * degree
+    value = mu.value + (g - sized_by) * degree
     if damped is not None and not eps_at.le(g):
-        value = mu + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
+        value = mu.value + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
     if reading.status == "exact" or degree == 0 and not damped and optimizer.steps_at_zero_gradient(param, geometry):
-        return Estimate(value, stated=reading.stated)
+        return replace(mu, value=value).under(*reading.stated)
     status = "undetermined" if degree < 0 or (damped or 0) < 0 or reading.status != "upper_bound" else "upper_bound"
-    return Estimate(value, status, reading.stated)
+    if mu.status != "exact" and mu.status != status:
+        status = "undetermined"
+    return Estimate(value, status, mu.stated).under(*reading.stated)
 
 
 def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bool) -> Scale | None:
@@ -900,17 +902,48 @@ def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bo
     return None
 
 
-def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
+def _slice_eps_reads(derivation, optimizer, reading=None) -> dict[str, tuple[Estimate, ...] | None]:
+    """Typed readings in the free run for independently damped slices, or None where unavailable."""
+    from . import parts
+
+    names = {p for p, r in derivation.params.items() if r.mu is not None and r.grad is not None
+             and optimizer.below_damping_degree(r.param, r.geometry) is not None
+             and per_entry_eps(derivation, optimizer, p)}
+    if not names:
+        return {}
+    candidates = [s for s in parts.sliced(derivation.graph) if s.param in names]
+    found = dict.fromkeys(s.param for s in candidates)
+    if reading is not None or not any(s.reason is None for s in candidates):
+        return found
+    try:
+        stepped = parts.slice_steps(derivation, optimizer)
+    except DerivationError:
+        return found
+    return {p: tuple(r.estimate for r in stepped[p]) if p in stepped else None for p in found}
+
+
+def _slice_damping_premises(readings):
+    # Once a state changes under damping, the free run's slice witnesses no longer cover that state.
+    return {p: tuple(dict.fromkeys((EPS_DAMPED_ONSET, *(s for r in reads or () for s in r.stated))))
+            for p, reads in readings.items()}
+
+
+def _damps_nothing(derivation, optimizer, free: Orders, slices=None) -> bool:
     """Whether each eps ``damping`` reads sits at or below every gradient it meets in the undamped recurrence ``free``
     (aligned and unaligned), each layer's reading included (`Orders.layer_grad`: each copy steps at its own): then step
     by step the damped recurrence reads ``free``'s states, so it is ``free``. Its ``steady["grad"]`` is `_start`'s
     training reading, the one `_recurrence` sizes its eps by."""
     if not free.bracketed:
         return False
+    slices = _slice_eps_reads(derivation, optimizer) if slices is None else slices
     geometry = param_geometry(derivation.graph)
     for p, training in free.steady_readings["grad"].items():
         at = _eps_at(derivation, optimizer, p, geometry[p], training.value, True)
-        if at is None or _eps_at(derivation, optimizer, p, geometry[p], training.value, False) is not None:
+        if at is None:
+            continue
+        if p in slices and (slices[p] is None or any(not r.bounds_below(at) for r in slices[p])):
+            return False
+        if _eps_at(derivation, optimizer, p, geometry[p], training.value, False) is not None:
             continue
         if any(not g.bounds_below(at) for g in free.gradient_reads(p)):
             return False
@@ -1036,9 +1069,13 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
     """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
     on a fresh axis of its own; and those axes."""
     zetas = {p: f"zero[{p}]" for p in zero}
-    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1}), grown_read=None)
-             if p in zero else s
-             for p, s in now.items()}, set(zetas.values()))
+    out = dict(now)
+    for p, axis in zetas.items():
+        original = derivation.scales[p]
+        grown = original.grown - Mono.from_dict({axis: 1})
+        reading = original.grown_read
+        out[p] = replace(now[p], grown=grown, grown_read=None if reading is None else replace(reading, value=grown))
+    return out, set(zetas.values())
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
@@ -1072,8 +1109,10 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
                         else _scoped(derivation, optimizer, False, reading, peak))
             except DerivationError:
                 free = None
-        damped = free is None or not _damps_nothing(derivation, optimizer, free)
-        memo[key] = read, (_scoped(derivation, optimizer, damping, reading, peak) if damped else free)
+        slices = _slice_eps_reads(derivation, optimizer, reading) if damping else {}
+        damped = free is None or not _damps_nothing(derivation, optimizer, free, slices)
+        memo[key] = read, (_scoped(derivation, optimizer, damping, reading, peak, _slice_damping_premises(slices))
+                           if damped else free)
     return memo[key][1]
 
 
@@ -1126,21 +1165,21 @@ def _eps_key(derivation, optimizer, damping: bool) -> tuple:
                  and (damping or optimizer.noise_powers(r.param, r.geometry)[0] < 0))
 
 
-def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
+def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale], open_slices=None) -> Orders:
     with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
-        return _orders(derivation, optimizer, damping, reading, peak)
+        return _orders(derivation, optimizer, damping, reading, peak, open_slices or {})
 
 
-def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
+def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale], open_slices: dict) -> Orders:
     # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
     read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward_estimates,
             derivation.evaluated_factors, reading, optimizer)
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
-    out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+    out = _recurrence(derivation, optimizer, damping, start, peak, open_slices, aligned=True)
     alignment = TRAINED_ALIGNMENT
     try:
-        unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
+        unaligned = _recurrence(derivation, optimizer, damping, start, peak, open_slices, aligned=False)
     except (InvalidState, NoLimit, ScaleTooComplex) as error:   # no order to compare with: every order rests on it
         unaligned, alignment = None, TRAINED_ALIGNMENT.refused_by(error)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
@@ -1193,7 +1232,7 @@ def _start(derivation, reading) -> tuple:
     return read, tuple(dict.fromkeys((*premises, *training.stated))), training
 
 
-def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
+def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale], open_slices: dict,
                 aligned: bool) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
     init-scale coherence (the alignment training builds never built). A gradient-linear step's lr is sized at the
@@ -1212,6 +1251,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     training = {p: training_state.grad[p].value for p in trained}
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
+    mu = {p: scales[p].mu_read or Estimate(scales[p].mu) for p in trained}
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -1219,12 +1259,18 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
         return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
+    def order(p, grad, reference, eps):
+        result = _step_order(optimizer, graph.params[p], geometry[p], mu[p], grad, reference, eps)
+        if result is not None and p in open_slices:
+            return replace(result, status="undetermined").under(*open_slices[p])
+        return result
+
     steady = {"grad": {p: training_state.grad[p] for p in trained},
-              "update": {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu,
-                                         training_state.grad[p], training[p], training[p] if eps_at[p] is not None
-                                         else None) for p in trained},
+              "update": {p: order(p, training_state.grad[p], training[p], training[p] if eps_at[p] is not None
+                                   else None) for p in trained},
               "tensor_grad": training_state.tensor_grad, "delta": training_state.change}
-    out = Orders([], steady, (TRANSIENT_PROPAGATION, *premises))
+    out = Orders([], steady, tuple(dict.fromkeys((TRANSIENT_PROPAGATION, *premises,
+                                                *(s for found in open_slices.values() for s in found)))))
     readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
@@ -1252,8 +1298,6 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         return {p: replace(s, mu=value(updates[p]), grown=value(sizes[p]), mu_read=updates[p], grown_read=sizes[p])
                 if p in sizes else s for p, s in scales.items()}
 
-    def order(p, g):
-        return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p])
     while True:
         now, now_early = at(grown, grown), at(early, early)
         scale = GradientScale.TRAINING if aligned and k > 1 else GradientScale.INIT
@@ -1278,11 +1322,11 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         layers = {p: tuple(map(with_run_premises, found)) for p, found in before_state.layers.items()
                   if grad[p] is not None}
         readings = {p: layers.get(p, (grad[p],)) for p in trained}
-        update = {p: order(p, rs[0]) for p, rs in readings.items()}
-        update_early = {p: order(p, rs[-1]) for p, rs in readings.items()}
+        update = {p: order(p, rs[0], sized[p], eps_at[p]) for p, rs in readings.items()}
+        update_early = {p: order(p, rs[-1], sized[p], eps_at[p]) for p, rs in readings.items()}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grad[p] is None and on.moved[p] is not None and on.moved[p] <= k:
-                update[p] = update_early[p] = Estimate(scales[p].mu, stated=run_premises)
+                update[p] = update_early[p] = mu[p].under(*run_premises)
         after, after_early = ({p: Estimate.extreme((sizes[p], moved[p])) for p in trained}
                               for sizes, moved in ((grown, update), (early, update_early)))
         over = {p: growth.value for p in trained if (growth := Estimate.extreme((after[p], after_early[p]))) is not None

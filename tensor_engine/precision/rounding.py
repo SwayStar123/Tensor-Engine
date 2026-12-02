@@ -21,7 +21,7 @@ from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Open, Quantity, scheduled, weight_scale
+from .quantity import Open, Quantity, entry_order, scheduled
 from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
@@ -226,10 +226,13 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
     result = {}
     for name, s in parameter_schedules(d, optimizer, training).items():
         values = (base or {}).get(name, (None, None, None))
-        weight, step = weight_scale(d, name), d.params[name].mu
+        weight_read, update_read = d.weight_read(name), d.update_read(name)
+        weight, step = entry_order(name, weight_read), entry_order(name, update_read)
+        premises = tuple(dict.fromkeys(s for reading in (weight_read, update_read) if reading is not None
+                                       for s in reading.stated))
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
                                      (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
-                                      ROUNDING_POSITION, *s.assumes))
+                                      ROUNDING_POSITION, *s.assumes, *premises))
     return result

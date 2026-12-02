@@ -4,11 +4,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from .. import certified
 from ..errors import DerivationError
 from ..exponents import Mono, Scale, is_mono
 from ..sde import Undetermined
+
+if TYPE_CHECKING:
+    from ..solve import Estimate
 
 
 @dataclass(frozen=True)
@@ -52,10 +56,11 @@ def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:
     return Undetermined(f"{what} is piecewise ({scale}), not one power law")
 
 
-def weight_scale(d, name: str) -> Scale | Undetermined:
-    """Parameter ``name``'s trained stored-weight exponent (`ParamScales.trained`), or why there is none."""
-    trained = d.scales[name].trained
-    return Undetermined("no init or accumulated scale derived") if trained is None else trained
+def entry_order(name: str, reading: Estimate | None) -> Scale | Undetermined:
+    """The two-sided entry order required by a precision calculation."""
+    if reading is None or reading.status != "exact":
+        return Undetermined(f"{name}: the entry order has no two-sided reading")
+    return reading.value
 
 
 def scheduled(exponent: Scale | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],

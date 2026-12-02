@@ -11,8 +11,8 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_EXECUTION_ARITHMETIC, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
 from ..errors import DerivationError
@@ -307,8 +307,11 @@ class Act(BaseValue, Primitive):
 
     def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
+        activation = ACTIVATIONS[fn]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
+        if activation.lipschitz_claim is None or activation.backward_claim is None:
+            own += (ACT_EXECUTION_ARITHMETIC,)
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])

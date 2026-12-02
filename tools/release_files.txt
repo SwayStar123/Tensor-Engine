@@ -3123,6 +3123,8 @@ formal/TensorEngine/Rules/Claims/ActExpSubgaussianBackward.lean
 formal/TensorEngine/Rules/Claims/ActExpSubgaussianChange.lean
 formal/TensorEngine/Rules/Claims/ActExpSubgaussianForward.lean
 formal/TensorEngine/Rules/Claims/ActHardsigmoidForward.lean
+formal/TensorEngine/Rules/Claims/ActIdentityBackward.lean
+formal/TensorEngine/Rules/Claims/ActIdentityChange.lean
 formal/TensorEngine/Rules/Claims/ActLeakyReluForward.lean
 formal/TensorEngine/Rules/Claims/ActLipschitz.lean
 formal/TensorEngine/Rules/Claims/ActReluForward.lean

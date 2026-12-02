@@ -126,9 +126,15 @@ def _unbuilt(d, axis: str, optimizer) -> dict[str, str] | str:
         return f"its step-1 gradients are not derived ({type(error).__name__}: {error})"
     out = {}
     for name in _aligned_contractions(d):
-        first, steady = run.tensor_grad[0].get(name), run.steady["tensor_grad"].get(name)
-        if steady is not None and (first is None or first.get(axis) < steady.get(axis)):
-            out[name] = f"{name}'s gradient is {first} at step 1, below its steady {steady}"
+        first = run.readings[0]["tensor_grad"].get(name)
+        steady = run.steady_readings["tensor_grad"].get(name)
+        if steady is None:
+            continue
+        if not steady.has_lower or first is not None and not first.has_upper:
+            return f"the reading of {name}'s first and steady gradients has an open bound"
+        early = None if first is None else first.value
+        if early is None or early.get(axis) < steady.value.get(axis):
+            out[name] = f"{name}'s gradient is {early} at step 1, below {steady.value}"
     return out
 
 

@@ -19,6 +19,31 @@ namespace TensorEngine
 
 open Ops
 
+theorem act_forward_attainment_identity_holds : act_forward_attainment_identity := by
+  intro output input target share _ hs ht h
+  exact (mul_le_mul_of_nonneg_left ht hs.le).trans h
+
+theorem act_relu6_forward_attainment_identity_holds : act_relu6_forward_attainment_identity := by
+  intro n x y same
+  have h := meanSquare_le_mul (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) y 1 (fun i => by
+    by_cases active : 0 < x i ∧ x i ≤ 6
+    · simp [active, same i active.1 active.2]
+    · simp [active, sq_nonneg])
+  simpa only [one_mul] using h
+
+theorem act_change_attainment_identity_holds : act_change_attainment_identity :=
+  act_forward_attainment_identity_holds
+
+theorem act_vjp_attainment_identity_holds : act_vjp_attainment_identity :=
+  act_forward_attainment_identity_holds
+
+theorem act_execution_upper_identity_holds : act_execution_upper_identity := by
+  intro executed ideal error input c e htriangle hideal herror
+  calc
+    executed ≤ ideal + error := htriangle
+    _ ≤ c * input + e * input := add_le_add hideal herror
+    _ = (c + e) * input := (add_mul c e input).symm
+
 /-! ### Forward bounds of tanh, SiLU, sigmoid -/
 
 theorem act_bounded_forward_scaling_holds : act_bounded_forward_scaling := by

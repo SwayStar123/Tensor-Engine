@@ -83,7 +83,7 @@ from ..param_geometry import is_lookup_input
 if TYPE_CHECKING:
     from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
-    from ..solve import Derivation
+    from ..solve import Derivation, Estimate
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -515,6 +515,10 @@ class Primitive:
         ranking's margin (`margin_reads`)."""
         return self.declared_regime_reads(op) + margin_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
+
+    def divisor_groups_attained(self, op, read: RegimeRead, operand: Estimate) -> bool:
+        """Whether the operand's attained scale also gives a floor for each divisor the op executes."""
+        return False
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an

@@ -50,8 +50,10 @@ class Step:
     status: str = "exact"
     stated: tuple = ()
 
-    def update(self, full: Mono) -> Estimate | None:
-        return None if self.deficit is None else Estimate(full - self.deficit, self.status, self.stated)
+    def update(self, full: Estimate) -> Estimate | None:
+        if self.deficit is None:
+            return None
+        return Estimate(full.value - self.deficit, _combine(full.status, self.status), full.stated).under(*self.stated)
 
 
 @dataclass
@@ -62,7 +64,8 @@ class Damping:
     steps: dict[str, list[Step]]
     change: list[dict[str, Estimate | None]]
     def update(self, param: str, k: int) -> Estimate | None:
-        return self.steps[param][k - 1].update(self.derivation.scales[param].mu)
+        scale = self.derivation.scales[param]
+        return self.steps[param][k - 1].update(scale.mu_read or Estimate(scale.mu))
 
     @property
     def damped(self) -> dict[str, list[int]]:
@@ -231,12 +234,13 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                     graph.params[p], geometry[p]):
                 status = "upper_bound" if g.has_upper else "undetermined"
             history[p].append(Step(g, leads, deficit.value, status, deficit.stated))
-            built_weight = Estimate(d.scales[p].grown - deficit.value, status, deficit.stated)
+            scale = d.scales[p]
+            built_weight = history[p][-1].update(scale.grown_read or Estimate(scale.grown))
             grown[p] = Estimate.extreme((grown.get(p), built_weight))
         scales = dict(d.scales)
         for p in trained:
             s, part = d.scales[p], grown.get(p)
-            update = history[p][-1].update(s.mu)
+            update = history[p][-1].update(s.mu_read or Estimate(s.mu))
             if part is None:
                 part = Estimate.read(s.grown, True)
             scales[p] = replace(s, mu=None if update is None else update.value, mu_read=update,

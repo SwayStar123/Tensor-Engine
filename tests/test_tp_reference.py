@@ -681,7 +681,7 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
             raise refusal
         return real(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset, "_recurrence", recurrence)
-    out = onset._orders(d, ADAM, True, None, {})
+    out = onset._orders(d, ADAM, True, None, {}, {})
     assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
     assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
     assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}

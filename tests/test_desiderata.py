@@ -1252,7 +1252,7 @@ def _rule_renamed(rule, tensors, params):
 
 # the statements listing tensors in graph order (renaming keeps it): the list's pattern
 _GRAPH_ORDER_LISTS = {"consumer-sum noncancellation": r"^[^:]*",
-                      "attained divisors": r"(?<=forward scales of ).*?(?=, which rest on)"}
+                      "attained divisors": r"(?<=forward scales of ).*?(?=, whose divisor floors)"}
 
 
 _NAME_LIST = re.compile(r"(the exchange of |under the pinned values of )([\w\[\]]+(?:, [\w\[\]]+)*)")

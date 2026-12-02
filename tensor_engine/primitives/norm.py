@@ -206,6 +206,15 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     builders = ("norm",)
 
+    def divisor_groups_attained(self, op, read, operand):
+        if self.floored(op) and (floor_bound(op) or (operand.value + read.gain).le(ONE)):
+            return True
+        over, layout = op.attrs["over"], op.inputs[read.input_index].physical_layout
+        if not operand.has_lower or op.attrs["norm_kind"] == "layer" or over.groups != 1 or layout is None:
+            return False
+        axes = over.executed(len(layout))
+        return len(axes) == len(layout) and tuple(layout[a] for a in axes) == over.extents
+
     def index_map(self, op):
         # BatchNorm / GroupNorm statistics sum over the batch (other examples' entries) or positions
         counts = [e.expr for e in op.attrs["over"].extents if isinstance(e, Count)]

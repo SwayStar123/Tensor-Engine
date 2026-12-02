@@ -4,20 +4,22 @@ gate on its cap) kills the gradient reaching the layer upstream, far below the e
 predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, damping, derive_for, parameterize, torch_ops
-from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, EPS_DAMPED_ONSET,
-                                       RELU6_FORWARD_ENERGY)
+from tensor_engine.assumptions import (ACT_EXECUTION_ARITHMETIC, ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD,
+                                       ATTAINED_ACT_VJP, EPS_DAMPED_ONSET, RELU6_FORWARD_ENERGY, Stated)
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.onset import orders
 from tensor_engine.primitives import of
 from tensor_engine.readings import reading
-from tensor_engine.solve import evaluate
+from tensor_engine.rules import ParamScales
+from tensor_engine.solve import Estimate, evaluate
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
 
@@ -306,24 +308,35 @@ def test_attained_readout_step_does_not_attain_the_built_relu6_vjp():
     assert report.update("W", 2).status != "exact"
 
 
-def test_fixed_scale_relu_divisor_needs_a_floor_in_each_executed_group():
-    assert torch_ops.norm(torch_ops.act(-torch.ones(16), "relu"), (-1,), eps=0).isnan().all()
+@pytest.mark.parametrize("eps", (0.0, 1.0))
+def test_relu6_whole_tensor_attainment_does_not_supply_a_row_divisor(eps):
     for n in (16, 256):
-        x = torch.tensor([[1., 1.], [1 / n, 1 / n]], dtype=torch.float64, requires_grad=True)
-        dy = x.new_tensor([[0., 0.], [1., -1.]])
-        assert x.square().mean() >= 1 / 2
-        (dx,) = torch.autograd.grad(torch_ops.norm(torch_ops.act(x, "relu"), (-1,), eps=0), x, dy)
-        torch.testing.assert_close(dx, n * dy)
+        row = torch.cat((-torch.ones(n // 2), torch.full((n // 2,), 1 / n))).double()
+        x = torch.stack((torch.ones_like(row), row)).requires_grad_()
+        dy = torch.zeros_like(x)
+        dy[1, ::2], dy[1, 1::2] = 1, -1
+        a = torch_ops.act(x, "relu6")
+        assert a.square().sum() / x.square().sum() > 2 / 3
+        assert a.square().mean() >= 1 / 2
+        assert a[1].square().mean().sqrt().item() == pytest.approx(1 / (math.sqrt(2) * n))
+        (dx,) = torch.autograd.grad(torch_ops.norm(a, (-1,), eps=eps), x, dy)
+        assert dx.square().mean().sqrt().item() == pytest.approx(1 / (2 * math.sqrt(eps + 1 / (2 * n**2))))
 
     g = Graph()
-    h = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu", "a")
-    y = g.norm(h, "rms", gain=False, eps=0)
+    h = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu6", "a")
+    y = g.norm(h, "rms", gain=False, eps=eps)
     g.loss(g.linear(y, g.dim("out"), "V"))
     d = derive_for(g, SGD)
     for result in d, evaluate(g, d.scales, d.assumptions, d.evaluated_factors):
-        (premise,) = [s for s in result.stated if s.name == "attained divisors"]
-        assert "forward scales of a," in premise.statement
-        assert "each executed reduction group's denominator" in premise.statement
+        assert result.forward_read(h.name).status == "exact"
+        assert RELU6_FORWARD_ENERGY in result.forward_read(h.name).stated
+        premises = [s for s in result.stated if s.name == "attained divisors"]
+        if eps:
+            assert not premises
+        else:
+            (premise,) = premises
+            assert "forward scales of a," in premise.statement
+            assert "each executed reduction group's denominator" in premise.statement
 
 
 def test_detached_relu_readout_gradient_inherits_its_upper_only_activation():
@@ -364,6 +377,94 @@ def _executed_capped_writer(u):
     z = torch.cat((h + 8, x))
     assert z[1].square() / z.square().sum() == z.new_tensor(1 / 65)
     return h, torch_ops.act(z, "relu6")
+
+
+def test_trained_detached_relu6_needs_the_energy_share_at_the_read_state():
+    x = torch.ones(1, dtype=torch.float64)
+    u = torch.zeros(1, 1, dtype=x.dtype, requires_grad=True)
+    v = torch.ones_like(u, requires_grad=True)
+    for step, sign in enumerate((1, -1)):
+        h = 1 + torch_ops.linear(x, u, 1, 1)
+        a = torch_ops.act(h, "relu6").detach()
+        y = torch_ops.linear(a, v, 1, 1)
+        du, dv = torch.autograd.grad(h.sum() + y.sum(), (u, v))
+        assert h.item() == sign and h.square().mean().item() == 1
+        assert dv.item() == a.item() == int(step == 0)
+        assert du.item() == 1
+        with torch.no_grad():
+            u.sub_(du, alpha=2)
+
+    g = Graph()
+    one = g.dim("one", base_size=1)
+    h = g.offset(g.linear(g.input("x", one, encoding="dense"), one, "U", zero_init=True), "shift", value=1)
+    a = g.act(h, "relu6")
+    g.loss(h)
+    g.loss(g.linear(g.stop_gradient(a), one, "V"))
+    d = derive_for(g, SGD)
+    assert d.gradient_read(a.name, parameter=False) is None
+    run = orders(d, SGD, damping=False)
+    assert run.bracketed
+    for bracket in (run, run.lower):
+        read = bracket.estimate("grad", "V", 2)
+        assert RELU6_FORWARD_ENERGY in read.stated
+        assert "each trained step and layer" in RELU6_FORWARD_ENERGY.statement
+        assert "even under init-scale coherence" in RELU6_FORWARD_ENERGY.statement
+        assert RELU6_FORWARD_ENERGY.consequence == ("act_relu6_forward_attainment",)
+
+
+def test_fixed_scale_cache_preserves_upper_update_and_growth():
+    from tensor_engine import rule_memo
+
+    for n in WIDTHS:
+        x = torch.ones(1, dtype=torch.float64)
+        u = torch.zeros(n, 1, dtype=x.dtype, requires_grad=True)
+        v = torch.ones(1, n, dtype=x.dtype, requires_grad=True)
+        h = torch_ops.linear(x, u, 1, 1)
+        (du,) = torch.autograd.grad(h.sum(), u)
+        with torch.no_grad():
+            u.sub_(du, alpha=1 / n)
+        h = torch_ops.linear(x, u, 1, 1)
+        (dv,) = torch.autograd.grad(torch_ops.linear(h.detach(), v, 1, 1).sum(), v)
+        torch.testing.assert_close(h, torch.full_like(h, -1 / n))
+        torch.testing.assert_close(dv, torch.full_like(dv, -1 / n))
+
+    g = Graph()
+    one, width = g.dim("one", base_size=1), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", one, encoding="dense"), width, "U", zero_init=True)
+    g.loss(h)
+    g.loss(g.linear(g.stop_gradient(h), one, "V"))
+    zero = Mono()
+    premise = Stated("bounded writer step", "The supplied update and its accumulation are upper bounds.")
+    upper = Estimate(zero, "upper_bound", (premise,))
+    exact = {"U": ParamScales(None, zero, zero), "V": ParamScales(zero, zero)}
+    bounded = exact | {"U": ParamScales(None, zero, zero, mu_read=upper, grown_read=upper)}
+    with rule_memo.scope():
+        plain, weak, again = evaluate(g, exact), evaluate(g, bounded), evaluate(g, bounded)
+    assert plain.gradient_read("V").status == "exact"
+    for result in (weak, again):
+        assert result.scales["U"].mu_read == result.scales["U"].grown_read == upper
+        assert result.gradient_read("U").status == "exact"
+        for read in (result.change_read(h.name), result.gradient_read("V")):
+            assert read.value == zero and read.status == "upper_bound" and premise in read.stated
+
+
+def test_precision_keeps_capped_writer_update_and_weight_open():
+    from tensor_engine.precision.range import Kind, Regime, stored_tensors
+    from tensor_engine.sde import Undetermined
+
+    u = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+    _, activation = _executed_capped_writer(u)
+    (du,) = torch.autograd.grad(activation.sum(), u)
+    with torch.no_grad():
+        u.sub_(du)
+    assert du.count_nonzero() == u.count_nonzero() == 0
+    g, _, _ = _capped_writer()
+    d = derive_for(g, SGD)
+    assert d.gradient_read("U").status == "upper_bound"
+    stored, _ = stored_tensors(d, SGD)
+    rows = {row.kind: row for row in stored if row.name == "U" and row.regime is Regime.TRAINED}
+    for kind in (Kind.GRADIENT, Kind.UPDATE, Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT):
+        assert isinstance(rows[kind].rms, Undetermined)
 
 
 def test_upper_only_growth_cannot_witness_a_second_step_gradient(monkeypatch):
@@ -430,7 +531,53 @@ def test_adam_eps_may_bind_when_nominal_gradient_ties_its_size():
     assert u.count_nonzero() == 0 and opt.damped[u][0][0].size() == 0
 
 
-def test_fixed_scale_divisor_audit_skips_lp_rows_and_needs_a_reciprocal_site(monkeypatch):
+def test_adam_undamped_shortcut_reads_the_weaker_projection_slice():
+    from tensor_engine import parts
+    from tensor_engine.onset import _damps_nothing
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    g = Graph()
+    one = g.dim("in", base_size=1)
+    whole = g.dim("whole", width=1, base_size=32)
+    half = g.dim("half", width=1, base_size=16)
+    h = g.linear(g.input("x", one, encoding="dense"), whole, "U", zero_init=True)
+    first = g.slice(h, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    second = g.slice(h, (half,), "second", select={0: (Fraction(1, 2), Fraction(1))})
+    shifted = g.add(second, g.input("shift", half, encoding="dense"), "shifted")
+    g.loss(first)
+    g.loss(g.act(shifted, "relu6"))
+    d = derive_for(g, ADAM)
+    r = d.params["U"]
+    transform = ADAM.transform_for(r.param, r.geometry)
+
+    for n in (16, 256):
+        u = torch.zeros(2 * n, 1, dtype=torch.float64, requires_grad=True)
+        h = torch_ops.linear(torch.ones(2, 1, dtype=u.dtype), u, 1, 1)
+        z = h[:, n:] + h.new_tensor([[1.], [8.]])
+        weak = torch_ops.act(z, "relu6")
+        assert (z[0].square().sum() / z.square().sum()).item() == pytest.approx(1 / 65)
+        (du,) = torch.autograd.grad(h[:, :n].sum() + (weak * h.new_tensor([[1 / n], [1.]])).sum(), u)
+        torch.testing.assert_close(du[:n], torch.full_like(du[:n], 2))
+        torch.testing.assert_close(du[n:], torch.full_like(du[n:], 1 / n))
+        u.grad = du
+        opt = EngineOptimizer([{"params": [u], "optimizer": ADAM, "transform": transform,
+                                "lr": 1.0, "eps": 1.0, "betas": (0.9, 0.99)}])
+        opt.step()
+        torch.testing.assert_close(u[:n], torch.full_like(u[:n], -2 / 3))
+        torch.testing.assert_close(u[n:], torch.full_like(u[n:], -1 / (n + 1)))
+
+    free = orders(d, ADAM, damping=False)
+    slices = parts.slice_steps(d, ADAM)["U"]
+    assert any(r.slice == "second" and r.estimate.status == "upper_bound" for r in slices)
+    assert free.bracketed and all(r.status == "exact" for r in free.gradient_reads("U"))
+    assert r.eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["U"]
+    assert not _damps_nothing(d, ADAM, free)
+    run = orders(d, ADAM)
+    update = run.estimate("update", "U", 1)
+    assert update.status == "undetermined" and EPS_DAMPED_ONSET in update.stated
+
+
+def test_fixed_scale_divisor_audit_reuses_forward_evidence(monkeypatch):
     from tensor_engine import solve
 
     cases = {}
@@ -440,22 +587,14 @@ def test_fixed_scale_divisor_audit_skips_lp_rows_and_needs_a_reciprocal_site(mon
         y = g.norm(h, "rms", gain=False, eps=0) if divided else h
         g.loss(g.linear(y, g.dim("out"), "V"))
         cases[divided] = derive_for(g, SGD)
-    calls = []
-    witness = solve._fixed_forward_witnesses
-
-    def record(d, zero, sites):
-        calls.append(sites)
-        return witness(d, zero, sites)
-
     def unexpected(*args, **kwargs):
-        pytest.fail("fixed-scale evaluation rebuilt LP rows")
+        pytest.fail("fixed-scale evaluation rebuilt symbolic forward alternatives")
 
-    monkeypatch.setattr(solve, "_build_rows", unexpected)
-    monkeypatch.setattr(solve, "_fixed_forward_witnesses", record)
+    for name in ("_build_rows", "_role_terms", "_symbolic_forward"):
+        monkeypatch.setattr(solve, name, unexpected)
     for divided, d in cases.items():
         result = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
         assert ("a" in result.divisor_needs) is divided
-    assert calls == [frozenset({"a"})]
 
 
 def test_bounded_exp_vjp_can_overflow_with_finite_forward():
@@ -499,6 +638,24 @@ def test_float32_sigmoid_can_exceed_the_real_secant_bound():
     dx, dy = x.diff(), torch_ops.act(x, "sigmoid").diff()
     assert (dx == 2.0 ** -24).all()
     assert (dy > dx / 4).any()
+
+
+def test_float32_bounded_decay_vjp_overflows_before_its_real_bound():
+    x = torch.tensor([-2.], dtype=torch.float32, requires_grad=True)
+    g = torch.full_like(x, 2e38)
+    y = torch_ops.act(x, "bounded_decay")
+    (dx,) = torch.autograd.grad(y, x, g)
+    assert (0 < y).all() and (y < 0.99).all() and dx.isneginf().all()
+    x64 = x.detach().double().requires_grad_()
+    (dx64,) = torch.autograd.grad(torch_ops.act(x64, "bounded_decay"), x64, g.double())
+    assert dx64.isfinite().all() and (0 < dx64.abs()).all() and (dx64.abs() <= 1.25 * g.double()).all()
+
+    graph = Graph()
+    a = graph.act(graph.input("x", graph.dim("one", base_size=1), encoding="dense"), "bounded_decay")
+    graph.loss(a)
+    result = evaluate(graph, {})
+    assert ACT_EXECUTION_ARITHMETIC in result.stated
+    assert ACT_EXECUTION_ARITHMETIC.consequence == ("act_execution_upper",)
 
 
 def test_gate_change_total_energy_cannot_witness_a_capped_channel():

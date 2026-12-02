@@ -524,8 +524,8 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
 
     def detected(key, k: int) -> bool:      # a mean told at (or above) the engine's order of the sum at step k
         sum_order = own.estimate(*_summed(key[1]), k)
-        return key in told and (sum_order is None or not sum_order.has_upper
-                                or told[key] >= scalar_exp(sum_order.value, ratios))
+        return key in told and (sum_order is None
+                                or sum_order.has_upper and told[key] >= scalar_exp(sum_order.value, ratios))
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue

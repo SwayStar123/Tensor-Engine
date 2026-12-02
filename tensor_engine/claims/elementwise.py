@@ -147,7 +147,8 @@ ACT_BOUNDED_FORWARD = Claim(
 
 ACT_SIGMOID_FORWARD = Claim(
     name="act_sigmoid_forward",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
     statement=("The real sigmoid (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
                "entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and "
@@ -173,7 +174,8 @@ ACT_SIGMOID_FORWARD = Claim(
 
 ACT_HARDSIGMOID_FORWARD = Claim(
     name="act_hardsigmoid_forward",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="rules.forward (act, hardsigmoid: a bounded output has exponent at most zero)",
     statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= "
                "hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward "
@@ -580,7 +582,8 @@ ACT_BACKWARD = Claim(
     statement=("The real `Ops.<act>Vjp` maps use the registered kink choices and multiply the cotangent entrywise. "
                "For every input and cotangent, ms(vjp) <= c^2 ms(dy), with c = `backward_<activation>` and "
                "leaky ReLU slope in [0, 1]. A nonzero cotangent on active ReLU entries attains its bound. "
-               "Cotangents on flat entries can vanish at init or in training. Torch kernels approximate these maps."),
+               "Cotangents on flat entries can vanish at init or in training. Transfer of the exponent bound to "
+               "the execution dtype requires activation execution arithmetic (act_execution_upper)."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""
@@ -652,7 +655,8 @@ ACT_LIPSCHITZ = Claim(
     statement=("For the listed real activations and any x and d, ms(act(x + d) - act(x)) <= c^2 ms(d), with "
                "c = `lipschitz_<activation>` and leaky ReLU slope in [0, 1]. A nonzero change within ReLU's "
                "positive region attains its bound. Changes on flat regions can vanish at init or in training. "
-               "Float32 kernels approximate these maps and rounding can exceed the real secant bound. "
+               "Transfer of the exponent bound to the execution dtype requires activation execution arithmetic "
+               "(act_execution_upper). "
                "The quantitative certificate uses the separate registry constants `Activation.lipschitz`."),
     terms=((("dx", F(1)),),),
     constants=ACT_LIPSCHITZ_CONSTANTS,
@@ -684,6 +688,61 @@ ACT_LIPSCHITZ = Claim(
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N →
   (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+_ENERGY_TRANSFER = """
+∀ (output input target share : ℝ), 0 < target → 0 < share → target ≤ input →
+  share * input ≤ output → share * target ≤ output
+"""
+
+ACT_FORWARD_ATTAINMENT = Claim(
+    name="act_forward_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
+    used_by="claims.positivity.READINGS (activation forward)",
+    statement=("A realized output mean square bounds a positive fraction of the input energy (or unit reference) "
+               "where the stated share holds at each read state. An inactive forward map can lose it at either phase. "
+               "Unit input, target, output and share witness the inequality."),
+    lean_identity=_ENERGY_TRANSFER,
+)
+
+ACT_RELU6_FORWARD_ATTAINMENT = Claim(
+    name="act_relu6_forward_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
+    used_by="claims.positivity.READINGS (ReLU6 forward)",
+    statement=("The mean square of an output preserving the entries in (0, 6] dominates their share of the input "
+               "mean square at each read state. A positive fraction can fail at init or in training. Unit inputs "
+               "and outputs witness equality."),
+    lean_identity="""
+∀ (n : ℕ) (x y : Fin n → ℝ), (∀ i, 0 < x i → x i ≤ 6 → y i = x i) →
+  Ops.meanSquare n (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) ≤ Ops.meanSquare n y
+""",
+)
+
+ACT_CHANGE_ATTAINMENT = Claim(
+    name="act_change_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
+    used_by="claims.positivity.READINGS (activation change)",
+    statement=("Each read executed change's mean square bounds its witnessed input-change energy times the stated "
+               "share. Flat secants can lose the share at either phase. Unit changes and share witness equality."),
+    lean_identity=_ENERGY_TRANSFER,
+)
+
+ACT_VJP_ATTAINMENT = Claim(
+    name="act_vjp_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
+    used_by="claims.positivity.READINGS (activation backward)",
+    statement=("Each read executed VJP's mean square bounds its witnessed incoming cotangent energy times the stated "
+               "share. Flat slopes can lose the share at either phase. Unit cotangents and share witness equality."),
+    lean_identity=_ENERGY_TRANSFER,
+)
+
+ACT_EXECUTION_UPPER = Claim(
+    name="act_execution_upper", bounds=Bounds.UPPER, terms_kind="bound", terms=(),
+    used_by="Act.own_stated (execution transfer of act_lipschitz and act_backward)",
+    statement=("For real, error and executed RMS satisfying the triangle inequality, a finite relative RMS error "
+               "bound transfers the real upper bound to the executed change or VJP with the sum of the constants. "
+               "Rounding and overflow can violate the error premise at either phase. An exact unit map on a unit "
+               "input witnesses the bound with zero error."),
+    lean_identity="""
+∀ (executed ideal error input c e : ℝ), executed ≤ ideal + error →
+  ideal ≤ c * input → error ≤ e * input → executed ≤ (c + e) * input
 """,
 )
 
@@ -1362,7 +1421,8 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
     ACT_EXP_NONPOSITIVE_FORWARD, ACT_EXP_NONPOSITIVE_CHANGE, ACT_EXP_NONPOSITIVE_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
-    ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
+    ACT_BACKWARD_ADJOINT, ACT_BACKWARD, ACT_FORWARD_ATTAINMENT, ACT_RELU6_FORWARD_ATTAINMENT,
+    ACT_CHANGE_ATTAINMENT, ACT_VJP_ATTAINMENT, ACT_EXECUTION_UPPER,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,
     GAIN_FORWARD, GAIN_BACKWARD, GAIN_DELTA,

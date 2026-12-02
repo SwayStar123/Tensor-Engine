@@ -53,6 +53,11 @@ namespace TensorEngine
 #print axioms act_backward_adjoint_identity_holds
 #print axioms act_backward_identity_holds
 #print axioms act_backward_scaling_holds
+#print axioms act_forward_attainment_identity_holds
+#print axioms act_relu6_forward_attainment_identity_holds
+#print axioms act_change_attainment_identity_holds
+#print axioms act_vjp_attainment_identity_holds
+#print axioms act_execution_upper_identity_holds
 #print axioms mul_forward_identity_holds
 #print axioms mul_forward_scaling_holds
 #print axioms mul_backward_adjoint_identity_holds

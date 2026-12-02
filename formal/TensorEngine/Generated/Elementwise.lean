@@ -334,7 +334,7 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- For the listed real activations and any x and d, ms(act(x + d) - act(x)) <= c^2 ms(d), with c = `lipschitz_<activation>` and leaky ReLU slope in [0, 1]. A nonzero change within ReLU's positive region attains its bound. Changes on flat regions can vanish at init or in training. Float32 kernels approximate these maps and rounding can exceed the real secant bound. The quantitative certificate uses the separate registry constants `Activation.lipschitz`.
+/-- For the listed real activations and any x and d, ms(act(x + d) - act(x)) <= c^2 ms(d), with c = `lipschitz_<activation>` and leaky ReLU slope in [0, 1]. A nonzero change within ReLU's positive region attains its bound. Changes on flat regions can vanish at init or in training. Transfer of the exponent bound to the execution dtype requires activation execution arithmetic (act_execution_upper). The quantitative certificate uses the separate registry constants `Activation.lipschitz`.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
@@ -405,7 +405,7 @@ def act_backward_adjoint_identity : Prop :=
         HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.leakyRelu s (x i + t * v i))
           (∑ i, Ops.leakyReluVjp s (dy i) (x i) * v i) 0
 
-/-- The real `Ops.<act>Vjp` maps use the registered kink choices and multiply the cotangent entrywise. For every input and cotangent, ms(vjp) <= c^2 ms(dy), with c = `backward_<activation>` and leaky ReLU slope in [0, 1]. A nonzero cotangent on active ReLU entries attains its bound. Cotangents on flat entries can vanish at init or in training. Torch kernels approximate these maps.
+/-- The real `Ops.<act>Vjp` maps use the registered kink choices and multiply the cotangent entrywise. For every input and cotangent, ms(vjp) <= c^2 ms(dy), with c = `backward_<activation>` and leaky ReLU slope in [0, 1]. A nonzero cotangent on active ReLU entries attains its bound. Cotangents on flat entries can vanish at init or in training. Transfer of the exponent bound to the execution dtype requires activation execution arithmetic (act_execution_upper).
     Used by: rules.backward (act: the input gradient's scale is bounded by the output gradient's).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_backward_identity : Prop :=
@@ -431,6 +431,36 @@ def act_backward_identity : Prop :=
 def act_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- A realized output mean square bounds a positive fraction of the input energy (or unit reference) where the stated share holds at each read state. An inactive forward map can lose it at either phase. Unit input, target, output and share witness the inequality.
+    Used by: claims.positivity.READINGS (activation forward). -/
+def act_forward_attainment_identity : Prop :=
+  ∀ (output input target share : ℝ), 0 < target → 0 < share → target ≤ input →
+    share * input ≤ output → share * target ≤ output
+
+/-- The mean square of an output preserving the entries in (0, 6] dominates their share of the input mean square at each read state. A positive fraction can fail at init or in training. Unit inputs and outputs witness equality.
+    Used by: claims.positivity.READINGS (ReLU6 forward). -/
+def act_relu6_forward_attainment_identity : Prop :=
+  ∀ (n : ℕ) (x y : Fin n → ℝ), (∀ i, 0 < x i → x i ≤ 6 → y i = x i) →
+    Ops.meanSquare n (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) ≤ Ops.meanSquare n y
+
+/-- Each read executed change's mean square bounds its witnessed input-change energy times the stated share. Flat secants can lose the share at either phase. Unit changes and share witness equality.
+    Used by: claims.positivity.READINGS (activation change). -/
+def act_change_attainment_identity : Prop :=
+  ∀ (output input target share : ℝ), 0 < target → 0 < share → target ≤ input →
+    share * input ≤ output → share * target ≤ output
+
+/-- Each read executed VJP's mean square bounds its witnessed incoming cotangent energy times the stated share. Flat slopes can lose the share at either phase. Unit cotangents and share witness equality.
+    Used by: claims.positivity.READINGS (activation backward). -/
+def act_vjp_attainment_identity : Prop :=
+  ∀ (output input target share : ℝ), 0 < target → 0 < share → target ≤ input →
+    share * input ≤ output → share * target ≤ output
+
+/-- For real, error and executed RMS satisfying the triangle inequality, a finite relative RMS error bound transfers the real upper bound to the executed change or VJP with the sum of the constants. Rounding and overflow can violate the error premise at either phase. An exact unit map on a unit input witnesses the bound with zero error.
+    Used by: Act.own_stated (execution transfer of act_lipschitz and act_backward). -/
+def act_execution_upper_identity : Prop :=
+  ∀ (executed ideal error input c e : ℝ), executed ≤ ideal + error →
+    ideal ≤ c * input → error ≤ e * input → executed ≤ (c + e) * input
 
 /-- The elementwise product as executed (`Ops.mulElem`: a * b) of two independent random entries X, Y (both with finite second moment): E[(XY)^2] = E[X^2] E[Y^2]. No mean-zero assumption is needed, only independence of the two tensors' entries. For a GLU's two projections x = W1 u, y = W2 u at init (independent matrices, i.i.d. mean-zero entries) the entries are independent GIVEN u, for any distribution of the weights; unconditionally they share |u|: E[(xy)^2] = E[x^2] E[y^2] E[|u|^4] / E[|u|^2]^2 (= 1 + 2/d for a Gaussian u of dimension d), so the identity is exact when |u| is deterministic (after a norm) and holds to leading order when |u| concentrates. Exponent: a + b. For dependent factors the exponent is the same for a Gaussian pair but the constant changes: X = Y gives E[X^4] = 3 E[X^2]^2 (not covered by this claim). Unlike the sums (`add_forward`, `residual_forward`), uncorrelatedness is NOT enough here: the identity needs X^2 and Y^2 uncorrelated (a fourth-moment condition); X = S Z, Y = S' Z with independent signs S, S' and one Gaussian Z are uncorrelated but E[(XY)^2] = E[Z^4] = 3 E[X^2] E[Y^2]. So independence is kept as the hypothesis.
     Used by: rules.forward (mul: [a + b]).

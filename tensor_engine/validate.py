@@ -2111,6 +2111,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,
+                   undetermined_change=held.undetermined_change,
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
@@ -2125,8 +2126,9 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
     grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
     (its weights at init). The steps are damped by the eps the executed rules size (`readings.step_one_orders`), or
     undamped (``damping`` False)."""
-    first = step_one_orders(d, optimizer, damping).update[0]
-    return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
+    first = step_one_orders(d, optimizer, damping).readings[0]["update"]
+    return {name: replace(s, mu=None if first[name] is None else first[name].value, mu_read=first[name])
+            if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
 
 
@@ -2146,7 +2148,7 @@ def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[
     has no one exponent at the measured sizes."""
     damped_scales, damped = first_step_reading(d, optimizer)
     free_scales = first_updates(d, optimizer, damping=False)
-    moved = sorted(name for name, s in damped_scales.items() if s != free_scales[name])
+    moved = sorted(name for name, s in damped_scales.items() if s.mu != free_scales[name].mu)
     if not moved:
         return {}
     free = first_step_reading(d, optimizer, damping=False)[1]

@@ -21,7 +21,7 @@ from ..exponents import is_mono
 from ..formats import FP32, Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity, scheduled, weight_scale
+from .quantity import Quantity, entry_order, scheduled
 
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
@@ -122,16 +122,17 @@ def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        weight = weight_scale(d, name)
-        if isinstance(weight, Undetermined):
-            result[name] = (weight, ())
+        weight, update = d.weight_read(name), d.update_read(name)
+        premises = tuple(dict.fromkeys(s for reading in (weight, update) if reading is not None for s in reading.stated))
+        w, step = entry_order(name, weight), entry_order(name, update)
+        if isinstance(w, Undetermined) or isinstance(step, Undetermined):
+            result[name] = (w if isinstance(w, Undetermined) else step, premises)
             continue
-        step = r.mu - weight
         if name in schedules:
             s = schedules[name]
-            result[name] = (scheduled(step, s.update, s.axes), s.assumes)
+            result[name] = (scheduled(step - w, s.update, s.axes), (*premises, *s.assumes))
         else:
-            result[name] = (Quantity(step), ())
+            result[name] = (Quantity(step - w), premises)
     return result
 
 

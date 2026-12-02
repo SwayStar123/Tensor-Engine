@@ -394,7 +394,7 @@ def attained_divisors(names) -> Stated:
     """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
     in graph order."""
     return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on upper readings. "
+                  f"Rules divide by the forward scales of {', '.join(names)}, whose divisor floors are open. "
                   "At every read state and partial endpoint, each executed divisor, including each executed "
                   "reduction group's denominator with its actual centring, epsilon and count, is bounded below by "
                   "a fixed positive multiple of "
@@ -2030,15 +2030,18 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 ATTAINED_ACT_FORWARD = Stated(
     "attained activation forward",
-    "at init, the executed activation output's whole-tensor mean square is at least a fixed positive fraction "
+    "at every state where the solver reads a realized activation, including init and each trained step and layer "
+    "even under init-scale coherence, the executed output's whole-tensor mean square is at least a fixed positive fraction "
     "of the realized input's whole-tensor mean square for an input-scale term, or of 1 for a constant term. "
     "The fraction is uniform along the scaling axes.",
-    consequence=("act_hardsigmoid_forward", "act_leaky_relu_forward", "act_sigmoid_forward"), state_read=True)
+    consequence=("act_forward_attainment",), state_read=True)
 
 RELU6_FORWARD_ENERGY = Stated(
     "ReLU6 forward energy",
-    "at init, entries of the realized input in (0, 6] carry a fixed positive fraction of its squared energy, "
-    "uniformly along the scaling axes. ReLU6 preserves those entries exactly.", state_read=True)
+    "at every state where the solver reads a realized activation, including init and each trained step and layer "
+    "even under init-scale coherence, entries of the realized input in (0, 6] carry a fixed positive fraction "
+    "of its squared energy, uniformly along the scaling axes. ReLU6 preserves those entries exactly.",
+    consequence=("act_relu6_forward_attainment",), state_read=True)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2062,6 +2065,7 @@ ATTAINED_ACT_CHANGE = Stated(
     "changes, the own aggregate and the full change, the executed activation change keeps a fixed positive fraction "
     "of that input change's squared energy. Each input aggregate read at the largest witnessed part also keeps a "
     "fixed positive fraction of that part's energy. Both fractions are uniform along the scaling axes.",
+    consequence=("act_change_attainment",),
     special_cases=("act_identity_change", "act_leaky_relu_change_lower", "act_bounded_decay_change_lower",
                    "act_exp_lipschitz", "act_exp_subgaussian_change"), state_read=True)
 
@@ -2070,12 +2074,21 @@ ATTAINED_ACT_VJP = Stated(
     "at init and in training, the executed activation VJP of every realized incoming cotangent the solver reads, "
     "including each partial or aggregate cotangent, keeps a fixed positive fraction of that cotangent's squared "
     "energy, uniformly along the scaling axes.",
+    consequence=("act_vjp_attainment",),
     special_cases=("act_backward_lower", "act_gelu_backward_lower", "act_bounded_decay_backward_lower",
                    "act_leaky_relu_backward_lower",
                    "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"),
     state_read=True)
 
 ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
+
+ACT_EXECUTION_ARITHMETIC = Stated(
+    "activation execution arithmetic",
+    "At each read state and partial endpoint, the execution-dtype change and VJP are finite and their RMS errors "
+    "relative to the real operators are bounded by a constant times the input change RMS and incoming cotangent RMS, "
+    "respectively, uniformly along the scaling axes. Rounding at close endpoints and intermediate VJP overflow "
+    "can violate this.",
+    consequence=("act_execution_upper",), state_read=True)
 
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",

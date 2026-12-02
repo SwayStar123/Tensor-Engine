@@ -26,7 +26,7 @@ from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation, Estimate
-from .quantity import Open, Quantity, monomial, scheduled, weight_scale
+from .quantity import Open, Quantity, entry_order, monomial, scheduled
 
 READOUT_ENTRIES = Stated(
     "readout entries", "The Gaussian entry law (overflow, subnormal and flush fractions are its tails) is also applied "
@@ -43,10 +43,6 @@ MEAN_LOSS = Stated(
     "(`TrainingScale.moments`).")
 
 
-def _entry_order(name: str, reading: Estimate | None):
-    if reading is None or reading.status != "exact":
-        return Undetermined(f"{name}: the entry order has no two-sided reading")
-    return reading.value
 EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
 ZERO_INIT = Undetermined("zero init: the entries are exact zeros at init")
 _LAW = NormalDist()
@@ -187,7 +183,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
 
     Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
     tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
-    (`ParamScales.trained`). Gradients and v: trained, plus `_transient` rows (step 1, the run's largest and smallest
+    (`Derivation.weight_read`). Gradients and v: trained, plus `_transient` rows (step 1, the run's largest and smallest
     readings). Updates: mu, with the schedule's step RMS (`ScheduleExponents.update`) along batch and tokens; an
     undetermined schedule leaves those axes open (`Stored.open`). Frozen parameters have no gradient, update or v. A
     parameter's rows rest on its premises (`Derivation.param_stated`); a trained gradient order resting on the
@@ -201,12 +197,12 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     out = []
     for name in d.forward:
         init, trained = d.forward_read(name), d.trained_read(name)
-        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, _entry_order(name, init), producers.get(name),
+        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, entry_order(name, init), producers.get(name),
                           assumes=init.stated if init is not None else ()))
         if init is not None:
             stated.extend(init.stated)
         if trained is not None and (init is None or (trained.value, trained.status) != (init.value, init.status)):
-            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, _entry_order(name, trained),
+            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, entry_order(name, trained),
                               producers.get(name), assumes=trained.stated))
             stated.extend(trained.stated)
     rests = gradient_rests(d, optimizer)
@@ -214,7 +210,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         grad = d.gradient_read(name, parameter=False)
         if grad is not None and d.graph.tensors[name].producer is not None:
             aligned = (rests.stated,) if name in rests.tensors else ()
-            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, _times(_entry_order(name, grad), per_token),
+            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, _times(entry_order(name, grad), per_token),
                               producers.get(name), assumes=loss + aligned + grad.stated))
             stated.extend((*aligned, *grad.stated))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
@@ -228,10 +224,14 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
-        effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma, Regime.TRAINED: weight_scale(d, name)}
-        for regime, scale in effective.items():
-            out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
-            out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
+        weight = d.weight_read(name)
+        weight_premises = () if weight is None else weight.stated
+        effective = ((Regime.INIT, ZERO_INIT if r.sigma is None else r.sigma, ()),
+                     (Regime.TRAINED, entry_order(name, weight), weight_premises))
+        for regime, scale, premises in effective:
+            out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name, assumes=premises))
+            out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name, assumes=premises))
+        stated.extend(weight_premises)
         if r.mu is None:         # frozen or untrained: no step
             continue
         batch, step, axes, moments, schedule = Mono(), Mono(), (), (), ()
@@ -262,7 +262,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             if regime is Regime.TRAINED and name in rests.params:
                 extra = (*extra, rests.stated)
             stated.extend(extra)
-            stored_grad = _times(grad if isinstance(grad, Undetermined) else _entry_order(name, grad), alpha)
+            stored_grad = _times(grad if isinstance(grad, Undetermined) else entry_order(name, grad), alpha)
             assumes = (*moments, *extra)
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
             input_law = (_support_law(name) if r.geometry.lookup_only else
@@ -283,7 +283,11 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                 out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, assumes, label, input_law))
         if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
-        out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
+        update = d.update_read(name)
+        update_premises = () if update is None else update.stated
+        out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(entry_order(name, update), over_alpha),
+                           step, axes, (*schedule, *update_premises)))
+        stated.extend(update_premises)
     return tuple(out), tuple(dict.fromkeys(stated))
 
 

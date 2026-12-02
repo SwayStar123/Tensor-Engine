@@ -11,7 +11,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
-from tensor_engine.assumptions import (ACT_ENERGY_PREMISES, LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence,
+from tensor_engine.assumptions import (ACT_ENERGY_PREMISES, ACT_EXECUTION_ARITHMETIC, LOSS_INVARIANT_PARAMETER,
+                                       BroadcastMean, Coherence,
                                        GradientScale, Propagation, name_fields)
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
@@ -845,7 +846,8 @@ def test_muon_hidden_updates_are_finite_rank():
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
     """The recurrence reports transient/alignment and activation premises and both gradient regimes."""
-    expected = {TRANSIENT_PROPAGATION, *(s for s in derivation.stated if s in ACT_ENERGY_PREMISES)}
+    expected = {TRANSIENT_PROPAGATION, *(s for s in derivation.stated
+                                       if s in (*ACT_ENERGY_PREMISES, ACT_EXECUTION_ARITHMETIC))}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
     for scale in (GradientScale.INIT, GradientScale.TRAINING):
