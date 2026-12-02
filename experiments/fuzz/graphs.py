@@ -195,6 +195,14 @@ def _decode(v, values: list, graph: Graph, at: int):
 
 def replay(recipe: Recipe) -> tuple[Graph, list]:
     """The recipe's graph and every step's value (its output tensor; None for a declaration such as ``loss``)."""
+    graph, values = built(recipe)
+    if not graph.loss_inputs:
+        raise RecipeError("no loss")
+    return graph, values
+
+
+def built(recipe: Recipe) -> tuple[Graph, list]:
+    """`replay`'s graph and values, a loss or not (a recipe being written)."""
     graph = Graph(seq=_mono(recipe.seq))
     sizes = base_sizes(recipe)
     try:
@@ -223,8 +231,6 @@ def replay(recipe: Recipe) -> tuple[Graph, list]:
         if step.layout is not None:
             out.layout = _decode(step.layout, values, graph, at)
         values.append(out)
-    if not graph.loss_inputs:
-        raise RecipeError("no loss")
     return graph, values
 
 

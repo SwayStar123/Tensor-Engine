@@ -8,7 +8,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Beta, Coherence, RunCoherence, depth_factors, derive_for
+from tensor_engine import ADAM, SGD, Coherence, depth_factors, derive_for
+from tensor_engine.assumptions import Beta
+from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
 from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, _solution

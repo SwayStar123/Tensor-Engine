@@ -1,6 +1,8 @@
 """Rows written in every block of a stream (`tests.test_claims_linear._gated_writes`), measured at init on the ray
 width = depth = r against the derivation: a plain or constant-gain write adds coherently (L), a per-block
-sign-symmetric gate makes it a CLT sum (sqrt L).
+sign-symmetric gate makes it a CLT sum (sqrt L). The mean-zero cases are derived under the pure upstream-first order
+(`ORDER`), where their rows sit at their maximal init and attain the stream: the non-lazy desideratum lowers them below
+it (L^-1 per block), where RMS(r) no longer tells the two readings apart.
 
 Measured: RMS of the stream after the last block (``r``) and of its component along the token's rows (the projection
 of ``r`` on ``embed``). The fit form of RMS(r) (`_slope`'s correction term) was chosen on seeds 0-5 after a plain
@@ -15,11 +17,11 @@ import pytest
 from scipy.optimize import curve_fit
 import torch
 
-from tensor_engine import ADAM, Mono, parameterize, roles, rules
+from tensor_engine import ADAM, Assumptions, Mono, parameterize, roles, rules
 from tensor_engine.solve import Infeasible
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tests.cached import cache
-from tests.test_claims_linear import _gated_writes, _random_gain, _scalar_gate
+from tests.test_claims_linear import ORDER, _gated_writes, _random_gain, _scalar_gate
 
 pytestmark = pytest.mark.slow
 BASE = {"vocab": 32, "d": 16, "feat": 32, "one": 1}
@@ -32,6 +34,7 @@ CASES = {"plain": (lambda g, rows: rows, None),
          "constant_gain": (lambda g, rows: g.gain(rows, "gated", dims=(), param_name="gate"), {"gate": Mono()}),
          "random_gain": (_random_gain, {"gate": Mono()}),
          "random_scalar_gate": (_scalar_gate, {"Wg": Mono()})}
+MEAN_ZERO = ("random_gain", "random_scalar_gate")      # derived under `ORDER` (module docstring)
 
 
 def _ray(m: Mono) -> float:
@@ -97,7 +100,8 @@ def _case(d, rule_set, shift=Mono()):
     swap = _ray(depth) - _ray(rules.init_gain(depth))
     rival_rows = terms["rows"] + (swap if "r" in roles.mean_zero_writes(d.graph) else -swap)
     leading = max(terms.values())
-    gap = max(v for v in terms.values() if v < leading) - leading
+    lower = [v for v in terms.values() if v < leading]
+    gap = max(lower) - leading if lower else None
     total, along = _measure(d, rule_set)
     return (leading, max(terms["start"], terms["varying"], rival_rows), terms["rows"], rival_rows,
             _slope(total, gap), _slope(along))
@@ -116,7 +120,7 @@ def measured():
         if name == "plain":
             d, rule_set = _plain_setup()
         else:
-            d = _gated_writes(gate, init)
+            d = _gated_writes(gate, init, ORDER if name in MEAN_ZERO else Assumptions())
             rule_set = parameterize(d, ADAM)
         assert max(_terms(d).values()) == _ray(d.forward["r"])
         out[name] = _case(d, rule_set)
@@ -158,7 +162,7 @@ def test_master_stream_grows_coherently(measured):
     assert not _agrees(unit, rows_mean, rows_se), (unit, rows_mean, rows_se)
 
 
-@pytest.mark.parametrize("name", ("random_gain", "random_scalar_gate"))
+@pytest.mark.parametrize("name", MEAN_ZERO)
 def test_mean_zero_writes_match_the_derivation_and_reject_the_coherent_reading(measured, name):
     predicted, rival, rows, rival_rows, (mean, se), (rows_mean, rows_se) = measured[name]
     assert rival != predicted and rival_rows != rows

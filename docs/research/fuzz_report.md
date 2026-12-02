@@ -74,7 +74,7 @@ are capped at 120 s per run.
   between a motif's own variants.
 - The construction table (motifs) is fuzzer data, but the registry gates coverage: a new primitive fails
   `test_sweep_covers_every_kind_and_activation` until it is reachable.
-- Deriving the motifs from the registry would need a per-primitive fuzz hook, a base-class hook growth CLAUDE.md warns
+- Deriving the motifs from the registry would need a per-primitive fuzz hook, a base-class hook growth CONTRIBUTING.md warns
   against.
 
 ## Calibration (item 4)

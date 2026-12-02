@@ -25,6 +25,14 @@ def first_step_crossed(d, optimizer, axis: str, ratios) -> set:
             and validate.first_step_crossings(d, n, optimizer, axis, ratios) for q in ("update", "own")}
 
 
+def damped_crossed(d, optimizer, axis: str, ratios) -> set:
+    """The damped rows of ``d``'s eps-stepped parameters whose crossovers ``ratios`` cross (`validate.damped_crossings`):
+    they have no one exponent there."""
+    from tensor_engine import validate
+    return {("damped", n) for n in validate.eps_params(d, optimizer)
+            if validate.damped_crossings(d, n, optimizer, axis, ratios)}
+
+
 def first_step_unverified(d, optimizer, graph) -> set:
     """The first-step rows of ``graph``'s measurement resting on a use count no one step shows (`validate.counted_uses`,
     `validate._unverified_rows`)."""

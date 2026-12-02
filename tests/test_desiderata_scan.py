@@ -59,14 +59,6 @@ CONFLICT_ROWS = {
             f"term of Dlocal[drop]; {GROWN}, with desiderata: ln's own change is not below its init scale, under the "
             "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
-    "prenorm_tanh_stack": {
-        "depth=1": (
-            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op 'res' "
-            "has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
-        "depth=1, width=1": (
-            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's own change is "
-            "not below its init scale, under the pinned values of sigma[W]"),
-    },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
              for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
