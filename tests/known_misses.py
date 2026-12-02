@@ -58,7 +58,8 @@ _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 _READOUT_INDEPENDENCE = ("gradient independence at the readout: the loss gradient's prediction part W x is read "
-                        "independent of x, dropping (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain")
+                        "independent of x, dropping (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain relative to that "
+                        "reading")
 
 MISSES: tuple[Miss, ...] = (
     Miss("step share", ("moe", "W_down", "granularity"),
@@ -620,16 +621,16 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
-    # test_linear_squared_error_gains_match_the_measured_first_step: predicted / measured at the readout, 100 seeds
+    # test_linear_squared_error_gains_match_the_measured_first_step: predicted / measured at the readout
     *(Miss("linear squared error gain gaps", (name, fan_in, features, batch),
-           f"{r} predicted / measured (se {se}) against {budget}", cause,
+           f"{r} predicted / measured (se {se}, {seeds} seeds) against {budget}", cause,
            "todo O32; findings 2026-12-02 'The linear squared error's 10x first-step gap was the measurement's'", r)
-      for name, fan_in, features, batch, r, se, budget, cause in (
-          *((name, 16, 10, 32, r, se, budget, _READOUT_INDEPENDENCE) for name, r, se, budget in (
-              ("sgd", 0.482, 0.0186, 0.30), ("adam", 0.701, 0.0091, 0.15), ("muon", 0.740, 0.0112, 0.15),
-              ("shampoo", 0.744, 0.0087, 0.15), ("adam_mini", 0.702, 0.0090, 0.15),
-              ("adafactor", 0.745, 0.0088, 0.15), ("balanced", 0.734, 0.0089, 0.15))),
-          ("normuon", 64, 16, 16, 1.165, 0.0067, 0.15, "undiagnosed (high, against the readout's low misses)"))),
+      for name, fan_in, features, batch, seeds, r, se, budget, cause in (
+          *((name, 16, 10, 32, 400, r, se, budget, _READOUT_INDEPENDENCE) for name, r, se, budget in (
+              ("sgd", 0.492, 0.0095, 0.30), ("adam", 0.708, 0.0048, 0.15), ("muon", 0.744, 0.0057, 0.15),
+              ("shampoo", 0.747, 0.0044, 0.15), ("adam_mini", 0.708, 0.0047, 0.15),
+              ("adafactor", 0.749, 0.0047, 0.15), ("balanced", 0.739, 0.0047, 0.15))),
+          ("normuon", 64, 16, 16, 1600, 1.160, 0.0016, 0.15, "undiagnosed (high, against the readout's low misses)"))),
     # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
     *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",

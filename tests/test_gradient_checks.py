@@ -17,7 +17,7 @@ from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHAR
                                        DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, _chance_tail, _deciding,
@@ -70,6 +70,18 @@ def test_the_default_models_confirm_both(graph, depth):
     assert support.confirmed and all(margins == (1.0,) for margins in support.margins.values())
     radial = bounded_radial_share(model, seeds=SEEDS)
     assert radial.confirmed and all(len(margins) == SEEDS for margins in radial.margins.values())
+
+
+def test_the_scale_free_checks_read_an_objective_with_an_undeclared_reduction():
+    """`ShippedModel.gradients` runs the base-relative loss (`_record_pass` undeclared), which needs no reduction a
+    fixed count reads: an undeclared position reduction reads as cross-entropy's, not refused as `declared_loss` is."""
+    readings = []
+    for objective in (CROSS_ENTROPY, Objective("cross_entropy", "sum", None, "mean")):
+        graph = mlp()
+        graph.objectives[graph.loss_inputs[0]] = objective
+        readings.append(dense_gradient_support(ShippedModel(derive_for(graph, ADAM), ADAM,
+                                                            {"in": 16, "hidden": 32, "out": 8}), seeds=SEEDS))
+    assert readings[0].margins and readings[1] == readings[0]
 
 
 def _dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:

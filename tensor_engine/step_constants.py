@@ -995,8 +995,9 @@ SQUARED_ERROR_INDEPENDENCE = Stated(
     "squared-error gradient independence",
     "a squared error's loss gradient 2 (y - t) / rows carries the predictions y, which the matrices producing them "
     "compute from their own inputs; their first steps read it independent of those inputs (gradient independence), "
-    "dropping the coupling through the init weights: (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain on a linear "
-    "readout of B uses and fan-in n_in, less for scale-invariant steps (findings 2026-12-02, todo O32)")
+    "dropping the coupling through the init weights: on a linear readout of B uses and fan-in n_in, SGD's gain is "
+    "1 + (B + 1) y^2 / (n_in (y^2 + tau^2)) times the reading, scale-invariant steps' less. A cross-entropy's "
+    "p - onehot carries y too, through p, its share not derived (findings 2026-12-02, todo O32)")
 
 
 GRADIENT_ENSEMBLE = Stated(

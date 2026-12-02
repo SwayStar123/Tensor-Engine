@@ -314,7 +314,9 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
 
 @pytest.mark.parametrize("objective, reference", [
     (MSE, nn.functional.mse_loss),
-    (Objective("mse", "mean", "sum", "mean"), lambda y, t: (y - t).square().mean(-1).sum(-1).mean())])
+    (Objective("mse", "mean", "sum", "mean"), lambda y, t: (y - t).square().mean(-1).sum(-1).mean()),
+    (Objective("mse", "sum", "mean", "sum"), lambda y, t: (y - t).square().sum(-1).mean(-1).sum())],
+    ids=["mse", "position sum", "batch sum"])
 def test_the_first_step_pass_runs_the_declared_loss(objective, reference):
     """The pass `measure_first_step` steps from (`validate._record_pass`, ``declared``) seeds the logits with the
     declared loss's own gradient (here 32 features, 3 positions), the loss `step_constants` reads
@@ -345,7 +347,8 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
-    assert {"squared-error targets", "squared-error gradient independence"} <= {s.name for s in constants["mean"].stated}
+    stated = {s.name for s in constants["mean"].stated}
+    assert {"squared-error targets", "squared-error gradient independence"} <= stated
     model, rows = _models(MSE), 4
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2

@@ -346,10 +346,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `shared_factor`.
   - **O32 Gradient independence at a readout whose loss gradient follows its output (2026-12-02).** Under a squared
     error the loss gradient's prediction part is the readout's own W x, read independent of x: SGD's first-step gain
-    loses (B + 1) y² / (n_in (y² + τ²)) (listed misses at 16 inputs, 32 uses: SGD 0.48, the rest 0.70-0.74; findings
+    loses (B + 1) y² / (n_in (y² + τ²)) (listed misses at 16 inputs, 32 uses: SGD 0.49, the rest 0.71-0.75; findings
     2026-12-02 'The linear squared error's 10x first-step gap was the measurement's'). Derive G = a W X Xᵀ + R Xᵀ's
     reading for every transform (`Stat.coupled` carries an energy only and refuses non-entrywise steps), or state it
-    with its size. Also NorMuon's listed 1.165 at 64 inputs, 16 uses (undiagnosed).
+    with its size. Also NorMuon's listed 1.160 at 64 inputs, 16 uses (undiagnosed).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

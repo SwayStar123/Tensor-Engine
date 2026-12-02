@@ -2260,7 +2260,7 @@ def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimize
           {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
 
 
-# ----- a linear readout under torch's MSELoss: Gaussian inputs and targets, so the use-limit steps' Gaussian premise holds -
+# ----- a linear readout under torch's MSELoss: Gaussian inputs and targets (the use-limit steps' premise) -----------
 
 def linear_squared_error() -> Graph:
     """x -> W x under the squared error's feature mean (`objectives.MSE`)."""
@@ -2276,12 +2276,15 @@ SQUARED_ERROR_TARGETS = DataLaw(gaussian_target_rms=1.0)
 @pytest.mark.parametrize("optimizer, tol", [(SGD, 0.30), (ADAM, 0.15), (MUON, 0.15), (SHAMPOO, 0.15), (ADAM_MINI, 0.15),
                                             (ADAFACTOR, 0.15), (NORMUON, 0.15), (SINKHORN, 0.15)],
                          ids=lambda case: getattr(case, "name", None))
-@pytest.mark.parametrize("fan_in, features, batch", [(64, 16, 2), (64, 16, 4), (64, 16, 8), (64, 16, 16), (16, 10, 32)])
-def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, fan_in, features, batch):
+# 1600 seeds at 16 uses resolve NorMuon's miss there (0.007 beyond its band; at 400 seeds 0.0004 short of it)
+@pytest.mark.parametrize("fan_in, features, batch, seeds", [(64, 16, 2, 400), (64, 16, 4, 400), (64, 16, 8, 400),
+                                                            (64, 16, 16, 1600), (16, 10, 32, 400)])
+def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, fan_in, features, batch, seeds):
     """The closed forms (SGD, Adam) and the readings of several uses' Gaussian ensemble against the executed step, in
     the MLP's bands. The engine reads the loss gradient 2 (y - t) / (F B) independent of the readout's input (gradient
-    independence), dropping (B + 1) y^2 / (n_in (y^2 + t^2)) of SGD's gain: 2-7% at n_in = 64, B <= 8, beyond the
-    bands at 16 inputs and 32 uses (listed, todo O32); NorMuon misses at 16 uses and refuses 32 uses of 10 rows."""
+    independence), dropping (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain relative to that reading: 2-7% at
+    n_in = 64, B <= 8, beyond the bands at 16 inputs and 32 uses (listed, todo O32); NorMuon misses high at 16 uses
+    and refuses 32 uses of 10 rows."""
     base, graph = {"in": fan_in, "out": features}, linear_squared_error()
     if optimizer is NORMUON and batch > features:
         with pytest.raises(FirstStepRefused, match="exceeds min"):
@@ -2289,7 +2292,7 @@ def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol
         return
     sc = predict(graph, optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
     listed_gap = (optimizer.name, fan_in, features, batch) in listed("linear squared error gain gaps")
-    check(sc, measure(graph, optimizer, base, {}, batch, 1, seeds=100, data=SQUARED_ERROR_TARGETS), {"W"}, tol,
+    check(sc, measure(graph, optimizer, base, {}, batch, 1, seeds=seeds, data=SQUARED_ERROR_TARGETS), {"W"}, tol,
           {("W", 0)} if listed_gap else ())
 
 

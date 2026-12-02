@@ -946,7 +946,8 @@ def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
 def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None) -> torch.Tensor:
     """The mean loss (`_mean`) of every loss input's `_objective`, seeded relative to the base (`_relative`): the
     loss `measure` trains on."""
-    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), _relative(graph, ratios, batch))
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch),
+                 _relative(graph, ratios, batch))
 
 
 def declared_loss(graph, logits, targets, batch: int) -> torch.Tensor:
@@ -5396,7 +5397,8 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data, declared: 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
-    """`_model_and_inputs` and one `_record_pass` of the declared loss: (model, inputs, logits, recording, loss input)."""
+    """`_model_and_inputs` and one `_record_pass` of the declared loss: (model, inputs, logits, recording, loss
+    input)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
