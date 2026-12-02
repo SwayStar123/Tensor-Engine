@@ -245,11 +245,21 @@ class DepthRead(Primitive):
         return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
 
     def base_counts(self, op, graph):
+        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
+        (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
+        not derived (its cotangents are centred over the sources, U (S - 1) terms for independent keys; correlated
+        keys can raise it past the terms; a read of one source has no gradient), so no meeting is placed from it."""
         blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
         return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
                           None if blocks is None else blocks + 1),
                 BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          linear._base_size(op.output.dims)))
+                          linear._base_size(op.output.dims)),
+                self.update_fan_in(op, graph))
+
+    def update_fan_in(self, op, graph):
+        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
+        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
+                         linear._base_size(op.output.dims))
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
@@ -276,11 +286,13 @@ class DepthRead(Primitive):
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
-                   zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+                   zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None,
+                   base_uses: int | None = None) -> Tensor:
         """A learned softmax mixture over the entries of the depth ``stack`` (and the in-block ``partial`` sum, one more
         source). ``query``: the pseudo-query's parameter name (default ``name``); ``zero_init``: start it at zero
         (exactly uniform weights at init, as AttnRes requires). ``positions``: P_eff of the query's gradient (default:
-        the graph's ``positions``). ``uses`` is its hard per-step outer-product count (default: the graph's)."""
+        the graph's ``positions``). ``uses`` is its hard per-step outer-product count (default: the graph's);
+        ``base_uses``: as `Linear.linear`'s."""
         try:
             start = stack_start(stack)
         except ValueError as error:
@@ -293,7 +305,7 @@ class DepthRead(Primitive):
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
                          **declared_positions(graph, stack, positions),
-                         uses=graph._parameter_uses(stack, stack.dims, uses, name))
+                         uses=graph._parameter_uses(stack, stack.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
@@ -403,9 +415,10 @@ class DepthRead(Primitive):
             raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
         builder.record_param(query.param, builder.params[0][query.param])
         feature_axes = tuple(i for i, axis in enumerate(stack.axes[:2] + stack.axes[3:]) if axis.role == "feat")
+        counts = builder.use_counts(node.name, feature_axis=feature_axes)
         t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,
                                  query=query.param, zero_init=builder.is_zero(query.param),
-                                 uses=builder.parameter_uses(node.name, feature_axis=feature_axes))
+                                 uses=builder.factor(*counts), base_uses=counts[0])
         return Value(t, stack.axes[:2] + stack.axes[3:])
 
     def conformance_case(self):

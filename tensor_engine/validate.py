@@ -55,9 +55,8 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
-                     UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR
+from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
+from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -68,13 +67,14 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
                     null_changes, onset, zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, inherited_premises, parameterize
+from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
+                               parameterize)
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
                               weights_logits)
 from .primitives.softmax import plain_rows
-from .primitives.route import eps_selections, selects_every_member
+from .primitives.route import SelectionTail, eps_selections, selects_every_member
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .lineage import WHOLE
@@ -87,8 +87,9 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
-                       stack_member, stack_stream, stream_inputs, trace)
+from .forward_check import entries
+from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, node_block,
+                       original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
 
 
@@ -160,8 +161,10 @@ class ModuleConformance(dict):
         self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
         # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.Branch`)
         self.branches: dict[str, dict[tuple[str, str], finite_width.Branch]] = {}
-        # per axis, the rows only open lrs with a past ratio reach, and the run past their meetings (`past`)
+        # per axis, the rows only open lrs with a past ratio reach; the second sweep's choice (`PastSweep`), and its
+        # run past every meeting the first sweep crosses (`past`)
         self.opened: dict[str, frozenset[tuple[str, str]]] = {}
+        self.sweeps: dict[str, PastSweep] = {}
         self.past: dict[str, ModuleConformance] = {}
 
 
@@ -241,7 +244,8 @@ class Unresolved(Enum):
     CROSSOVER = "measured across a crossover of its derived exponent"
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
-    STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
+    STRADDLED = "every open coefficient reaching it meets its branches at a ratio a run past it could read"
+    UNPLACED = "an open coefficient reaching it has no meeting a run could pass"
 
 
 @dataclass(frozen=True)
@@ -267,6 +271,7 @@ class Check:
     # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
+    crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
 
     @property
     def error(self) -> float:
@@ -1125,19 +1130,17 @@ def first_step_reads_counts(optimizer, r) -> bool:
 
 
 def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[tuple[str, str], float],
-                  d: Derivation, axis: str, straddled: set[tuple[str, str]]) -> Callable:
+                  d: Derivation, axis: str) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread (in ``straddled`` too where its builds straddle its located crossover, `StraddledCrossover`), and an open
-    lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key (`finite_width.past`)."""
+    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key
+    (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
             return decided(value, ratios, what)
         except OpenBranchConstants as error:
             key = tuple(what.rsplit(".", 1))
             opened.setdefault(key, f"{key[0]}'s {key[1]} is open: {error}")
-            if isinstance(error, StraddledCrossover):
-                straddled.add(key)
             if key not in pasts and (at := finite_width.past(d, key[0], value, ratios, axis, what)) is not None:
                 pasts[key] = at
             return ONE
@@ -1897,6 +1900,8 @@ class Executed:
     # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
     pasts: Mapping[tuple[str, str], float] = field(default_factory=lambda: MappingProxyType({}))
+    # the stack axes the builds held off their base (axis -> ratio, `_module_measure`'s ``stack_sizes``)
+    held: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
     lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -1971,9 +1976,10 @@ def _floored(graph) -> frozenset[str]:
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     """``d`` with the measured runs' evidence (`Executed`), which reads floored rows only: a location resting on a
     floor premise the runs refute (rows below eps, its own or an upstream divisor's it is clipped to,
-    `parameterization.inherited_premises`) is unknown; one resting on a premise they do not read (a Sinkhorn's or a
-    pool's) is read as without it, underived. An underived one whose divisor stayed on its branch at every run is read
-    as outside the measured sizes (`_held_over`)."""
+    `parameterization.inherited_premises`) is unknown, as is one a base count of which the builds moved along a held
+    axis (`_held_located`); one resting on a premise they do not read (a Sinkhorn's or a pool's) is read as without
+    it, underived. An underived one whose divisor stayed on its branch at every run is read as outside the measured
+    sizes (`_held_over`)."""
     inherited = inherited_premises(d)
     refuted = {c for c, found in inherited.items()
                if any(p.check == FLOOR_ROWS_CHECK and p.source not in executed.above_eps for p in found)}
@@ -1981,12 +1987,19 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
 
     def read(c):
         if c in refuted:
-            return replace(c, crossover=None)
+            return c.unlocated()
         if c in unread:
-            return replace(c, crossover=None, under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
-        return c
+            return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+        return _held_located(c, executed.held)
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
     return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
+
+
+def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
+    """``c`` with its location unknown where a count it is located from (`Crossover.base`) moves along an axis the
+    builds held off its base (``held``, `Executed.held`): its base value is not the held build's."""
+    moved = {axis for axis, ratio in held.items() if ratio != 1}
+    return c.unlocated() if any(b.size.axes & moved for b in c.base) else c
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -2349,7 +2362,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step) for name in damped}
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2381,9 +2394,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
 
-        def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset()) -> Check:
+        def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset(),
+                         crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
-                         unmeasured=unmeasured, unresolved=unresolved)
+                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2424,7 +2438,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                     m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
                                                              executed=executed)
                     if first_step is not None:
-                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
+                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held)
             except UNSOLVED as error:
                 unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
                           f"{type(error).__name__}: {error}")
@@ -2465,7 +2479,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
                     f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)),
-                unresolved=frozenset({Unresolved.CROSSOVER})))
+                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings)))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(undetermined(change_unread))
@@ -2945,6 +2959,13 @@ def _built_size(traced, model, scale) -> Callable:
     return lambda dim: built.get(dim.name, dim.size.count(ratios, dim.base_size))
 
 
+def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
+    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on: a build measured there."""
+    return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
+                                   for key, cs in d.crossovers.items()}),
+            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
                     *, seeds: int, first_seed: int = 0, **options) -> tuple:
     """`_module_measured`, its null blocks checked to be cancellations in float64 (`_cancellations`) once its pass has
@@ -2995,7 +3016,6 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
-    straddled: set[tuple[str, str]] = set()     # of those, the ones whose builds straddle its located crossover
     branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
@@ -3016,9 +3036,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
-    rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
-    run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
-                                 for key, cs in d.crossovers.items()})     # its derived factors, likewise
+    run, rules = _past_crossovers(d, rules)
     stepped = {name for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped}
     # stream starts whose literal input no stepped parameter computes: unmoved at every step
     fixed = {stream for stream, start in _literal_starts(d.graph).items()
@@ -3074,7 +3092,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis, straddled) if steps == 1 else joint)
+                                            pasts, d, axis) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -3263,10 +3281,10 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     for key in opened:
         for row in _opened_rows(d, {key: ""}):
             blockers.setdefault(row, set()).add(key)
-    # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves
-    resolvable = straddled & pasts.keys()
-    lost = {**{row: Unresolved.STRADDLED for row in unread if row not in uncounted and blockers.get(row)
-               and blockers[row] <= resolvable},
+    # lost (measured, unread to an open coefficient): straddled where a run past every blocker's meeting could read it,
+    # its counts verified
+    lost = {**{row: Unresolved.STRADDLED if blockers[row] <= pasts.keys() and row not in uncounted
+               else Unresolved.UNPLACED for row in unread if blockers.get(row)},
             **dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -3292,7 +3310,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           branches=MappingProxyType(branched), premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
-                          pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
+                          pasts=MappingProxyType(pasts), lost=MappingProxyType(lost),
+                          held=MappingProxyType({name: size / traced.bases[name] for name, size in stack_sizes.items()
+                                                 if name != axis})),
             unchecked, signal, unverified), residues
 
 
@@ -3308,6 +3328,31 @@ def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, r
         raise UnsupportedMeasurementError(f"{key[1]}: copies {sorted(copies)} are not one per block of a stack, so its "
                                           "null blocks (`onset.null_blocks`) and earliest live block cannot be read")
     return _pooled(key, by_block, flags, residues, earliest)
+
+
+@contextmanager
+def _rng_kept() -> Iterator[None]:
+    """Within it the global torch generators draw freely; their states are restored on leaving."""
+    state = _rng_state()
+    try:
+        yield
+    finally:
+        _set_rng_state(state)
+
+
+def _checked_mode(executed, checked) -> None:
+    """Raise unless ``executed`` (the forward traced in eval mode, where rows run) holds ``checked``'s operations and
+    numbers (traced in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change
+    either, an epsilon included."""
+    ran, held = (entries(gm, lambda node: None) for gm in (executed, checked))
+    if len(ran) != len(held):
+        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(ran)} operations, not the {len(held)} "
+                                          "the frontend checked (`Traced.init_`)")
+    if differ := next(((a, b) for a, b in zip(ran, held) if (a.op, a.target, a.numbers) != (b.op, b.target, b.numbers)),
+                      None):
+        a, b = differ
+        raise UnsupportedMeasurementError(f"in eval mode {a.described()} reads numbers {a.numbers}, where the frontend "
+                                          f"checked {b.described()} reading {b.numbers} (`Traced.init_`)")
 
 
 def _rng_state() -> tuple:
@@ -3520,26 +3565,32 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
-def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1) -> list:
-    """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``: it is its step's
+def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,
+                     held: Mapping[str, float] = MappingProxyType({})) -> list:
+    """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``, the other axes at
+    ``held`` (`Executed.held`; a count moving along one unlocates its crossover, `_held_located`): it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
     `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
     r, geometry = d.params[name], param_geometry(d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
-    return ([c for c in found if c.axis == axis and c.applies(step)
+    return ([c for c in map(partial(_held_located, held=held), found) if c.axis == axis and c.applies(step)
              and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-            + [tail for tail in eps_selections(d, optimizer).get(name, ()) if tail.crossed_by(axis, ratios, step)])
+            + [tail for tail in eps_selections(d, optimizer).get(name, ())
+               if tail.crossed_by(axis, ratios, step, held)])
 
 
-def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
-    """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``: its first step's rank
-    (`step_one_rank`) and its uses' step crossovers (`solve.step_crossovers`)."""
+def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios,
+                         held: Mapping[str, float] = MappingProxyType({})) -> list:
+    """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``, the other axes at ``held``
+    (`_held_located`): its first step's rank (`step_one_rank`) and its uses' step crossovers
+    (`solve.step_crossovers`)."""
     r, geometry = d.params[name], param_geometry(d.graph)
     one = step_one_rank(r.geometry) if first_step_reads_counts(optimizer, r) else None
     found = (() if one is None else one.crossovers_at(name)) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
-    return [c for c in found if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+    return [c for c in map(partial(_held_located, held=held), found)
+            if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
 
 
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
@@ -3575,6 +3626,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
         unresolved = set()      # its coverage lost (`Check.unresolved`): kept whatever other reasons stand beside it
+        crossings = []          # the crossovers it was measured across (`Check.crossings`)
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
         if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
@@ -3603,9 +3655,10 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
-        if crossed := first_step_crossings(d, name, optimizer, axis, ratios):
+        if crossed := first_step_crossings(d, name, optimizer, axis, ratios, executed.held):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
+            crossings += crossed
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
@@ -3639,11 +3692,70 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
             out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why),
-                             unresolved=frozenset(unresolved)))
+                             unresolved=frozenset(unresolved), crossings=tuple(crossings)))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
     return out
+
+
+@dataclass(frozen=True)
+class PastSweep:
+    """An axis's second sweep (`module_conformance` ``past``): the meetings its first sweep's rows were measured across
+    (`Check.crossings`), each (op, claim, the ratio from which it is no longer crossed: `Crossover.past_ratio`, an open
+    lr's `finite_width.past`; None or inf: not placeable); its ``ratios``, carried past every placeable one (None:
+    refused, saying why); and the crossings its own rows still carry (`_unplaced`, set once it has run)."""
+    meetings: tuple[tuple[str, str, float | None], ...]
+    ratios: tuple[float, ...] | None
+    refused: str | None = None
+    unplaced: str | None = None
+
+    def __str__(self) -> str:
+        if self.ratios is None:
+            return f"refused: {self.refused}"
+        unplaced = f"; its rows still cross {self.unplaced}" if self.unplaced else ""
+        return f"ratios {self.ratios} past {len(self.meetings)} meetings{unplaced}"
+
+
+def _crossing(c, axis: str | None = None) -> tuple[str, str, str, float | None]:
+    """A row's crossing (`Check.crossings`) as (op, what, its axes, where it ends along ``axis``, its own by default;
+    None: unknown, as a selection tail's, `route.SelectionTail`, which has no single meeting)."""
+    if isinstance(c, SelectionTail):
+        return c.tensor, "selection tail", "+".join(c.axes), None
+    end = c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == (axis or c.axis) else None
+    return c.tensor, c.claim, c.axis, end if end is not None and math.isfinite(end) else None
+
+
+def _unplaced(checks) -> str | None:
+    """The crossings a sweep's rows were still measured across (`Check.crossings`), each with where it ends; None:
+    none."""
+    found = {_crossing(c) for check in checks if isinstance(check, Check) for c in check.crossings}
+    return None if not found else "; ".join(
+        f"{claim} of {op} along {axes} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
+        for op, claim, axes, end in sorted(found, key=str))
+
+
+def _past_sweep(checks, axis: str, ratios: Sequence[float], base: float, pasts: Mapping[tuple[str, str], float],
+                widest: float | None) -> PastSweep | None:
+    """The second sweep past every placeable meeting the first sweep's rows (``checks``) were measured across along
+    ``axis`` (`Check.crossings`; each crossover's end its own) and the open lrs' (``pasts``). Refused where its ratios
+    are no integral builds (`_past_ratios`) or its widest exceeds ``widest`` (the caller's largest buildable ratio). A
+    crossing holding below, along another axis or with no finite end is not placeable: its rows stay unread. None: no
+    placeable meeting, no second sweep."""
+    found = {(op, claim, end) for check in checks if isinstance(check, Check) for c in check.crossings
+             for op, claim, _, end in (_crossing(c, axis),)}
+    found |= {(name, "open lr", at) for (name, _), at in pasts.items()}
+    meetings = tuple(sorted(found, key=str))
+    ends = [end for *_, end in meetings if end is not None]
+    if not ends:
+        return None
+    beyond = _past_ratios(ratios, base, max(ends))
+    if beyond is None:
+        return PastSweep(meetings, None, f"{tuple(ratios)} carried past {max(ends):.4g}x is no geometric sweep of "
+                                         "integral builds")
+    if widest is not None and beyond[-1] > widest:
+        return PastSweep(meetings, None, f"its widest build, {beyond[-1]:g}x, exceeds the {widest:g}x allowed")
+    return PastSweep(meetings, beyond)
 
 
 def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float, ...] | None:
@@ -3667,7 +3779,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                        axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
-                       level: float | None = None, past: bool = False) -> ModuleConformance:
+                       level: float | None = None, past: bool = False,
+                       past_widest: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -3690,10 +3803,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open lr's builds straddle its
-    declared meeting (`finite_width.past`), also measure the axis at ``ratios`` carried past it (`_past_ratios`; not a
-    stack's), at this run's level: `ModuleConformance.past`, read by `coverage` row by row (`_merged_rows`). Its builds
-    decide the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
+    default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's sweep crosses a located
+    meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried past every one (not a
+    stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's level (the rows read
+    from it add tests outside that share): `ModuleConformance.past`, its choice in
+    `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
+    their span, so its checks are sound for slopes, not absolute lr sizes.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3745,8 +3860,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
-        if past and executed.opened and axis not in traced.stacks.values():
-            beyond[axis] = _past_ratios(executed_ratios, base_size, max(executed.pasts.values()))
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
@@ -3769,6 +3882,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
+        if past and axis not in traced.stacks.values() and (sweep := _past_sweep(
+                result[axis], axis, executed_ratios, base_size, executed.pasts, past_widest)) is not None:
+            result.sweeps[axis] = sweep         # planned from the crossings its rows were read across
+            beyond[axis] = sweep.ratios
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
@@ -3800,6 +3917,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                 base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
                 device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
                 init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level)
+            result.sweeps[axis] = replace(result.sweeps[axis], unplaced=_unplaced(result.past[axis][axis]))
     return result
 
 
@@ -4211,10 +4329,14 @@ class ShippedModel:
 
 @dataclass(frozen=True)
 class UserModule:
-    """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
-    example inputs: an op's tensors are read at the FX nodes the trace maps them to (`module_conformance`'s), each
-    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing
-    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    """The user's module at build ``scale`` (None: the trace's base; else the axes it moves, as `Traced.init_` takes
+    them), initialised by ``rules`` (a fresh instance per seed), on its own example inputs: an op's tensors are read at
+    the FX nodes the trace maps them to (`module_conformance`'s), each permuted into the executor's layout
+    (`Traced.executed_layouts`); no used parameter or ctx is read (None). A tracing example is no data law:
+    ``inputs_are_data`` as `ShippedModel`'s. Off the base, as `module_conformance` runs its sizes, its rules and
+    factors run past every crossover (executing there is the check), its nodes must correspond to the base build's,
+    and no gradient is read (its objective is seeded at the base); a check of the base build (`floor_branch`) reads an
+    unscaled one."""
     build: Callable
     example: Callable
     traced: object
@@ -4224,6 +4346,7 @@ class UserModule:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
+    scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -4237,14 +4360,44 @@ class UserModule:
         return None if self.traced.graph.objectives[boundary].law is not None else \
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
 
+    @cached_property
+    def _at(self) -> dict:
+        """Every traced axis's size at the build; ``scale`` moves only axes the builder takes."""
+        if unbuilt := sorted(set(self.scale or {}) - set(self.traced.build_axes)):
+            raise ValueError(f"a UserModule scale moves only the builder's axes {sorted(self.traced.build_axes)}, "
+                             f"not {unbuilt}")
+        at = {**self.traced.bases, **(self.scale or {})}
+        self.traced.ratios(at)
+        return at
+
+    @cached_property
+    def ratios(self) -> dict:
+        """The build's ratio along each axis it moves off the trace's base (`parameterization.at_build`)."""
+        return {axis: ratio for axis, ratio in self.traced.ratios(self._at).items() if ratio != 1}
+
+    @cached_property
+    def _run(self) -> tuple:
+        """(the derivation, the rules) the build runs: off the base, past every crossover (`_past_crossovers`)."""
+        return _past_crossovers(self.derivation, self.rules) if self.ratios else (self.derivation, self.rules)
+
+    @cached_property
+    def _sizes(self) -> dict:
+        """Each dim's size at the build (a dim no parameter holds: its law's, `_built_size`)."""
+        if not self.ratios:
+            return dict(self.traced.base_sizes)
+        with _rng_kept(), _held_multipliers():
+            size = _built_size(self.traced, self._build(self._at), self._at)
+        return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
+
     def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the trace's base build the checks execute."""
-        return self.traced.base_sizes[d.name]
+        """Dim ``d``'s size at the build the checks execute."""
+        return self._sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
-        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
+        """`GraphModel.predicted_rms` of the traced graph at the build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced._engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
+        d, rules = self._run
+        model = self.traced._engine_model(self._at, rules, d, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
@@ -4254,15 +4407,24 @@ class UserModule:
                 found[name] = f"{read[0]}: {kept[read[0]]}"
         return found
 
-    def _build(self) -> torch.nn.Module:
-        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
-        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
+    def _build(self, at: Mapping[str, float]) -> torch.nn.Module:
+        values = {name: at[name] for name in self.traced.build_axes}
+        return self.build(**values) if self.traced.build_with_keywords else self.build(values["width"])
+
+    def _graph_at(self, at: Mapping[str, float]) -> "torch.fx.GraphModule":
+        """The canonical graph of the module built at ``at`` on its example (the callers' RNG and multipliers kept)."""
+        with _rng_kept(), _held_multipliers():
+            model = self._build(at)
+            return canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0]
 
     @cached_property
+    def _base_layout(self) -> tuple[dict, dict]:
+        """The base build's `_node_layout`: its nodes' structural positions and what makes another build's correspond."""
+        return _node_layout(self._graph_at(self.traced.bases), self.traced.stack_outside)
+
+    @property
     def _base_positions(self) -> dict:
-        model = self._build()
-        return _node_positions(canonical_graph(model, self.example(model), use_export=self.traced.use_export)[0],
-                               self.traced.stack_outside)
+        return self._base_layout[0]
 
     def _located(self, tensors) -> list | str:
         """Per tensor of ``tensors``: (its structural position, its executed layout), or why one is not located; an id
@@ -4291,17 +4453,26 @@ class UserModule:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
-        with _held_multipliers():
+        if backward and self.ratios:
+            return "a gradient is read at the base build only: the objective is seeded there"
+        layout = self._base_layout          # built before seeding: its draws are no part of this seed's
+        with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
-            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
-                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+            d, rules = self._run
+            model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d, rules,
+                                         self._at, self.device, self.init_law)
             if dtype is not None:
                 model = model.to(dtype)
                 inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
                                for x in inputs)
             multipliers = dict(_MULTIPLIERS)
+            checked = _symbolic_trace(model, inputs, use_export=self.traced.use_export)  # as `Traced.init_` checked it
             self.traced.hold_modes(model.eval())
-            graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
+            graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
+            _checked_mode(graph, checked)
+            _canonical(graph, model, inputs)
+            if self.ratios:
+                _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -4346,12 +4517,16 @@ class UserModule:
         if layout is not None:
             return _executed(recorder.values[node], layout)
         from .torch_ops import ENCODINGS
-        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.traced.base_sizes[t.dims[0].name])
+        return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
-        """As `ShippedModel.executions`."""
+        """As `ShippedModel.executions`, on the seed's own instance: one the frontend refuses as not the traced function
+        (`Traced.init_` compares it, every epsilon included) leaves every op unread, saying why."""
         located = {op: self._located(op.inputs) for op in ops}
-        _, recorder, _ = self._recorded(seed, backward=False)
+        try:
+            _, recorder, _ = self._recorded(seed, backward=False)
+        except FrontendError as error:
+            return {op: f"the build at seed {seed} is refused: {error}" for op in ops}
         out = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, op.inputs, found)
@@ -4387,13 +4562,13 @@ class UserModule:
         return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
 
     def live(self) -> Liveness | str:
-        """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
+        """`liveness` of the trace's graph on the executor at the build's sizes, its graph inputs generic (standard
         normal) at the executed shapes the module's example gives them (a position axis the trace does not record
         included; an input no FX node records at the executor's own), or why there is none."""
         graph = self.derivation.graph
         reading = {op: found for op in graph.ops
                    if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
-        model, inputs = executed(graph, self.traced.base_sizes)
+        model, inputs = executed(graph, self._sizes)
         shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
         for op, runs in self.executions(list(reading), 0).items():
             if not isinstance(runs, str):
@@ -4558,6 +4733,9 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
     does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
     the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
     recorded crossover; it sets no coefficient."""
+    if isinstance(model, UserModule) and model.ratios:
+        raise ValueError(f"floor_branch reads the base build's premise: a module built at {model.scale} is another "
+                         "build")
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)
@@ -4673,6 +4851,23 @@ def _base_blocks(graph, op) -> int | None:
     `torch_model` walks it in; None: undeclared)."""
     streams = roles.containing(graph).get(id(op))
     return 1 if streams is None else graph.base_depths.get(streams[-1])
+
+
+def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """At the build ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
+    smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
+    every row above both), named with that build (`parameterization.at_build`): its own evidence of the branch, read
+    only at its ratios (`PastCrossover.excludes`)."""
+    d = model.derivation
+    ops = {op.output.name: op for op in d.graph.ops}
+    divisors = {c.tensor for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR}
+    found = _row_margins(model, {ops[name]: None for name in sorted(divisors) if not floor_bound(ops[name])}, seeds,
+                         first_seed, machine=True)
+    return CheckReading(*({at_build(name, model.ratios): value for name, value in getattr(found, part).items()}
+                          for part in ("margins", "unmeasured", "partial", "failures")))
+
+
+divisor_rows.checks = CHECKS[divisor_rows.__name__]
 
 
 def param_uses(graph, name: str) -> list:

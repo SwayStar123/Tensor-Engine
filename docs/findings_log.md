@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
+
+Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fixed rank 16 behind the pre-norm;
+input moment falling as n^-1) has an eps crossover along width with no location (no base value through the stream).
+A location is not needed to apply a target: the build itself is the evidence. `validate.divisor_rows` reads, at the
+sizes a model executes, every row of each eps-free floored divisor with a crossover against the larger of its traced
+and executed eps (each seed's instance, refused by the frontend where its eps is not the traced one), named with that
+build, and `PastCrossover.excludes` keeps only that build on the branch, only where no location is derived (an
+init-only reading, stated: `assumptions.DIVISOR_ROWS_AT_BUILD`);
+`UserModule(scale=...)` runs the user's module at the target build for it. On the reduced K3 replica (and V4.1's) no
+rule refuses at 2x and 4x its width (the release gate's width-target test). Measured there (8 seeds, the engine's
+init, widths 64 .. 1024): the KV input's mean square 0.324 .. 0.0202, slope -1.00 (the derived order), 1.7e5 ..
+2.7e6 times eps 1.2e-7. Not taken: a location from the
+pre-norm's upper bound (gain c, premised c / sqrt 2): base values read init constants at their CLT or unit value
+while a traced module executes its own (kaiming uniform: 1/3 of the variance) and a unit gauge the CLT gain, so such
+a location sits past the executed crossover (~4.2e6x against ~2.7e6x here; todo O26 (c)).
+
+## 2026-12-01 — A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared
+
+On Kimi K3's reduced replica (8 seeds) the release gate failed no cell but lost coverage on 400 rows of 53 of its 60
+parameters; 394 (embedding, KDA, MLA, MoE and norm rows' step and decay changes) rest on the Block AttnRes
+pseudo-queries' sign-coherence crossovers, unlocated (P_eff undeclared). Counting the query's gradient terms (uses x
+sources) as its P_eff was refuted in review: the softmax's cotangents are centred over the sources (U (S - 1) terms
+for independent keys), correlated keys can raise it past the terms (2 / (1 - rho) for two), an earlier read mixes
+fewer sources and the first block's one (an exactly zero query gradient). So no P_eff is counted for it and its
+meeting stays undeclared (todo O31); what changed: the trace records the read's uses, its update's fan-in is the
+features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
+claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
+other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

@@ -175,6 +175,7 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
           "pool_logit_scale": ("pool logits at their premised scale",),
+          "divisor_rows": ("divisor rows above eps at the build",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1956,6 +1957,11 @@ def pool_logits_scaled(name: str, premises: list) -> Stated:
                   "those slots). It places this crossover's location only, which reads the base build's base value: "
                   "it is confirmed on the base build, whatever build the location is applied at.",
                   check=POOL_LOGITS_CHECK)
+DIVISOR_ROWS_AT_BUILD = Stated(
+    "divisor rows above eps at the build",
+    "A floored divisor whose crossover has no derived location is on its eps-free base branch at a build where every "
+    "row of it, read at init on the user's module built there and its example inputs, has its normalising moment above "
+    "its epsilon: rows after an update, in training mode or on unseen inputs are not read.", check="divisor_rows")
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

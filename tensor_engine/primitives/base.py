@@ -570,6 +570,13 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
+    def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
+        """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
+        or several, which the primitive must tell apart).
+        Top: None leaves its step-one crossover undetermined (`finite_width._laws`)."""
+        counts = [c for c in self.base_counts(op, graph) if c.input == "fan_in"]
+        return counts[0] if len(counts) == 1 else None
+
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon

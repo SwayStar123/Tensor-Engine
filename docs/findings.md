@@ -708,6 +708,8 @@ before they are relied on.
 - [PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding](findings_log.md#2026-12-01--pr-501s-base_res-and-enc_collapse-rows-doubly-centred-mixing-cotangents-and-float32-rounding)
 - [An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values](findings_log.md#2026-12-01--an-mhc-stream-keeps-its-means-moment-only-under-an-exactly-doubly-stochastic-mixing-gated-reads-get-base-values)
 - [The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open](findings_log.md#2026-12-01--the-replicas-mhc-gate-misses-split-alpha0-sets-alpha_posts-crossover-alphas-own-lr-is-open)
+- [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
+- [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

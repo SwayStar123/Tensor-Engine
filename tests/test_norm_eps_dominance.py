@@ -2074,6 +2074,215 @@ def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(w
         assert base is None or base.value == pytest.approx(1.0)
 
 
+class _LatentModule(torch.nn.Module):
+    """tokens -> embed -> a residual write -> RMS norm h -> a projection to a fixed latent of 16 -> RMS norm ``latent``
+    (eps ``eps``; its input moment falls as n^-1, its base value not derived behind the stream) -> U."""
+
+    def __init__(self, width: int = 32, eps: float | None = None):
+        super().__init__()
+        self.embed, self.w = torch.nn.Embedding(64, width), torch.nn.Linear(width, width, bias=False)
+        self.h, self.kv = torch.nn.RMSNorm(width), torch.nn.Linear(width, 16, bias=False)
+        self.latent, self.u = torch.nn.RMSNorm(16, eps=eps), torch.nn.Linear(16, 64)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+def _latent_traced(eps: float | None):
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    build = lambda width: _LatentModule(width, eps)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    return build, example, traced, d, parameterize(d, ADAM)
+
+
+@pytest.mark.parametrize("eps, ratio, applies", [(None, 4, True), (0.02, 16, False)], ids=["above", "crossed"])
+def test_a_target_build_whose_divisor_rows_sit_above_eps_applies_the_rules_its_crossover_refused(eps, ratio, applies):
+    """The latent norm's width crossover has no location, so a build at ``ratio`` x the base width refuses every
+    field. The user's module built there (`UserModule` ``scale``: its width-sized tensors executed at that width) reads
+    the norm's own rows (`divisor_rows`), above eps at the base in both cases: at the default eps (rows ~0.3 / ratio
+    above 1.2e-7) they confirm its eps-free branch at 4x and every field applies there only; at eps 0.02 the rows cross
+    it by 16x (~0.02), and the build stays refused."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, at_build, require_branch
+    from tensor_engine.validate import UserModule, divisor_rows
+    build, example, traced, d, rules = _latent_traced(eps)
+    (past,) = {(p.tensor, p.at, p.branch) for p in rules["u.weight"].past_crossover}
+    assert past == ("latent.weight", None, "eps-dominated")
+    with pytest.raises(DerivationError):
+        require_branch(rules["u.weight"], {"width": ratio}, COEFFICIENTS)
+    base = divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True))
+    assert set(base.held) == {at_build("latent.weight", {})}
+    target = UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio})
+    h = next(op for op in d.graph.ops if op.output.name == "h.weight")
+    (((x,), *_), *_) = target.executions([h], 0)[h]
+    assert x.shape[-1] == 32 * ratio
+    reading = divisor_rows(target)
+    named = at_build("latent.weight", {"width": ratio})
+    assert set(reading.held if applies else reading.refuted) == {named} and reading.confirmed is applies
+    for rule in rules.values():
+        if applies:
+            require_branch(rule, {"width": ratio}, COEFFICIENTS, reading.held)
+            with pytest.raises(DerivationError):        # its evidence is that build's only
+                require_branch(rule, {"width": 2 * ratio}, COEFFICIENTS, reading.held)
+        else:
+            with pytest.raises(DerivationError):
+                require_branch(rule, {"width": ratio}, COEFFICIENTS, reading.held)
+
+
+def test_a_divisors_own_rows_keep_only_its_own_eps_free_branch():
+    """Evidence at a build names one divisor: another divisor's crossover, or one whose base branch is floor-bound,
+    stays excluded."""
+    from tensor_engine.parameterization import PastCrossover, at_build
+    orders = (("width", Fraction(-1)),)
+    free, other = (PastCrossover(("lr",), name, "width", "past", None, "eps-dominated", Fraction(-1, 2), orders)
+                   for name in ("n", "m"))
+    bound = PastCrossover(("lr",), "n", "width", "below", None, "eps-free", Fraction(0), orders)
+    held = frozenset({at_build("n", {"width": 2})})
+    assert not free.excludes({"width": 2}, held) and other.excludes({"width": 2}, held)
+    assert bound.excludes({"width": 2}, held) and free.excludes({"width": 4}, held)
+
+
+def test_a_derived_location_is_not_overridden_by_the_builds_rows():
+    """The build's own rows place it on the branch only where no location is derived: a crossover located at 4x (init
+    rows above eps there say nothing of a later forward, `assumptions.DIVISOR_ROWS_AT_BUILD`) still excludes 8x."""
+    from tensor_engine.parameterization import PastCrossover, at_build
+    orders = (("width", Fraction(-1)),)
+    located = PastCrossover(("lr",), "n", "width", "past", 4.0, "eps-dominated", Fraction(-1, 2), orders)
+    assert located.excludes({"width": 8}, frozenset({at_build("n", {"width": 8})}))
+    assert not located.excludes({"width": 2}, frozenset())
+
+
+class _WidthEps(_LatentModule):
+    """`_LatentModule` whose latent norm's explicit eps is 1 from 8x its base width (past the trace's probe builds,
+    which read the default)."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None if width < 256 else 1.0)
+
+
+def test_a_targets_own_epsilon_is_read_or_its_rows_are_unmeasured():
+    """At 8x the latent norm's explicit eps (1) is above its rows (~0.04) where the traced default eps is far below
+    them: its rows are not read against the traced eps but left unmeasured, naming both, and the build stays refused;
+    at 2x, where the eps is the traced one, they are held."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, at_build, require_branch
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(_WidthEps, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    wide = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 256}))
+    named = at_build("latent.weight", {"width": 8})
+    assert named not in wide.held and "the target reads 1.0, the base build None" in wide.unmeasured[named]
+    with pytest.raises(DerivationError):
+        require_branch(rules["u.weight"], {"width": 8}, COEFFICIENTS, wide.held)
+    near = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 64}))
+    assert set(near.held) == {at_build("latent.weight", {"width": 2})}
+
+
+class _SeedEps(_LatentModule):
+    """`_LatentModule` whose latent eps, from 8x its base width, is drawn per instance: 1 or the default."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, 1.0 if width >= 256 and torch.rand(()) < 0.5 else None)
+
+
+class _TwoCalls(torch.nn.Module):
+    """Two functional RMS norms on a fixed latent sharing their FX target; only the second's eps is 1 from 8x."""
+
+    def __init__(self, width: int = 32):
+        super().__init__()
+        self.embed, self.w = torch.nn.Embedding(64, width), torch.nn.Linear(width, width, bias=False)
+        self.h, self.kv = torch.nn.RMSNorm(width), torch.nn.Linear(width, 16, bias=False)
+        self.u, self.second = torch.nn.Linear(16, 64), 1.0 if width >= 256 else None
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        kv = self.kv(self.h(x + self.w(F.gelu(x))))
+        return self.u(F.rms_norm(F.rms_norm(kv, (16,)) + kv, (16,), eps=self.second))
+
+
+@pytest.mark.parametrize("build", [_SeedEps, _TwoCalls], ids=["seeded", "shared_target"])
+def test_each_executions_epsilon_is_read_where_its_rows_were(build):
+    """Each seed's rows come from its own instance, which the frontend compares with the trace before it executes
+    (`Traced.init_`): a module's eps drawn per instance at 8x (default or 1), or the second of two functional norms
+    sharing their FX target taking eps 1 there, refuses that instance, and the latent norm is left unmeasured."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    reading = divisor_rows(UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
+                                      scale={"width": 256}), seeds=8)
+    (lost,) = reading.unmeasured
+    assert not reading.held and lost.startswith(("latent.weight", "rms_norm"))
+    assert "is refused" in reading.unmeasured[lost] and "not the traced graph" in reading.unmeasured[lost]
+
+
+class _EvalEps(_TwoCalls):
+    """`_TwoCalls` with one functional RMS norm whose eps is 1 from 8x, in eval mode only."""
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        kv = self.kv(self.h(x + self.w(F.gelu(x))))
+        return self.u(F.rms_norm(kv, (16,), eps=None if self.training else self.second))
+
+
+@pytest.mark.parametrize("width, applies", [(256, False), (128, True)], ids=["eval_eps", "same_eps"])
+def test_a_divisors_rows_run_in_the_mode_the_frontend_checked(width, applies):
+    """Rows run in eval mode; the frontend checks the module in the mode it was built in (`Traced.init_`). At 8x the
+    norm's eps is 1 in eval mode only, so its rows are left unmeasured, naming that eps; at 4x the eps is the same in
+    both modes and the rows are held."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(_EvalEps, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    reading = divisor_rows(UserModule(_EvalEps, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
+                                      scale={"width": width}))
+    (name,) = reading.held if applies else reading.unmeasured
+    assert name.startswith("rms_norm")
+    if not applies:
+        assert "eval mode" in reading.unmeasured[name] and "(16, 1.0)" in reading.unmeasured[name]
+
+
+def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():
+    """`UserModule`'s builds (its base layout, sizes and seeded runs) draw inside a kept RNG: two readings from
+    different caller states agree, and the caller's state is as it was."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    build, example, traced, d, rules = _latent_traced(None)
+    readings = []
+    for state in (0, 1):
+        torch.manual_seed(state)
+        before = torch.get_rng_state()
+        target = UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 128})
+        readings.append(dict(divisor_rows(target).margins))
+        assert torch.equal(torch.get_rng_state(), before)
+    assert readings[0] == readings[1]
+
+
+def test_floor_branch_refuses_a_module_built_off_its_base():
+    from tensor_engine.validate import UserModule, floor_branch
+    build, example, traced, d, rules = _latent_traced(None)
+    with pytest.raises(ValueError, match="base build's premise"):
+        floor_branch(UserModule(build, example, traced, d, rules, scale={"width": 64}))
+
+
+def test_a_users_module_reads_gradients_at_its_base_build_only():
+    """Its objective is seeded at the base build: there a gradient pass stores the parameter's copies, off it the pass
+    names why none is read; a scale on an axis the builder does not take is refused."""
+    from tensor_engine.validate import UserModule
+    build, example, traced, d, rules = _latent_traced(None)
+    base = UserModule(build, example, traced, d, rules).gradients([], ["u.weight"], 0).stored["u.weight"]
+    assert [name for name, _ in base] == ["u.weight"]
+    target = UserModule(build, example, traced, d, rules, scale={"width": 64})
+    found = target.gradients([], ["u.weight"], 0)
+    assert found.stored["u.weight"] == "a gradient is read at the base build only: the objective is seeded there"
+    with pytest.raises(ValueError, match="moves only the builder's axes"):
+        UserModule(build, example, traced, d, rules, scale={"batch": 8}).ratios
+
+
 def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     """Over 4 blocks of fresh writes, at the base build, in expectation (the seeds' mean within 3 standard errors): the
     stream's and the update's mean square are at least the embedding's (1), and the LayerNorm's centred moment at

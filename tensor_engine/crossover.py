@@ -8,7 +8,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
@@ -109,6 +109,12 @@ class Crossover:
         """Whether a finite law places it at one value (`span` a point)."""
         return self.span is not None and self.span[0] == self.span[1]
 
+    def unlocated(self) -> "Crossover":
+        """It with its location unknown (a law's: undetermined, `span` (0, inf))."""
+        if self.span is None:
+            return replace(self, crossover=None)
+        return replace(self, crossover=None, constant=None, span=(0.0, math.inf), conservative=True)
+
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
         one" crossover step 1's only (a law's included: later steps may dominate or cancel step one's update, so for a
@@ -172,10 +178,14 @@ class Crossover:
         fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
+        return (low := self.past_ratio(tolerance)) is None or lowest < low
+
+    def past_ratio(self, tolerance: float | None = None) -> float | None:
+        """For an "above" one, the least ratio from which ratios no longer cross it (`crossed_by`; None: unknown): a
+        law's `min_ratio` at ``tolerance`` (no tolerance: its crossover), alternatives' crossover; 0 for any other."""
         if self.span is not None:
-            low = self.crossover if tolerance is None else self.min_ratio(tolerance)
-            return low is None or lowest < low
-        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
+            return self.crossover if tolerance is None else self.min_ratio(tolerance)
+        return self.crossover if self.kind == "alternatives" else 0.0
 
     @property
     def premised(self) -> bool:
@@ -595,15 +605,23 @@ def _end(c, high: bool) -> Fraction:
     return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo
 
 
+def _read(claim, name: str, value, counts: tuple[BaseCount, ...]) -> BaseCount:
+    """The count ``claim``'s argument ``name`` of exponent ``value`` reads: the one the primitive gives, unknown where
+    none or several with different base values read it."""
+    found = [c for c in counts if c.reads(name, value)]
+    if len({c.base for c in found}) == 1:
+        return found[0]
+    why = "no base count from its primitive" if not found else f"read by {len(found)} counts of different base values"
+    return BaseCount(name, f"{claim.name}'s {name} ({why})", value, None)
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
     lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
     diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
     diff = {name: c for name, c in diff.items() if c}
-    read = {name: next((c for c in counts if c.reads(name, inputs[name])),
-                       BaseCount(name, f"{claim.name}'s {name} (no base count from its primitive)", inputs[name], None))
-            for name in diff if name in claim.counts}
+    read = {name: _read(claim, name, inputs[name], counts) for name in diff if name in claim.counts}
     fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
     if not fixed:
         return None

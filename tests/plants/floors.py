@@ -7,10 +7,12 @@ from functools import cache
 from unittest import mock
 
 import torch
+import torch.nn.functional as F
+from torch import fx
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import FLOOR_ROWS_CHECK, floor_attained, lower_premise
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
@@ -19,7 +21,8 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, divisor_rows, floor_branch,
+                                   upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -139,6 +142,30 @@ def _inherited(sourceless: bool):
         return inherited_premises(_pool_premised())
 
 
+def _divisor_rows(latent_eps: float | None, ratio: int):
+    """`divisor_rows` on `_LatentModule` built at ``ratio`` x its base width (eps 0.02: its latent rows, above it at the
+    base, below it by 16x)."""
+    build, example, traced, d, rules = eps._latent_traced(latent_eps)
+    return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
+
+
+def _norm(eps: float | None, shift: bool = False) -> fx.GraphModule:
+    """A functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation more)."""
+    return fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps))
+
+
+def _scaled_at(scale: dict) -> dict:
+    """`UserModule._at` of `_LatentModule` at ``scale`` (an axis its builder does not take: refused)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    return UserModule(build, example, traced, d, rules, scale=scale)._at
+
+
+def _scaled_branch(width: int):
+    build, example, traced, d, rules = eps._latent_traced(None)
+    scale = None if width == traced.bases["width"] else {"width": width}
+    return floor_branch(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -176,8 +203,6 @@ PLANTS = {
                                                                raises=AssertionError),
     "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
         lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
-    "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
-    "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
     "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
         lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
@@ -186,6 +211,16 @@ PLANTS = {
     "tensor_engine.validate:_on_base_build": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
+    "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
+                                            Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
+                                                  raises=ValueError)),
+    "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
+                                                   raises=ValueError),
+    "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
+                                                   [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None))],
+                                                   raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

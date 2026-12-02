@@ -2301,3 +2301,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O26a, DeepSeek-V4.1's norms located (2026-12-02).** The compressor pool's lower base under a checked logit scale
   (claims.POOLED_BASE_LOWER), a premised mHC stream started from another's output (`stream.spread_bounded`), upstream
   premises inherited by clipped locations, unread premises read as underived by measured runs (findings 2026-12-02).
+- **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
+  target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
+  Kimi K3's width targets apply (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
+  its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.

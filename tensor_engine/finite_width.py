@@ -220,8 +220,8 @@ def _span(values) -> tuple[float, float]:
 
 
 def _fan_in(op, graph) -> BaseCount | None:
-    """The fan-in count of a use whose primitive sums over one, its base known or not (None: none)."""
-    return next((c for c in primitives.of(op).base_counts(op, graph) if c.input == "fan_in"), None)
+    """The fan-in count of a use's update read, its base known or not (None: none, `Primitive.update_fan_in`)."""
+    return primitives.of(op).update_fan_in(op, graph)
 
 
 def fan_in(op, graph) -> BaseCount | None:

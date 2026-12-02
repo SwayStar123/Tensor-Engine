@@ -118,9 +118,11 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where its premise is ``confirmed`` (`require_branch`). A selection's, a transfer to it from ``reference``, the
-        build the base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
-        (`SelectionTail.refusal`)."""
+        where its premise is ``confirmed`` (`require_branch`); where no location is derived, never where the divisor's
+        own rows were shown above eps at this build at init (``confirmed`` holds it `at_build` these ratios,
+        `validate.divisor_rows`, `assumptions.DIVISOR_ROWS_AT_BUILD`) on an eps-free base branch. A selection's, a
+        transfer to it from ``reference``, the build the base values hold at (None: the base build), of a run
+        ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
@@ -131,7 +133,9 @@ class PastCrossover:
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
         at = self.at if set(self.premise) <= confirmed else None
-        if at is None:
+        if at is None:      # no derived location: only this build's own rows at init place it (`DIVISOR_ROWS_AT_BUILD`)
+            if self.branch == "eps-dominated" and at_build(self.tensor, ratios) in confirmed:
+                return False
             return self.side != "past" or certified.sign_of_log(moved) > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
             return (self.side == "past") == (at <= 0)
@@ -244,6 +248,12 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
 
+def at_build(name: str, ratios: Mapping[str, float]) -> str:
+    """``name`` read at the build of ``ratios`` (the axes moved off the base; a ratio 1 names none)."""
+    moved = ", ".join(f"{axis}={Fraction(ratio)}" for axis, ratio in sorted(ratios.items()) if Fraction(ratio) != 1)
+    return f"{name} at {moved or 'the base'}"
+
+
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> None:
@@ -252,7 +262,9 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
     Sinkhorns by `validate.sinkhorn_logit_range` and pools by `validate.pool_logit_scale` on the base build (their
     premise is about the base value the location is placed from); only these confirm a premised location
-    (`PastCrossover.premise`). ``reference``: the build the base values hold at, ``steps``: the run's steps there
+    (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
+    (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
+    divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""
     off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover

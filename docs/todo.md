@@ -130,6 +130,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
   misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
   write-back in `hyper_residual`.
+- **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
+  coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
+  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. Closes only on
+  a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -279,7 +283,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (c) the decoder router's cell moved to O30's lead (cbc162bd); (d) alpha_pre's cells: undiagnosed.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
-    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
+    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
+    gate (reduced replica, 8 seeds) lists no miss, but 53 of its 60 parameter tests fail the same way (coverage
+    lost): 394 rows rest on its pseudo-queries' undeclared meetings (O31), 6 on the dense meetings (6.25x) inside its
+    past sweep (4x .. 16x, 12.7 GB) (findings 2026-12-01).
+  - **O31 A depth read's P_eff (2026-12-01).** Not derived, so its sign meeting is undeclared and every row resting
+    on a pseudo-query's lr loses coverage (Kimi K3: 394 rows). Derive a joint law or a certified bracket: the
+    cotangents are centred over the sources (U (S - 1) for independent keys), correlated keys raise it (2 / (1 - rho)
+    for two), each read mixes its own sources (one at the first block: no gradient), and its dependence along depth
+    against the rule's `DENSE_POSITIONS` (depth^0).
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
@@ -305,6 +317,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `sinkhorn_logit_range` and `pool_logit_scale` on its builds; (b) a norm's lower side from an input bounded below
     (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a
     fresh Gaussian layer multiplies it by 1 + 2 / n), which retires `upstream floored rows above eps`.
+    (c) base values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module
+    executes its own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per
+    parameter before placing locations from them (findings 2026-12-01).
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
