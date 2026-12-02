@@ -503,11 +503,11 @@ def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("direction,momentum", [("adam", 0.0), ("adam", 0.9), ("adam", 0.99),
-                                                  ("muon", 0.0)])
+                                                  ("muon", 0.0), ("muon", 0.95)])
 def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction, momentum):
-    """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms (momentum
-    Muon has no stated map). Eight independent runs (seeds 1729, 1730, ...) are the replicates of the paired ratio of
-    their post-burn-in radius and update contribution, tested against K."""
+    """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms. Eight
+    independent runs (seeds 1729, 1730, ...) are the replicates of the paired ratio of their post-burn-in radius and
+    update contribution, tested against K."""
     eta, wd, size, runs = 0.01, 1.0, 64, 8
     a = 1 - eta * wd
     burn = max(1000, round(10 / (1 - momentum)))        # ten memories: the start is forgotten

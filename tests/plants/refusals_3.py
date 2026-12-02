@@ -220,7 +220,7 @@ DUAL = {
     "tensor_engine.dual:Dual.resolved": guards(_resolved, ("auto",), [("auto", True), ("sign",)],
                                                DerivationError),
     "tensor_engine.dual:Dual._own_damping": guards(_formed, (1,), [(2,)]),
-    "tensor_engine.dual:Dual.correlation_map": guards(lambda dual: dual().correlation_map(4, 64), (lambda: Dual(kind="sign"),), [
+    "tensor_engine.dual:Dual.correlation_map": guards(lambda dual: dual().correlation_map(4, 64), (_tied,), [
         (lambda: _tied(solve=True),), (lambda: _uses(_use("columns", HALVES[0]), _use("sign", HALVES[1])),)],
         DerivationError),
     "tensor_engine.dual:Dual.unit_ball": guards(lambda dual: dual().unit_ball(), (_tied,), [

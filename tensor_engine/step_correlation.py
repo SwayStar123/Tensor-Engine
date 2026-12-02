@@ -7,8 +7,7 @@
   kappa = 1; no first moment: rho_d = 0.
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for jointly
   Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients, f(0) = 0,
-  f(1) = 1); each transform states its own, with its approximation. Unavailable maps raise; sampling lives in
-  experiments.
+  f(1) = 1); each transform states its own, with its approximation.
 
 The unit steps' correlation at lag d is then f(rho_d). Consumers: the weight-decay equilibrium with correlated steps
 (`decay_correlation_factor`, claim `weight_decay_equilibrium` (d)) and the steps' Gram from the first step
@@ -52,15 +51,13 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
     transform's stated correlation map at this shape. rho_d is the filter's autocorrelation under white input:
     i.i.d. mean zero gradients (a mean adds a lag-independent rho_d, and K_a grows like 1/(1-a)). It assumes
     stationary steps: claim (d)'s Toeplitz Gram holds from step 0, after any optimizer burn-in. Terms end when
-    geometric decay reaches float resolution. Zero lag correlations give K_a = 1 without a direction map.
+    geometric decay reaches float resolution.
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")
     if a == 0:
         return 1.0
     rho = transform.momentum_filter(betas).autocorrelation()
-    if not rho.tails and not any(rho.taps[1:]):
-        return 1.0
     correlation = transform.correlation_map(rows, cols)
     n = math.ceil(math.log(np.finfo(float).eps) / math.log(abs(a)))
     d = np.arange(1, n + 1)

@@ -557,8 +557,6 @@ def correlation_section() -> list[str]:
     import numpy as np
 
     from tensor_engine import newton_schulz
-    from tensor_engine.errors import UnsupportedMeasurementError
-
     out = []
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     for direction, transform in _transforms().items():
@@ -569,12 +567,7 @@ def correlation_section() -> list[str]:
         out.append(f"filter {direction}: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
                    f"lag={' '.join(_fl(x) for x in lags)}")
         for shape in ((16, 16), (8, 32)):
-            try:
-                correlation = transform.correlation_map(*shape)
-            except UnsupportedMeasurementError:
-                out.append(f"map {direction} {shape}: unavailable")
-            else:
-                out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in correlation(rhos))}")
+            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
     for shape in ((16, 16), (8, 32), (64, 16)):
         out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
     return out

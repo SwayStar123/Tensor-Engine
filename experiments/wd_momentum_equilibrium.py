@@ -42,7 +42,7 @@ def predicted_factor(direction, beta):
     transform = group["transform"]
     step = transform.stateless_step()
     correlation = (transform.correlation_map(ROWS, COLS) if step is None else
-                   MeasuredMap(step, ROWS, COLS, lambda rho: rho).refine(1e-3))
+                   MeasuredMap(step, ROWS, COLS, transform.correlation_map(ROWS, COLS)).refine(1e-3))
     described = SimpleNamespace(momentum_filter=transform.momentum_filter,
                                 correlation_map=lambda rows, cols: correlation)
     return decay_correlation_factor(described, group["betas"], A, ROWS, COLS)

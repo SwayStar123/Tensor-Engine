@@ -821,11 +821,12 @@ class Transform:
         return None
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
-        """Stated Gaussian direction correlation; unavailable laws raise."""
-        raise UnsupportedMeasurementError(f"no stated correlation map for transform {self}")
+        """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def stateless_step(self) -> Callable | None:
-        """Stateless direction for experiment-side correlation measurements; None when unavailable."""
+        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
+        gradient in, the step out), which experiments sample at each matrix's shape. None: the stated map is used."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -2476,8 +2477,12 @@ class Orthogonal(Transform):
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))
 
+    def correlation_map(self, rows, cols):
+        from .newton_schulz import correlation_map
+        return correlation_map(rows, cols, self.orthogonaliser)
+
     def stateless_step(self):
-        return self.orthogonaliser
+        return self.orthogonaliser        # the higher-chaos table is for one shape
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted

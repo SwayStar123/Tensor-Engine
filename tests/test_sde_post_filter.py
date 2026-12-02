@@ -30,7 +30,7 @@ def test_fixed_beta_transfer_prediction_and_measurements():
     assert ratios == pytest.approx([0.685800511, 1.090563941, 1.113142031], abs=1e-4)
     bands = [predictions[key]["band"] for key in keys]
     flat_bands = [value for band in bands for value in band]
-    assert flat_bands == pytest.approx([0.663778, 0.708910, 0.970822, 1.216218, 0.710652, 1.535507], abs=1e-4)
+    assert flat_bands == pytest.approx([0.667539, 0.704803, 0.991272, 1.193888, 0.779388, 1.460448], abs=1e-4)
 
     expected_measurements = (
         (0.680160706, 1.054249283, 1.032879904),
