@@ -58,8 +58,8 @@ def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
     rows = len(u)
     natural = _tilted(sigma, u, 2 * i, LN2)                       # log E[x^2i e^(-2tx)]
     own = _tilted(sigma, u, i)                                    # log phi_i(t) = log h_i0
-    # each h_ik to INNER of h_i0 times (h_i0^2 / E[x^2i e^(-2tx)]) sqrt(k!): its error in chi against chi's own size
-    target = [(own * 3.0 - natural + LOG_FACTORIAL[k]) * 0.5 for k in range(TERMS + 1)]
+    # each h_ik to INNER of h_i0 times h_i0 / sqrt(E[x^2i e^(-2tx)]) sqrt(k!): its error in chi against chi's own size
+    target = [own * 2.0 + (LOG_FACTORIAL[k] - natural) * 0.5 for k in range(TERMS + 1)]
     best_h = np.zeros(rows)
     best_d = np.zeros(rows)
     best_log_m = [Box.of(np.zeros(rows)) for _ in range(TERMS + 1)]
@@ -75,7 +75,7 @@ def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
         best_log_m = [where(better, m, old) for m, old in zip(log_m, best_log_m)]
     h, d = best_h, best_d
     strips = [2.0 * m.exp() / ((Box.of(2.0 * d) * PI / h).exp() - 1.0) for m in best_log_m]
-    sizes = [target[k].exp().lo for k in range(TERMS + 1)]
+    log_sizes = [target[k].lo for k in range(TERMS + 1)]
     centre = np.zeros(rows)
     for _ in range(30):                     # the mode of phi(s) x^i e^(-tx): -s + i sigma - sigma t x = 0
         grow = np.exp(np.minimum(u + sigma * centre, 700.0))
@@ -106,8 +106,10 @@ def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
             else:
                 out_left = _tail(log_weight[:, 0], (-slope[:, 0]).hi, h)
                 out_right = _tail(log_weight[:, -1], slope[:, -1].hi, h)
-            outside = up(Box.of(_log_sum(out_left, out_right)).exp().hi * h)
-            fits = fits and bool(np.all(outside <= TAIL * sizes[k]))
+            log_outside = _log_sum(out_left, out_right)
+            outside = up(Box.of(log_outside).exp().hi * h)
+            with np.errstate(divide="ignore"):
+                fits = fits and bool(np.all(log_outside + np.log(h) <= math.log(TAIL) + log_sizes[k]))
             error = up(strips[k].hi + outside)
             total = signed_sum(weight * he) * Box.of(h)
             values.append(Box(total.lo - error, total.hi + error))

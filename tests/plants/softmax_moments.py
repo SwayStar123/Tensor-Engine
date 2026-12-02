@@ -59,6 +59,23 @@ def _pair():
     return sp.pair_moment.__wrapped__(3, 1.0, 0.3, sp.OVERLAP)
 
 
+class _ZeroLattice:
+    """A pair lattice reading zeros: h tables, Parseval rests and log phi alike."""
+
+    def read(self, key, lo, hi):
+        rows = hi - lo + 1
+        if key[0] == "h":
+            return [np.zeros((rows, sp.TERMS + 1)), np.zeros((rows, sp.TERMS + 1)), np.zeros(rows)]
+        return [np.zeros(rows), np.zeros(rows)]
+
+
+def _pair_without_decay():
+    """A pair moment whose outer tail majorant never decays (`_upper_log_f` with a positive slope, zero tables)."""
+    with mock.patch.object(sp, "_pair_lattice", lambda sigma: _ZeroLattice()), \
+            mock.patch.object(sp, "_upper_log_f", lambda v, sigma: (fi.Box.of(0.0), 1.0)):
+        return _pair()
+
+
 def _pair_patched(target, name, value):
     def run():
         with mock.patch.object(target, name, value):
@@ -86,7 +103,7 @@ PLANTS = {
         lambda: _hermite_unbounded(), _hermite, raises=QuadratureRefused),
     "tensor_engine.softmax_pairs:pair_moment": (
         *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), [(2, 1.0, 1.5, sp.OVERLAP)]),
-        Plant(_pair_patched(sp, "_upper_log_f", lambda v, sigma: (fi.Box.of(0.0), 1.0)), _pair, raises=QuadratureRefused),
+        Plant(_pair_without_decay, _pair, raises=QuadratureRefused),
         Plant(_pair_patched(sp, "_relative_strip", lambda log_ratio, d, h: fi.Box.of(1.0)), _pair,
               raises=QuadratureRefused)),
     "tensor_engine.float_intervals:Box.sqrt": guards(
