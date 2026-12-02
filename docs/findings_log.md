@@ -43,7 +43,9 @@ sources' RMS and the weights.
 - **Kimi K3** (reduced replica, depth held at 2, 128 uses per step). The reads' upper ends are 128 (a block's first
   read: 2 sources at its last copy) and 256 (3 sources), their meetings at most 3.13x and 6.27x the base width,
   beside the dense reads' 6.25x: the second sweep stays 8x, 16x, 32x. Of the 140 derivation rows resting on the
-  reads' unlocated meetings 135 are placed; the 5 reads' own rows stay undetermined. Measured on the replica at its
+  reads' unlocated meetings 135 are placed, the loss inputs' (which every parameter's step and decay changes read)
+  among them; the 5 reads' own rows stay undetermined, so only the five queries' own-change rows still cross one
+  (59 of the 60 parameters' did). The gate's own count needs its run. Measured on the replica at its
   own init (6 seeds; the engine's init is refused off the base depth, O25): at 8x every moving copy's A^2 / own is
   2.8 .. 4.9 (after its meeting), its count 83 .. 183 below its upper end; at 4x `q_out`'s is 1.86 (not yet after:
   4x is inside its span).

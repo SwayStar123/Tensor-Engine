@@ -270,7 +270,7 @@ class DepthRead(Primitive):
         uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
         if uses is None or sources is None or sources < 2:
             return None
-        return mixture(_whole(uses * op.attrs["uses"].factor(ratios), f"{op.output.name}'s uses"), sources)
+        return mixture(_whole(uses * op.attrs.get("uses", ONE).factor(ratios), f"{op.output.name}'s uses"), sources)
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
