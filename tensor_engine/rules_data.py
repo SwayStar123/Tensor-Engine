@@ -428,10 +428,8 @@ def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
 
 
 def _diagnostics(derivation: Derivation) -> list[str]:
-    """Its issues, unmet desiderata and the issues of the derivations it reads (`Derivation.upstream`)."""
     diagnostics = list(derivation.issues)
     diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
-    diagnostics.extend(issue for sub in derivation.upstream for issue in exists(sub).issues)
     return diagnostics
 
 
@@ -610,6 +608,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "derivation_decided": [_decided(item) for item in sized.decided],
             "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(sized), "unsound": _unsound(derivation),
+            # the issues and open decisions of the derivations its LP reads (`Derivation.upstream`)
+            "upstream_issues": list(dict.fromkeys(i for sub in sized.upstream for i in exists(sub).issues)),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _expression(factor),
@@ -747,17 +747,17 @@ def _require_charged(owner: str, rests_on: set[str], solve: Part, found) -> None
         raise ValueError(f"{owner}: its verification parts name assumptions {unknown} it does not rest on")
 
 
-def _require_exists(solve: Part, rests_on: set[str], decided, diagnostics) -> None:
+def _require_exists(solve: Part, rests_on: set[str], decided, recorded) -> None:
     """A consistency check of the existence part ``solve`` against the export's own records: its assumptions among the
     derivation's (``rests_on``), every open decision of ``decided`` among its issues (`open_decisions`) and each of
-    them an open decision or one of the ``diagnostics``. An issue dropped from it, or a claim (none is recorded beside
-    it), is taken as stored."""
+    them an open decision or ``recorded`` (the diagnostics and upstream issues). An issue other than an open decision
+    dropped from it, or a claim (none is recorded beside it), is taken as stored."""
     if unknown := sorted(set(solve.stated) - rests_on):
         raise ValueError(f"exists: assumptions {unknown} are not among derivation_rests_on")
     if dropped := sorted(set(open_decisions(decided)) - set(solve.issues)):
         raise ValueError(f"exists: the open decisions {dropped} are not among its issues")
-    if unknown := sorted(set(solve.issues) - set(open_decisions(decided)) - set(diagnostics)):
-        raise ValueError(f"exists: issues {unknown} are neither open decisions nor diagnostics")
+    if unknown := sorted(set(solve.issues) - set(open_decisions(decided)) - set(recorded)):
+        raise ValueError(f"exists: issues {unknown} are neither open decisions nor recorded issues")
 
 
 def _capture(c: Capture) -> dict:
@@ -815,7 +815,7 @@ def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
     checked against their parameters' entries and rests_on; a factor's are taken as stored. Verification parts are
     checked for consistency only (`_require_charged`, `_require_exists`; a level against its parts), not re-derived:
-    which coefficient a premise reaches, the claims and a dropped issue are taken as stored."""
+    which coefficient a premise reaches, the claims and an issue other than an open decision are taken as stored."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
@@ -969,12 +969,12 @@ def load_rules(data: Mapping) -> LoadedRules:
     decided = tuple(_load_decided(item, f"derivation_decided[{i}]")
                     for i, item in enumerate(data["derivation_decided"]))
     notes = {}
-    for key in ("derivation_assumed", "diagnostics"):
+    for key in ("derivation_assumed", "diagnostics", "upstream_issues"):
         raw = data[key]
         if not isinstance(raw, list) or any(not isinstance(item, str) or not item for item in raw):
             raise ValueError(f"{key}: expected a list of nonempty strings")
         notes[key] = tuple(raw)
-    _require_exists(solve, {s.name for s in assumptions}, decided, notes["diagnostics"])
+    _require_exists(solve, {s.name for s in assumptions}, decided, notes["diagnostics"] + notes["upstream_issues"])
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}

@@ -180,9 +180,9 @@ it reads is Lean-credited, nothing stated), `derived` (some claim it reads has n
 named assumptions or the derivation's unresolved issues), `conformance-failed` (an executed check misses:
 `validate.misses` of a conformance run, applied by `verification.failed` or `lint(..., conformance=...)`) or
 `undetermined`. It has two parts: that the derivation exists (shared: every link of the solve) and its value given that;
-`load_rules` checks the parts' consistency with the export's records, not which coefficient each premise reaches,
-the claims or a dropped issue. `verification.summary(rules)`
-prints the counts per level, per level of the value parts, and the parameters at each.
+`load_rules` checks the parts' consistency with the export's records, not which coefficient each premise reaches, the
+claims or an issue other than an open decision. `verification.summary(rules)` prints the counts per level, per level of
+the value parts, and the parameters at each.
 
 For a hand-built IR, the same path starts with a `Graph`:
 

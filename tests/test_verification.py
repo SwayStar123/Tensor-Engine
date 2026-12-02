@@ -8,17 +8,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import (ADAM, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, validate,
-                           verification)
+from tensor_engine import (ADAM, MUON, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, solve,
+                           validate, verification)
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER, Decided, Decision
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PRODUCT_COEFFICIENTS, MultiplierFree, UnitInit,
-                                            _rendered, solve_reads)
+from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PRODUCT_COEFFICIENTS, Gauge,
+                                            MultiplierFree, _rendered, solve_reads)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
 from tests import known_misses
+from tests.models_pretrained import pretrained_deep
 
 MATCHED = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))     # every stepped rule gets a schedule
 # distinct per field, so no shared shift cancels in a difference (UnitInit's sigma - alpha cancels any sigma shift)
@@ -141,7 +142,7 @@ def test_load_checks_the_existence_part_against_the_export_s_records(adam_mlp):
     assert load_rules(copy.deepcopy(data)).rules["W_h1"].verification["lr"].exists.uncredited == ()
     for damage, match in ((lambda e: e["stated"].append("made-up assumption"), "not among derivation_rests_on"),
                           (lambda e: e["issues"].pop(0), "open decisions"),
-                          (lambda e: e["issues"].append("made-up issue"), "neither open decisions nor diagnostics")):
+                          (lambda e: e["issues"].append("made-up issue"), "neither open decisions nor recorded")):
         tampered = copy.deepcopy(data)
         damage(tampered["exists"])
         with pytest.raises(ValueError, match=match):
@@ -171,6 +172,41 @@ def test_a_pretraining_derivation_s_premises_and_issues_reach_every_coefficient(
     assert only and issues      # premises and issues the main derivation does not state itself: the case under test
     for rule in parameterize(d, ADAM).values():
         assert all(only <= set(v.exists.stated) and issues <= set(v.exists.issues) for v in rule.verification.values())
+
+
+def _muon_pretrained_mlp():
+    """The MLP with everything after its first layer pretrained under Muon."""
+    graph = M.mlp(2, zero_bias=False)
+    graph.freeze(*[name for name in graph.params if name not in {"W_in", "b_in"}], pretrained=MUON)
+    return graph
+
+
+PRETRAINED = {      # graph, the optimizer it was pretrained with (None: the one derived for), what only that run states
+    "muon": (_muon_pretrained_mlp, MUON, {"orthogonal_flat_spectrum", "row-space share",
+                                          "orthogonal saturated Newton-Schulz branch", "dictionary frame gap"}, ()),
+    "deep": (pretrained_deep, None, {"broadcast gradient mean at q_norm", "one-sided gradient coefficients",
+                                     "grown update operator: decay", "attainment step undetermined"},
+             ("random backward independence failed: W_q",)),
+}
+
+
+@pytest.mark.parametrize("case", PRETRAINED)
+def test_a_pretraining_run_states_its_optimizer_s_premises_at_unchanged_scales(case, monkeypatch):
+    """The pretraining run is `derive_for`'s under its optimizer, so its optimizer's premises and decisions reach
+    every coefficient; its scales are those `derive` gave it without that optimizer's statement pass."""
+    graph, declared, premises, issues = PRETRAINED[case]
+    d = derive_for(graph(), ADAM)
+    for rule in parameterize(d, ADAM).values():
+        for v in rule.verification.values():
+            assert premises <= set(v.exists.stated)
+            assert all(any(i.startswith(prefix) for i in v.exists.issues) for prefix in issues)
+    monkeypatch.setattr(solve, "derive_for", lambda g, optimizer, a, independent, init: solve.derive(
+        g, a if declared is None else solve._for(g, optimizer, a), independent, init))
+    plain = derive_for(graph(), ADAM)       # the pretraining run as `derive` derives it
+    def scales(found):
+        return {name: (r.sigma, r.mu) for name, r in found.params.items()}
+    assert scales(plain) == scales(d) and list(map(scales, plain.upstream)) == list(map(scales, d.upstream))
+    assert {s.name for s in verification.charged(plain, {})} < {s.name for s in verification.charged(d, {})}
 
 
 def test_a_decision_the_engine_did_not_derive_is_an_issue_of_every_coefficient(adam_mlp):
@@ -211,46 +247,61 @@ def _solve_probe(d, gauge, training=MATCHED, unread=()) -> tuple[set, set, set]:
 
 
 @pytest.mark.parametrize("training", [None, MATCHED], ids=["unscheduled", "scheduled"])
-@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
+@pytest.mark.parametrize("kind", PROBED_GAUGES, ids=lambda k: k.name)
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
-def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, gauge, training):
-    """The gauge's (`solve_reads`) and the unscheduled 1 - beta clocks' declarations, executed: moving every solved
-    scale leaves each declared solve-free coefficient as rendered and moves every declared reader kind."""
-    d = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM)
+def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, kind, training):
+    """Every probed gauge's (`PROBED_GAUGES`, `solve_reads`) and the unscheduled 1 - beta clocks' declarations,
+    executed: moving every solved scale leaves each declared solve-free coefficient as rendered and moves every declared
+    reader kind."""
+    d, gauge = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM), kind()
     free, wrong, readers = _solve_probe(d, gauge, training)
     unread = {c for c in ("multiplier", "init_std") if c not in solve_reads(gauge)}
     assert {c for _, c in free} == unread | ({"one_minus_beta1", "one_minus_beta2"} if training is None else set())
     assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *solve_reads(gauge)}
 
 
-def test_the_solve_probe_catches_a_wrong_solve_free_declaration():
-    """Planted: a gauge declaring its own multiplier's reader solve-free, and a rule's lr declared so (`Reads.solve`
-    False)."""
-    class Unread(MultiplierFree):
-        reads_solve = ()
+def test_the_probe_runs_every_gauge_whose_declaration_is_honoured():
+    """A declaration is honoured only for `PROBED_GAUGES`, the gauges the probe above iterates: every gauge class
+    declaring one is among them."""
+    declaring = {k for k in Gauge.__subclasses__() if "reads_solve" in vars(k) and k.__module__.startswith("tensor_")}
+    assert declaring == set(PROBED_GAUGES) and len(PROBED_GAUGES) == len(declaring)
 
-        def multiplier(self, r):
-            return ONE
+
+def test_the_solve_probe_catches_a_wrong_solve_free_declaration(monkeypatch):
+    """Planted: a probed gauge declaring its multiplier's reader solve-free, and a rule's lr declared so (`Reads.solve`
+    False)."""
+    monkeypatch.setattr(MultiplierFree, "reads_solve", ())
     d = derive_for(M.mlp(2), ADAM)
-    free, wrong, _ = _solve_probe(d, Unread())
+    free, wrong, _ = _solve_probe(d, MultiplierFree())
     assert {c for _, c in wrong} == {"init_std"} and wrong <= free
+    monkeypatch.undo()
     free, wrong, _ = _solve_probe(d, MultiplierFree(), unread=("lr",))
     assert {c for _, c in wrong} == {"lr"} and wrong <= free
 
 
-def test_a_gauge_overriding_its_declared_multiplier_is_charged_in_full(adam_mlp):
-    """`Gauge.reads_solve` holds for the multiplier of the class declaring it: a subclass's own is charged."""
+def test_a_gauge_the_probe_does_not_run_is_charged_in_full(adam_mlp):
+    """A declaration holds only for a probed gauge's own multiplier: a subclass, an instance's override, an unprobed
+    gauge's own declaration (here a wrong one: its multiplier reads sigma) and a duck-typed gauge are charged."""
     class Overriding(MultiplierFree):
         def multiplier(self, r):
             return ONE
+
+    class Declaring(Gauge):
+        reads_solve = ()
+
+        def multiplier(self, r):
+            return ONE if r.sigma is None else r.sigma + Mono.of(width=-1)
     d, _ = adam_mlp
-    assert solve_reads(Overriding()) == GAUGED and solve_reads(MultiplierFree()) == ("init_std",)
+    assert solve_reads(Overriding()) == solve_reads(Declaring()) == GAUGED
+    assert solve_reads(MultiplierFree()) == ("init_std",)
     overridden = MultiplierFree()
     overridden.multiplier = lambda r: r.sigma        # an instance's own multiplier
     assert solve_reads(overridden) == GAUGED and solve_reads(SimpleNamespace(multiplier=lambda r: ONE)) == GAUGED
     lp = verification.exists(d)
-    for rule in parameterize(d, ADAM, Overriding()).values():
-        assert all(set(lp.stated) <= set(rule.verification[c].value.stated) for c in GAUGED if c in rule.verification)
+    for gauge in (Overriding(), Declaring()):
+        for rule in parameterize(d, ADAM, gauge).values():
+            assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
+                       for c in GAUGED if c in rule.verification)
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

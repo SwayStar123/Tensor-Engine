@@ -1,12 +1,12 @@
 # Done
 - **A coefficient's status in two parts (O32, 2026-12-02).** `Verification.exists` (shared: the solve's claims,
   assumptions, pruning premises (`Derivation.unstepped`), issues and undecided obligations (`open_decisions`), and those
-  of the derivations its LP reads (`Derivation.upstream`: pretraining); LP rows carry no provenance, so none is
-  narrowed) and `Verification.value` (what the rendered value reads: the solve where it does, `solve_reads`, scheduled 1
-  - beta clocks included; render-only assumptions only where they act, e.g. decay on the step fields, not on init or
-  multiplier). `load_rules` checks the parts' consistency with the export's records, not their attribution, claims or a
-  dropped issue. Dense Llama: value given success 39 proved (the MultiplierFree multipliers), 234 stated; overall still
-  273 stated.
+  of the derivations its LP reads (`Derivation.upstream`: pretraining, as `derive_for` derives it under its optimizer);
+  LP rows carry no provenance, so none is narrowed) and `Verification.value` (what the rendered value reads: the solve
+  where it does, `solve_reads`, honoured only for the probed gauges, scheduled 1 - beta clocks included; render-only
+  assumptions only where they act, e.g. decay on the step fields, not on init or multiplier). `load_rules` checks the
+  parts' consistency with the export's records, not their attribution, claims or an issue other than an open decision.
+  Dense Llama: value given success 39 proved (the MultiplierFree multipliers), 234 stated; overall still 273 stated.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
