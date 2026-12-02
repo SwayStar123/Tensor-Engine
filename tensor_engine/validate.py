@@ -2520,13 +2520,10 @@ _FORKING = Lock()       # torch's thread count is held at one across one `_own_r
 def _own_rows(names: list[str], *args) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
-    what they skip), so a worker's result is the serial one; its other effects here (solver logs, certificate
-    captures, bound notes) are not replayed: no reader of them encloses the checks. Empty without fork, in a daemon,
-    on one CPU, where a recording must run (`rule_memo.must_run`) or under a search budget.
-    Torch runs on one thread across the forks, so a worker inherits single-threaded pools and never resizes them.
-    Rows go out one at a time on each worker's own pipe: every result received is kept. A worker the kernel kills
-    (SIGKILL: out of memory) loses only its row, read at its place with a warning; the first row in order whose worker
-    raised or ended otherwise raises (rows after it unread), and a message that does not unpickle raises at once."""
+    what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
+    recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks
+    (a worker never resizes an inherited pool). A row whose worker the kernel kills (SIGKILL: out of memory) is left to
+    be read here, with a warning; the first row in order that fails otherwise raises, the rows after it unread."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
@@ -2547,9 +2544,11 @@ def _own_rows(names: list[str], *args) -> dict:
                 held[1] = None
 
     def ended(pipe) -> None:
-        """The worker on ``pipe`` ended holding its row: killed for memory, the row is read here; else it fails."""
+        """The worker on ``pipe`` ended: killed for memory, the row it held is read here; else that row fails."""
         worker, name = workers[pipe]
         worker.join()
+        if name is None:        # it had sent every result
+            return
         if worker.exitcode == -signal.SIGKILL:
             lost.append(name)
             workers[pipe][1] = None
@@ -2583,9 +2582,15 @@ def _own_rows(names: list[str], *args) -> dict:
             try:
                 for _ in range(count):
                     pipe, end = context.Pipe()
-                    workers[pipe] = [context.Process(target=_own_worker, args=(end, args), daemon=True), None]
-                    workers[pipe][0].start()
-                    end.close()
+                    try:
+                        worker = context.Process(target=_own_worker, args=(end, args), daemon=True)
+                        worker.start()
+                    except BaseException:
+                        pipe.close()
+                        raise
+                    finally:
+                        end.close()
+                    workers[pipe] = [worker, None]
             finally:
                 gc.unfreeze()
                 torch.set_num_threads(threads)
@@ -2593,6 +2598,8 @@ def _own_rows(names: list[str], *args) -> dict:
             hand(pipe)
         while busy := [pipe for pipe, (_, name) in workers.items() if name is not None]:
             for pipe in wait(busy):
+                if workers[pipe][1] is None:        # stopped by a failure read earlier in this batch
+                    continue
                 try:
                     message = pipe.recv_bytes()
                 except (EOFError, OSError):     # it ended (a reset where a row it was sent is unread)

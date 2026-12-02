@@ -1,7 +1,7 @@
 """`validate._own_rows` and `_own_at`: the own rows read ahead in forked workers come back with their logs, which replay
 at each row's place as a serial reading's would; a worker the kernel kills (SIGKILL) loses only the row it held (read
 at its place, with a warning), even one sent and unread; the first failing row in order raises its own error, with its
-row, and stops the workers at once; workers forked after threaded torch work run torch."""
+row, and stops the workers holding later rows; workers forked after threaded torch work run torch."""
 import multiprocessing
 import os
 import pickle
@@ -9,7 +9,9 @@ import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
+import warnings
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -31,14 +33,16 @@ class Unrebuilt(Exception):
 
 def _rows(monkeypatch, serial: list, workers: int = 2) -> None:
     """``_own_row`` logging one claim per row; read in a worker, a row named for it is killed (as the kernel's
-    out-of-memory victim), segfaults, exits, raises (after ``late`` seconds), sleeps, or returns what does not pickle
-    or not unpickle; read here, it joins ``serial``."""
+    out-of-memory victim; or killed just after it), segfaults, exits, raises (after ``late`` seconds), sleeps, or
+    returns what does not pickle or not unpickle; read here, it joins ``serial``."""
     parent = os.getpid()
 
     def row(name, *args):
         if os.getpid() != parent:
             if name == "killed":
                 os.kill(os.getpid(), signal.SIGKILL)
+            if name == "dies after":        # once its result is sent
+                threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGKILL)).start()
             if name == "segfaults":
                 os.kill(os.getpid(), signal.SIGSEGV)
             if name == "exits":
@@ -123,6 +127,51 @@ def test_a_failure_stops_the_workers_holding_later_rows_at_once(monkeypatch):
         validate._own_rows(["raises late 0.5", "sleeps 1", "sleeps 2", "sleeps 3"])
     assert time.monotonic() - start < 15
     assert not multiprocessing.active_children()
+
+
+def _slow_reads(monkeypatch) -> None:
+    """This process takes a second to unpickle each worker message: the others' messages queue meanwhile."""
+    loads = validate.ForkingPickler.loads
+    monkeypatch.setattr(validate, "ForkingPickler", SimpleNamespace(
+        loads=lambda message: time.sleep(1) or loads(message)))
+
+
+@forking
+def test_a_worker_stopped_by_a_failure_read_in_the_same_batch_is_not_read(monkeypatch):
+    """While "a"'s result is unpickled, both later rows fail: the first in order raises; the other worker, stopped by
+    it, has its queued error left unread."""
+    _rows(monkeypatch, [], workers=3)
+    _slow_reads(monkeypatch)
+    with pytest.raises(ValueError, match="raises late 0.3") as error:
+        validate._own_rows(["a", "raises late 0.3", "raises too late 0.3"])
+    assert error.value.__notes__ == ["own row raises late 0.3, read in a forked worker"]
+
+
+@forking
+def test_a_worker_killed_after_its_last_result_loses_nothing(monkeypatch):
+    _rows(monkeypatch, [])
+    _slow_reads(monkeypatch)
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        ahead = validate._own_rows(["a", "dies after"])
+    assert sorted(ahead) == ["a", "dies after"]
+    assert not [w for w in warned if w.category is RuntimeWarning]
+
+
+@forking
+def test_a_fork_failing_partway_raises_its_error_and_leaves_no_worker(monkeypatch):
+    _rows(monkeypatch, [], workers=3)
+    start, started = multiprocessing.context.ForkProcess.start, []
+
+    def failing_second(process):
+        started.append(process)
+        if len(started) == 2:
+            raise OSError(12, "planted: cannot allocate memory")
+        return start(process)
+    monkeypatch.setattr(multiprocessing.context.ForkProcess, "start", failing_second)
+    with pytest.raises(OSError, match="planted"):
+        validate._own_rows(["a", "b", "c"])
+    assert not multiprocessing.active_children() and started[0].exitcode is not None
 
 
 def test_workers_forked_after_threaded_torch_run_torch():
