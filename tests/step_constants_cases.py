@@ -2306,10 +2306,9 @@ def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol
 
 def test_loss_gradient_independence_is_stated_where_the_prediction_follows_the_data():
     """`LOSS_GRADIENT_INDEPENDENCE` is stated where a trained parameter's gradient law drops the loss gradient's
-    population part while the prediction depends on the data: a live two-class cross-entropy's (for Gaussian x the
-    readout's first row has mean gradient v E[sigma'(v^T x)] given W, v = W_1 - W_2) and a live squared error's. Not
+    population part while the prediction depends on the data (a live two-class cross-entropy or squared error); not
     where only a lerp weight trains, whose law models that part (`population_gradient`), nor under a zero-initialised
-    readout, whose loss gradient (uniform p - onehot, -2 t) is independent of the data. Optimizer-independent: SGD."""
+    readout, whose loss gradient (uniform p - onehot, -2 t) is independent of the data."""
     from tensor_engine.step_constants import LOSS_GRADIENT_INDEPENDENCE
 
     def model(objective, zero, lerp_only=False):
