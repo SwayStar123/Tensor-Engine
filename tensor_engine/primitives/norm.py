@@ -655,8 +655,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
         return gain, xs[0][1]
 
-    def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
+    def start(self, op, scale, ctx):
+        return constant_start(op, scale)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

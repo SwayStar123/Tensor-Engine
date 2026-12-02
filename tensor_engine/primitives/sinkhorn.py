@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
@@ -89,6 +89,17 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     x = math.sqrt(n - 1)                    # sqrt(K / n)
     root = 1 - delta - delta * x
     return root * root if root > 0 and tau + e / x <= root else None
+
+
+@dataclass(frozen=True, order=True)
+class MeanRetention:
+    """h -> `mean_retention` of an executed Sinkhorn with ``n`` streams (a value, so premises compare)."""
+    n: int
+    eps: float
+    iters: int
+
+    def __call__(self, h: float) -> float | None:
+        return mean_retention(self.n, self.eps, self.iters, h)
 
 
 SINKHORN_QUADRATURE = Stated(
@@ -242,7 +253,7 @@ class Sinkhorn(Primitive):
                 "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         rows = op.attrs["rows"]
-        retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
+        retention = None if rows.base_size is None else MeanRetention(rows.base_size, eps, iters)
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),

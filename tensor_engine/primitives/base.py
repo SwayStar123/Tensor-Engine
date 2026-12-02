@@ -57,6 +57,7 @@ def mapped_parameter(map_, value: float | None, exact: bool = False) -> tuple[fl
             raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
+import functools
 import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -1328,9 +1329,16 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
-        return draw(op, shape, base_std(op, ctx) * scale, ctx)
+        """The stored parameter at init, ``scale`` being its rule's init scale, as its `start` says."""
+        import torch
+        law, value = self.start(op, scale, ctx)
+        return draw(op, shape, value, ctx) if law == DRAWN else torch.full(shape, float(value))
+
+    def start(self, op: Op, scale: float, ctx) -> tuple[str, float]:
+        """How `init` starts the stored parameter: (`DRAWN`, entry RMS) for a `draw` from ``ctx.init_law``, or
+        (`CONSTANT`, every entry's value). Default: drawn at the base std (1 for unit scaling, else the op's base gain)
+        x scale."""
+        return DRAWN, base_std(op, ctx) * scale
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1389,9 +1397,13 @@ class Primitive:
 
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
-        `param_geometry.ParamNorm`, the norm `calculus.Dual` steps in."""
+        `param_geometry.ParamNorm` (`norm_value`) of its `weight_part`, the norm `calculus.Dual` steps in."""
         from ..param_geometry import norm_value, use_norm
-        return norm_value(use_norm(op), len(op.param.group_dims), w)
+        return norm_value(use_norm(op), len(op.param.group_dims), self.weight_part(op, w, ctx))
+
+    def weight_part(self, op: Op, w, ctx):
+        """The part of its parameter ``w`` as used that `weight_norm` measures: all of it."""
+        return w
 
     def normalised_rms(self, op: Op, xs: list, w, ctx):
         """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
@@ -1648,12 +1660,39 @@ class Retention(NamedTuple):
     axis: Dim
 
 
+KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
+
+
 class Premise(NamedTuple):
     """What a premised lower base value rests on (`Base.premises`): the `validate` ``check`` confirming it on op
-    ``source``'s executions, within ``bound`` where it reads one."""
+    ``source``'s executions; where it bounds a quantity, ``rhos`` the per-block shares a stream keeps under it over
+    ``blocks`` blocks (`Retention.rho`)."""
     check: str
     source: str
-    bound: float | None = None
+    rhos: tuple = ()
+    blocks: int = 0
+
+    def bound(self, share: float = KEPT_SHARE) -> float | None:
+        """H(share): the largest h with prod_i rho_i(h)^blocks >= ``share`` (`largest_bound`)."""
+        return largest_bound(self.rhos, self.blocks, share)
+
+
+@functools.cache
+def largest_bound(rhos: tuple, blocks: int, share: float) -> float | None:
+    """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= ``share`` (rho_i
+    None: no share holds); None where even h = 0 keeps less."""
+    def holds(h):
+        found = [rho(h) for rho in rhos]
+        return None not in found and math.prod(found) ** blocks >= share
+    if not holds(0.0):
+        return None
+    low, high = 0.0, 1.0
+    while holds(high):
+        low, high = high, 2 * high
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low
 
 
 class ConditionalMean:
@@ -2208,11 +2247,13 @@ def refuse_unknown_gain(op: Op) -> None:
                                f"{unknown} at init, read as a known value")
 
 
-def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
-    import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+DRAWN, CONSTANT = "drawn", "constant"     # `Primitive.start`'s laws
+
+
+def constant_start(op: Op, scale) -> tuple[str, float]:
+    """A constant-param primitive's `Primitive.start`: ``scale`` in every entry, or, under a traced "normal" law,
+    drawn at that RMS."""
+    return (DRAWN if op.param.init_law == "normal" else CONSTANT), scale
 
 
 def unit_start(op: Op) -> bool:

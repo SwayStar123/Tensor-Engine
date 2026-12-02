@@ -69,8 +69,8 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
-                              weights_logits)
+from .primitives.base import (CONSTANT, KEPT_SHARE, Premise, branch_stated, floor_bound, lower_premises, other_eps,
+                              premised_base, weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
@@ -85,9 +85,10 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
+from .frontend import (_MULTIPLIERS, canonical_graph, check_names, child_path, node_block, original_parameter_name,
                        stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
+from .setup_runtime import parameters, unique
 
 
 @dataclass(frozen=True)
@@ -1753,8 +1754,8 @@ class Executed:
     # update, on the side of eps their rule reads (`_evidence`): over these runs their branch holds
     on_branch: frozenset[str] = frozenset()
     above_eps: frozenset[str] = frozenset()     # the floored divisors whose every row stayed above its executed eps
-    # the Sinkhorns `sinkhorn_logit_bound` holds on the base build: module conformance's (the graph executor reads
-    # none: its Sinkhorn-premised locations stay unknown)
+    # the Sinkhorns `sinkhorn_logit_bound` confirms: module conformance's (the graph executor reads none: its
+    # Sinkhorn-premised locations stay unknown)
     logits_bounded: frozenset[str] = frozenset()
     off_branch: frozenset[str] = frozenset()    # the floored divisors some run read off that side (`_evidence`)
     # by class probe ((quantity, class), `_class_changes`), the floored divisors read off that side at its endpoints:
@@ -1835,8 +1836,8 @@ def _floored(graph) -> frozenset[str]:
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its check confirms
     each of its premises: a floored source's rows stayed above eps in the runs (`Executed.above_eps`), a Sinkhorn's
-    logits within H* by a uniform bound on the base build (`Executed.logits_bounded`); an underived one whose divisor
-    stayed on its branch at every run is read as outside the measured sizes."""
+    logits within H* (`Executed.logits_bounded`); an underived one whose divisor stayed on its branch at every run is
+    read as outside the measured sizes."""
     confirmed = {FLOOR_ROWS_CHECK: executed.above_eps, SINKHORN_RANGE_CHECK: executed.logits_bounded}
     refuted = {op.output.name for op, premises in _premised(d).items()
                if not all(p.source in confirmed[p.check] for p in premises)}
@@ -3029,8 +3030,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     data_law=data_law, gradient_scale=gradient_scale)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
-    bounded = sinkhorn_logit_bound(UserModule(build, example, traced, d, rules, device, init_law, seq_len=seq_len),
-                                   seeds=seeds, first_seed=first_seed).held
+    bounded = sinkhorn_logit_bound(UserModule(build, example, traced, d, rules, device, init_law,
+                                              seq_len=seq_len)).held
     return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, nulls, _varying(pooled),
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
                           row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
@@ -3722,12 +3723,13 @@ class CheckReading:
     unmeasured: Mapping[str, str]
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    at: Mapping[str, str] = field(default_factory=dict)     # where a site's margins were read, when the check says
 
     def __post_init__(self) -> None:
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
         frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
                   "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
-                  "failures": dict(self.failures)}
+                  "failures": dict(self.failures), "at": dict(self.at)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
 
@@ -3854,14 +3856,32 @@ class ShippedModel:
             tape, model.tape = model.tape, None
         return tape, model
 
-    def certified(self, seed: int) -> tuple | str:
-        """(the `lipschitz.certify` certificate of the base build at ``seed``, at ``seq`` positions, the model whose
-        parameters it reads), or why there is none."""
-        built = self._built(seed)
+    def certified(self) -> tuple | str:
+        """(the `lipschitz.certify` certificate of one instance of the base build, at ``seq`` positions, that
+        instance), or why there is none: its symbolic bound and constant parameters are every draw's."""
+        built = self._built(0)
         if isinstance(built, str):
             return built
         model, _ = built
         return certify(model, self.seq), model
+
+    @staticmethod
+    def init_std(built, key: str, op) -> float | None | str:
+        """The entry std of ``op``'s parameter as used in ``built`` (`certified`'s instance; ``key`` its stored copy) at
+        init, an i.i.d. Gaussian draw's (its first use's `Primitive.start`, times the use's multiplier); None: a
+        constant start; or why neither."""
+        if op.param.pretrained is not None:
+            return "a pretrained value, no init law"
+        first = built.first_use[op.param.name]
+        scale = built._init_scale(first)
+        if scale is None:
+            return None
+        law, std = of(first).start(first, scale, built.ctx)
+        if law == CONSTANT:
+            return None
+        if built.init_law != InitLaw.GAUSSIAN:
+            return f"drawn by the {built.init_law.value} law, whose tail no bound here derives"
+        return std * abs(built.use_multiplier(op))
 
     def executions(self, ops, seed: int) -> dict:
         """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
@@ -4057,16 +4077,40 @@ class UserModule:
         from .torch_ops import ENCODINGS
         return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self.traced.base_sizes[t.dims[0].name])
 
-    def certified(self, seed: int) -> tuple | str:
-        """As `ShippedModel.certified`, on a fresh instance at ``seed`` initialised as `executions` reads it, at
-        ``seq_len`` positions (`lipschitz.certify_module`)."""
+    def certified(self) -> tuple | str:
+        """As `ShippedModel.certified`, on a fresh instance initialised as `executions` reads it, at ``seq_len``
+        positions (`lipschitz.certify_module`), leaving the caller's random state as it was."""
         if self.seq_len is None:
             return "no seq_len: the positions a certificate composes at are not given"
-        with _held_multipliers():
-            torch.manual_seed(seed)
+        device = torch.device(self.device)
+        with _held_multipliers(), torch.random.fork_rng(devices=[device.index or 0] if device.type == "cuda" else []):
             model, _ = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
                                     self.rules, dict(self.traced.bases), self.device, self.init_law)
             return certify_module(self.traced, model, dict(self.traced.bases), self.seq_len)
+
+    @cached_property
+    def _init_plan(self) -> dict[str, tuple[str, object]]:
+        """Each module parameter name's (kind, value) in the init plan the base build is initialised by
+        (`Traced.init_plan`, by its leaf's first name); ("unplanned", None): a leaf it leaves as built."""
+        model = self._build()
+        named = parameters(model)
+        plan = {name: (kind, value) for name, kind, value in
+                self.traced.init_plan(model, self.rules, dict(self.traced.bases), self.init_law)}
+        first = {id(p): name for name, p in unique(named).items()}
+        return {name: plan.get(first[id(p)], ("unplanned", None)) for name, p in named.items()}
+
+    def init_std(self, built, key: str, op) -> float | None | str:
+        """As `ShippedModel.init_std`, from the init plan's entries of the module parameters loaded into ``key``
+        (`frontend.check_names`; the check graph reads them unmultiplied)."""
+        kinds = {self._init_plan[name] for name in check_names(self.traced, self._init_plan, key)}
+        if len(kinds) != 1:
+            return f"its module parameters start differently: {sorted(map(str, kinds))}"
+        ((kind, value),) = kinds
+        if kind in ("zero", "const"):
+            return None
+        if kind == "normal":
+            return value * abs(built.use_multiplier(op))
+        return f"started by the init plan's {kind!r} entry, whose tail no bound here derives"
 
     def executions(self, ops, seed: int) -> dict:
         """As `ShippedModel.executions`."""
@@ -4286,12 +4330,6 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
 floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
-def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
-    """The floored divisors whose crossover location rests on premised base values (`assumptions.lower_premise`), with
-    the ops those premises are about (`primitives.base.lower_premises`)."""
-    return {op: [d.graph.tensors[p.source].producer for p in premises] for op, premises in _premised(d).items()}
-
-
 def _premised(d: Derivation) -> dict[Op, list[Premise]]:
     """Per floored divisor whose crossover location is premised, its premises (`primitives.base.lower_premises`)."""
     ops = {op.output.name: op for op in d.graph.ops}
@@ -4310,39 +4348,6 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
-
-
-def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.sinkhorn_logits_bounded` sampled on the base build, a diagnostic that confirms nothing (a sample
-    of a law with unbounded support bounds nothing almost surely: `sinkhorn_logit_bound` confirms it). Per Sinkhorn it
-    names, each seed's ratio of its derived bound H* to the largest executed |logit| (inf for zero logits), at least 1:
-    every logit within H*. Unmeasured: one ``model``
-    executes at another build (a scaling dim off its declared base size, or none declared, or other than its stream's
-    base block count), or whose inputs
-    as executed are no evidence about the user's data (`model.undeclared`). A non-finite logit raises."""
-    graph = model.derivation.graph
-    bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
-              if p.check == SINKHORN_RANGE_CHECK}
-    off = _off_base(model, graph)
-    unmeasured = {op.output.name: off for op in bounds if off is not None}
-    unmeasured |= {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
-    ops = [op for op in bounds if op.output.name not in unmeasured]
-    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
-    for seed in range(first_seed, first_seed + seeds) if ops else ():
-        executed = model.executions(ops, seed)
-        for op in ops:
-            if isinstance(found := executed[op], str):
-                unmeasured.setdefault(op.output.name, found)
-                continue
-            if len(found) != (blocks := _base_blocks(graph, op)):
-                unmeasured.setdefault(op.output.name, _not_base(len(found), blocks))
-                continue
-            for xs, *_ in found:
-                largest = xs[0].abs().max().item()
-                if not math.isfinite(largest):
-                    raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
-                margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
-    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
 
 
 def _not_base(executed: int, blocks: int | None) -> str:
@@ -4370,51 +4375,77 @@ def _off_base(model: ShippedModel | UserModule, graph) -> str | None:
     return f"not the base build: {', '.join(off)} off a declared base size" if off else None
 
 
-def sinkhorn_logit_bound(model: ShippedModel | UserModule, *, seeds: int = 1, first_seed: int = 0) -> CheckReading:
-    """`assumptions.sinkhorn_logits_bounded` established on the base build: per Sinkhorn it names, each seed's ratio
-    of its derived bound H* to the bound on its logits' largest |entry| over every input (`lipschitz.certify`'s max
-    norm, the largest over its executions) at the parameters drawn there (`lipschitz.weight_norms`), at least 1: then
-    every logit is within H* almost surely given E, the event that the bound is, which reads the parameters theta
-    behind its weight symbols only through their norms. Conditioning on E is sound where it keeps what the location's
-    base values read: the law of every other parameter and of the data (independent of theta) and each theta draw's
-    sign symmetry (E is even in it: no value map), and no base value reads theta's own law (`premised_base` under the
-    ``cut`` theta is unchanged at every location resting on the Sinkhorn). Unmeasured: not the base build (or not its
-    executions), no certificate, a bound reading more than weights (a graph input's magnitude, a stated premise) or
-    unbounded, or a hypothesis of the conditioning failing, each with its reason."""
+class TailBound(NamedTuple):
+    """One premise's reading at failure probability ``delta`` (`_tail`): its H*(delta) ``bound`` (None: none) and
+    ``largest``, the logits' bound at the norms the parameters stay below but with probability ``delta``."""
+    delta: float
+    bound: float | None
+    largest: float
+
+    @property
+    def margin(self) -> float:
+        if self.bound is None:
+            return 0.0
+        return self.bound / self.largest if self.largest else math.inf
+
+    def __str__(self) -> str:
+        return f"delta {self.delta:.3g}: the logits' bound {self.largest:.6g} against H*(delta) {self.bound}"
+
+
+DELTA_STEPS = 100       # `_tail`'s grid: delta = (1 - KEPT_SHARE) 2^(-k / 2), k = 1..DELTA_STEPS
+
+
+def sinkhorn_logit_bound(model: ShippedModel | UserModule) -> CheckReading:
+    """`assumptions.sinkhorn_logits_bounded` on the base build, from its init law (no draw is read): per Sinkhorn it
+    names, each premise's margin H*(delta) / the logits' bound at the tail norms (`_tail`), at least 1: confirmed;
+    ``at``: the delta read. Unmeasured: why `_tail_bounds` reads none."""
+    found = _tail_bounds(model)
+    read = {name: tails for name, tails in found.items() if not isinstance(tails, str)}
+    return CheckReading({name: tuple(t.margin for t in tails) for name, tails in read.items()},
+                        {name: why for name, why in found.items() if isinstance(why, str)},
+                        at={name: "; ".join(map(str, tails)) for name, tails in read.items()})
+
+
+def _tail_bounds(model: ShippedModel | UserModule) -> dict[str, tuple[TailBound, ...] | str]:
+    """Per Sinkhorn whose logits a premise bounds (`_premised`): per premise its `_tail` on the base build's
+    certificate, or why none is read."""
     graph = model.derivation.graph
     located = _premised(model.derivation)
-    bounds = {graph.tensors[p.source].producer: p.bound for found in located.values() for p in found
-              if p.check == SINKHORN_RANGE_CHECK}
-    off = _off_base(model, graph)
-    unmeasured = {op.output.name: off for op in bounds if off is not None}
-    ops = [op for op in bounds if op.output.name not in unmeasured]
-    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
-    for seed in range(first_seed, first_seed + seeds) if ops else ():
-        found = model.certified(seed)
-        if isinstance(found, str):
-            unmeasured |= {op.output.name: found for op in ops}
-            break
-        certificate, built = found
-        sizes = {op: [state.size_in("max") for state in
-                      certificate.layers.get(op.inputs[0].name, (certificate.tensors[op.inputs[0].name],))]
-                 for op in ops}
-        thetas = {op.output.name: _theta(certificate, graph, op, sizes[op]) for op in ops}
-        for op in ops:
-            why = thetas[op.output.name]
-            if not isinstance(why, str):
-                why = _unconditioned(graph, op.output.name, thetas, located)
-            if why is not None:
-                unmeasured.setdefault(op.output.name, why)
-                continue
-            norms = weight_norms(certificate, built, sizes[op])
-            largest = max(size.evaluate(norms) for size in sizes[op])
-            margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
-    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
+    premises: dict[Op, list[Premise]] = {}
+    for p in (p for found in located.values() for p in found if p.check == SINKHORN_RANGE_CHECK):
+        premises.setdefault(graph.tensors[p.source].producer, []).append(p)
+    if not premises:
+        return {}
+    found = _off_base(model, graph) or model.certified()
+    if isinstance(found, str):
+        return {op.output.name: found for op in premises}
+    certificate, built = found
+    sizes = {op: [state.size_in("max") for state in
+                  certificate.layers.get(op.inputs[0].name, (certificate.tensors[op.inputs[0].name],))]
+             for op in premises}
+    laws = {op.output.name: _laws(model, certificate, built, op, sizes[op]) for op in premises}
+    thetas = {name: law if isinstance(law, str) else
+              frozenset(certificate.weights[symbol][1].param.name for symbol, std in law.items() if std is not None)
+              for name, law in laws.items()}
+    out = {}
+    for op, found in premises.items():
+        law = laws[op.output.name]
+        why = law if isinstance(law, str) else _unconditioned(graph, op.output.name, thetas, located)
+        if why is not None:
+            out[op.output.name] = why
+            continue
+        exact = weight_norms(certificate, built, sizes[op])
+        drawn = {symbol: (std, _spectral_blocks(certificate, built, symbol)) for symbol, std in law.items()
+                 if std is not None}
+        out[op.output.name] = tuple(_tail(p, sizes[op], exact, drawn) for p in dict.fromkeys(found))
+    return out
 
 
-def _theta(certificate, graph, op, sizes: list) -> frozenset[str] | str:
-    """The parameters Sinkhorn ``op``'s logits' magnitude bounds at its executions (``sizes``) read, each through an
-    even function of its draw; or why they are no uniform bound on the base build."""
+def _laws(model: ShippedModel | UserModule, certificate, built, op, sizes: list) -> dict[str, float | None] | str:
+    """Per weight symbol Sinkhorn ``op``'s logits' bounds at its executions (``sizes``) read, its used entries' std, an
+    i.i.d. Gaussian draw's at init (None: a constant start, `init_std`); or why they give no tail bound on the base
+    build."""
+    graph = model.derivation.graph
     executed = len(certificate.layers.get(op.output.name, ()))
     if executed != (blocks := _base_blocks(graph, op)):
         return _not_base(executed, blocks)
@@ -4423,16 +4454,61 @@ def _theta(certificate, graph, op, sizes: list) -> frozenset[str] | str:
     read = set().union(*(size.symbols() for size in sizes))
     if other := sorted(read - set(certificate.weights)):
         return f"its logits' bound reads more than weights: {', '.join(other)}"
-    uses = [certificate.weights[symbol][1] for symbol in sorted(read)]
-    if mapped := sorted({o.param.name for o in uses if o.value_mapped}):
-        return f"its logits' bound reads {', '.join(mapped)} through a value map: the event is not even in its draw"
-    return frozenset(o.param.name for o in uses)
+    laws = {}
+    for symbol in sorted(read):
+        key, use, _ = certificate.weights[symbol]
+        std = model.init_std(built, key, use)
+        if isinstance(std, str):
+            return f"its logits' bound reads {use.param.name}: {std}"
+        if std is not None and "parameter_map" in use.attrs:
+            return (f"its logits' bound reads the draw of {use.param.name} through a parameter map: its used entries' "
+                    "law and the event's evenness in it are not derived")
+        laws[symbol] = std
+    return laws
+
+
+def _spectral_blocks(certificate, built, symbol: str) -> list[tuple[float, int, int, int]]:
+    """Per use of weight ``symbol``'s norm (`param_geometry.ParamNorm.uses`) on the part `weight_norm` measures: (c,
+    rows, cols, blocks), the norm at most c times its largest block's spectral norm (`spectral_factor`)."""
+    from .param_geometry import block_shape, part, spectral_factor, use_norm
+    _, op, layer = certificate.weights[symbol]
+    norm, members = use_norm(op), len(op.param.group_dims)
+    w = of(op).weight_part(op, built.used_parameter(op, layer).detach(), built.ctx)
+    found = []
+    for use in norm.uses or (norm,):
+        shape = part(use, w).shape
+        blocks, rows, cols = block_shape(use, members, shape)
+        found.append((spectral_factor(use, members, shape), rows, cols, blocks))
+    return found
+
+
+def _tail(premise: Premise, sizes: list, exact: Mapping[str, float], drawn: Mapping[str, tuple]) -> TailBound:
+    """``premise``'s `TailBound` at the delta of `DELTA_STEPS`'s grid with the largest margin (delta 0 without a
+    drawn parameter): the logits' bound, monotone in the norms, at ``exact``'s constant norms and `_tail_norms`;
+    H*(delta) keeps `KEPT_SHARE` / (1 - delta)."""
+    def at(delta: float) -> TailBound:
+        norms = dict(exact) | _tail_norms(drawn, delta)
+        return TailBound(delta, premise.bound(KEPT_SHARE / (1 - delta)), max(size.evaluate(norms) for size in sizes))
+    if not drawn:
+        return at(0.0)
+    return max((at((1 - KEPT_SHARE) * 2 ** (-k / 2)) for k in range(1, DELTA_STEPS + 1)), key=lambda b: b.margin)
+
+
+def _tail_norms(drawn: Mapping[str, tuple], delta: float) -> dict[str, float]:
+    """Per symbol of ``drawn`` (-> (std, `_spectral_blocks`)), a norm all stay below but with probability ``delta``:
+    a block G of i.i.d. N(0, std^2) has ||G|| <= std (sqrt(rows) + sqrt(cols) + t) but with probability exp(-t^2 / 2)
+    (Gordon's mean, Gaussian concentration of the 1-Lipschitz ||G||), so at t = sqrt(2 ln(N / delta)), delta / N per
+    block of the N, a union bound."""
+    count = sum(blocks for _, uses in drawn.values() for *_, blocks in uses)
+    t = math.sqrt(2 * math.log(count / delta)) if count else 0.0
+    return {symbol: std * max(c * (math.sqrt(rows) + math.sqrt(cols) + t) for c, rows, cols, _ in uses)
+            for symbol, (std, uses) in drawn.items()}
 
 
 def _unconditioned(graph, name: str, thetas: Mapping[str, frozenset | str], located: Mapping[Op, list]) -> str | None:
-    """Why conditioning on the parameters the logits' bounds read (``thetas``, by Sinkhorn) is not derived for a
-    location resting on Sinkhorn ``name``: its premised base reads one of their init laws (`premised_base` changes
-    where their ops give none); None: no location's does."""
+    """Why the event the logits' tail bounds rest on (on the drawn parameters they read, ``thetas`` by Sinkhorn) may
+    move a base value a location resting on Sinkhorn ``name`` reads: its premised base reads one of their init laws
+    (`premised_base` changes where their ops give none); None: no location's does."""
     for divisor, premises in located.items():
         sources = {p.source for p in premises if p.check == SINKHORN_RANGE_CHECK}
         if name not in sources:
@@ -4440,7 +4516,7 @@ def _unconditioned(graph, name: str, thetas: Mapping[str, frozenset | str], loca
         cut = frozenset().union(*(thetas[s] for s in sources if not isinstance(thetas[s], str)))
         if [premised_base(x, graph, cut) for x in divisor.inputs] != [premised_base(x, graph) for x in divisor.inputs]:
             return (f"{divisor.output.name}'s premised base reads the init law of parameters among {sorted(cut)}, "
-                    "which the logits' bounds condition on")
+                    "which the logits' tail bounds condition on")
     return None
 
 

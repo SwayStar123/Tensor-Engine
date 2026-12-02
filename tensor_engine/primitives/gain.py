@@ -183,8 +183,8 @@ class Gain(BaseValue, Primitive):
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
-    def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
+    def start(self, op, scale, ctx):
+        return constant_start(op, scale)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

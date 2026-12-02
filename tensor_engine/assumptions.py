@@ -1911,25 +1911,27 @@ def lower_premise(check: str, name: str, premises: list) -> Stated:
 
 def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a multi-stream residual's mean rests on
-    (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H* at the base build at
-    init (`validate.sinkhorn_logit_bound`); its `Stated.remainder`: in training."""
-    bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
+    (`primitives.stream.Stream.base_value`), checked by `validate.sinkhorn_logit_bound`; its `Stated.remainder`: in
+    training."""
+    bounds = ", ".join(f"{p.source} (H* = {p.bound():.6g})" for p in premises)
     sources = ", ".join(p.source for p in premises)
     trained = Stated("sinkhorn logits within the retention bound in training",
                      f"{name}: every logit of {sources} stays within its H* at every training step. Trainable logit "
                      "parameters (a projection, a logit scale or bias) have no uniform cap under an optimizer without "
                      "a radius (`lipschitz.projected_norms`): the location is not claimed past init.")
     return Stated("sinkhorn logits within the retention bound",
-                  f"{name}: at the base build at init every logit Z of {bounds} has |Z| <= H* almost surely given the "
-                  "event E that a bound over every input (its certificate at the drawn parameters theta it reads, "
-                  "through their norms) is within H*. H* is the edge of the range where the spread invariant holds "
-                  "and the stream's mean keeps at least 1/2 of its start's mean square over the base build's blocks "
-                  "(claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so given E the stream's base value is "
-                  "at least its start's times sqrt(1/2): E leaves the other parameters' and the data's laws and each "
-                  "draw's sign symmetry as they are, and no base value the location reads rests on theta's own law. "
-                  "It places this crossover's location only, which reads the base build's base value: it is confirmed "
-                  "on the base build, whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK,
-                  remainder=trained)
+                  f"{name}: at the base build at init, the parameters drawn by the init law it is initialised with, "
+                  f"every logit of {bounds} has |Z| <= H*(delta) on an event E of probability at least 1 - delta: "
+                  "the certificate's bound on |Z| over every input (`lipschitz.certify`, monotone in its weight norms) "
+                  "is within H*(delta) at norms that every Gaussian parameter's blocks stay below off probability "
+                  "delta (Gordon's E||G|| <= sigma (sqrt(rows) + sqrt(cols)), Gaussian concentration of the "
+                  "1-Lipschitz ||G||, a union bound over blocks), constant ones exact. H*(delta) is the largest h at "
+                  "which the stream's mean keeps 1/2 / (1 - delta) of its start's mean square over the base build's "
+                  "blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so E ms(mean) >= P(E) E[ms(mean)"
+                  " | E] >= 1/2 ms(start): E is even in each draw (the writes stay centred given it) and the start "
+                  "independent of the parameters it reads. It places this crossover's location only, which reads the "
+                  "base build's base value: confirmed on the base build, whatever build it is applied at.",
+                  check=SINKHORN_RANGE_CHECK, remainder=trained)
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

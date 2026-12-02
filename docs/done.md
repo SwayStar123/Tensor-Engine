@@ -2254,3 +2254,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
 - **O26a, #531 review (2026-12-02).** The Sinkhorn premise is confirmed by a uniform logit bound on the base build
   (`validate.sinkhorn_logit_bound`), carried by `_evidenced` and the release setup; the sampled range is a diagnostic.
+- **O26a, #531 review (2026-12-02).** The Sinkhorn premise is checked from the init law with a Gaussian tail bound,
+  its failure probability carried into H*(delta); the sampled diagnostic is deleted (findings 2026-12-02).

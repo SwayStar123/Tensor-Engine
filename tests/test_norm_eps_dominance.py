@@ -1396,14 +1396,13 @@ def test_an_upper_bound_places_a_location_only_under_its_checked_premise(input_f
     confirmed with h's input at unit RMS, refuted at 1e-5 (rows ~1e-10 below eps 1e-6), where conformance reads the
     location unknown and the rows resting on it undetermined."""
     from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import premised_locations, upstream_floor_rows
+    from tensor_engine.validate import _premised as premised, upstream_floor_rows
     graph = _premised(input_factor)
     d = derive_for(graph, ADAM)
     (onset,) = [c for c in d.crossovers[("forward", "q")] if c.claim == FLOORED_DIVISOR and c.tensor == "q"]
     assert onset.crossover is not None and [s.name for s in onset.under] == ["upstream floored rows above eps"]
     assert "upstream floored rows above eps" in [s.name for s in d.stated]
-    assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
-        "q": ["h"]}
+    assert {op.output.name: [p.source for p in found] for op, found in premised(d).items()} == {"q": ["h"]}
     found = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True))
     assert found.confirmed is above and set(found.refuted) == (set() if above else {"h"})
     checks = _conformance(graph, WIDTHS, 2 * SEEDS)
@@ -1598,7 +1597,7 @@ class _Premised(nn.Module):
 def test_module_conformance_carries_a_refuted_premise(factor, above):
     """On the user's module, h's rows below eps (factor 1e-5) refute the premise: the rows resting on the
     normalisation are undetermined, not compared at the premised location."""
-    from tensor_engine.validate import module_conformance, premised_locations
+    from tensor_engine.validate import _premised as premised, module_conformance
 
     def build(width):
         return _Premised(width, factor)
@@ -1607,12 +1606,65 @@ def test_module_conformance_carries_a_refuted_premise(factor, above):
         return (torch.randn(8, 16),)
     traced = trace(build, example, (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
-    assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
-        "normalize": ["h"]}
+    assert {op.output.name: [p.source for p in found] for op, found in premised(d).items()} == {"normalize": ["h"]}
     checks = module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
     resting = {(c.quantity, c.name) for c in checks["width"] if c.undetermined and "normalize" in c.undetermined}
     assert (("forward", "normalize") in resting) is not above
     assert not above or not resting
+
+
+class _MixedStreams(nn.Module):
+    """Copies of an embedding through ``depth`` DeepSeek mHC sublayers (alpha_res ``logit_scale``) with an MLP body,
+    collapsed and L2-normalised (eps 1e-3, its onset located under the Sinkhorn premise) into a head."""
+    def __init__(self, width, depth, logit_scale):
+        from experiments.models.deepseek import STREAMS, Collapse, Sublayer
+        super().__init__()
+        self.streams = STREAMS
+        self.embed = nn.Embedding(64, width)
+        self.blocks = nn.ModuleList([Sublayer(width, nn.Sequential(nn.Linear(width, width, bias=False), nn.ReLU(),
+                                                                   nn.Linear(width, width, bias=False)))
+                                     for _ in range(depth)])
+        for block in self.blocks:
+            block.hc.alpha_res.data.fill_(logit_scale)
+        self.collapse = Collapse(width)
+        self.head = nn.Linear(width, 64, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, self.streams, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(F.normalize(self.collapse(X), dim=-1, eps=1e-3))
+
+
+@pytest.mark.parametrize("logit_scale, kept", [(0.01, True), (1.0, False)], ids=["kept", "withheld"])
+def test_module_conformance_carries_the_sinkhorn_logit_bound_into_its_gate(logit_scale, kept, monkeypatch):
+    """Module conformance fills `Executed.logits_bounded` from `sinkhorn_logit_bound` on the base build: the
+    normalisation's premised location is kept at alpha_res 0.01 and withheld at 1 (the tail bound past H*)."""
+    from tensor_engine import validate
+    from tensor_engine.crossover import FLOORED_DIVISOR
+
+    def build(width, depth):
+        return _MixedStreams(width, depth, logit_scale)
+
+    def example(model):
+        return (torch.randint(0, 64, (2, 8)),)
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    real, seen = validate._evidenced, []
+
+    def evidenced(derivation, executed):
+        found = real(derivation, executed)
+        located = [c.crossover is not None for c in found.crossovers.get(("forward", "normalize"), ())
+                   if c.claim == FLOORED_DIVISOR and c.premised]
+        seen.append((executed.logits_bounded, located))
+        return found
+    monkeypatch.setattr(validate, "_evidenced", evidenced)
+    validate.module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM,
+                                ratios={"width": (1, 2, 4), "depth": validate.STACK_RATIOS}, seeds=1, seq_len=8,
+                                axes=("width",))
+    assert seen and all(bounded == ({"sinkhorn"} if kept else frozenset()) and located == [kept]
+                        for bounded, located in seen)
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -2077,18 +2129,28 @@ def _premised_mhc(write: str = "sigmoid", **options):
     return derive_for(g, ADAM)
 
 
-def _logit_range(d):
-    from tensor_engine.validate import sinkhorn_logit_range
-    return sinkhorn_logit_range(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
-                                seeds=SEEDS)
+def _shipped(d, sizes=None, blocks=None, **options) -> ShippedModel:
+    """``d``'s base build (or its build at ``sizes`` and ``blocks``) as `ShippedModel`."""
+    return ShippedModel(d, ADAM, _base_sizes(d, 1) if sizes is None else sizes, blocks, batch=4, seq=4, **options)
 
 
-def _logit_bound(d, sizes=None, blocks=None):
-    """`sinkhorn_logit_bound` of ``d`` at `SEEDS` seeds of its base build (or of the build at ``sizes`` and
-    ``blocks``)."""
+def _logit_bound(d, sizes=None, blocks=None, **options):
+    """`sinkhorn_logit_bound` of `_shipped` ``d``."""
     from tensor_engine.validate import sinkhorn_logit_bound
-    model = ShippedModel(d, ADAM, _base_sizes(d, 1) if sizes is None else sizes, blocks, batch=4, seq=4)
-    return sinkhorn_logit_bound(model, seeds=SEEDS)
+    return sinkhorn_logit_bound(_shipped(d, sizes, blocks, **options))
+
+
+def _assert_bounds_samples(model, seeds: int = SEEDS) -> None:
+    """Every executed |logit| of each Sinkhorn `_tail_bounds` reads, at each of ``seeds`` draws, lies within the
+    logits' bound at its tail norms."""
+    from tensor_engine.validate import _tail_bounds
+    found = {model.derivation.graph.tensors[name].producer: tails for name, tails in _tail_bounds(model).items()}
+    assert found and all(not isinstance(tails, str) for tails in found.values())
+    for seed in range(seeds):
+        executed = model.executions(list(found), seed)
+        for op, tails in found.items():
+            largest = max(xs[0].abs().max().item() for xs, *_ in executed[op])
+            assert largest <= min(t.largest for t in tails)
 
 
 def _located(d, reading, name: str) -> bool:
@@ -2106,18 +2168,15 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
     """The executed Sinkhorn (eps 1e-6, 20 iterations) with logits scaled by mHC's alpha: the streams' mean has no
     unconditional bound, but under every logit within H* (the largest range keeping prod rho^L >= 1/2 over the base
     blocks, claims.STREAM_MEAN_RETENTION) it keeps sqrt(1/2) of the start's RMS, and the read n / 2 times that. The
-    check confirms every logit within H* by a bound over every input at the drawn weights (`sinkhorn_logit_bound`),
-    and the executed RMS of the streams' mean over copies (and of the read) is at least the premised value."""
-    from functools import partial
-
+    check confirms every logit within H* from the init law (`sinkhorn_logit_bound`), and the executed RMS of the
+    streams' mean over copies (and of the read) is at least the premised value."""
     from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.primitives.base import Premise, premised_base
-    from tensor_engine.primitives.sinkhorn import mean_retention
-    from tensor_engine.primitives.stream import _largest_bound
+    from tensor_engine.primitives.sinkhorn import MeanRetention
     from tensor_engine.validate import _backward_pass
     d = _premised_mhc(logit_scale=0.02)
-    bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
+    premise = Premise(SINKHORN_RANGE_CHECK, "B", (MeanRetention(4, 1e-6, 20),), BLOCKS)
     stream = d.graph.tensors["stream"]
     n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
@@ -2126,7 +2185,7 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
         found = premised_base(t, d.graph)
         assert declared_base(t, d.graph) is None and found.side == AT_LEAST
         assert found.value == pytest.approx(factor * math.sqrt(0.5) * start.value)
-        assert found.premises == {Premise(SINKHORN_RANGE_CHECK, "B", bound)}
+        assert found.premises == {premise}
     (onset,) = [c for c in d.crossovers[("forward", "ln_f")] if c.claim == FLOORED_DIVISOR and c.tensor == "ln_f"]
     assert onset.crossover is not None and [s.name for s in onset.under] == [
         "sinkhorn logits within the retention bound"]
@@ -2183,39 +2242,18 @@ def test_negative_control_an_mhc_stream_without_a_nonnegative_write_or_a_copy_st
     assert all(premised_base(d.graph.tensors[name], d.graph) is None for name in ("stream", "res", "read"))
 
 
-@pytest.mark.parametrize("build", ["twice the width", "twice the blocks", "no base build"])
-def test_the_sinkhorn_premise_is_confirmed_only_on_the_base_build(build):
-    """H* is the base build's (its blocks), and the base value the location reads is the base build's: logits read at
-    another width or block count are no evidence for it (unmeasured), whatever their range; a model that sizes no
-    base build (a dim without a base size) reads none either."""
-    from tensor_engine.validate import sinkhorn_logit_range
-    d = _premised_mhc(logit_scale=0.05)
-    sizes = {"twice the width": _base_sizes(d, 2), "twice the blocks": _base_sizes(d, 1),
-             "no base build": {k: v for k, v in _base_sizes(d, 1).items() if k != "vocab"}}[build]
-    blocks = {"stream": 2 * BLOCKS} if build == "twice the blocks" else None
-    model = ShippedModel(d, ADAM, sizes, blocks, batch=4, seq=4, inputs_are_data=True)
-    found = sinkhorn_logit_range(model, seeds=1)
-    expected = "no base build" if build == "no base build" else "not the base build"
-    assert not found.margins and list(found.unmeasured) == ["B"] and expected in found.unmeasured["B"]
-
-
-def _replayed_logits(d, value: float):
-    """`sinkhorn_logit_range` of ``d`` on base-build executions whose every logit is ``value``."""
-    from tensor_engine.validate import sinkhorn_logit_range
-    logits = torch.full((4, 4), value, dtype=torch.float64)
-    return sinkhorn_logit_range(Replayed(d, lambda ops, seed: {op: [((logits,), None, None)] * BLOCKS for op in ops}),
-                                seeds=1)
-
-
-def _sublayer(g, X, prefix: str, write: str = "sigmoid", normed: bool = True):
+def _sublayer(g, X, prefix: str, write: str = "sigmoid", read: str = "normed"):
     """One mHC sublayer on stream X (n, d): sigmoid read, ``write`` gate, Sinkhorn mixing (eps 1e-6) of logits scaled
-    by 0.05, an MLP branch; the gates read X normalised, the mixing's the raw stream unless ``normed``."""
+    by 0.05, an MLP branch; the gates read X normalised, the mixing's the raw stream (``read`` "raw") or a dense graph
+    input (``read`` "input") unless "normed"."""
     n, d = X.dims
     xh = g.norm(X, prefix + "xh", gain=False)
 
     def gate(dims, name, read=xh):
         return g.bias(g.linear(read, dims, "W_" + prefix + name), "S_" + prefix + name, zero_init=True)
-    logits = g.scale(gate((n, n), "res", xh if normed else X), ONE, prefix + "alpha", base_factor=0.05)
+    source = {"normed": lambda: xh, "raw": lambda: X,
+              "input": lambda: g.input(prefix + "z", (n, d), encoding="dense")}[read]()
+    logits = g.scale(gate((n, n), "res", source), ONE, prefix + "alpha", base_factor=0.05)
     mixing = g.sinkhorn(logits, n, n, prefix + "B", eps=1e-6)
     h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name=prefix + "A"), X, n, prefix + "read"), prefix + "ln")
     branch = g.linear(g.act(g.linear(h, d, prefix + "W_up"), "relu", name=prefix + "act"), d, prefix + "W_down")
@@ -2266,57 +2304,116 @@ def test_negative_control_a_stream_whose_spread_no_premise_bounds_has_no_premise
 
 
 @pytest.mark.parametrize("scale, bounded", [(0.02, True), (0.05, False)], ids=["bounded", "loose"])
-def test_only_a_uniform_logit_bound_confirms_the_sinkhorn_premise(scale, bounded):
-    """Logits scaled by 0.02 or 0.05: every sampled logit lies within H* at both (the diagnostic `sinkhorn_logit_range`
-    holds), but a sample of a Gaussian draw bounds no logit almost surely. The certificate's bound on the logits over
-    every input at the drawn weights (`sinkhorn_logit_bound`) is within H* at 0.02, where the conformance gate keeps
-    the location, and past it at 0.05, refuted: the location is withheld whatever the sample read. At each seed every
-    sampled |logit| lies within the uniform bound."""
+def test_the_sinkhorn_premise_is_confirmed_by_its_tail_bound(scale, bounded):
+    """Logits scaled by 0.02 or 0.05 through a Gaussian projection: the logits' bound at norms every block stays below
+    but with probability delta is within H*(delta) at 0.02 for some delta > 0 (confirmed, the gate keeps the location)
+    and past it at every delta at 0.05 (refuted, withheld). Every executed |logit| lies within the tail bound."""
     d = _premised_mhc(logit_scale=scale)
-    sampled, uniform = _logit_range(d), _logit_bound(d)
-    assert sampled.confirmed and uniform.confirmed is bounded and set(uniform.refuted) == (set() if bounded else {"B"})
-    assert len(uniform.margins["B"]) == SEEDS and len(sampled.margins["B"]) == SEEDS * BLOCKS
-    for seed, margin in enumerate(uniform.margins["B"]):
-        assert margin <= min(sampled.margins["B"][seed * BLOCKS:(seed + 1) * BLOCKS])
-    assert _located(d, uniform, "ln_f") is bounded
+    found = _logit_bound(d)
+    assert found.confirmed is bounded and set(found.refuted) == (set() if bounded else {"B"})
+    assert len(found.margins["B"]) == 1 and not found.at["B"].startswith("delta 0:")
+    assert _located(d, found, "ln_f") is bounded
+    _assert_bounds_samples(_shipped(d, inputs_are_data=True))
 
 
-def _raw_mixing(normed: bool):
+def test_deterministic_logits_confirm_the_sinkhorn_premise_with_no_failure_probability():
+    """A zero-initialised mixing projection makes every logit a constant at init: its norm is exact, delta is 0 and the
+    premise is confirmed."""
+    d = _premised_mhc(uniform_mixing=True)
+    found = _logit_bound(d)
+    assert found.confirmed and found.margins["B"] == (math.inf,) and found.at["B"].startswith("delta 0:")
+
+
+def test_the_sinkhorn_verdict_reads_the_init_law_not_a_draw(monkeypatch):
+    """At logit scale 0.0358 the logits' bound at each draw's norms (the per-draw reading) crosses H* between seeds 0
+    and 5, so a per-draw verdict flips with the seed. The check reads the init law only: whichever instance it
+    certifies, the same margin, refuted."""
+    from tensor_engine.validate import _tail_bounds, sinkhorn_logit_bound, weight_norms
+    d = _premised_mhc(logit_scale=0.0358)
+    model, op = _shipped(d), d.graph.tensors["B"].producer
+    real = ShippedModel._built
+    drawn, readings = [], []
+    for seed in range(6):
+        monkeypatch.setattr(ShippedModel, "_built", lambda self, _, dtype=None, seed=seed: real(self, seed, dtype))
+        certificate, built = model.certified()
+        sizes = [state.size_in("max") for state in certificate.layers[op.inputs[0].name]]
+        (tail,) = _tail_bounds(model)["B"]
+        drawn.append(tail.bound / max(size.evaluate(weight_norms(certificate, built, sizes)) for size in sizes))
+        readings.append(sinkhorn_logit_bound(model))
+    assert min(drawn) < 1 <= max(drawn)
+    assert len({r.margins["B"] for r in readings}) == 1 and readings[0].refuted == ("B",)
+
+
+def test_the_tail_norms_dominate_the_drawn_norms():
+    """Through the shipped init and norms: at the delta the check reads, every Gaussian parameter's tail norm is at
+    least its drawn norm at each of six seeds."""
+    from tensor_engine.validate import _laws, _spectral_blocks, _tail_bounds, _tail_norms
+    d = _premised_mhc(logit_scale=0.02)
+    model, op = _shipped(d), d.graph.tensors["B"].producer
+    (tail,) = _tail_bounds(model)["B"]
+    certificate, built = model.certified()
+    sizes = [state.size_in("max") for state in certificate.layers[op.inputs[0].name]]
+    drawn = {symbol: (std, _spectral_blocks(certificate, built, symbol))
+             for symbol, std in _laws(model, certificate, built, op, sizes).items() if std is not None}
+    norms = _tail_norms(drawn, tail.delta)
+    assert drawn and 0 < tail.delta < 1
+    for seed in range(6):
+        instance, _ = model._built(seed)
+        for symbol in drawn:
+            _, use, layer = certificate.weights[symbol]
+            assert of(use).weight_norm(use, instance.used_parameter(use, layer).detach().double(), instance.ctx) \
+                <= norms[symbol]
+
+
+def _raw_mixing(read: str):
     """A copy-started stream of `BLOCKS` base blocks of one mHC sublayer whose mixing's gate reads the stream
-    normalised or (not ``normed``) raw, read out through an L2 norm (its onset located from the stream's base)."""
+    normalised, raw or a dense graph input (`_sublayer`'s ``read``), read out through an L2 norm (its onset located
+    from the stream's base)."""
     g = Graph()
     vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     g.base_depths["stream"] = BLOCKS
-    X = _sublayer(g, X, "a", normed=normed)
+    X = _sublayer(g, X, "a", read=read)
     g.loss(g.linear(g.norm(X, "out", gain=False, kind="l2"), vocab, "head"), CROSS_ENTROPY)
     return derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("build", ["twice the width", "twice the blocks", "no base build", "unbounded", "raw stream"])
-def test_negative_control_no_uniform_logit_bound_on_the_base_build_withholds_the_location(build, monkeypatch):
+@pytest.mark.parametrize("build", ["twice the width", "twice the blocks", "no base build", "unbounded", "raw stream",
+                                   "graph input", "parameter map", "uniform init"])
+def test_negative_control_no_tail_logit_bound_on_the_base_build_withholds_the_location(build, monkeypatch):
     """The check confirms nothing, and the gate withholds the location, where it reads another build than the base
     build (twice its width or blocks), a model sizing none, logits with no finite bound (a gate norm without a
-    Lipschitz rule, planted), or a bound conditioning on parameters whose law the location's base value reads (the
-    mixing's gate on the raw stream: its bound reads the embedding and the writes' draws, against the normalised
-    gate's, which conditions on its own projection only)."""
+    Lipschitz rule, planted), a bound reading a graph input's magnitude, a projection read through a parameter map or
+    drawn by a law whose tail is not derived (uniform), or a bound conditioning on parameters whose law the
+    location's base value reads (the mixing's gate on the raw stream: its bound reads the embedding and the writes'
+    draws, against the normalised gate's, which conditions on its own projection only)."""
+    from tensor_engine.frontend import ParameterMap
+    from tensor_engine.init_law import InitLaw
     from tensor_engine.lipschitz import no_rule
     from tensor_engine.primitives.norm import Norm
     if build == "raw stream":
-        assert not _logit_bound(_raw_mixing(True)).unmeasured
-        d, name, source = _raw_mixing(False), "out", "aB"
+        assert not _logit_bound(_raw_mixing("normed")).unmeasured
+        d, name, source = _raw_mixing("raw"), "out", "aB"
+    elif build == "graph input":
+        d, name, source = _raw_mixing("input"), "out", "aB"
     else:
         d, name, source = _premised_mhc(logit_scale=0.02), "ln_f", "B"
     if build == "unbounded":
         monkeypatch.setattr(Norm, "lipschitz", lambda self, op, xs, weight, ctx: no_rule(op, "planted"))
+    if build == "parameter map":
+        projection = d.graph.tensors["W_res"].producer
+        monkeypatch.setitem(projection.attrs, "parameter_map", ParameterMap(1.0, 1.0, lambda w: w))
     sizes = {"twice the width": _base_sizes(d, 2),
              "no base build": {k: v for k, v in _base_sizes(d, 1).items() if k != "vocab"}}.get(build)
-    found = _logit_bound(d, sizes, {"stream": 2 * BLOCKS} if build == "twice the blocks" else None)
+    found = _logit_bound(d, sizes, {"stream": 2 * BLOCKS} if build == "twice the blocks" else None,
+                         **({"init_law": InitLaw.UNIFORM} if build == "uniform init" else {}))
     expected = {"twice the width": "not the base build: d, d_ff off",
                 "twice the blocks": "not the base build: 8 executions", "no base build": "no base build",
                 "unbounded": "its logits have no magnitude bound",
-                "raw stream": "out's premised base reads the init law of parameters among"}[build]
+                "raw stream": "out's premised base reads the init law of parameters among",
+                "graph input": "its logits' bound reads more than weights: |az|",
+                "parameter map": "through a parameter map", "uniform init": "drawn by the uniform law"}[build]
     assert not found.margins and list(found.unmeasured) == [source] and expected in found.unmeasured[source]
     assert not _located(d, found, name)
 
@@ -2412,24 +2509,15 @@ def test_a_sum_is_centred_where_every_term_is_given_the_others():
     assert centred_write(plain, x) is not None and centred_write(mixed, x) is None
 
 
-def _reused_sinkhorn(blocks: int):
-    """`sinkhorn_logit_range` of the premised mHC stream whose block's two updates share one Sinkhorn matrix, at
-    ``blocks`` blocks."""
-    from tensor_engine.validate import sinkhorn_logit_range
-    d = _premised_mhc(logit_scale=0.05, reuse_mixing=True)
-    model = ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": blocks}, batch=4, seq=4, inputs_are_data=True)
-    return sinkhorn_logit_range(model, seeds=1)
-
-
 @pytest.mark.parametrize("blocks", [BLOCKS, 2 * BLOCKS])
 def test_a_sinkhorn_matrix_shared_by_two_updates_runs_once_per_block_so_only_the_base_build_is_measured(blocks):
     """The check counts the producer's executions (its block's base count), not its consumers: two updates reusing one
     Sinkhorn matrix still run it BLOCKS times at the base build, and a build of twice the blocks is not the base."""
-    found = _reused_sinkhorn(blocks)
+    found = _logit_bound(_premised_mhc(logit_scale=0.02, reuse_mixing=True), blocks={"stream": blocks})
     if blocks == BLOCKS:
         assert list(found.margins) == ["B"] and not found.unmeasured
     else:
-        assert not found.margins and "not the base build" in found.unmeasured["B"]
+        assert not found.margins and "not the base build: 8 executions, not 4" in found.unmeasured["B"]
 
 
 def test_mean_retention_withholds_a_scalar_stream():

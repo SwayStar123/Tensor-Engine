@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — The Sinkhorn premise is checked from the init law, its failure probability carried
+
+#531 review. A bound at one draw's weights shows only E[ms | E] >= 1/2 start, the location's base value is
+unconditional, and P(E) < 1: at logit scale 0.0358 the drawn margins over seeds 0..5 straddle 1 (0.994-1.025).
+`validate.sinkhorn_logit_bound` now reads no draw: the certificate's bound (monotone in the weight norms) at norms
+every Gaussian block stays below but with probability delta (E||G|| <= sigma (sqrt(rows) + sqrt(cols)), Gaussian
+concentration, union over blocks; sigma from the executed init law: the rule's `Primitive.start`, a module's init
+plan), constants exact, against H*(delta) (the stream keeping 1/2 / (1 - delta)), so E ms(mean) >= (1 - delta)
+E[ms | E] >= 1/2 start. 0.0358 is refuted at every seed (0.87); 0.02 holds (1.56); zero-initialised logits hold at
+delta 0. DeepSeek's encoder mixings: 0.129 against H* 0.545 at delta 0.35 (margin 4.2): the location still holds.
+
 ## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
 
 Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which the executed Sinkhorn leaves inexact.

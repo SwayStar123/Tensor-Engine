@@ -1,7 +1,6 @@
 """Plants of the floored divisors' checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
 from __future__ import annotations
 
-import math
 from functools import cache
 
 import torch
@@ -11,6 +10,7 @@ from tensor_engine.assumptions import FLOOR_ROWS_CHECK, floor_attained, lower_pr
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
+from tensor_engine.init_law import InitLaw
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
@@ -110,10 +110,6 @@ def _upstream(input_factor: float):
                                seeds=eps.SEEDS)
 
 
-def _logit_range(**options):
-    return eps._logit_range(eps._premised_mhc(**options))
-
-
 @cache
 def _scaled_mhc(scale: float = 0.05):
     return eps._premised_mhc(logit_scale=scale)
@@ -126,15 +122,18 @@ def _off_base(ratio: int):
     return _off_base(ShippedModel(d, ADAM, eps._base_sizes(d, ratio), batch=4, seq=4), d.graph)
 
 
-def _unconditioned(normed: bool):
-    """`validate._unconditioned` of `tests.test_norm_eps_dominance._raw_mixing`'s Sinkhorn, its parameters read from
-    the base build's certificate."""
-    from tensor_engine.validate import _premised, _theta, _unconditioned
-    d = eps._raw_mixing(normed)
-    certificate, _ = ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4).certified(0)
+def _unconditioned(read: str):
+    """`validate._unconditioned` of `tests.test_norm_eps_dominance._raw_mixing`'s Sinkhorn, the drawn parameters its
+    tail bound reads from the base build's certificate (`validate._laws`)."""
+    from tensor_engine.validate import _laws, _premised, _unconditioned
+    d = eps._raw_mixing(read)
+    model = ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4)
+    certificate, built = model.certified()
     op = d.graph.tensors["aB"].producer
     sizes = [state.size_in("max") for state in certificate.layers[op.inputs[0].name]]
-    return _unconditioned(d.graph, "aB", {"aB": _theta(certificate, d.graph, op, sizes)}, _premised(d))
+    drawn = frozenset(certificate.weights[symbol][1].param.name
+                      for symbol, std in _laws(model, certificate, built, op, sizes).items() if std is not None)
+    return _unconditioned(d.graph, "aB", {"aB": drawn}, _premised(d))
 
 
 def _unexecuted():
@@ -172,14 +171,12 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
-    "tensor_engine.validate:sinkhorn_logit_range": (
-        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
-        Plant(lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
-              raises=FloatingPointError)),
-    "tensor_engine.validate:sinkhorn_logit_bound": Plant(lambda: eps._logit_bound(_scaled_mhc()),
-                                                         lambda: eps._logit_bound(_scaled_mhc(0.02))),
+    "tensor_engine.validate:sinkhorn_logit_bound": (
+        Plant(lambda: eps._logit_bound(_scaled_mhc()), lambda: eps._logit_bound(_scaled_mhc(0.02))),
+        Plant(lambda: eps._logit_bound(_scaled_mhc(0.02), init_law=InitLaw.UNIFORM),
+              lambda: eps._logit_bound(_scaled_mhc(0.02)))),
     "tensor_engine.validate:_off_base": Plant(lambda: _off_base(2), lambda: _off_base(1)),
-    "tensor_engine.validate:_unconditioned": Plant(lambda: _unconditioned(False), lambda: _unconditioned(True)),
+    "tensor_engine.validate:_unconditioned": Plant(lambda: _unconditioned("raw"), lambda: _unconditioned("normed")),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),

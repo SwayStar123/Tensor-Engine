@@ -38,7 +38,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+from .base import (first_order, CONSTANT, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
                    visible_keys, weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
@@ -235,9 +235,8 @@ class SinkSoftmax(Primitive):
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=classes)
 
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
+    def start(self, op, scale, ctx):
+        return (CONSTANT, 0.0) if op.param.zero_init else super().start(op, scale, ctx)
 
     limit_masked = True
 

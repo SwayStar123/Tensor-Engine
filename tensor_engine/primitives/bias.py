@@ -16,7 +16,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (first_order, ALL, CARRIES, CONSTANT, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
                    sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
@@ -173,10 +173,9 @@ class AddedParameter(Primitive):
         """A zero-init bias is the identity at init."""
         return inner() if op.param.zero_init and op.param.pretrained is None else None
 
-    def init(self, op, shape, scale, ctx):
+    def start(self, op, scale, ctx):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
+        return (CONSTANT, 0.0) if op.param.zero_init else super().start(op, scale, ctx)
 
     limit_masked = True
 
@@ -284,11 +283,11 @@ class Bias(AddedParameter):
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
 
-    def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:          # its slice is its block
-            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
-            w = w[lo:hi]
-        return super().weight_norm(op, w, ctx)
+    def weight_part(self, op, w, ctx):
+        if op.attrs.get("param_slice") is None:
+            return w
+        lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
+        return w[lo:hi]         # its slice is its block
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

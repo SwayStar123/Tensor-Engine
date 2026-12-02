@@ -1648,17 +1648,18 @@ def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_
 @pytest.mark.parametrize("evidence", ["bounded", "planted logit scale", "no seq_len", "unbounded"])
 def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bound(deepseek_engine, evidence,
                                                                                   monkeypatch):
-    """The encoder kv norm's location rests on both encoder mixings' logits within H* (0.545 over the base build's one
-    block). Their uniform bound on the base build (`validate.sinkhorn_logit_bound`, the release's `base_evidence`)
-    conditions on each mixing's projection, logit scale and bias, which no base value the location reads rests on
-    beyond the projection's sign symmetry: about 0.12 at alpha_res 0.01, so the conformance gate (`_evidenced`, the
-    floored rows' evidence given) and the setup gate (`PastCrossover.excludes`) keep the location at twice the width.
-    A planted logit scale (alpha_res 1: bound ~12) refutes it; a reading with no positions to certify at or no finite
-    bound (planted: a norm without a Lipschitz rule) is unmeasured; either way both gates withhold it."""
+    """The encoder kv norm's location rests on both encoder mixings' logits within H*(delta) over the base build's one
+    block. Their tail bound from the init law (`validate.sinkhorn_logit_bound`, the release's `base_evidence`: the
+    fused projection Gaussian, alpha_res and base_res constants) is within it and bounds every executed logit, so the
+    conformance gate (`_evidenced`, the floored rows' evidence given) and the setup gate (`PastCrossover.excludes`)
+    keep the location at twice the width. A planted logit scale (alpha_res 1) refutes it; a reading with no positions
+    to certify at or no finite bound (planted: a norm without a Lipschitz rule) is unmeasured; either way both gates
+    withhold it."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.lipschitz import no_rule
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.validate import Executed, UserModule, _evidenced, sinkhorn_logit_bound
+    from tests.test_norm_eps_dominance import _assert_bounds_samples
     cfg, traced, derivation, rules = deepseek_engine
     if evidence == "planted logit scale":
         monkeypatch.setitem(traced.base_init, "enc.0.attn.hc.alpha_res", ("const", 1.0))
@@ -1667,11 +1668,12 @@ def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bo
     build_base, example = arms._builders(arms._engine_key(cfg))
     base = UserModule(build_base, example, traced, derivation, rules,
                       seq_len=None if evidence == "no seq_len" else cfg.seq)
-    reading = sinkhorn_logit_bound(base, first_seed=cfg.seed)
+    reading = sinkhorn_logit_bound(base)
     bounded = evidence == "bounded"
     if bounded:
         assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == {"sinkhorn", "sinkhorn_1"}
-        assert all(4 < margin < 5 for found in reading.margins.values() for margin in found)
+        assert reading.confirmed and all(margin >= 1 for found in reading.margins.values() for margin in found)
+        _assert_bounds_samples(base)
     elif evidence == "planted logit scale":
         assert reading.refuted == ("sinkhorn",) and reading.held == {"sinkhorn_1"}
     else:

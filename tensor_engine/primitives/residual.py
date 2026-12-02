@@ -475,11 +475,11 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
         return (1.0, out[1]) if _normalized(op) else out
 
-    def init(self, op, shape, scale, ctx):
+    def start(self, op, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
+        return constant_start(op, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -9,29 +9,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled, same_axes)
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, KEPT_SHARE, PREMISED, Base, BaseValue, Dependence, InitRows,
+                   KeepsStreamMoment, Premise, Primitive, Sums, largest_bound, own_first, rescaled, same_axes)
 from .base import ForwardSum
-
-
-KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
-
-
-def _largest_bound(rhos: tuple, blocks: int) -> float | None:
-    """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
-    (rho_i None: no share holds); None where even h = 0 keeps less."""
-    def holds(h):
-        found = [rho(h) for rho in rhos]
-        return None not in found and math.prod(found) ** blocks >= KEPT_SHARE
-    if not holds(0.0):
-        return None
-    low, high = 0.0, 1.0
-    while holds(high):
-        low, high = high, 2 * high
-    for _ in range(60):
-        middle = (low + high) / 2
-        low, high = (middle, high) if holds(middle) else (low, middle)
-    return low
 
 
 class Stream(InitRows, BaseValue, Primitive):
@@ -89,7 +69,7 @@ class Stream(InitRows, BaseValue, Primitive):
         keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
         quantity by h (`premised_retention`: each keeps the spread invariant, whose base case is a start of exact
         copies along the share's axis), over the base build's L blocks the product of rho_i(h)^L is at least
-        `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
+        `KEPT_SHARE` up to H*, the largest such h (`largest_bound`): a lower bound sqrt(KEPT_SHARE) times the start's,
         `PREMISED` on |quantity| <= H* (`Premise`); with no base block count, none."""
         from .. import copies
         from . import of
@@ -114,12 +94,12 @@ class Stream(InitRows, BaseValue, Primitive):
         blocks = graph.base_depths.get(op.output.name)
         if blocks is None or any(start.dims.index(s.axis) not in exact for s in shares):
             return None
-        bound = _largest_bound(tuple(s.rho for s in shares), blocks)
-        if bound is None:
+        rhos = tuple(s.rho for s in shares)
+        if largest_bound(rhos, blocks, KEPT_SHARE) is None:
             return None
         lower = base.value * math.sqrt(KEPT_SHARE)
         return Base(lower, PREMISED, lower, mean_over=base.mean_over,
-                    premises=frozenset(Premise(s.check, s.source, bound) for s in shares))
+                    premises=frozenset(Premise(s.check, s.source, rhos, blocks) for s in shares))
 
     def stream_depth(self, op):
         return op.attrs["depth"]
