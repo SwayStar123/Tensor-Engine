@@ -179,17 +179,19 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
     (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
     quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
-    rules = parameterize(d, chain, training=training)
+    if base_betas is None:
+        base_betas = class_betas(chain, quad, base.steps)
+    rules = parameterize(d, chain, training=training, base_betas=base_betas, base_eps=base_eps)
     name = "b_out" if quad.vector else "W_out"
     if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
-        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma))
+        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma),
+                             base_betas=base_betas, base_eps=base_eps)
     reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
     if reason is not None:
-        rules = parameterize(d, chain)
+        rules = parameterize(d, chain, base_betas=base_betas, base_eps=base_eps)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
-    groups = param_groups(model, 1.0, base_eps, optimizer=chain,
-                          base_betas=base_betas or class_betas(chain, quad, base.steps))
+    groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=base_betas)
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))

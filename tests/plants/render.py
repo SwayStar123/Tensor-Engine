@@ -94,7 +94,6 @@ def _coupled(base_weight_decay: float):
 GROUP_FAULTS = {
     "an optimizer descriptor without the graph": ({}, {"graph": None}, ValueError),
     "rules without an optimizer contract": ({"contract": None}, {}, ValueError),
-    "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),

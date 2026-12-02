@@ -241,8 +241,13 @@ TASKS = {
 @lru_cache(maxsize=None)
 def _engine(task: str):
     g = TASKS[task].graph()
-    d = derive_for(g, ADAM)
-    return g, d, parameterize(d, ADAM, training=WEAK)
+    return g, derive_for(g, ADAM)
+
+
+@lru_cache
+def _engine_rules(task: str, base_eps: float | None):
+    _, d = _engine(task)
+    return parameterize(d, ADAM, training=WEAK, base_betas=BETAS, base_eps=base_eps)
 
 
 def _scales() -> torch.Tensor:
@@ -260,9 +265,10 @@ def _family(ratios: dict, fixed: bool, spec: Task) -> tuple[float, float]:
     return c, spec.sigma * WEAK.token_noise.value(ratios) / c
 
 
-def _model(rb: int, rd: int, seed: int, task: str = "linear"):
+def _model(rb: int, rd: int, seed: int, task: str = "linear", *, base_eps: float | None = None):
     torch.manual_seed(seed)
-    g, d, rules = _engine(task)
+    g, d = _engine(task)
+    rules = _engine_rules(task, base_eps)
     ratios = {"batch": rb, "tokens": rd, "width": 1}
     return GraphModel(g, d, rules, Shape(TASKS[task].dims, ratios, {})).to(torch.float64), ratios
 
@@ -291,9 +297,10 @@ def run(rb: int, rd: int, seed: int, lr: float | None = None, eps: float | None 
     """One run of ``task`` at batch B_0 rb, duration D_0 rd from base ``lr`` / ``eps`` (default: the task's)."""
     torch.set_num_threads(1)
     spec = TASKS[task]
-    model, ratios = _model(rb, rd, seed, task)
+    base_eps = spec.eps0 if eps is None else eps
+    model, ratios = _model(rb, rd, seed, task, base_eps=base_eps)
     teacher = spec.teacher(model, seed)
-    groups = _groups(model, ratios, spec.lr0 if lr is None else lr, spec.eps0 if eps is None else eps, rule, eps_scale)
+    groups = _groups(model, ratios, spec.lr0 if lr is None else lr, base_eps, rule, eps_scale)
     params = [p for group in groups for (p,) in [group["params"]]]   # one parameter per group (`param_groups`)
     opt = EngineOptimizer(groups)
     c, noise = _family(ratios, fixed, spec)
@@ -680,7 +687,7 @@ def stage_design_nonlinear(workers: int, seeds=DESIGN_SEEDS_R4) -> dict:
         mean = np.log([r["loss"].mean() for r in grid]).reshape(shape).mean(-1)
         rho = np.array([r["group_log2_rho"][0] for r in grid]).reshape(*shape, -1).mean(2)
         i, j = np.unravel_index(np.argmin(mean), mean.shape)
-        names = [g["name"] for g in _groups(*_model(1, 1, seeds[0], task), 1.0, 1.0, "engine")]
+        names = [g["name"] for g in _groups(*_model(1, 1, seeds[0], task, base_eps=1.0), 1.0, 1.0, "engine")]
         print(f"{task} (sigma {spec.sigma}): groups {names}; init excess {init:.4f}; {ms:.2f} ms per step per worker")
         print("  scan at eps 1e-12: log2 lr, mean log loss, per-group mean log2 sqrt(v_hat)")
         for a, l, v in zip(DESIGN_LRS, scan_loss, scan_v):
@@ -831,7 +838,7 @@ def stage_nonlinear(workers: int, seeds=SEEDS_R4) -> dict:
     verdicts, out = {}, {}
     for task in tasks:
         noisy = TASKS[task].sigma > 0
-        names = [g["name"] for g in _groups(*_model(1, 1, s0, task), 1.0, 1.0, "engine")]
+        names = [g["name"] for g in _groups(*_model(1, 1, s0, task, base_eps=1.0), 1.0, 1.0, "engine")]
         for gi, name in enumerate(names):
             for rule in rules:
                 for rb in (1, 4):
@@ -881,7 +888,7 @@ def paper_flow(seed: int, rd: int, steps: int = P_ODE_STEPS) -> float:
     s_i e_i is its expectation), Euler with ``steps`` steps."""
     torch.set_num_threads(1)
     spec = TASKS["linear"]
-    model, ratios = _model(1, rd, seed)
+    model, ratios = _model(1, rd, seed, base_eps=EPS0)
     teacher = spec.teacher(model, seed)
     tau, c1 = _flow_constants(model, ratios)
     (w,) = model.parameters()

@@ -48,7 +48,7 @@ from tensor_engine.solve import evaluate
 from tensor_engine.validate import HeldSelection
 
 INPUTS, CLASSES, EXPERTS, TOP, SEQ = 16, 16, 8, 2, 128
-BATCH, BASE_TOKENS, BETAS = 64, 1e6, (0.9, 0.99)
+BATCH, BASE_TOKENS, BETAS, EPS = 64, 1e6, (0.9, 0.99), 1e-8
 WEAK = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
 ROUTER = "router.weight"                # the router's use: its output is the logits
 TOKEN_RATIOS, WIDTHS = (16, 64, 256, 1024, 4096, 16384), (32, 64, 128, 256)
@@ -89,7 +89,7 @@ def traced_rules(top: int = TOP, pinned: bool = False, training: TrainingScale |
                    scale_bases={"batch": BATCH, "tokens": BASE_TOKENS}, objective=CROSS_ENTROPY)
     init = {ROUTER: Mono.of(width=-0.5), "norm.weight": Mono()} if pinned else None
     derivation = derive_for(traced.graph, ADAM, init=init)
-    return traced, derivation, parameterize(derivation, ADAM, training=training)
+    return traced, derivation, parameterize(derivation, ADAM, training=training, base_betas=BETAS, base_eps=EPS)
 
 
 def scheduled(derivation, rules, axis: str = "tokens", held: bool = False):
@@ -113,7 +113,7 @@ def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top
     torch.manual_seed(seed)
     model = MoE(scale["width"], top)
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
+    groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=EPS, base_betas=BETAS,
                                  optimizer=ADAM, reference=traced.bases, base_steps=(steps, steps))
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     return model, EngineOptimizer(groups)

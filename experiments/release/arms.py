@@ -282,7 +282,7 @@ def _engine_key(cfg):
 def derived(cfg):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
     included (`engine` refuses them)."""
-    return _cached_engine(_engine_key(cfg))
+    return _cached_engine(_engine_key(cfg), tuple(cfg.betas), cfg.eps)
 
 
 def engine(cfg):
@@ -400,7 +400,9 @@ def _update_entry(optimizer, param, geometry):
 def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
-    traced, derivation, rules = engine(cfg)
+    traced, derivation, _ = engine(cfg)
+    # The diagnostic chooses its render-time eps from the first executed sequence length on each axis.
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 
@@ -409,14 +411,15 @@ class EngineRefusal(RuntimeError):
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key):
+def _cached_engine(key, base_betas, base_eps):
     builder, example = _builders(key)
     axes = dict(key[7])
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
-    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
+    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
+                                            base_betas=base_betas, base_eps=base_eps)
 
 
 def engine_training(derivation):

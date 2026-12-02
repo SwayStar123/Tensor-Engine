@@ -174,6 +174,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+    Dense Llama's moving-beta step bound is decided at its base betas/eps (`adam_clock_bound`). In general Adam
+    training, filtered step RMS (sparse spikes shrink the normalized RMS), decay step stationarity (a lone kick leaves
+    no late update energy), linear step-diffusion response (curvature can erase a kick), and attained step magnitude
+    (the momentum numerator can cancel) stay stated.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

@@ -10,15 +10,53 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Mono
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
                                        Decision, Rung)
-from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
+from tensor_engine.calculus import H, Chain, Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
-from tensor_engine.sde import Exposure, TrainingScale, schedule
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.sde import Exposure, TrainingScale, clock_bound_record, horizon_bound_record, schedule
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
+
+@pytest.mark.parametrize("optimizer, betas, eps, record", [
+    pytest.param(ADAM, (0.9, 0.99), 1e-8, clock_bound_record, id="ordered"),
+    pytest.param(ADAM, (0.99, 0.9), 1e-8, horizon_bound_record, id="reversed-on-run-clock"),
+    pytest.param(Chain(ADAM.transform, memory_clocks=MemoryClocks(H * Fraction(1, 2), H * Fraction(1, 2))),
+                 (0.99, 0.9), 1e-8, None, id="reversed-off-run-clock"),
+    pytest.param(ADAM, (0.9, 0.99), 0.0, None, id="zero-eps"),
+    pytest.param(ADAM, None, 1e-8, None, id="missing-betas"),
+])
+def test_parameterize_charges_the_clock_bound_exactly_where_it_is_stated(optimizer, betas, eps, record):
+    derivation = derive_for(mlp(depth=1, biases=False), optimizer)
+    options = {} if betas is None else {"base_betas": betas}
+    rules = parameterize(derivation, optimizer, training=MATCHED_SCALE, base_eps=eps, **options)
+    stepped = [rule for rule in rules.values() if rule.lr is not None]
+    assert stepped
+    premise = MOVING_BETA_STEP_BOUND
+    expected = () if record is None else (record(betas, eps),)
+    for rule in stepped:
+        assert rule.one_minus_beta1 == rule.one_minus_beta2 != Mono()
+        assert tuple(item for item in rule.decided if item.name == premise.name) == expected
+        assert (premise in rule.assumes) is (record is None)
+        assert (REPRESENTABLE_SECOND_MOMENT in rule.assumes) is (record is not None)
+        assert (RUN_WITHIN_STEPS in rule.assumes) is (record is horizon_bound_record)
+        assert rule.verification
+        assert all((premise.name in v.stated) is (record is None) for v in rule.verification.values())
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"base_betas": (0.9,)}, "base_betas must contain beta1 and beta2"),
+    ({"base_eps": float("inf")}, "base_eps must be finite"),
+    ({"base_eps": float("nan")}, "base_eps must be finite"),
+])
+def test_parameterize_validates_base_optimizer_coefficients(options, message):
+    derivation = derive_for(mlp(depth=1, biases=False), ADAM)
+    with pytest.raises(ValueError, match=message):
+        parameterize(derivation, ADAM, training=MATCHED_SCALE, **options)
 
 
 
@@ -89,6 +127,31 @@ def _extremal(a, b, t):
 
 def _K(a, b):
     return (1 - a) ** 2 * b / ((1 - b) * (b - a * a))
+
+
+def test_reversed_betas_can_grow_without_a_run_clock():
+    betas = (0.99, 0.9)
+    a, b = betas
+    short, long = (_steps(Elementwise(), _extremal(a, b, t), betas, eps=1e-8)[-1] for t in (128, 256))
+    assert 1 < short < long / 10
+
+
+@pytest.mark.parametrize("n", [8, 32])
+def test_sparse_spikes_keep_gradient_rms_but_shrink_adam_step_rms(n):
+    g = torch.zeros(1, 2 * n**2, dtype=torch.float64)
+    g[0, :2] = torch.tensor([n, -n])
+    step = Elementwise().execute(g, {}, 1, (0.0, 0.0), 1.0)
+    assert g.square().mean() == 1
+    assert step.square().mean().sqrt().item() == pytest.approx(1 / (n + 1))
+
+
+def test_adam_momentum_can_cancel_despite_a_positive_second_moment():
+    transform = Elementwise()
+    state, betas, eps = {}, (0.5, 0.75), 1e-8
+    first = transform.execute(torch.ones(1, 1, dtype=torch.float64), state, 1, betas, eps)
+    second = transform.execute(torch.full_like(first, -betas[0]), state, 2, betas, eps)
+    assert first.item() > 0 and state["v"].item() > 0
+    assert second.item() == 0
 
 
 @pytest.mark.parametrize("a, b", [(0.9, 0.99), (0.9, 0.999), (0.5, 0.8), (0.9, 0.85)])

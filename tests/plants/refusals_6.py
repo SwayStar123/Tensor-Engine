@@ -149,6 +149,8 @@ SDE = {
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
               lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError)),
+    "tensor_engine.sde:validate_base_coefficients": guards(
+        sde.validate_base_coefficients, ((0.9, 0.99), 1e-8), [((0.9,), 1e-8), ((0.9, 0.99), math.inf)]),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),

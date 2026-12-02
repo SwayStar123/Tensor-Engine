@@ -432,8 +432,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None) -> tuple[dict, dict]:
+                training: TrainingScale | Mapping[str, TrainingScale] | None, decay_radius: DecayRadius | str,
+                run: DecayRun | None, base_betas: tuple[float, float] | None, base_eps: float | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -460,7 +460,8 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run,
+                               base_betas=base_betas, base_eps=base_eps)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -487,10 +488,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
-                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
+                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None,
+                 base_betas: tuple[float, float] | None = None, base_eps: float | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
-    its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
+    its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them).
+    Pass the same base betas and eps used by `parameterize` when it decided the schedule."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
@@ -498,7 +501,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run,
+                            base_betas=base_betas, base_eps=base_eps)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -517,7 +521,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius, run)
+            derivation, rules, optimizer, gauge, training, decay_radius, run, base_betas, base_eps)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}

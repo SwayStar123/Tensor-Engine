@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -70,11 +71,23 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
     return result
 
 
-def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
-                        parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
-    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
+def validate_base_coefficients(base_betas: tuple[float, float] | None, base_eps: float | None) -> None:
+    if base_betas is not None and len(base_betas) != 2:
+        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
+    if base_eps is not None and not math.isfinite(base_eps):
+        raise ValueError(f"base_eps must be finite, got {base_eps}")
+
+
+def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None,
+                        parameter_scales: Mapping[str, Mono] | None = None, *,
+                        base_betas: tuple[float, float] | None = None,
+                        base_eps: float | None = None) -> dict[str, ScheduleExponents]:
+    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, one per parameter, or None);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
-    `BATCH_COUPLED_STATISTICS` where the derivation states it."""
+    `BATCH_COUPLED_STATISTICS` where the derivation states it. Base betas and eps are as in `schedule`."""
+    validate_base_coefficients(base_betas, base_eps)
+    if training is None:
+        return {}
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
@@ -96,7 +109,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=base_betas, eps=base_eps, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")

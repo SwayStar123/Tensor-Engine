@@ -410,22 +410,63 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
 def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
     """A rule carrying `schedule`'s moving-beta decision (`sde.clock_bound_record`) certifies only the base betas and
     eps it was decided at: `param_groups` renders those, and refuses others."""
-    from dataclasses import replace
-
     from tensor_engine.sde import clock_bound_record
-    optimizer = Chain(Elementwise())
+    optimizer = ADAM
     graph = mlp(biases=False)
-    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
-    rule = replace(rule, decided=(clock_bound_record((0.9, 0.95), 1e-8),))
+    base_betas, base_eps = (0.9, 0.95), 1e-8
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")),
+                         base_betas=base_betas, base_eps=base_eps)["W_h1"]
+    assert clock_bound_record(base_betas, base_eps) in rule.decided
+    ratios = {"width": 2, "batch": 16, "tokens": 4096}
 
     def groups(betas, eps):
-        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
-    assert groups((0.9, 0.95), 1e-8)[0]["betas"]
-    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, ratios,
+                            0.1, optimizer=optimizer, graph=graph, base_eps=eps, base_betas=betas)
+    clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
+    expected = tuple(1 - clock.value(ratios, 1 - beta) for clock, beta in zip(clocks, base_betas))
+    assert groups(base_betas, base_eps)[0]["betas"] == pytest.approx(expected)
+    for betas, eps in (((0.9, 0.99), base_eps), (base_betas, 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
+
+
+def _memoryless_sgd(weight, weight_decay=0.0):
+    return EngineOptimizer([dict(params=[weight], optimizer=SGD, transform=SGD.transform, betas=(0.0, 0.0),
+                                 lr=1.0, weight_decay=weight_decay)])
+
+
+def test_a_lone_sgd_kick_has_no_late_update_energy_under_decay():
+    count = 8
+    keep = 1 - 1 / count
+    paths = torch.arange(2**count)
+
+    def run(persistent):
+        weight = torch.nn.Parameter(torch.zeros_like(paths, dtype=torch.float64))
+        optimizer = _memoryless_sgd(weight, weight_decay=1 / count)
+        for t in range(count):
+            weight.grad = (2 * ((paths >> t) & 1) - 1).to(weight) if persistent or t == 0 else torch.zeros_like(weight)
+            before = weight.detach().clone()
+            optimizer.step()
+        return (weight - keep * before).square().mean().item(), weight.square().mean().item()
+
+    assert run(False) == pytest.approx((0.0, keep ** (2 * (count - 1))))
+    assert run(True) == pytest.approx((1.0, sum(keep ** (2 * t) for t in range(count))))
+
+
+def test_curvature_can_erase_an_sgd_kick_with_an_identity_filter():
+    def run(curvature):
+        weight = torch.nn.Parameter(torch.zeros(1, dtype=torch.float64))
+        optimizer = _memoryless_sgd(weight)
+        path = []
+        for kick in (1, 0):
+            optimizer.zero_grad()
+            (curvature * weight.square() / 2 + kick * weight).sum().backward()
+            optimizer.step()
+            path.append(weight.item())
+        return path
+
+    assert run(0) == [-1.0, -1.0]
+    assert run(1) == [-1.0, 0.0]
 
 
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
@@ -434,9 +475,11 @@ def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_hal
     from tensor_engine.sde import horizon_bound_record
     optimizer = Chain(Elementwise())
     graph = mlp(biases=False)
-    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
+    base_betas, base_eps = (0.9, 0.85), 1e-8
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")),
+                         base_betas=base_betas, base_eps=base_eps)["W_h1"]
     assert rule.one_minus_beta1 == rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),))
+    assert horizon_bound_record(base_betas, base_eps) in rule.decided
 
     def groups(betas, eps, batch):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},

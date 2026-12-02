@@ -76,12 +76,13 @@ def shipped_path(batch: int, duration: int,
                  ) -> tuple[GraphModel, EngineOptimizer]:
     graph = mlp(depth=1, biases=False)
     derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM,
-                         training=MATCHED_SCALE if training is None else training)
+    betas, eps = (0.9, 0.99), 1e-8
+    rules = parameterize(derivation, ADAM, training=MATCHED_SCALE if training is None else training,
+                         base_betas=betas, base_eps=eps)
     ratios = {"width": 1.0, "batch": batch / reference[0],
               "tokens": duration / reference[1]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
-    return model, EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+    return model, EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=ADAM, base_betas=betas))
 
 
 def _gradients(model: GraphModel, optimizer: EngineOptimizer, x: torch.Tensor,

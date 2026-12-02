@@ -375,7 +375,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None, *,
+                 base_betas: tuple[float, float] | None = None, base_eps: float | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -386,6 +387,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
+        base_betas: Base group betas that `param_groups` renders from, for the guarded moving-beta step bound.
+        base_eps: Base group eps that `param_groups` renders from, for deciding that bound where `schedule` allows.
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -410,7 +413,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
+        rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base_betas, base_eps)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -424,7 +427,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
+              base_betas, base_eps) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -443,8 +447,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
-    schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    schedules = parameter_schedules(
+        d, optimizer, training,
+        None if training is None else {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()},
+        base_betas=base_betas, base_eps=base_eps)
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}
     for op in d.graph.ops:
