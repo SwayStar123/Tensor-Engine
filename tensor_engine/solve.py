@@ -7028,10 +7028,11 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
            weak: tuple | None = None, ceiling: dict | None = None, held: dict | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes at their least fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
-    read where a fixed-sum mixing acts on them), from exact copies up to their least fixed point with the streams: the
-    rounds' own (a round: the streams solved at the deviations, then the deviations they imply) within `SOLVE_AFTER`
-    rounds, else `_solved`'s of one sweep of both (by Bekić's lemma the rounds' limit, `claims.FIXPOINT_BEKIC`), or
-    unsettled with its reason (`least_swept`'s terms: no round count bounds a solved result).
+    read where a fixed-sum mixing acts on them), from exact copies up: the fixed point the rounds reach (a round: the
+    streams solved at the deviations, then the deviations they imply; counted as `_Sweeps` counts), else `_solved`'s of
+    one sweep of both, the least joint fixed point above the rounds' last iterate, checked a fixed point of the rounds
+    and noted (`JOINT_ROUNDS`: it is the rounds' limit where the streams' fixed point from none rises with the
+    deviations, Bekić's lemma, which nothing checks below the iterate), or unsettled with the solve's reason.
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
@@ -7060,12 +7061,14 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
                                     previous=_by_flow_tensor(graph, state["parts"], as_parts=True))
         return ctx, _joint_state(streams, found, ctx.deviation_parts)
 
-    for _ in range(SOLVE_AFTER):
+    rounds = _Sweeps(deviations)
+    while rounds.more():
         ctx, fwd, change, streams, found = round_(deviations, like)
         like = ctx
         if found == deviations:
             return ctx, fwd, change, streams
         deviations = found
+        rounds.count(deviations)
     solved = _solved(joint, _joint_state(streams, deviations, ctx.deviation_parts))
     if isinstance(solved, Exception):
         with message():
@@ -7079,7 +7082,13 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     if ctx.settled:     # the round at the joint solution: its streams and deviations solved apart
         _check_solved_streams(least["deviations"], _joint_state({}, found, {})["deviations"],
                               bounded or mark is not None and len(bounds) > mark)
+        ctx.issue(JOINT_ROUNDS)
     return ctx, fwd, change, streams
+
+
+# noted where the copy deviations' rounds did not settle and were solved with the streams as one system (`_sweep`)
+JOINT_ROUNDS = ("copy deviations solved with the streams' changes as one system (their rounds did not settle): the "
+                "rounds' limit on the premise that the streams' fixed point from no change rises with the deviations")
 
 
 def _joint_state(streams: dict, deviations: dict, parts: dict) -> dict:
@@ -7105,12 +7114,12 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None,
                    held: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps reach
-    it within `SOLVE_AFTER` sweeps, or `_least_fixed_point` decides it exactly: the solution, or a derived divergence
-    or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the solve past the
-    scale cap, a parameter's cell undecided). No sweep count bounds a solved result: `SOLVE_AFTER` only defers the
-    solve's cost. A sweep outgrowing the scale cap raises `ScaleTooComplex` unless the solve settles the streams. Unsolved, the
-    context is unsettled with the reason and the last iterate no result: `parameterize` refuses it,
-    `provenance.built_parts` reads no share off it. Inside `fixpoint.bounded`, either failure returns the sweep at
+    it within their counted number (`_Sweeps`), or `_least_fixed_point` decides it exactly: the solution, or a derived
+    divergence or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the
+    solve past the scale cap, a parameter's cell undecided). No sweep count bounds a solved or derived result; a
+    refused solve is the result where the counted sweeps end. A sweep outgrowing the scale cap raises
+    `ScaleTooComplex` unless the solve settles the streams. Unsolved, the context is unsettled with the reason and the
+    last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it. Inside `fixpoint.bounded`, either failure returns the sweep at
     ``ceiling`` instead where that is a pre-fixed point (checked: the sweep returns streams at most it), so above the
     least fixed point, and every change it gives a bound."""
     streams: dict = {}
@@ -7123,36 +7132,12 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                      held)
 
     def solved():
-        """The sweep's results at the least fixed point (`_least_fixed_point` over every change), or the solve's
-        derived divergence or jump or refusal. A cheaper solve of the changes that moved, the others held, filters
-        first: its refusal refuses, its solution or derived outcome is discarded (the sweep's monotonicity in the
-        held changes is unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it
-        is the least rests on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s rules.
-        Inside an enclosing proof (`swept`) anything but a solution refuses that proof: a slice could solve."""
-        old, current = _leaves(before), _leaves(streams)
-        changes = {p for p, v in current.items() if v is not None}
-        moving = {p for p in changes if old.get(p) != current[p]}
-        bounds = fixpoint.bounds()
-        mark = None if bounds is None else len(bounds)
-        try:
-            if moving != changes:
-                try:
-                    _least_fixed_point(sweep, streams, moving)
-                except (Diverges, Jumps):       # derived with the others held, unchecked monotone in them: the full
-                    pass                        # solve decides
-                if mark is not None:
-                    del bounds[mark:]       # the filter's solution is discarded, so are its bounds
-            least = _least_fixed_point(sweep, streams, changes)
-            results = sweep(least, checking)
-        except (NotUniform, Unsolved, Diverges, Jumps, ScaleTooComplex) as error:    # the last: past the scale cap
-            if mark is not None:
-                del bounds[mark:]
-            if sweeping():
-                raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
-            return error
-        bounded = mark is not None and len(bounds) > mark      # this solve read a group at its threshold
-        _check_solved_streams(least, results[3], bounded)
-        return results
+        """The sweep's results at the least fixed point (`_solved`, the changes that moved solved first), or the
+        exception that derives there is none or refuses the solve."""
+        old = _leaves(before)
+        moving = {p for p, v in _leaves(streams).items() if v is not None and old.get(p) != v}
+        found = _solved(lambda state, check: sweep(state, checking and check), streams, moving)
+        return found if isinstance(found, Exception) else found[1]
 
     def above(why):
         """The sweep's results at ``ceiling`` inside `fixpoint.bounded`, or None. Sound where the last iterate is below
@@ -7175,7 +7160,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             fixpoint.bounds().append(f"the streams read at the pre-fixed point {ceiling} ({why})")
         return results
 
-    for _ in range(SOLVE_AFTER):
+    sweeps = _Sweeps(streams)
+    while sweeps.more():
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
         except ScaleTooComplex as error:
@@ -7187,6 +7173,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if updated == streams:
             return ctx, fwd, change, streams
         before, streams = streams, updated
+        sweeps.count(streams)
     found = solved()
     if not isinstance(found, Exception):
         return found
@@ -7292,53 +7279,80 @@ def _support(state: dict) -> frozenset:
     return frozenset(path for path, value in _leaves(state).items() if value is not None)
 
 
-def _solved(sweep, state: dict):
+class _Sweeps:
+    """The counted sweeps of a loop from ``state``: it sweeps while fewer than `SOLVE_AFTER` counted ones ran (`more`),
+    a sweep that reaches a leaf no earlier state had not counted (`count`). With n leaf paths (finitely many: a
+    graph's streams, channels and flow tensors) at most `SOLVE_AFTER` (n + 1) sweeps run, whatever the map: Lean
+    `sweep_phase_terminates`. A count reset on any change of the leaves would not end on leaves that come and go."""
+
+    def __init__(self, state: dict):
+        self.counted, self.seen = 0, _support(state)
+
+    def more(self) -> bool:
+        return self.counted < SOLVE_AFTER
+
+    def count(self, state: dict) -> None:
+        new = _support(state) - self.seen
+        self.counted = 0 if new else self.counted + 1
+        self.seen |= new
+
+
+def _solved(sweep, state: dict, first: set | None = None):
     """(the least fixed point of ``sweep`` above the iterate ``state``, the sweep's results at it, whether it is a
     pre-fixed point above the least: a bounded group, inside `fixpoint.bounded`): `_least_fixed_point`'s over every
-    leaf with a value, the concrete sweep at it checked (`_check_solved_streams`). Or the exception that derives there
-    is none (`Diverges`, `Jumps`) or refuses the solve, for `_outcome`; inside an enclosing proof (`swept`) it refuses
-    that proof (`NotUniform`): a slice could solve."""
+    leaf with a value, the concrete sweep at it checked (`_check_solved_streams`: a fixed point; that it is the least
+    rests on the certified extraction and `fixpoint`'s rules). Or the exception that derives there is none
+    (`Diverges`, `Jumps`) or refuses the solve, for `_outcome`; inside an enclosing proof (`swept`) it refuses that
+    proof (`NotUniform`): a slice could solve. ``first``: leaves solved first with the others held, a cheaper filter:
+    its refusal refuses, its solution or derived outcome is discarded (the map's monotonicity in the held leaves is
+    unchecked)."""
     bounds = fixpoint.bounds()
     mark = None if bounds is None else len(bounds)
+    leaves = set(_support(state))
     try:
-        least = _least_fixed_point(sweep, state, set(_support(state)))
+        if first is not None and first != leaves:
+            try:
+                _least_fixed_point(sweep, state, first)
+            except (Diverges, Jumps):
+                pass
+            if mark is not None:
+                del bounds[mark:]
+        least = _least_fixed_point(sweep, state, leaves)
         results = sweep(least, True)
-    except (NotUniform, Unsolved, Diverges, Jumps, ScaleTooComplex) as error:
+    except (NotUniform, Unsolved, Diverges, Jumps, ScaleTooComplex) as error:    # the last: past the scale cap
         if mark is not None:
             del bounds[mark:]
         if sweeping():
             raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
         return error
-    bounded = mark is not None and len(bounds) > mark
+    bounded = mark is not None and len(bounds) > mark      # this solve read a group at its threshold
     _check_solved_streams(least, results[-1], bounded)
     return least, results, bounded
 
 
-def least_swept(sweep, state: dict, past_cap: bool = False):
+def least_swept(sweep, state: dict):
     """(``sweep``'s results at its least fixed point above ``state``, that fixed point, None), or (its last results,
     the last iterate, why none is read: `_outcome`). ``sweep(state, checking)``: a sweep's results, its certifying
-    context first and the next state last. The sweeps reach the fixed point within `SOLVE_AFTER` sweeps (one that
-    reaches a leaf no earlier state had is not counted: with n leaves at most `SOLVE_AFTER` (n + 1) + 1 sweeps run
-    (the last may settle), whatever the map: Lean `sweep_phase_terminates`), else `_solved` decides it. A
-    solved or derived outcome depends on no sweep count; a map outside the solver's class (not monotone, not
-    extractable) is refused where the counted sweeps end, never swept on. Sweeps that settle are their own limit; only
-    the solve rests on the map's monotonicity, which it checks (`fixpoint.check_monotone`). ``past_cap``: a sweep outgrowing the scale cap from a state with a value goes
-    to the solve as the last counted sweep does, a refusal then naming it; else it raises (`ScaleTooComplex`)."""
-    count, seen, results, capped = 0, _support(state), None, ""
-    while count < SOLVE_AFTER:
+    context first and the next state last. The sweeps reach the fixed point within their counted number (`_Sweeps`),
+    else `_solved` decides it: a solved or derived outcome depends on no sweep count; a map outside the solver's class
+    (not monotone, not extractable) is refused where the counted sweeps end, never swept on. Sweeps that settle are
+    their own limit; only the solve rests on the map's monotonicity, which it checks (`fixpoint.check_monotone`).
+    Inside `fixpoint.bounded` the solve can return a pre-fixed point above the least (`_solved`). A sweep outgrowing
+    the scale cap from a state with a value goes to the solve as the last counted sweep does, a refusal naming it;
+    the first sweep's raises (`ScaleTooComplex`)."""
+    sweeps, results, capped = _Sweeps(state), None, ""
+    while sweeps.more():
         try:
             results = sweep(state, True)
         except ScaleTooComplex as error:
-            if not past_cap or results is None:
+            if results is None:
                 raise
             capped = f" (a sweep outgrew the scale cap: {error})"
             break
         if results[-1] == state:
             return results, state, None
         state = results[-1]
-        new = _support(state) - seen
-        count = 0 if new else count + 1
-        seen |= new
+        sweeps.count(state)
     solved = _solved(sweep, state)
     if isinstance(solved, Exception):
         with message():
@@ -7403,8 +7417,8 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     return out
 
 
-# Counted sweeps before the exact solve (`_sweep_changes`, `least_swept`): a cost choice (real streams settle within 3;
-# the solve costs ~6), no bound on a solved result; a map the solve refuses is refused where they end.
+# Counted sweeps before the exact solve (`_Sweeps`): a cost choice (real streams settle within 3; the solve costs ~6),
+# no bound on a solved or derived result; a map the solve refuses is refused where they end.
 SOLVE_AFTER = 4
 
 
@@ -8425,7 +8439,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
-    the crossover's direction is read from. A raised sweep that does not settle (on a cycle of gain 1) is hopped
+    the crossover's direction is read from. A raised sweep that does not settle (a cycle of gain 1 diverges) is hopped
     (`_hop_rates`, `crossover.CYCLE_RATE`), else gives the sign of the rows' response only (`crossover.reach`,
     ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`, recorded in ``d.stated``). Where another
     probe's sweep fails or does not settle, the crossover reaches the rows of its `rests_on` closure, mixed; so do
@@ -9317,7 +9331,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         raised = _earliest(at, reads)
         return (grad, centered) if raised == at else sweep(raised)[1:3]
     # the state: stream -> gradient; (stream, axis) -> centered part
-    (_, grad, centered, _, _), streams, why = least_swept(sweep, {}, past_cap=True)
+    (_, grad, centered, _, _), streams, why = least_swept(sweep, {})
     if why is None:
         ctx.stream_gradients = streams
     else:

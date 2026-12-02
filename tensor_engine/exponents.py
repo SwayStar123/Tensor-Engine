@@ -210,8 +210,8 @@ def scale_context_key() -> tuple:
 
 @contextmanager
 def budget(monomials: int):
-    """Scales formed inside hold at most ``monomials`` monomials (and at most the cap): a reader that can lower its
-    reading to fit (`provenance._relative`) is refused earlier."""
+    """Scales formed inside hold at most ``monomials`` monomials (and the cap, where it applies): a reader that can
+    lower its reading to fit (`provenance._relative`) is refused earlier."""
     token = _BUDGET.set(monomials)
     try:
         yield
@@ -738,7 +738,8 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
 # block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
-# (`uncapped`) are held to no cap (a finite computation either way; the solution is a state's scale, capped again).
+# (`uncapped`) are held to no cap (the solution is a state's scale, capped again). Finite, not bounded: a map of many
+# pieces is slow to reduce and to solve (`fixpoint._by_cells` grows as forms^dimension), never wrong.
 # The cap is also the only stop for a built-share iteration that does not terminate (todo O2).
 MAX_MONOMIALS = 32
 # prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?..."): no user axis

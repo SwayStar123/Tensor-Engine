@@ -226,10 +226,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-  - **O14 Stream fixed points: what the exact solve refuses.** No sweep count decides a stream loop (done
-    2026-12-01). Open: copy deviations through an op with a deviation rule are not extractable
-    (`copies.init_meets_own` reads which terms coincide), so mHC's are refused where the sweeps do not settle them
-    (every graph in the suite settles within 3): the rule language should emit the cross terms. Mutual waits (below).
+  - **O14 Stream fixed points: what the exact solve refuses.** A solved or derived stream fixed point depends on no
+    sweep count (done 2026-12-01); a map the solve refuses is refused after `SOLVE_AFTER` (4) counted sweeps, where
+    master swept on to 200 (gradients) or 8 (probes). Open: copy deviations through an op with a deviation rule are
+    not extractable (`copies.init_meets_own` reads which terms coincide), so mHC's rest on their sweeps (every graph
+    in the suite settles within 3): the rule language should emit the cross terms. Mutual waits (below). A free pass
+    has no size bound (a pathological map can be slow, not wrong).
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -974,8 +976,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Precision (tasks 16, 17).** → `research/precision.md`
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
-  S-1: the stream loops are closed (O14); lineage's `SWEEP_BUDGET` and `MAX_FIXED_POINT_ITERATIONS` (built shares,
-  grown starts: no monotone map to solve) still count.
+  S-1: the stream loops are solved exactly or refused (O14, its open part); lineage's `SWEEP_BUDGET` and
+  `MAX_FIXED_POINT_ITERATIONS` (built shares, grown starts: no monotone map to solve) still count.
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.

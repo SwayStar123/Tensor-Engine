@@ -3,8 +3,8 @@
   budget and the constant-growth extrapolation are deleted. Every stream loop (changes, gradients, noise, copy
   deviations, their rounds with the streams as one joint system, the probes' sweeps) sweeps `SOLVE_AFTER` counted
   times and then takes `fixpoint`'s exact answer: the least fixed point, a derived divergence or jump, or a refusal
-  (not monotone, not extractable) that unsettles the evaluation (`solve.least_swept`). The sweep phase ends within
-  `SOLVE_AFTER` (n + 1) + 1 sweeps for any map (Lean `sweep_phase_terminates`). Goldens and replica derivations
+  (not monotone, not extractable) that unsettles the evaluation where master swept on (`solve.least_swept`). The
+  sweep phase ends within `SOLVE_AFTER` (n + 1) sweeps for any map on n leaves (Lean `sweep_phase_terminates`). Goldens and replica derivations
   byte-identical; DeepSeek-V4 / Adam (full replica, one cloud core): derivation 223 -> 217 CPU-s, `step_damping` (10
   steps) 403 -> 398 CPU-s, i.e. unchanged: no real graph reached a cap. Open: todo O14.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
