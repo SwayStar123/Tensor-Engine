@@ -11,6 +11,7 @@ spanning the fan-in it is pre-asymptotic below the uses, as Adam's step is (n^0.
 from __future__ import annotations
 
 from collections import namedtuple
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -114,6 +115,8 @@ def test_the_balanced_steps_action_follows_the_position_sum_reading(name, monkey
     with monkeypatch.context() as patch:
         _flat_mutant(patch)
         dm, rules_m, predicted_m = _derived(case, BALANCED)
+    # the planted fault: the mutant's coefficients executed by the real step, whose contract they are given
+    rules_m = {name: replace(rule, contract=rules[name].contract) for name, rule in rules_m.items()}
     lr, lr_m = (float(r[case.param].lr.get("width")) for r in (rules, rules_m))
     assert lr != lr_m, "the mutant must misread the lr"
     for at, shift in (((d, rules), 0.0), ((dm, rules_m), lr_m - lr)):     # measured at each lr, both predictions

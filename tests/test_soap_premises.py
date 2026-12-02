@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, derive_for
-from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, Chain, Kronecker, Rotated
+from tensor_engine.calculus import SOAP, DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, Chain, Kronecker, Rotated
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 
@@ -30,7 +30,7 @@ def _gradient(size, kind, eps_over_typical, seed, dtype=torch.float64):
 def _soap_steps(grads):
     """The executed SOAP's steps at lr 1 and the engine's eps and betas, in the gradients' dtype; and its state."""
     p = torch.nn.Parameter(torch.zeros(grads[0].shape, dtype=grads[0].dtype))
-    optimizer = EngineOptimizer([{"params": [p], "transform": Rotated(), "lr": 1.0, "betas": DEFAULT_BETAS,
+    optimizer = EngineOptimizer([{"optimizer": SOAP, "params": [p], "transform": Rotated(), "lr": 1.0, "betas": DEFAULT_BETAS,
                                   "eps": DEFAULT_EPS, "step": "raw"}])
     steps = []
     for g in grads:
@@ -98,7 +98,7 @@ def test_shampoo_step_one_at_half_power_is_unit_operator_for_any_spectrum():
         g = _gradient(256, kind, 1e-8, 0)
         for (e_left, e_right), bounded in ((("1/4", "1/4"), True), (("1/2", "1/2"), False)):
             p = torch.nn.Parameter(torch.zeros(g.shape, dtype=g.dtype))
-            optimizer = EngineOptimizer([{"params": [p], "transform": Kronecker(e_left, e_right), "lr": 1.0,
+            optimizer = EngineOptimizer([{"optimizer": Chain(Kronecker(e_left, e_right)), "params": [p], "transform": Kronecker(e_left, e_right), "lr": 1.0,
                                           "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, "step": "raw"}])
             p.grad = g.clone()
             optimizer.step()

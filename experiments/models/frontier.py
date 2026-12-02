@@ -4,6 +4,8 @@ encoder and decoder blocks already hold each kind once. Dropped, covered by the 
 (`hca_moe=False`) and K3's KDA -> KDA stacking (`kda_layers=1`)."""
 from __future__ import annotations
 
+import torch
+
 from experiments.frontier_check import Replica
 from experiments.models.deepseek import DeepSeekV4, DeepSeekV41
 from experiments.models.kimi import KDAOnly, KimiK3
@@ -44,3 +46,14 @@ REDUCED = {
                                 KimiK3(width, depth, experts, attnres=False, granularity=granularity, kda_layers=1),
                                 64, MOE_AXES, MOE_DEFAULTS),
 }
+
+
+def loaded_buffers(t, net) -> dict:
+    """The module buffers ``t``'s graph loads, as `liveness.executed` takes them: the replica ``net``'s own, each equal
+    across its layers."""
+    loaded = {op.attrs["buffer"] for op in t.graph.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
+    held = {}
+    for name, value in net.named_buffers():
+        if t.engine_name(name) in loaded and not torch.equal(held.setdefault(t.engine_name(name), value), value):
+            raise ValueError(f"replica buffer {t.engine_name(name)!r} differs across its layers")
+    return {name: (value, tuple(value.shape)) for name, value in held.items()}

@@ -298,9 +298,14 @@ def _product_log(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
     return log
 
 
+def log_enclosure(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
+    """ln prod x^g as an interval at each precision (an `Arithmetic` value function, `nearest` / `sign`)."""
+    return _product_log(terms)
+
+
 def enclosure(terms: list[Term]) -> Callable[[Arithmetic], Interval]:
     """prod x^g as an interval at each precision (an `Arithmetic` value function, `nearest` / `sign`)."""
-    log = _product_log(terms)
+    log = log_enclosure(terms)
     return lambda a: a.exp(log(a))
 
 

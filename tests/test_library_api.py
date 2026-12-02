@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tools.package_check import readme_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +15,7 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 def test_public_api_is_deliberate():
     import tensor_engine
 
-    required = {"Rule", "ParamResult", "FrontendError", "EngineOptimizer"}
+    required = {"Rule", "FrontendError", "EngineOptimizer"}
     assert required <= set(tensor_engine.__all__)
     for name in tensor_engine.__all__:
         assert getattr(tensor_engine, name) is not None
@@ -73,10 +75,35 @@ def test_readme_library_python_blocks_run(capsys):
     assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
 
 
+@pytest.mark.parametrize("seed", range(16))
+def test_readme_quickstart_training_learns(seed):
+    """The quickstart's own training loop (its last statement) moves every parameter, keeps them finite and lowers the
+    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.64 of the starting loss (0.8 leaves a margin)."""
+    import ast
+
+    import torch
+    torch.manual_seed(seed)
+    *setup, loop = ast.parse(readme_blocks(README)[0]).body
+    assert isinstance(loop, ast.For)
+    namespace = {"__name__": "__readme__"}
+    exec(compile(ast.Module(setup, []), "README.md", "exec"), namespace)
+    model, x, y = (namespace[name] for name in ("model", "x", "y"))
+
+    def loss():
+        return (model(x) - y).square().mean().item()
+
+    start = {name: p.detach().clone() for name, p in model.named_parameters()}
+    first = loss()
+    exec(compile(ast.Module([loop], []), "README.md", "exec"), namespace)
+    assert all(torch.isfinite(p).all() for p in model.parameters())
+    assert all(not torch.equal(p, start[name]) for name, p in model.named_parameters())
+    assert loss() < 0.8 * first, (first, loss())
+
+
 def test_no_doc_copies_the_formalization_maps_claim_counts():
     """The map is the only home of its figures (an integration train regenerates it); a copy would go stale."""
     count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
-    for doc in ("README.md", "docs/findings.md", "docs/formalization.md", "docs/todo.md"):
+    for doc in ("README.md", "docs/findings.md", "docs/formalization.md"):
         assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 
 

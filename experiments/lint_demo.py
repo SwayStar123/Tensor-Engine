@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import TrainingScale, lint, trace
 from tensor_engine.frontend import FrontendError
+from tensor_engine.objectives import CROSS_ENTROPY
 
 WIDTHS = (8, 16)
 DEPTH = {"widths": None, "axes": {"width": WIDTHS, "depth": (1, 2)}}   # a depth axis found by building
@@ -162,10 +163,12 @@ def stack(path: str) -> dict:
 
 LM, PIXELS = {"tokens": "BT"}, {"image": "BCHW"}
 MMDIT = {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}
-DECODER, ENCODER = stack("model.model.layers"), stack("model.vit.layers")
+LM_LOSS = {"objective": CROSS_ENTROPY}      # a causal LM's next-token loss (`trace(objective=)`)
+DECODER, ENCODER = {**stack("model.model.layers"), **LM_LOSS}, stack("model.vit.layers")
 BATCHED = {"experts_implementation": "batched_mm"}                     # experts without a data-dependent loop
 # the routed experts grow along their own axis, k = 2 fixed: the exposure k / N vanishes
-EXPERTS = {"widths": None, "axes": {"width": WIDTHS, "experts": (4, 8)}, "stacks": {"model.model.layers": "depth"}}
+EXPERTS = {"widths": None, "axes": {"width": WIDTHS, "experts": (4, 8)}, "stacks": {"model.model.layers": "depth"},
+           **LM_LOSS}
 # DeepSeek-V3's router (GLM-4-MoE's too): sigmoid scores selected with a zero bias in one group, beside a shared expert
 SIGMOID_ROUTED = {"n_group": 1, "topk_group": 1, "moe_intermediate_size": 8, "first_k_dense_replace": 0,
                   "n_shared_experts": 1}
@@ -180,7 +183,7 @@ CASES = {
     "hf_llama_target": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER, lint=dict(scale={"width": 1024})),
     "timm_convnext_target": Case(timm_convnext, large_image_batch, PIXELS, {"widths": (4, 8)},
                                  lint=dict(scale={"width": 64})),
-    "hf_gpt2": Case(hf_gpt2, token_batch, LM, stack("model.transformer.h")),
+    "hf_gpt2": Case(hf_gpt2, token_batch, LM, {**stack("model.transformer.h"), **LM_LOSS}),
     "hf_mixtral": Case(causal_lm("MixtralConfig", BATCHED, num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
                        token_batch, LM, DECODER),
     "hf_qwen3_moe": Case(causal_lm("Qwen3MoeConfig", BATCHED, num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
@@ -204,9 +207,9 @@ CASES = {
                         token_batch, LM, DECODER),
     # sigmoid scores, weights normalised over the selected (the default) or raw
     "hf_glm4_moe_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", **GLM4_MOE), token_batch, LM,
-                                EXPERTS),
+                                EXPERTS, lint=TRAINED),
     "hf_glm4_moe_raw_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", norm_topk_prob=False,
-                                                **GLM4_MOE), token_batch, LM, EXPERTS),
+                                                **GLM4_MOE), token_batch, LM, EXPERTS, lint=TRAINED),
     "hf_vit": Case(hf_vit(growing), image_batch, PIXELS, ENCODER),
     "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
     "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),

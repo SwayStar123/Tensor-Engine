@@ -178,14 +178,17 @@ def _written(second: float | None, block=_Twice):
     return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7} | ({} if second is None else {(ops[1], "eps"): second}))
 
 
-def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coupled=False, identity=True):
+def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coupled=False, identity=True, eps=True,
+           contract=True):
     """Stock groups of the MLP under ``optimizer``'s rules, ``edit`` naming another class on each rule; ``loaded``:
     without their update data, as `rules_data.load_rules` gives them; ``coupled``: each marked as adding L2 to the
-    gradient; ``identity``: False drops their update identity too (a rule built by hand)."""
+    gradient; ``identity``: False drops their update identity too (a rule built by hand); ``eps``, ``contract``: False
+    drops each rule's."""
     d = derive_for(traced_case("mlp").graph, optimizer)
     traced, scale = traced_case("mlp"), CASES["mlp"][3]
     rules = {name: replace(rule, stock=rule.stock if edit is None else edit, update=None if loaded else rule.update,
-                           update_identity=rule.update_identity if identity else None, gradient_coupled_l2=coupled)
+                           update_identity=rule.update_identity if identity else None, gradient_coupled_l2=coupled,
+                           eps=rule.eps if eps else None, contract=rule.contract if contract else None)
              for name, rule in parameterize(d, optimizer).items()}
     return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, 1e-8,
                         base_betas=(0.9, 0.99), base_weight_decay=decay, engine_name=traced.engine_name, stock=True,
@@ -243,7 +246,9 @@ PLANTS = {
                               (ADAM, None, "SGD"): ValueError, (ADAM, None, "Adam", None, True): ValueError,
                               (ADAM, None, None, None, False, True): ValueError,
                               (LION, None, "AdamW", LION): ValueError, (LION, None, "SGD", None, True): ValueError,
-                              (ADAM, None, None, None, True, False, False): ValueError}),
+                              (ADAM, None, None, None, True, False, False): ValueError,
+                              (ADAM, None, None, None, False, False, True, False): ValueError,
+                              (ADAM, None, None, None, False, False, True, True, False): ValueError}),
     "tensor_engine.rules_data:_load_update": guards(
         lambda update: _load_update(update, "w"), ({"transform": "adam", "manifold": False},),
         [({"transform": "adam"},), ({"transform": "adam", "manifold": 0},), ("adam",)]),

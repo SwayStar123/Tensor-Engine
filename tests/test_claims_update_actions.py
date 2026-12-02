@@ -22,8 +22,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, LION, MUON, SGD, Mono, rules
-from tensor_engine.calculus import Orthogonal
+from tensor_engine import Mono, rules
+from tensor_engine.calculus import transform_named, Chain, Orthogonal
 from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MATRIX_ACTION, MUON_ACTIONS,
                                   MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS, SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION,
                                   UPDATE_GAINS_COVER)
@@ -277,7 +277,7 @@ def _run(direction, m, n, lr, steps, rng, **opt_kw):
     returns the weights W_0, ..., W_T, the gradients and the inputs."""
     W = torch.tensor(rng.standard_normal((m, n)), dtype=D) / math.sqrt(n)
     W.requires_grad_(True)
-    opt = EngineOptimizer([dict(params=[W], lr=lr, direction=direction, **opt_kw)])
+    opt = EngineOptimizer([dict(optimizer=Chain(transform_named(direction)), params=[W], lr=lr, direction=direction, **opt_kw)])
     Ws, grads, xs = [W.detach().clone()], [], []
     for _ in range(steps):
         x = torch.tensor(rng.standard_normal(n), dtype=D)

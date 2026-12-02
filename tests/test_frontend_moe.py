@@ -208,12 +208,13 @@ def test_dual_steps_each_traced_member_by_its_own_gradient():
     spectral norm, the derivation leaves no tensor lazy, and the shipped path steps each member by its own gradient's
     step (a joint step over the stack would mix them)."""
     traced = _trace(dispatch="scattered", normalize=False, softmax=True)
-    d = derive_for(traced.graph, DUAL)
+    still = DUAL.with_settings(momentum=0.0)       # one momentum-free step, derived for as run
+    d = derive_for(traced.graph, still)
     assert d.lazy() == {}
-    rules = parameterize(d, DUAL)
+    rules = parameterize(d, still)
     torch.manual_seed(0)
     model = _MoE(16, dispatch="scattered", normalize=False, softmax=True).double()
-    groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
+    groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=still,
                                                         base_betas=(0.9, 0.99), reference=traced.bases)}
     model(torch.randint(0, 32, (4, 16))).square().mean().backward()       # 128 slots: every member selected
     for name in ("up", "down"):
@@ -221,7 +222,7 @@ def test_dual_steps_each_traced_member_by_its_own_gradient():
         group = groups[name]
         (p,) = group["params"]
         before, grad = p.detach().clone(), p.grad.clone()
-        EngineOptimizer([group], momentum=0.0).step()
+        EngineOptimizer([group]).step()
         for member, g in zip((before - p.detach()) / group["lr"], grad):
             assert g.abs().sum() > 0
             torch.testing.assert_close(member, group["transform"].direction(g, group["eps"]))

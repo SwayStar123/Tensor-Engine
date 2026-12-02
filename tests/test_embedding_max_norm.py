@@ -118,7 +118,7 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     unit gauge the fixed ball binds along width, so the derivation already refuses the table's coefficients."""
     torch.manual_seed(0)
     traced, _ = _trace(max_norm=0.5)
-    derivation = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
+    derivation = derive_for(traced.graph, ADAM, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
     model = Table(64, max_norm=0.5)
     with pytest.raises(DerivationError, match="embed.weight: its coefficients are not derived: .* norm ball, which "
@@ -144,7 +144,7 @@ def test_a_multiplier_on_an_unrefused_balled_table_rejects_on_the_users_module(g
         return built[-1]
 
     traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     rules["embed.weight"] = dataclasses.replace(rules["embed.weight"], multiplier=Mono.of(width=Fraction(1, 2)))
     model = Table(64, dim=8, max_norm=0.5)
