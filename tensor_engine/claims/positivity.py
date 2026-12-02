@@ -659,6 +659,12 @@ def _backward_entries(op, init) -> bool:
     return backward_entries(op, init.graph)
 
 
+def _spread_members(op, init) -> bool:
+    """The op states `SPREAD_MEMBERS` itself (a grouped softmax over a position axis does not: `own_stated`)."""
+    from ..primitives import of  # Import cycle: primitives -> rules -> claims -> positivity.
+    return SPREAD_MEMBERS in of(op).own_stated(op)
+
+
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
@@ -674,9 +680,7 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
-    # `SPREAD_MEMBERS` is a feature softmax's over its members, not a grouped one's over a position axis
-    **{key: {"members over a feature dim": lambda op, init: "groups" not in op.attrs}
-       for key in SPREAD_FEATURE_READINGS},
+    **{key: {"spread members stated": _spread_members} for key in SPREAD_FEATURE_READINGS},
 }
 
 CLAIMS: tuple[Claim, ...] = (

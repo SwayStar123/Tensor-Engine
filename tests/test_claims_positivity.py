@@ -1055,6 +1055,26 @@ def test_normalized_residual_lower_matches_the_rule():
     assert set(positivity.STRUCTURAL[NORMALIZED_KEY]) == ALL_MET
 
 
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_its_spread(grouped):
+    """The block softmax's derivative rows rest on `SPREAD_MEMBERS` where the op states it (a softmax over feature
+    members) and read upper only, charging nothing, where it does not (a grouped softmax over a position axis)."""
+    g = Graph()
+    if grouped:
+        x = g.input("x", g.dim("feature"), encoding="dense")
+        x.layout = ("batch", Mono(), x.dims[0])
+        p = g.group_softmax(x, 1, (0, 2, 0, 1, 2, 2), "p")
+    else:
+        members = g.dim("members", experts=1)
+        p = g.feature_softmax(g.input("x", members, encoding="dense"), members, "p")
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    for key in positivity.SPREAD_FEATURE_READINGS:
+        how, detail = positivity.ATTAINS[key].split(": ", 1)
+        read = attainment.gated(key, (how, detail), lambda: init.met(p.producer))[0]
+        assert read == ("upper_only" if grouped else "conditional"), (key, read)
+    assert (positivity.SPREAD_MEMBERS in init.readings()) is not grouped
+
+
 @pytest.mark.parametrize("bounded", [True, False])
 def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output
