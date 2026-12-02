@@ -282,7 +282,9 @@ NUMERICS = {
         *(Plant(lambda f=f: replace(CLAIM, **f), lambda: replace(CLAIM, over="x"), raises=ValueError)
           for f in CLAIM_FAULTS),
         Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
-              raises=TypeError)),
+              raises=TypeError),
+        Plant(lambda: replace(CLAIM, terms=TWO, counts=("x",), terms_kind="identity", unit_bounded=("x",)),
+              lambda: replace(CLAIM, unit_bounded=("x",)), raises=ValueError)),
     "tensor_engine.claims.core:Claim._check_exact_terms": tuple(
         Plant(lambda f=f: replace(CLAIM, **{**EXACT, **f}), lambda: replace(CLAIM, **EXACT), raises=ValueError)
         for f in EXACT_FAULTS),

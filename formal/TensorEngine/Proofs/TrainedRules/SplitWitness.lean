@@ -1,8 +1,9 @@
 /- Non-vacuity witness of claims.PROPAGATION_SPLIT: for every sizes m, p >= 1 and k != 0 the hypotheses of
    `propagation_split_bound` hold for a Gaussian matrix Z (p x m), a built part b = k Z^T 1 (b_j = k sum_i Z_ij: it
    depends on Z, and is not independent of it) and an independent part e (independent Gaussian entries), both nonzero
-   (E b_j^2 = k^2 p, E e_j^2 = 1). All on one product space of independent standard Gaussians
-   (`WitnessSpace.lean`): the entries of Z and of e are distinct coordinates. -/
+   (E b_j^2 = k^2 p, E e_j^2 = 1); b is the canonical `Ops.linearT` k Z 1 and e has mean zero
+   (`propagation_split_exact`). All on one product space of independent standard Gaussians (`WitnessSpace.lean`): the
+   entries of Z and of e are distinct coordinates. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -104,6 +105,14 @@ theorem bS_sq (k : ℝ) (j : Fin m) : ∫ ω, (bS (m := m) (p := p) k j ω) ^ 2 
   rw [integral_const_mul, integral_finset_sum _ fun i _ => integrable_finset_sum _ fun i' _ => hint i i']
   simp only [integral_finset_sum _ fun i' _ => hint _ i', hcoord]
   simp
+
+theorem eS_mean (j : Fin m) : ∫ ω, eS (m := m) (p := p) j ω ∂(volume : Measure (SIdx m p → ℝ)) = 0 :=
+  integral_coord (ι := SIdx m p) (Sum.inr j)
+
+/-- b is the canonical built part `Ops.linearT` k Z 1. -/
+theorem bS_canonical (k : ℝ) (j : Fin m) (ω : SIdx m p → ℝ) :
+    bS k j ω = Ops.linearT k (fun i' j' => zS i' j' ω) (fun _ => 1) j := by
+  simp [bS, zS, mul_comm]
 
 theorem zS_not_indep (k : ℝ) (hk : k ≠ 0) (i : Fin p) (j : Fin m) :
     ¬ IndepFun (zS (m := m) (p := p) i j) (bS (m := m) (p := p) k j) := by

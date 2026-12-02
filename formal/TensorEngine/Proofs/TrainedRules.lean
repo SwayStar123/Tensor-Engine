@@ -4,8 +4,8 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
 import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.TrainedRules.InProbMlp
+import TensorEngine.Proofs.TrainedRules.SplitExact
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
-import TensorEngine.Proofs.TrainedRules.SplitTight
 import TensorEngine.Proofs.TrainedRules.SplitWitness
 import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
 import TensorEngine.Proofs.TrainedRules.WitnessHist4ModelClaims
@@ -24,11 +24,29 @@ theorem trained_gaussian_event_identity_holds : trained_gaussian_event_identity 
       Comp3.nine_exp_lt_one⟩
 
 theorem propagation_split_identity_holds : propagation_split_identity := by
-  intro Ω _ _ m p hm hp k Z b e hZm hZind hZlaw hb he hind
-  exact Rules.Trained.propagation_split_bound hm hp k Z b e hZm hZind hZlaw hb he hind
+  intro Ω _ _ m p hm hp k Z hZm hZind hZlaw
+  exact ⟨fun b e hb he hind => Rules.Trained.propagation_split_bound hm hp k Z b e hZm hZind hZlaw hb he hind,
+    fun v e he hind hemean => Rules.Trained.propagation_split_exact hm hp k Z hZind hZlaw v e he hind hemean⟩
 
 theorem propagation_split_scaling_holds : propagation_split_scaling := by
-  intro N κ σ fi fo ε ς hN1 hM hP hς
+  refine ⟨fun N κ σ fi fo ε ς hN1 hM hP hς => ?_, fun N κ σ fi fo ε ς c hN1 hM => ?_⟩
+  swap
+  · have hN : 0 < N := by linarith
+    have hF : (0 : ℝ) < N ^ fi := by linarith
+    have e0 : (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
+        + (1 : ℝ) * ς)) ^ 2 = (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ fi * N ^ fi / N ^ fo) * (N ^ (ε + ς)) ^ 2 := by
+      have e : N ^ fi * N ^ fi / N ^ fo = N ^ (fi + fi - fo) := by rw [Real.rpow_sub hN, Real.rpow_add hN]
+      rw [e, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN,
+        ← Real.rpow_add hN]
+      congr 1; ring
+    have e1 : (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
+        = (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ fi * (N ^ ε) ^ 2) := by
+      rw [rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN,
+        ← Real.rpow_add hN]
+      congr 1; ring
+    refine ⟨by rw [e0, e1]; ring, by have := one_div_nonneg.2 hF.le; linarith, ?_⟩
+    have : 1 / N ^ fi ≤ 1 := (div_le_one hF).2 hM
+    linarith
   have hN : 0 < N := by linarith
   have e0 : (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
       = (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ fi * N ^ fi / N ^ fo) * (N ^ (ε + ς)) ^ 2 := by
@@ -87,7 +105,8 @@ theorem propagation_split_nonvacuous_identity_holds : propagation_split_nonvacuo
     Rules.Trained.Witness.bS k, Rules.Trained.Witness.eS, Rules.Trained.Witness.zS_measurable,
     Rules.Trained.Witness.zS_indep, Rules.Trained.Witness.zS_law, Rules.Trained.Witness.bS_memLp k,
     Rules.Trained.Witness.eS_memLp, Rules.Trained.Witness.zS_eS_indep, Rules.Trained.Witness.bS_sq k,
-    Rules.Trained.Witness.eS_sq, fun j i => Rules.Trained.Witness.zS_not_indep k hk i j⟩
+    Rules.Trained.Witness.eS_sq, fun j i => Rules.Trained.Witness.zS_not_indep k hk i j,
+    Rules.Trained.Witness.bS_canonical k, Rules.Trained.Witness.eS_mean⟩
 
 theorem trained_propagation_gain_identity_holds : trained_propagation_gain_identity :=
   fun _ _ _ _ h => Rules.Trained.propagationGain_ge h

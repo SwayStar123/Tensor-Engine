@@ -2299,3 +2299,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   credits the claim where every read is a forward rule's at a use deciding them (fail closed, `NotDerived` where
   neither). `linear_init_forward` takes the per-use bridge, tied to `AbsInt.linear_init_forward_of_sources`; lookups
   now state the forward premises; share-None propagation reads `propagation_split`'s CLT term.
+- **Propagation split's share base (O16, 2026-12-01).** Lean states the canonical built part's exact identity
+  (`propagation_split_exact`): E ms(dx) = E ms(b) + E ms(e) and E ms(z) = t0 c (coherent)^2 + t1 (CLT)^2, pinning
+  `term_constants` (t0 = 1 + 1/m in [1, 2], t1 = 1); E ms(b) <= E ms(dx) bounds the share's base value by 1
+  (`Claim.unit_bounded`). A crossover whose
+  dropped term carries the share reads it at 1 as an upper bound (conservative, no unit constant stated).

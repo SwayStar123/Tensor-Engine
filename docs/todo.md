@@ -247,8 +247,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
-    propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
-    it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
+    propagation_split's share base in its leading term (140 lists, sole source of 130; undetermined by theory, stated;
+    in a dropped term its Lean bound 1 is read, `unit_bounded`), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.

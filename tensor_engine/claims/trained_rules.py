@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from . import linear as _linear
 from ..assumptions import Stated
-from .core import Bounds, Claim, F, History, PROBABILITY  # noqa: F401
+from .core import Bounds, Claim, Enclosure, F, History, PROBABILITY  # noqa: F401
 
 AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -129,9 +129,9 @@ TRAINED_GAUSSIAN_EVENT = Claim(
 
 CANONICAL_BUILT_PART = Stated(
     "canonical built part",
-    "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the "
-    "propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an "
-    "upper bound.")
+    "The part of a change built through W^T is b = k W^T v with v fixed, and the rest is independent of W, mean zero "
+    "and square-integrable, so the propagation split's two terms add exactly (`propagation_split_exact`); for any other "
+    "built part the split is only an upper bound.")
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
@@ -153,9 +153,13 @@ PROPAGATION_SPLIT = Claim(
                "<= 0, i.e. the built part is no larger than the change). This is the rule: exponent(W dx) = max(CLT "
                "gain + |dx|, coherent gain + |built part|), the CLT gain fan_in/2 for the part independent of W and "
                "the coherent gain fan_in - fan_out/2 for the part built through W^T. It is an upper bound for any "
-               "built part and attained by the canonical one, b = k W^T v (v fixed): `transpose_reuse_mixed` gives "
-               "exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p E|e|^2, whose first term is the "
-               "coherent term (m^2/p) times the built part's second moment. The lower side is proved too "
+               "built part and exact for the canonical one, b = k W^T v (v fixed), e mean zero (`transpose_reuse_mixed` "
+               "at s = 1, mu4 = 3, `propagation_split_exact`): E ms(dx) = E ms(b) + E ms(e), so E ms(b) <= E ms(dx), "
+               "and E ms(z) = k^2 ((1 + 1/m) (m^2/p) E ms(b) + m E ms(dx)). With E ms(b) = c N^(2(dx + share)) and "
+               "E ms(dx) = N^(2 dx) that is t0 c (coherent term)^2 + t1 (CLT term)^2 with t0 = 1 + 1/m in [1, 2], "
+               "t1 = 1 (`term_constants`: the scaling theorem pins them as algebra, their tie to the op is this identity) "
+               "and the share's base c = E ms(b)/E ms(dx) at the base build at most 1 by E ms(b) <= E ms(dx) "
+               "(`unit_bounded`), not derived. The lower side is proved too "
                "(`propagation_split_tight`, from that identity and s^4 <= mu4): for b = k W^T v and any independent "
                "mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) with E|b|^2 = k^2 s^2 m |v|^2, "
                "i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the lower-order m/p: each of the two terms "
@@ -177,22 +181,34 @@ PROPAGATION_SPLIT = Claim(
     counts=("fan_in", "fan_out"),
     terms_kind="identity",
     identity_under=CANONICAL_BUILT_PART,
-    # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
-    term_constants=(F(1), F(1)),
+    # the canonical part's exact identity: (1 + 1/m) (m^2/p) ms(b) + m ms(dx), so t0 in [1, 2]; ms(b) <= ms(dx)
+    term_constants=(Enclosure(F(1), F(2)), F(1)),
+    unit_bounded=("share",),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """
-  (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+  (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) →
   iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-  (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
-  IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
-  (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
-      ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
-        + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
-  volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
+  (∀ (b e : Fin m → Ω → ℝ), (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
+    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
+    (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
+        ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
+          + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
+    volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))) ∧
+  (∀ (v : Fin p → ℝ) (e : Fin m → Ω → ℝ), (∀ j, MemLp (e j) 2) →
+    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) → (∀ j, ∫ ω, e j ω = 0) →
+    (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m
+        = (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m + (∑ j, ∫ ω, (e j ω) ^ 2) / m ∧
+    (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m
+        ≤ (∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m ∧
+    (∑ i, ∫ ω, (Ops.linear k (fun i' j => Z i' j ω)
+          (fun j => Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) i) ^ 2) / p
+      = k ^ 2 * ((1 + 1 / (m : ℝ)) * ((m : ℝ) ^ 2 / p)
+            * ((∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j) ^ 2) / m)
+          + (m : ℝ) * ((∑ j, ∫ ω, (Ops.linearT k (fun i' j' => Z i' j' ω) v j + e j ω) ^ 2) / m)))
 """,
     lean_scaling="""
-∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+(∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
   (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2
     ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
@@ -201,7 +217,15 @@ PROPAGATION_SPLIT = Claim(
         + 2 * (N ^ fi * (N ^ ε) ^ 2))
     ≤ 130 * ((N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ
           + {c0_share} * ς)) ^ 2
-      + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2)
+      + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2)) ∧
+(∀ (N κ σ fi fo ε ς c : ℝ), 1 ≤ N → 1 ≤ N ^ fi →
+  (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * ((1 + 1 / N ^ fi) * (N ^ fi * N ^ fi / N ^ fo) * (c * (N ^ (ε + ς)) ^ 2)
+      + N ^ fi * (N ^ ε) ^ 2)
+    = (1 + 1 / N ^ fi) * c
+        * (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ
+          + {c0_share} * ς)) ^ 2
+      + {t1} * (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2 ∧
+  {t0_lo} ≤ 1 + 1 / N ^ fi ∧ 1 + 1 / N ^ fi ≤ {t0_hi})
 """,
 )
 
@@ -271,8 +295,9 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
                "independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: "
                "E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every "
                "hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not "
-               "degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second "
-               "moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met."),
+               "degenerate (neither part zero, the built part dependent on W). b is the canonical `Ops.linearT` k Z 1 "
+               "and e has mean zero, so the exact conjunct's hypotheses hold too (`propagation_split_exact`); this "
+               "claim is only that the hypotheses are met."),
     terms=(),
     lean_identity="""∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
@@ -281,7 +306,8 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) ∧ (∀ j, MemLp (b j) 2) ∧ (∀ j, MemLp (e j) 2) ∧
   IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) ∧
   (∀ j, ∫ ω, (b j ω) ^ 2 = k ^ 2 * p) ∧ (∀ j, ∫ ω, (e j ω) ^ 2 = 1) ∧
-  (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j))""",
+  (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j)) ∧
+  (∀ j ω, b j ω = Ops.linearT k (fun i' j' => Z i' j' ω) (fun _ => 1) j) ∧ (∀ j, ∫ ω, e j ω = 0)""",
 )
 
 TRAINED_PROPAGATION_GAIN = Claim(

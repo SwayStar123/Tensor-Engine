@@ -12,7 +12,7 @@ import pytest
 from tensor_engine import crossover as crossover_module
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
-from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
+from tensor_engine.claims import CLAIMS, PROPAGATION_SPLIT, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
@@ -55,8 +55,8 @@ def test_every_claim_with_several_terms_declares_its_counts_and_kind():
 def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_crossovers():
     """The head's change: Adam's coherent term n^2/P_eff beats the CLT one n only past n* = (pi/2) P_eff / n_base
     (exact constant 2/pi; P_eff <= the uses, so an upper bound), and W's coherent action on the change built through its
-    transpose (fan_in - fan_out/2) beats the CLT one past n* = V / n_base (constants 1, the share read at 1: not an upper
-    bound). W1's update has the sign law's, at its own fan-in. The head's change reads W1's change, so rests on its
+    transpose (fan_in - fan_out/2) beats the CLT one past n* = V / n_base (the leading constant's low end 1 over 1;
+    the share's base, at most 1, read at 1 in the leading term: not an upper bound). W1's update has the sign law's, at its own fan-in. The head's change reads W1's change, so rests on its
     crossovers too; no init scale rests on any."""
     d = derive_for(head(), ADAM)
     by = {(c.claim, c.tensor): c for found in d.crossovers.values() for c in found}
@@ -83,6 +83,28 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert {key: set(found) for key, found in d.crossovers.items()} == {
         ("delta", "W1"): {first}, ("delta", "head"): {sign, split, first}}
     assert d.crossovers_along("width", step=1) == d.crossovers and d.crossovers_along("depth", step=1) == {}
+
+
+def test_a_dropped_built_share_read_at_1_bounds_the_crossover():
+    """W2 of fixed fan-in m = 16 into the width (p = 64 at the base): its CLT term m leads, the dropped coherent term
+    t0 c m^2/p (`propagation_split_exact`: t0 = 1 + 1/m <= its enclosure's high end, the share's base c <= 1) falls to
+    it at p = t0 c m, so reading both at their ends places the crossover at or after the true one: an upper bound, no
+    unit argument and no unit constant stated."""
+    g = Graph()
+    features, bottleneck = g.dim("features", base_size=32), g.dim("bottleneck", base_size=16)
+    d, vocab = g.dim("d", width=1, base_size=64), g.dim("vocab", base_size=50)
+    h = g.linear(g.input("x", features, encoding="dense"), bottleneck, "W1", base_uses=200)
+    g.loss(g.linear(g.linear(h, d, "W2", base_uses=200), vocab, "head", base_uses=200), CROSS_ENTROPY)
+    found = derive_for(g, ADAM).crossovers
+    (split,) = {c for c in found["delta", "W2"] if c.claim == PROPAGATION_SPLIT.name}
+    t0, t1 = PROPAGATION_SPLIT.term_constants
+    assert (split.leading, split.dropped, split.unit) == (0, -HALF, ())
+    assert split.base == (BaseCount("fan_in", "fan-in bottleneck", Mono(), 16),)
+    assert split.constant == t1 / t0.hi and split.crossover == pytest.approx(float(t0.hi / t1) * 16 / 64)
+    assert split.conservative and split.stated == (CANONICAL_BUILT_PART,)
+    (lead,) = {c for c in found["delta", "head"] if (c.claim, c.tensor) == (PROPAGATION_SPLIT.name, "head")}
+    assert lead.unit == ("share",) and not lead.conservative and UNIT_CROSSOVER_CONSTANT in lead.stated
+    assert PROPAGATION_SPLIT.restricted((1,)).unit_bounded == ()       # the CLT term alone has no share
 
 
 def test_the_closure_over_includes_a_dominated_input():
