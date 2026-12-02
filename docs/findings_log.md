@@ -19,6 +19,10 @@ Master compared per step and refused both sides for Muon.
   the entrywise threshold's order only at full rank with comparable singular values. Above it the spike saturates
   (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated in
   the descent, not decided: the mean's rank is not read.
+- **Rank-deficient noise is refused.** A transform counting a gradient rank below the fans has no Gaussian law
+  nondegenerate over the entries: under rank-8 noise at 128x128 a sub-threshold spike responds at 21x / 23x chi
+  through the shipped quintic / polar (it meets no noise outside the noise's span). Both certificates refuse it
+  (`sde._readout_certificate`); the mean side reads no noise law and stays.
 - **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
   the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading: a filter-lifted mean at one
   point, a filter whose DC gain is not positive and a stated centred response it contradicts are refused.
@@ -28,7 +32,7 @@ Master compared per step and refused both sides for Muon.
   differences grow (the K^1/2 above). chi through the shipped maps matches the Marchenko-Pastur quadrature.
 - **Not confirmed.** The mean side's optimal-lr slope is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 / 512 / 2048 base
   steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015): the optimum arrives where the mean vanishes, a cusp outside the
-  premise. Drift efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
+  premise; a listed miss (`tests/known_misses.py`). Drift efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
 - **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
   quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
 

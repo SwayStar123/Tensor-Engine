@@ -310,15 +310,23 @@ def test_the_executed_isotropic_susceptibility_is_the_quadratures(orthogonaliser
     assert abs(samples.mean().item() - _spectral_moments(*shape, orthogonaliser, 4001)[0]) <= MC_BAND * error
 
 
-def _linear_response(orthogonaliser, mean, tests, samples=200, seed=1):
-    """(q - 1, its band about 1) for q = E<T(Z + M), M> / (chi |M|_F^2), Z iid N(0, 1): the ratio of the means of the
-    per-draw <(T(Z + M) - T(Z - M)) / 2, M> / |M|_F^2 (T odd, Z symmetric: the noise's even part removed) and
-    <T(Z), Z> / N, whose mean is the exact finite-size chi (J = chi I at any size); `bands.ratio` over the ``tests``
-    cases one test asserts."""
+def _noise(shape, rank, gen):
+    """iid N(0, 1) entries, or (``rank``) that many Gaussian outer products summed at the same per-entry variance."""
+    if rank is None:
+        return torch.randn(*shape, generator=gen, dtype=torch.float64)
+    left, right = (torch.randn(n, rank, generator=gen, dtype=torch.float64) for n in shape)
+    return left @ right.T / math.sqrt(rank)
+
+
+def _linear_response(orthogonaliser, mean, tests, samples=200, seed=1, rank=None):
+    """(q - 1, its band about 1) for q = E<T(Z + M), M> / (chi |M|_F^2), Z iid N(0, 1) (of ``rank``: `_noise`): the
+    ratio of the means of the per-draw <(T(Z + M) - T(Z - M)) / 2, M> / |M|_F^2 (T odd, Z symmetric: the noise's even
+    part removed) and <T(Z), Z> / N, whose mean is the exact finite-size chi under iid Gaussian entries (J = chi I at
+    any size); `bands.ratio` over the ``tests`` cases one test asserts."""
     gen = torch.Generator().manual_seed(seed)
     response, chi = [], []
     for _ in range(samples):
-        noise = torch.randn(*mean.shape, generator=gen, dtype=torch.float64)
+        noise = _noise(mean.shape, rank, gen)
         response.append(((orthogonaliser(noise + mean) - orthogonaliser(noise - mean)) / 2 * mean).sum().item())
         chi.append((orthogonaliser(noise) * noise).sum().item() / noise.numel())
     response, chi = np.array(response) / (mean ** 2).sum().item(), np.array(chi)
@@ -353,3 +361,17 @@ def test_the_mean_response_is_linear_for_a_flat_mean_and_a_sub_threshold_spike_b
         departure, band = _linear_response(orthogonaliser, mean, len(cases))
         assert abs(departure) <= band if linear else departure < -band
     assert "inside the filtered noise's spectrum" in orthogonaliser.rules.invariant_descent.why.statement
+
+
+@pytest.mark.torch_threads(1)
+@pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
+def test_rank_deficient_noise_leaves_the_isotropic_response(orthogonaliser):
+    """Negative control for the capped-rank refusal (`sde._readout_certificate`), through the shipped maps: the
+    sub-threshold spike that responds at chi under full-rank noise does not under noise of rank 8 at the same
+    per-entry variance, where it meets no noise outside the noise's span."""
+    shape = (128, 128)
+    _, spike = _flat_and_spike(shape, (shape[0] * shape[1]) ** -0.25 / 6)
+    cases = (None, 8)
+    for rank in cases:
+        departure, band = _linear_response(orthogonaliser, spike, len(cases), rank=rank)
+        assert abs(departure) <= band if rank is None else abs(departure) > band

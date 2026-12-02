@@ -27,6 +27,7 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
@@ -1050,6 +1051,20 @@ def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
     assert _sphere_data(MUON, step="tangent").invariant_descent is None
 
 
+@pytest.mark.parametrize("rank", ["one", Mono.of(width="1/2")], ids=str)
+@pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
+def test_a_counted_rank_below_the_fans_is_refused_at_the_weak_force_only(rank, orthogonaliser):
+    """Both susceptibility certificates read Gaussian innovations nondegenerate over the entries, which a per-step
+    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py); the deterministic step
+    at a dominant mean reads no noise law and keeps the full-rank rule."""
+    capped, full = (Orthogonal(rank=r, orthogonaliser=orthogonaliser) for r in (rank, "full"))
+    assert capped.cap is not None and full.cap is None
+    weak = schedule(capped, filtered_noise(capped))
+    assert isinstance(weak.lr, Undetermined) and "counts a gradient rank below the fans" in weak.lr.reason
+    assert is_mono(schedule(full, filtered_noise(full)).lr)
+    assert schedule(capped, SIGNAL).lr == schedule(full, SIGNAL).lr and is_mono(schedule(full, SIGNAL).lr)
+
+
 def test_a_sphere_normalised_adam_is_refused_at_the_weak_force_and_derives_at_a_dominant_mean():
     data = _sphere_data(ADAM)
     assert data.invariant_descent is None
@@ -2022,7 +2037,8 @@ def test_a_linear_readout_keeps_the_joint_law_when_its_filter_lifts_the_mean():
 def test_a_step_rms_read_through_a_lifted_mean_needs_a_range_it_moves_on():
     """A linear readout's lr keeps the joint law, but its step RMS reads the side its fixed filter decided: the noise
     below the filter's threshold (also asserted), the mean's where the filter lifts it over a stated range, and
-    undetermined where that holds at a one-point range along an axis the ratio moves on."""
+    undetermined where that holds at a one-point range along an axis the ratio moves on, or where the filtered sides
+    cross between the stated corners."""
     betas = (0.9, 0.99)
     below = threshold(FIXED_ADAM, betas)
     quiet, point = (schedule(FIXED_ADAM, at_ratio(x, MATCHED), betas=betas) for x in (below / 2, below ** 0.5))
@@ -2035,6 +2051,12 @@ def test_a_step_rms_read_through_a_lifted_mean_needs_a_range_it_moves_on():
     assert point.update == Undetermined("step RMS: its mean dominates only through its fixed filter, "
                                         "at a one-point range")
     assert FILTERED_RMS not in point.assumes
+    # filtered A/sigma runs over [1/2, 2] at the corners, the per-step one stays below 1
+    crossing = schedule(FIXED_ADAM, replace(SIGNAL, mean_noise_ratio=16 * below, duration_exponent=MATCHED),
+                        betas=betas)
+    assert crossing.lr == quiet.lr
+    assert crossing.update == Undetermined("step RMS: its fixed filter's mean and noise meet or cross in the stated "
+                                           "ranges")
 
 
 def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():

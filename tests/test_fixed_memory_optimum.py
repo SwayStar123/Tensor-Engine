@@ -2,9 +2,9 @@
 
 Noise-dominated filter: the measured optimal lr's slope against the engine's exponent, planted faults flagged.
 Mean-dominated filter (`FIXED_MEAN_DRIFT`): the loss-optimal lr of a normalised step arrives where the mean vanishes,
-outside the rule's premise (findings 2026-12-01), so the rule's own claim is tested: at the engine's lr and a base
-constant an octave below the base run's measured optimum, the outcome converges along a ladder of doubling step counts,
-and a planted exponent's does not.
+outside the rule's premise (findings 2026-12-01): its slope is a listed miss (tests/known_misses.py), and the rule's
+own claim is tested: at the engine's lr and a base constant an octave below the base run's measured optimum, the
+outcome converges along a ladder of doubling step counts, and a planted exponent's does not.
 """
 import numpy as np
 import pytest
@@ -15,6 +15,7 @@ from tensor_engine import MUON, Chain, Mono
 from tensor_engine.calculus import MemoryClass, Orthogonal
 from tensor_engine.sde import FILTERED_DOMINANCE, FIXED_MEAN_DRIFT
 from tests.fixed_filter import threshold
+from tests.known_misses import listed
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -71,6 +72,16 @@ def test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults
     assert run().verdict == "consistent"
     assert run(other).verdict == "mismatch"
     assert run(SMALL_OFFSET).verdict == "mismatch"
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("kind", PATHS)
+def test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss(null, kind, seed):
+    """The estimator the noise side passes, on the mean side: beyond its band on the listed paths, and failing when
+    a listed path's miss closes."""
+    assert FIXED_MEAN_DRIFT in rule(HALF, DRIFT, kind).rule.assumes
+    verdict = optimum.compare(HALF, DRIFT, kind, K0, null, seed=seed).verdict
+    assert verdict == ("mismatch" if kind in listed("fixed memory mean optimum") else "consistent")
 
 
 RUNGS, LADDER_SEEDS, Z = (1, 2, 4, 8), 64, 5

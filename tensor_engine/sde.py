@@ -1060,6 +1060,9 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
         return (), f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and {law}"
     if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
+    if data.transform.cap is not None:
+        return (), (f"transform {name}: it counts a gradient rank below the fans, and its readout's susceptibility "
+                    "certificate reads Gaussian innovations nondegenerate over the entries")
     monotonicity = data.monotonicity
     ball = None
     if monotonicity is not None and monotonicity.monotone:
@@ -1322,7 +1325,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # Gamma read the same expressions); noise-dominated under a dominant per-step mean (cancelling taps), no limit
     first_mean = None
     reads_side = b != step_noise or grade.first != 1
-    if memory is MemoryClass.FIXED and not declared_response:
+    fixed_side = memory is MemoryClass.FIXED and not declared_response
+    if fixed_side:
         first_mean, filtered_dominance, lift, side_error = _filtered_side(scale, data, betas, b, step_noise,
                                                                           reads_side)
         assumptions.append(filtered_dominance)
@@ -1535,8 +1539,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     else:
         if not grade.first:
             first, error = Mono(), None
-        elif first_mean is None:
+        elif not fixed_side:
             first, error = _filter_rms(scale, beta1, step_noise, gain)
+        elif first_mean is None:    # a linear readout's lr keeps the joint law there; its step RMS has no one side
+            first, error = None, "its fixed filter's mean and noise meet or cross in the stated ranges"
         elif one_point:
             first, error = None, "its mean dominates only through its fixed filter, at a one-point range"
         else:       # the side its fixed filter decided (`_filtered_side`)
