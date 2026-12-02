@@ -1652,11 +1652,11 @@ def test_the_gradient_ensemble_is_stated_where_a_transform_reads_it():
     from tensor_engine.calculus import Chain
     from tensor_engine.step_constants import GRADIENT_ENSEMBLE
     from tensor_engine.update_norms import Balanced
-    base = {"in": 8, "hidden": 8, "out": 4}
+    base = {"in": 16, "hidden": 16, "out": 16}      # Muon's law fits under ||G||_F from these sizes (`_own_norm`)
     for optimizer in (Chain(Balanced()), MUON):
-        assert GRADIENT_ENSEMBLE in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+        assert GRADIENT_ENSEMBLE in predict(mlp(), optimizer, base, {"width": 1.0}, 16, 1).stated
     for optimizer in (ADAM, SGD):
-        assert GRADIENT_ENSEMBLE not in predict(mlp(), optimizer, base, {"width": 1.0}, 2, 1).stated
+        assert GRADIENT_ENSEMBLE not in predict(mlp(), optimizer, base, {"width": 1.0}, 16, 1).stated
 
 
 def _ensemble_cases():
@@ -3043,8 +3043,8 @@ def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
     probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
-    pure = step_constants(model, MUON, batch=8, betas=DEFAULT_BETAS)
-    measured = step_constants(model, MUON, batch=8, probe=probe, betas=DEFAULT_BETAS)
+    pure = step_constants(model, MUON, batch=32, betas=DEFAULT_BETAS)
+    measured = step_constants(model, MUON, batch=32, probe=probe, betas=DEFAULT_BETAS)
     groups = {"first": ["W_in"], "head": ["W_out"]}
     assert measured.group_constants(groups, "head") == pure.group_constants(groups, "head")
     assert measured.gain({"W_out"}) != pytest.approx(pure.gain({"W_out"}))

@@ -13,22 +13,35 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   Sinkhorn**: within 2.6%, an O(1/rows + 1/cols) limit. **Post-moment over Muon** (NorMuon): within 1% on 128 rows,
   +5.7% on the 10-row readout at 8 uses (a fixed-uses limit); refused past min(rows, cols) uses.
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
-  moved with its factors' two chi-square norms, which ||G||_F shares. Without it Muon's gain on a shared direction at
-  8 rows was +5.3% (a shifted activation input), with it +0.9%; rank one is exact.
-- **Certified bounds** (Gauss / Gauss-Radau on six exact Wick moments, over the floats' rationals) hold the power
+  moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
+  bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's
+  gain on a shared direction at 8 rows was +5.3% (a shifted activation input), with it +0.9%. Rank one is decided by
+  the sizes and is exact for flat rows, columns and uses: ||G||_F^2 is the product of the other parts' quadratic
+  forms (read as the factors' alone, a single row over 8 uses was 17% low).
+- **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm. Against
+  the executed normalisation (4,000 draws, flat ensembles from 2 uses on 16 x 16 up) the gain is within 1.5% and the
+  size within 1.9%. Where the equivalent holds singular values above ||G||_F (layers of a few rows or uses: 2 uses on
+  2 x 2 overflowed the quintic) Muon and its rank cap refuse.
+- **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
+  rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.
   A negative power reads the smallest values, whose law at the sizes the equivalent does not carry (2.3x off at
   power -1, 3 above the rank): power -1 is exact instead (the Wishart inverse mean, refused where infinite), any
   other refused.
-- **The coherence ratio of a spectral step** reads the mean response alone: a lower bound, 0.92-0.95 of the
+- **The coherence ratio of a spectral step** reads the mean response alone: an estimate, 0.92-0.95 of the
   expectation closure at uses <= min(rows, cols) / 8, 0.7-0.8 at uses = min / 2, 0.15 for flat uses at 4 min. The
-  fluctuation part has no derivation (tr(D^2)-type closures fail below the rank and on shared directions).
+  fluctuation part has no derivation (tr(D^2)-type closures fail below the rank and on shared directions). It is
+  not a bound on what reads it: two parameters' overlap drops a covariance of either sign and a parameter's own
+  term subtracts one proportional to the ratio, so rms, curvature and the greedy lr are estimates.
 - **Non-flat rows** (a probe's signal spectrum): the response kernel carries theta = E(1 - b r)^-1 / E r (1 - b r)^-1;
   the flat kernel is 20% off there.
 - **Hidden by the draw**: Adafactor's readout gain at 8 uses is 1.20 of the measurement (listed); the draw read 3%
   under its ensemble's mean and passed the 0.15 band. Sign-then-Newton-Schulz on several uses has no fixed-uses
   limit (its lifted modes grow with the width; AdaMuon's sign agreement falls 0.62 -> 0.12 over widths 32-512):
-  refused. The orthogonalisers' correlation maps keep only what is derived: c1 rho <= f <= c1 rho + (1 - c1) rho^3.
+  refused. The orthogonalisers' correlation maps: c1 rho <= f <= c1 rho + (1 - c1) rho^3 holds at the map's own
+  finite-size c1; the engine's cubic is that upper end at the Marchenko-Pastur c1, an approximation (2 x 2 exact
+  polar: own c1 0.657 measured, limit 0.721). One row or column has its c1 in closed form (1 x 1: 2 / pi); the
+  quintic on 2-3 rows refuses.
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 

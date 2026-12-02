@@ -2248,8 +2248,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
 - **Matrix-optimizer first steps without a draw (2026-12-02, O17 b).** Muon, polar, Shampoo, SOAP and the rank cap
   read the free-probability equivalent of the gradient's Gaussian ensemble (`spectral_law`: population, rows' and
-  columns' factors; a single isolated value moves with its factors' norms); power statistics sit inside certified
-  bounds from six exact moments (`gaussian_moments`); a spectral step's mean response replaces the drawn Stein
-  divergence. Row / column steps are exact, factored, Sinkhorn and post-moment steps read the uses' width limit
+  columns' factors; a single isolated value moves with the norms along its direction, exact at rank one); power
+  statistics sit inside interval-arithmetic enclosures from six exact moments (`gaussian_moments`); a spectral
+  step's mean response replaces the drawn Stein divergence. Row / column steps are exact, factored, Sinkhorn and post-moment steps read the uses' width limit
   (`use_limit`, `quadratic_forms`). The drawn path, its seeds, `newton_schulz`'s tables and the divided-difference
   claim are deleted (findings 2026-12-02).

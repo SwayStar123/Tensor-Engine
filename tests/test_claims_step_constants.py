@@ -404,7 +404,7 @@ def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
     def constants(graph, optimizer):
         d = derive_for(graph, optimizer)
         model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
-        return sc.step_constants(model, optimizer, batch=4, betas=DEFAULT_BETAS)
+        return sc.step_constants(model, optimizer, batch=16, betas=DEFAULT_BETAS)
 
     def stated(graph, optimizer):
         return {s.name for s in constants(graph, optimizer).stated}
