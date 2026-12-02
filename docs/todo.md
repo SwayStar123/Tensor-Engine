@@ -309,7 +309,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
     a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
     rules as each axis's added, `JOINT_RAY_READING` (`joint_router`'s ray rows conform once the change carries its
-    derived own-step factor, findings 2026-12-01; the reading itself is still not derived). Have `solve` leave
+    derived own-step factor, together with the underived propagated part, O30, findings 2026-12-01; the reading itself
+    is still not derived). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's propagated change (2026-12-01).** The own-step change factor is derived

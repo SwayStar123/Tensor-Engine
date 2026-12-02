@@ -33,7 +33,8 @@ refused where its quadrature SE exceeds 0.01, and gated two-sided in `test_featu
   -0.467 (SE 0.003): 0.043 apart, about 1.9 SE. Its total `delta p` (-0.47, width; -0.57 against -0.56, ray) lands on
   the offset only together with the propagated part, which is not derived.
 - On the mixed ray N grows at a fixed sharp sigma, and the factor rises: Muon's listed miss (-0.57 for -1 here, 24
-  seeds; listed -0.61) meets -1 + 0.44, so it is removed. `JOINT_RAY_READING` stays stated, not derived (O29).
+  seeds; listed -0.61) meets -1 + 0.44, the propagated part included as above, so it is removed.
+  `JOINT_RAY_READING` stays stated, not derived (O29).
 - Refused, each a measured or structural counterexample, each with a test: logits another op reads (their gradient is
   no longer the softmax's backward), a weight another use reads (tied logits measure -0.15 / -0.17 for the untied
   law's -0.34 / -0.47), weights a route selects on (their gradient depends on them: the MoE case's `delta scores`

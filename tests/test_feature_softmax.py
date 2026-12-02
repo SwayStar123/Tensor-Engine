@@ -778,7 +778,7 @@ def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeyp
     kwargs = {"ratios": (1, 2, 4), **SETTINGS}
     assert sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)[-1].offset < 0
     monkeypatch.setattr(feature_softmax, "CHANGE_DRAWS", 4)
-    with pytest.raises(DerivationError, match="quadrature SE 0.0.. exceeds 0.01"):
+    with pytest.raises(DerivationError, match=r"quadrature SE \d\.\d{3} exceeds 0\.01"):
         sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)
 
 
