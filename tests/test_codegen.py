@@ -1,5 +1,7 @@
 """Codegen (`tensor_engine.codegen`): the generated standalone file reproduces `Traced.init_`, `Traced.set_multipliers`
 and `Traced.param_groups` exactly, without importing the engine."""
+import copy
+import inspect
 import subprocess
 import sys
 import itertools
@@ -12,7 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize,
+from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
@@ -20,6 +22,7 @@ from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
 from tensor_engine.codegen import generate
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.errors import FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
@@ -27,6 +30,7 @@ from tensor_engine.solve import QUALIFYING_KINDS
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 from tests.cached import cache
+from tests.test_frontend import GroupedCNN
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
@@ -156,7 +160,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
 @cache
 def _tied_gpt_setup():
     traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -244,7 +248,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
 
 def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8,
                   factors=d.factors, derivation=d, premises=coefficient_premises(d))
@@ -262,7 +266,7 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
     """Gauge multipliers are executable, including all parameter uses, rather than merely reported in Rule (a unit
     gauge's with its base gains and op constants)."""
     traced = trace(build, example, (32, 64), layouts)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM, gauge=gauge)
     unit = {"derivation": derivation, "seq_len": seq_len} if gauge.unit else {}
     inputs = example(build(width))
@@ -378,7 +382,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
 @pytest.mark.parametrize("generated", [False, True])
 def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     for order in itertools.permutations(("init", "groups", "apply")):
         model = MLP(128)
@@ -416,7 +420,7 @@ class FrozenHidden(torch.nn.Module):
 @pytest.mark.parametrize("generated", [False, True])
 def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = FrozenHidden(64)
     with pytest.raises(FrontendError, match="pretrained checkpoint parameters require a unit multiplier"):
@@ -443,7 +447,7 @@ class FrozenZeroBias(torch.nn.Module):
 def test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier():
     traced = trace(FrozenZeroBias, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     assert "a.bias" not in traced.graph.params
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
     code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3, 1e-8,
                     premises=coefficient_premises(derivation),
@@ -467,7 +471,7 @@ class TiedHidden(torch.nn.Module):
 def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
     traced = trace(TiedHidden, lambda m: (torch.randn(2, m.a.in_features),), (32, 64), {"x": "BF"},
                    objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = TiedHidden(128)
     expected = traced.parameter_multipliers(model, rules, traced.ratios({"width": 128}), d, 1)
@@ -483,7 +487,7 @@ def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
 
 def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names():
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = MLP(128)
     traced.apply_multipliers(model, rules, {"width": 128}, derivation=d, seq_len=1)
@@ -512,7 +516,7 @@ class MappedGain(torch.nn.Module):
 
 def mapped_setup():
     traced = trace(MappedGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -534,7 +538,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
             return self.head(torch.relu(self.fc(x)) * torch.exp(self.gain.g))
 
     traced = trace(LateGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     if bad_kind == "pretrained":
         traced.graph.params["gain.g"] = replace(traced.graph.params["gain.g"], pretrained=True)
@@ -849,3 +853,45 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     assert set(code.multipliers) == {"live_marker"}
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d)
+
+
+def _moved(optimizer, model, steps=6):
+    """Each parameter's change over ``steps`` of ``optimizer`` on fixed-seed gradients whose entries spread from 1e-10
+    to 1e-2, across the groups' eps 1e-8 (so its damping acts)."""
+    start = {name: p.detach().clone() for name, p in model.named_parameters()}
+    draws = torch.Generator().manual_seed(1)
+    for _ in range(steps):
+        for p in model.parameters():
+            spread = 10 ** (8 * torch.rand(p.shape, generator=draws, dtype=p.dtype) - 10)
+            p.grad = spread * torch.randn(p.shape, generator=draws, dtype=p.dtype)
+        optimizer.step()
+    return {name: p.detach() - start[name] for name, p in model.named_parameters()}
+
+
+@pytest.mark.parametrize("groups, multiplier", [(2, 2), ("depthwise", 1), ("depthwise", 2)])
+def test_grouped_convolution_generates_the_engine_step(groups, multiplier):
+    """A stack of member matrices (`member_shape` in the engine's group, which a torch.optim class does not read): the
+    generated `optimizer` is torch.optim.AdamW on groups holding only its own options (and records it ignores), and
+    its steps move a float64 model as `EngineOptimizer` on the engine's groups moves a copy."""
+    traced = trace(lambda width: GroupedCNN(width, groups, multiplier),
+                   lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16), {"x": "BCHW"},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    rules, scale = parameterize(d, ADAM), {"width": 16}
+    model = GroupedCNN(16, groups, multiplier).double()
+    common = dict(base_weight_decay=0.1, optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
+    code = generate(traced, model, rules, scale, 3e-3, 1e-8, premises=coefficient_premises(d), **common)
+    runtime = code.load()
+    assert code.stock == runtime["STOCK_OPTIMIZER"] == "AdamW"
+    options = inspect.signature(torch.optim.AdamW).parameters.keys()
+    assert all(group.keys() - {"params", "name", "stock", "verification", "gradient_coupled_l2"} <= options
+               for group in runtime["param_groups"](model))
+    engine = copy.deepcopy(model)
+    generated = runtime["optimizer"](model)
+    assert type(generated) is torch.optim.AdamW
+    executed = EngineOptimizer(traced.param_groups(engine, rules, scale, 3e-3, 1e-8, **common))
+    ours, theirs = _moved(generated, model), _moved(executed, engine)
+    for name, change in theirs.items():
+        assert change.abs().min() > 0, name
+        # one step formula in float64: the changes differ by rounding alone (<= 6e-12 relative in these cases)
+        torch.testing.assert_close(ours[name], change, rtol=1e-9, atol=0, msg=name)

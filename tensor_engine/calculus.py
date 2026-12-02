@@ -313,6 +313,9 @@ class Optimizer:
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
+H = Mono.of(batch=1, tokens=-1)     # the horizon B/D: a scaling moment clock's exponent
+
+
 class DecayRadius(Choice):
     """Scale held by coupled decay: UPDATE sets radius = step; INIT uses init, falling back for zero init."""
     UPDATE = "update"
@@ -401,6 +404,12 @@ class MemoryClocks:
     @property
     def orders(self) -> tuple[GapOrder, GapOrder]:
         return gap_order(self.first), gap_order(self.second)
+
+    @staticmethod
+    def default(memory: MemoryClass) -> MemoryClocks:
+        """A memory class's own clocks, where none are declared: slow memory's first moment and every scaling second
+        moment on the horizon `H`, a fixed one O(1)."""
+        return MemoryClocks(H if memory is MemoryClass.SLOW else ONE, ONE if memory is MemoryClass.FIXED else H)
 
 
 def _composed_memory_class(owner: str, *parts) -> MemoryClass:
@@ -3522,11 +3531,13 @@ SOAP = Chain(Rotated(True, True), "soap")
 # ----- manifolds -------------------------------------------------------------------------------------------
 
 class ManifoldPer(StrEnum):
+    """`Manifold.per`: one sphere per matrix or per row."""
     MATRIX = "matrix"
     ROW = "row"
 
 
 class ManifoldStep(StrEnum):
+    """`Manifold.step`: how a step on the sphere is sized."""
     NORMALIZED = "normalized"
     RAW = "raw"
     TANGENT = "tangent"
@@ -3928,15 +3939,14 @@ def update_identity(update: tuple) -> tuple[str, bool]:
 
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
-    """One parameter's resolved optimizer data, recorded by `parameterize`."""
+    """One parameter's resolved transform, manifold, coupled L2 and declared clocks (`Rule.update`: what `cross_arch`
+    and `coverage` read; `contract.update_contract` records it)."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
             optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
 
 
 def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
-    """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
-    memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
-    and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
+    """Each stepped parameter's `update_descriptor`."""
     return {name: update_descriptor(optimizer, r.param, r.geometry)
             for name, r in params.items() if r.mu is not None}
 

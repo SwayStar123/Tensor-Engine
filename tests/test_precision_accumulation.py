@@ -200,7 +200,7 @@ def _setup(name):
 
 @cache
 def _setup_rules(name):
-    return parameterize(_setup(name)[1], ADAM)
+    return parameterize(derive_for(_setup(name)[0], ADAM), ADAM)
 
 
 def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None) -> GraphModel:

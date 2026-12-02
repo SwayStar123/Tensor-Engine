@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
+from tensor_engine.calculus import (Chain, ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
                                          QUINTIC_WITNESS, Orthogonaliser, polar)
@@ -158,7 +158,7 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
     gen = torch.Generator().manual_seed(2)
     w = torch.nn.Parameter(torch.randn(5, 3, generator=gen, dtype=torch.float64))
     start, grad = w.detach().clone(), torch.randn(5, 3, generator=gen, dtype=torch.float64)
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(orthogonaliser="exact_polar"),
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(orthogonaliser="exact_polar")), "params": [w], "lr": 0.1, "transform": Orthogonal(orthogonaliser="exact_polar"),
                             "sphere": False, "step": "raw", "betas": (0.9, 0.99), "eps": 1e-8}], momentum=None)
     w.grad = grad
     opt.step()

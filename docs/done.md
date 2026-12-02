@@ -2216,6 +2216,26 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Open coefficients in module conformance (2026-11-26).** A coefficient whose branches move apart at a measured
+  ratio executes the branch a declared P_eff decides (`finite_width.branch`), else its base value with the rows its
+  first update reaches undetermined, not a crash; the DeepSeek-V4.1 replica's routed W_down lr along width (findings
+  2026-11-26). Measured past its meeting at ratios conformance derives (`ModuleConformance.past`); a row across a read
+  whose P_eff is undeclared names it (`finite_width.unlocated`); every sign read's P_eff is derived from its counts
+  (`finite_width.counted`), so the replica declares them all.
+- **Release readiness R4 (task 135, 2026-11-26).** The export's blockers in code, tests, Lean comments and stable docs
+  removed (only known misses and the working logs remain); arXiv licences re-read (75 of 75 match); quickstart
+  refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.
+- **Release readiness R4, round 2 (2026-11-27).** `param_groups` requires `optimizer=` and groups carry it
+  (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
+  cut by 32 names; public `CONTRIBUTING.md`; each `Rule` records its optimizer; `param_groups` refuses rules
+  whose update data differ, `parameterize` a derivation that read other update structures.
+- **Release readiness R4, round 3 (2026-11-28).** Coefficients carry an immutable optimizer contract
+  (`calculus.update_contract`), recorded by `derive_for`, persisted by `export_rules`, required by `parameterize` and
+  `param_groups`; `derive()` rules no longer execute. The export is default-deny (`ALLOW`).
+- **Release readiness R4, round 4 (2026-11-28).** The contract records what a user function reads (code, closures,
+  globals, bound objects) and each group's stored layout; `EngineOptimizer` executes only a group's recorded transform,
+  constraint and layout, and resume compares contracts; codegen runs the stock class against the engine step; the
+  export admits a reviewed manifest (`tools/release_files.txt`).
 - **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
   draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
   (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
@@ -2254,3 +2274,27 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   exact on the Gaussian ensemble, factored, Sinkhorn and post-moment steps read the uses' width limit (`use_limit`,
   `quadratic_forms`); all refuse a side whose kurtosis is not a Gaussian's. The drawn path, its seeds,
   `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
+- **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
+  trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
+  damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the
+  stream (#472) and `x * 1` is an exact no-op; a trainable parameter without a first step kept no grown part (#475);
+  GQA's repeated keys keep a key bias dead; first-step rows an eps damping moves and damped rows past their step's
+  crossovers are undetermined; nondegeneracy offers both branches of a sign-resolved re-run. Guard: a fast-tier
+  `shard_run collect --write-times` needs a passing full-tier run within 30 first-parent commits (`tests/full_tier.json`).
+- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches (`onset.gradient_reach`: structural
+  cuts, loss-ignored tensors, detached and null uses) has none, not an unattained bound, and a reader sending none
+  leaves an independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual
+  refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, kept through a linear map,
+  consumed by an attention's weights; not determined: not refused), at build, and executed axis by axis where a key axis
+  may be involved (it crashed or silently misaligned the executor). A ray carries the derivation's assumptions (its
+  graph-derived means kept as carried, `BroadcastMean.carried`), a copy sum it no longer forms dropped and a use without
+  copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused on the depth
+  ray; seed 55, the todo's, derives on master).
+- **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`, `Param.init_use`); a
+  routed member's eps transfers inside its limiting member's tail bound (`route.SelectionTail`); tests left behind by
+  #442, #454, #476, #489 and the #486 lookup gather assert the new truths, with controls (findings 2026-11-28).
+- **Train v55 (2026-11-30).** #517, #516, #512, #513, #501, #500 squashed onto v54. Cross-PR fixes: #512's selection
+  tails join #517's `damped_crossings`; `setup_plan.Groups` carries #512's run and #501's `moving`; route declares
+  `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
+  their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
+  one PR against another assert the combined truths.

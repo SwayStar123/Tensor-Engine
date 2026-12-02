@@ -242,6 +242,15 @@ ASSUMPTION_DISPOSITIONS = {
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
                               "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
                               "them unbounded in the worst case at b1^2 >= b2",
+    "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
+                                    "independent of its inputs at the first step, as the Gaussian sign response "
+                                    "(`effective_positions.SIGN_LAW`) reads them",
+    "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
+                           "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
+                           "mean or mixing across positions break it",
+    "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
+                        "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
+                        "are undetermined",
     "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
                                      "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
@@ -507,6 +516,9 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
+    "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
+                             "count over the run's steps is standard over balanced exposure; delta and eta are "
+                             "stated, not derived (`route.SelectionTail`)"),
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_position_sum": "conditional modelling assumption — the balanced step's action on a past input is read with the sign step's exponents (its self term exact, its incoherent part's size a model); measured on a readout and a hidden matrix",
@@ -2206,6 +2218,7 @@ def release_rules() -> dict[str, dict]:
     from experiments.models.frontier import REPLICAS
     from experiments.release import arms
     from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
+    from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.verification import failed
     from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
@@ -2215,7 +2228,7 @@ def release_rules() -> dict[str, dict]:
     rep = REPLICAS["deepseek_v41"]
     torch.manual_seed(0)
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                   axes=rep.trace_axes)
+                   axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
     d = derive_for(traced.graph, ADAM)
     out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
     if set(out) != set(RELEASE_MODELS):
