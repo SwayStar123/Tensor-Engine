@@ -2309,3 +2309,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   memory cap reads cgroup limits through the mounts in `/proc/self/mountinfo` and refuses an unread limit.
 - **Every mount's view of the cgroup (2026-12-02).** The replica's memory cap reads every mount showing the process's
   group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.
+- **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
+  class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
