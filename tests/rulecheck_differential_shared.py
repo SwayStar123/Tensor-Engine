@@ -1918,7 +1918,7 @@ def test_lean_takes_the_repeated_selection_arms_python_takes():
 
 @requires_lean
 def test_lean_reads_the_concat_slice_and_scatter_arms():
-    from tests.test_first_step_concat_slice import concat_count_graph
+    from tests.test_shape_counts import concat_count_graph
 
     queries, flags = {}, {}
     xs = [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(-1, 4))]
@@ -1940,7 +1940,7 @@ def test_lean_reads_the_concat_slice_and_scatter_arms():
 
 @requires_lean
 def test_lean_consumes_resolved_concat_counts():
-    from tests.test_first_step_concat_slice import concat_count_graph
+    from tests.test_shape_counts import concat_count_graph
 
     op = concat_count_graph("positions").loss_inputs[0].producer
     width = Mono.of(width=1)

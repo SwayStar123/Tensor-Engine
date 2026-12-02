@@ -314,6 +314,8 @@ class Keymask(Primitive):
             count = ctx.size(count)
         block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
         scores = xs[0].movedim((1, 2), (-2, -1))
+        if ctx.guard_shape_counts and scores.shape[-1] < scores.shape[-2] and shows_every_row(op):
+            raise ValueError(f"{op.output.name}: the visible diagonal requires at least as many keys as queries")
         selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
         return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
 
@@ -442,10 +444,8 @@ def conformance_graph() -> Graph:
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
 def shows_every_row(op) -> bool:
-    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
-    through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
-    joined or shifted on the way, a blocks or top-k mask) may show a row none."""
+    """A positive window preserves each diagonal key of a recorded square contraction through pair identities,
+    provided an earlier mask leaves each row with a key."""
     if op.attrs["mode"] != "window":
         return False
     count = op.attrs["count"]
@@ -456,15 +456,16 @@ def shows_every_row(op) -> bool:
 
 
 def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+    """Whether ``t`` preserves both position axes of contractions with matching recorded extents and default counts."""
     from . import of
     op = t.producer
     if op is None:
         return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_inputs(op)
+    primitive = of(op)
+    if primitive.contracts_pairs:
+        layout = primitive.output_layout(op)
+        return key_position_count(op) is None and layout is not None and layout[1] == layout[2] != "infer"
+    maps, passed = primitive.index_map(op).inputs, primitive.pair_inputs(op)
     return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
                                 for i in passed)
 

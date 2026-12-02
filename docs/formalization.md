@@ -185,12 +185,11 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)
-- [x] concat as the exact size-weighted mean square, ms(cat) = Σ size_i ms_i / Σ size_i: per part scale_i +
-  (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, the concat rule set for forward and
-  delta; round 2: was the max over the parts, which over-estimates a small part at a large scale). Backward: each
-  part gets its slice of g, read as g (`reshape_forward`'s slice; g's entries alike over the parts, as at init), and in
-  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs); stated `INPUT_PROPORTIONAL_UPDATE`:
-  a column-normalised consumer leaves the slices alike, findings 2026-10-29); total = the largest part's size
+- [x] concat forward and delta use `concat_forward` with ms(cat) = Σ nᵢ ms(xᵢ) / Σ nᵢ and executed part counts nᵢ
+  including broadcast copies. The same identity holds for concatenated changes. At either gradient scale,
+  backward slices the cotangent and sums broadcast copies. Under the stated count premises, the RMS envelope is
+  O(RMS(g)) for slices occupying a fixed positive share (`concat_backward_slice`), or √(rM/P) RMS(g) with
+  output count M, original part count P, and maximum copy multiplicity r (`concat_backward_scatter`).
 - [x] gain / lerp deltas: the exact product identities with the second-order terms (`gain_delta`: [σ+dx, μ+x, grown+dx];
   `lerp_delta`: + grown+db, grown+da, with a proved 7-term mean-square bound; round 2: the rules had only the
   first-order terms). Changes the learned logit scale's step from n^1/2 to 1 in `deep_transformer(logit_scale=True)`
