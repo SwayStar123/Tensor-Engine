@@ -4915,7 +4915,7 @@ def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float,
     try:
         return tuple(_rounded_up(tail) for tail in _exact_coherence_tails(grams))
     except _TooLarge:
-        def draw(rng, n):
+        def draw(rng, n) -> np.ndarray:
             return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
         return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws,
                          1e-12 * sum(np.abs(g).sum() for g in grams))
