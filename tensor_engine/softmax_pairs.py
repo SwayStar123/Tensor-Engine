@@ -212,19 +212,20 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
         (in_a, below_a, above_a), (in_b, below_b, above_b) = majorant(lo, hi, big_a), majorant(lo, hi, big_b)
         out_a, out_b = _log_sum(below_a, above_a), _log_sum(below_b, above_b)
         outside = _log_sum(up(out_a + float(_log_sum(in_b, out_b))), up(in_a + out_b))
-        if float(outside) + 2 * math.log(STEP) <= math.log(TAIL) + floor:
+        excess = float(outside) + 2 * math.log(STEP) - math.log(TAIL) - floor
+        if excess <= 0:
             break
-        grow = max(32, (hi - lo) // 2)
-        if below_a > above_a or below_b > above_b:
-            lo -= grow
+        if below_a > above_a or below_b > above_b:      # the lower tails fall like e^(power u): step to their end
+            lo -= max(16, math.ceil(excess / (min(big_a, big_b) * STEP)) + 1)
         else:
-            hi += grow
+            hi += 32
         if hi - lo > 1 << 10 or hi * STEP > 700:
             raise QuadratureRefused(f"pair moment {pattern} over {n} entries: no decaying majorant of the outer tails")
     d = 1.2
     strip = _relative_strip((1.0 / (1.0 - Box.of(d).square() * 0.5)).log() * float(max(big_a, big_b)), d, STEP)
     s = up(2 * strip.hi + strip.hi * strip.hi)
-    total = positive_sum(Box(np.maximum(value.lo, 0.0).ravel(), value.hi.ravel())) * (Box.of(STEP) * STEP)
+    # by rows, then their sums: (rows + columns) u of roundoff, not rows x columns
+    total = positive_sum(positive_sum(Box(np.maximum(value.lo, 0.0), value.hi))) * (Box.of(STEP) * STEP)
     extra = up(Box.of(float(outside)).exp().hi * STEP * STEP)
     if not s < 1:
         raise QuadratureRefused("pair moments: an outer strip bound of 1 or more")
