@@ -2477,9 +2477,10 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
 
 
 def _forks_fitting() -> int:
-    """How many forked copies of this process the memory available holds (a worker can come to copy every page it
-    shares): the host's available memory, bounded by this cgroup's limit less its use, over this process's live
-    footprint (its freed heap returned to the system first); 1 where Linux's /proc does not say."""
+    """How many forked copies of this process the memory available holds besides one copy of headroom (a worker can
+    come to copy every page it shares, and its row allocates more): the host's available memory, bounded by this
+    cgroup's limit less its use, over this process's live footprint (its freed heap returned to the system first); 1
+    where Linux's /proc does not say."""
     if not os.path.exists("/proc/meminfo"):
         return 1
     libc = ctypes.CDLL(None)
@@ -2497,7 +2498,7 @@ def _forks_fitting() -> int:
                 top, used = top.read().strip(), used.read().strip()
             if top.isdigit():       # else "max": unbounded
                 available = min(available, (int(top) - int(used)) // 1024)
-    return max(1, available // max(resident, 1))
+    return max(1, available // max(resident, 1) - 1)
 
 
 def _own_worker(rows, args: tuple) -> None:
