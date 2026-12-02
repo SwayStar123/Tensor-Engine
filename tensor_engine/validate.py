@@ -1450,8 +1450,6 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     base_eps=base_eps, base_betas=base_betas, base_weight_decay=base_weight_decay, seeds=1,
                     derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules, seed_offset=seed_offset,
                     init_law=init_law, gradient_scale=gradient_scale)
-    bounded = sinkhorn_logit_bound(ShippedModel(d, optimizer, base, base_depth, batch=batch, seq=seq,
-                                                init_law=init_law), seeds=seeds, first_seed=seed_offset).held
     found = {}
     for s in live:
         checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
@@ -1467,7 +1465,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
             on_branch=_floored(graph) - evidence[s][0] - evidence[s][2],
             above_eps=_floored(graph) - evidence[s][1] - evidence[s][2], off_branch=frozenset(evidence[s][0]),
-            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}), logits_bounded=bounded)
+            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}))
     if failed is not None:
         raise failed
     return found[step] if one_step else found
@@ -1755,7 +1753,9 @@ class Executed:
     # update, on the side of eps their rule reads (`_evidence`): over these runs their branch holds
     on_branch: frozenset[str] = frozenset()
     above_eps: frozenset[str] = frozenset()     # the floored divisors whose every row stayed above its executed eps
-    logits_bounded: frozenset[str] = frozenset()    # the Sinkhorns `sinkhorn_logit_bound` holds on the base build
+    # the Sinkhorns `sinkhorn_logit_bound` holds on the base build: module conformance's (the graph executor reads
+    # none: its Sinkhorn-premised locations stay unknown)
+    logits_bounded: frozenset[str] = frozenset()
     off_branch: frozenset[str] = frozenset()    # the floored divisors some run read off that side (`_evidence`)
     # by class probe ((quantity, class), `_class_changes`), the floored divisors read off that side at its endpoints:
     # an isolated class step can move a moment the full update leaves on its side
