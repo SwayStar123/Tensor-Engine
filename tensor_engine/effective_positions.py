@@ -112,9 +112,9 @@ class EffectivePositions:
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
-        if not self.own_row and (bare := _unnormalised(graph, op, zero_params(graph, init))) is not None:
-            return (f"{bare} reads {op.output.name}, not one normaliser alone: the law counts only what that "
-                    "normaliser passes")
+        if not self.own_row and (bare := _bare_reader(graph, op, zero_params(graph, init))) is not None:
+            return (f"{op.output.name} is read by {bare}, not by one normaliser alone: the law counts only what "
+                    "that normaliser passes")
         if self.scope is None:
             return None
         lookup, why = _lookup(op, zero_params(graph, init))
@@ -137,7 +137,7 @@ class EffectivePositions:
         return why
 
 
-def _unnormalised(graph, op, zero: frozenset) -> str | None:
+def _bare_reader(graph, op, zero: frozenset) -> str | None:
     """Why ``op``'s output is not read by one normaliser alone (None: it is): "the loss" where it is a loss input or
     nothing reads it, several readers (their Jacobians differ: no one action), or the reader that does not normalise
     it by itself (`Primitive.operand_invariances` at no invariance behind it: no `SCALE`, or its eps dominates at the
@@ -239,8 +239,9 @@ NORMALISED_MIXTURE = Stated(
     "normalised mixture read",
     "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, one copy, read by one normaliser above its "
     "eps. The action cleared is the one whose Jacobians' adjoint makes the gradient: the rows behind the normaliser "
-    "see J Delta q, J the U stacked Jacobians of rank at most S - 1 each (the softmax ignores a logit shift common to "
-    "a use's sources), and G = J^T c. In the conditional Gaussian sign model (given c and the action's Gram H = J J^T, "
+    "see J Delta q, J the U stacked Jacobians through the normaliser, of rank at most S - 1 each (the softmax ignores "
+    "a logit shift common to a use's sources), and G = J^T c, c the cotangent at the normaliser's output. In the "
+    "conditional Gaussian sign model (given c and the action's Gram H = J J^T, "
     "the keys' coordinates i.i.d. Gaussian over the features: `SIGN_LAW`) 1/P_eff = E[c^T H^2 c / (tr H c^T H c)], "
     "at most 1 and, under `ISOTROPIC_ACTION_COTANGENTS`, at least 1 / rank H: 1 <= P_eff <= U (S - 1), attained by "
     "uncorrelated keys of equal RMS at uniform weights. The verdict is that model's: no bound off it, and at finite N "
@@ -248,12 +249,12 @@ NORMALISED_MIXTURE = Stated(
     "(which keeps what the normaliser drops) have other actions and no law")
 ISOTROPIC_ACTION_COTANGENTS = Stated(
     "isotropic action cotangents",
-    "the cotangent projected onto the action's range, z, is angularly isotropic given the action: "
-    "E[z z^T / |z|^2 | H, z != 0] = I_r / r, r = rank H (a jointly spherical cotangent behind the normaliser, "
-    "independent of the action's context, suffices). Equal variance at every use does not: a cotangent that falls "
-    "on a weakly acting use far more often than on a strong one (two uses of eigenvalues 0.01 and 1 at chances 0.99 "
-    "and 0.01, each rescaled to unit variance, give P_eff ~ 51 against 2), or a loss masked to uses whose sources "
-    "are near-collinear, exceeds U (S - 1)")
+    "the cotangent at the normaliser's output, projected onto the action's range (z), is angularly isotropic given "
+    "the action: E[z z^T / |z|^2 | H, z != 0] = I_r / r, r = rank H (a jointly spherical cotangent independent of "
+    "the action's context suffices; a step with z = 0 moves nothing and is not counted). Equal variance at every use "
+    "does not: a cotangent that falls on a weakly acting use far more often than on a strong one (two uses of "
+    "eigenvalues 0.01 and 1 at chances 0.99 and 0.01, each rescaled to unit variance, give P_eff ~ 51 against 2), or "
+    "a loss masked to uses whose sources are near-collinear, exceeds U (S - 1)")
 
 
 def mixture(uses: int, sources: int, built: tuple[tuple[str, float], ...] = ()) -> EffectivePositions:

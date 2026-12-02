@@ -65,10 +65,29 @@ def counted(model: str) -> dict:
     return finite_width.counted(derivation, {axis: ratios[0] for axis, ratios in DEPTH.items()})
 
 
-def build_conformance(capability: str, model: str) -> bytes:
+# the runner's declared memory in GB (default: the 16 GB train VM) and the widest second-sweep ratio measured to fit
+# it: ratios 4 .. 16 peak at 12.2 GB (DeepSeek-V4.1) and 12.7 GB (Kimi K3); 64 GB runs any (8 .. 32: ~38 GB, by
+# extrapolation)
+MEMORY_GB = "TENSOR_ENGINE_RUNNER_MEMORY_GB"
+WIDEST = {16: 16.0, 64: None}
+
+
+def past_widest() -> float | None:
+    """The widest second-sweep ratio the runner's declared memory (`MEMORY_GB`) builds (`WIDEST`; None: any), refused
+    above the machine's own."""
+    declared_gb = float(os.environ.get(MEMORY_GB, "16"))
+    if declared_gb > (machine := os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30):
+        raise ValueError(f"{MEMORY_GB}={declared_gb:g}: above this machine's {machine:.1f} GB")
+    if not (fits := [gb for gb in WIDEST if gb <= declared_gb]):
+        raise ValueError(f"{MEMORY_GB}={declared_gb:g}: below every runner the replica measurement is sized for "
+                         f"({sorted(WIDEST)} GB)")
+    return WIDEST[max(fits)]
+
+
+def build_conformance(capability: str, model: str, widest: float | None) -> bytes:
     """``model``'s width conformance at 8 seeds on its `declared` derivation, with the run past every meeting its first
-    sweep crosses (`ModuleConformance.past`, its choice in `.sweeps`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry is keyed
-    on."""
+    sweep crosses up to ratio ``widest`` (`ModuleConformance.past`, its choice in `.sweeps`), pickled, measured on
+    `NUMERICS` and the CPU ``capability`` its entry is keyed on."""
     torch.set_num_interop_threads(1)
     found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,
              {name: value for name, value in os.environ.items() if name.startswith(THREADING)})
@@ -77,7 +96,7 @@ def build_conformance(capability: str, model: str) -> bytes:
     traced, _, rules = derived(model)
     return pickle.dumps(module_conformance(_replicas()[model].build, _example_of(model), traced, declared(model), rules,
                                            ADAM, ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",),
-                                           past=True))
+                                           past=True, past_widest=widest))
 
 
 def _payload(model: str):
@@ -88,7 +107,7 @@ def _payload(model: str):
     sources = [*default_sources(), *(REPO / "experiments").rglob("*.py")]  # test-select: the builder's key
     inherited = {name: None for name in os.environ if name.startswith(THREADING) and name not in NUMERICS}
     return payload("replica-conformance", "tests.coverage_replica:build_conformance",
-                   (torch.backends.cpu.get_cpu_capability(), model), sources, {**NUMERICS, **inherited})
+                   (torch.backends.cpu.get_cpu_capability(), model, past_widest()), sources, {**NUMERICS, **inherited})
 
 
 def prebuild() -> None:
@@ -97,12 +116,10 @@ def prebuild() -> None:
     _payload(MODELS[-1])
 
 
-def conformance(model: str):
-    return pickle.loads(_payload(model))
-
-
 DIGEST = "replica_conformance_sha256"   # its JUnit property per model, equal on every machine (`tools/replica_digests`)
 
 
-def digest(model: str) -> str:
-    return hashlib.sha256(_payload(model)).hexdigest()
+def measured(model: str) -> tuple:
+    """``model``'s conformance and the sha256 of the one payload it was read from."""
+    data = _payload(model)
+    return pickle.loads(data), hashlib.sha256(data).hexdigest()

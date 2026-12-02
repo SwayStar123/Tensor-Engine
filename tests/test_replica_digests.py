@@ -44,10 +44,32 @@ def test_a_junit_passed_twice_counts_once(tmp_path):
 
 def test_a_replica_test_records_the_digest_it_read(monkeypatch):
     recorded = []
-    monkeypatch.setattr(replica, "conformance", lambda model: SimpleNamespace(past={}))
+    monkeypatch.setattr(replica, "measured", lambda model: (SimpleNamespace(past={}), f"d {model}"))
     monkeypatch.setattr(replica, "derived", lambda model: (None, "derivation", {"p": "rule"}))
     monkeypatch.setattr(replica, "declared", lambda model: "declared")
     monkeypatch.setattr(replica, "coverage", lambda d, rules, result, axes: {name: {} for name in rules})
-    monkeypatch.setattr(replica, "digest", lambda model: f"d {model}")
     replica.test_a_parameter_fails_along_width_only_its_listed_cells("m", 0, None, lambda *a: recorded.append(a))
     assert recorded == [(f"{DIGEST} m", "d m")]
+
+
+@pytest.mark.parametrize("declared, widest", [(None, 16.0), ("16", 16.0), ("63", 16.0), ("64", None), ("256", None)])
+def test_the_runners_declared_memory_caps_the_second_sweep(monkeypatch, declared, widest):
+    """The train VM (16 GB, the default) builds ratios to 16, where both replicas peaked at 12.7 GB; 64 GB any."""
+    import os
+    from tests import coverage_replica
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 28}.__getitem__)    # 1 TiB
+    if declared is None:
+        monkeypatch.delenv(coverage_replica.MEMORY_GB, raising=False)
+    else:
+        monkeypatch.setenv(coverage_replica.MEMORY_GB, declared)
+    assert coverage_replica.past_widest() == widest
+
+
+def test_a_runner_below_every_size_or_above_its_machine_is_refused(monkeypatch):
+    import os
+    from tests import coverage_replica
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 22}.__getitem__)    # 16 GiB
+    for declared, why in (("8", "below every runner"), ("64", "above this machine's 16.0 GB")):
+        monkeypatch.setenv(coverage_replica.MEMORY_GB, declared)
+        with pytest.raises(ValueError, match=why):
+            coverage_replica.past_widest()

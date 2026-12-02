@@ -1,6 +1,7 @@
 """Planted faults of the effective position count's (P_eff) laws and the finite-width sign action's reads."""
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
@@ -48,8 +49,8 @@ def _misses(ids: int, sign: bool = False):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _unnormalised(reader: str):
-    """`_unnormalised` of a depth stack's final read, read by a normaliser ("norm"), by the head itself ("head"), by
+def _bare_reader(reader: str):
+    """`_bare_reader` of a depth stack's final read, read by a normaliser ("norm"), by the head itself ("head"), by
     a normaliser and a second loss ("loss"), by two normalisers ("two"), or by a normaliser of a zero stack, whose eps
     dominates ("zero")."""
     from tensor_engine import Graph
@@ -66,14 +67,7 @@ def _unnormalised(reader: str):
         g.loss(out, CROSS_ENTROPY)
     if reader == "two":
         g.loss(g.linear(g.norm(out, "ln_g"), vocab, "second"), CROSS_ENTROPY)
-    return ep._unnormalised(g, out.producer, provenance.zero_params(g, {}))
-
-
-def _built_at(batch: int) -> None:
-    """`require_build` of a read whose uses grow along batch, declared at twice the base batch and measured along
-    width at ``batch`` times it."""
-    d = derive_for(head(uses=Mono.of(batch=1)), ADAM)
-    fw.require_build(fw.declare(d, ADAM, fw.counted(d, {"batch": 2}), damping=0.0), "width", {"batch": batch})
+    return ep._bare_reader(g, out.producer, provenance.zero_params(g, {}))
 
 
 def _op(d, tensor: str = "W1"):
@@ -96,9 +90,9 @@ def _sign_crossover(axis: str):
     return c, fw.fan_in(op, d.graph)
 
 
-def _unread(axis: str):
+def _unread(axis: str, built: tuple = ()):
     c, fan_in = _sign_crossover(axis)
-    return fw._unread(c, fw.SignAction(_p()), fan_in)
+    return fw._unread(c, fw.SignAction(replace(_p(), built=built)), fan_in)
 
 
 def _along(axis: str):
@@ -113,9 +107,8 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
-    "tensor_engine.finite_width:require_build": guards(_built_at, (2,), [(1,)], DerivationError),
-    "tensor_engine.effective_positions:_unnormalised": tuple(
-        Plant(lambda reader=reader: _unnormalised(reader), lambda: _unnormalised("norm"))
+    "tensor_engine.effective_positions:_bare_reader": tuple(
+        Plant(lambda reader=reader: _bare_reader(reader), lambda: _bare_reader("norm"))
         for reader in ("head", "loss", "two", "zero")),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
@@ -159,6 +152,9 @@ PLANTS = {
             lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
             lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
     "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
-    "tensor_engine.finite_width:_unread": Plant(lambda: _unread("batch"), lambda: _unread("width")),
+    # a count moving along the axis; a law whose counts move along it
+    "tensor_engine.finite_width:_unread": (
+        Plant(lambda: _unread("batch"), lambda: _unread("width")),
+        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),)))),
     "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),
 }

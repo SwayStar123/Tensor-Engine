@@ -144,7 +144,8 @@ def _action_sq(read, query: torch.Tensor, direction: torch.Tensor) -> float:
 
 
 def _ratio(read, query: torch.Tensor, step: torch.Tensor, seed: int) -> float:
-    """A^2 of ``step`` over the own term: the mean A^2 of NULLS fresh Rademacher steps, data independent."""
+    """A^2 of ``step`` over the own term: the mean A^2 of NULLS fresh Rademacher steps, data independent (a finite
+    mean in the denominator: the ratio reads a little high, the null's alike)."""
     random = torch.Generator().manual_seed(seed + 10 ** 6)
     own = np.mean([_action_sq(read, query, torch.randint(0, 2, query.shape, generator=random).double() * 2 - 1)
                    for _ in range(NULLS)])

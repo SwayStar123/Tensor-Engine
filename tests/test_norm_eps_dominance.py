@@ -2173,11 +2173,49 @@ def test_a_targets_own_epsilon_is_read_or_its_rows_are_unmeasured():
     rules = parameterize(d, ADAM)
     wide = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 256}))
     named = at_build("latent.weight", {"width": 8})
-    assert named not in wide.held and "is not read equal to the traced one" in wide.unmeasured[named]
+    assert named not in wide.held and "the target reads 1.0, the base build None" in wide.unmeasured[named]
     with pytest.raises(DerivationError):
         require_branch(rules["u.weight"], {"width": 8}, COEFFICIENTS, wide.held)
     near = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 64}))
     assert set(near.held) == {at_build("latent.weight", {"width": 2})}
+
+
+class _SeedEps(_LatentModule):
+    """`_LatentModule` whose latent eps, from 8x its base width, is drawn per instance: 1 or the default."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, 1.0 if width >= 256 and torch.rand(()) < 0.5 else None)
+
+
+class _TwoCalls(torch.nn.Module):
+    """Two functional RMS norms on a fixed latent sharing their FX target; only the second's eps is 1 from 8x."""
+
+    def __init__(self, width: int = 32):
+        super().__init__()
+        self.embed, self.w = torch.nn.Embedding(64, width), torch.nn.Linear(width, width, bias=False)
+        self.h, self.kv = torch.nn.RMSNorm(width), torch.nn.Linear(width, 16, bias=False)
+        self.u, self.second = torch.nn.Linear(16, 64), 1.0 if width >= 256 else None
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        kv = self.kv(self.h(x + self.w(F.gelu(x))))
+        return self.u(F.rms_norm(F.rms_norm(kv, (16,)) + kv, (16,), eps=self.second))
+
+
+@pytest.mark.parametrize("build", [_SeedEps, _TwoCalls], ids=["seeded", "shared_target"])
+def test_each_executions_epsilon_is_read_where_its_rows_were(build):
+    """Each seed's rows come from its own instance, which the frontend compares with the trace before it executes
+    (`Traced.init_`): a module's eps drawn per instance at 8x (default or 1), or the second of two functional norms
+    sharing their FX target taking eps 1 there, refuses that instance, and the latent norm is left unmeasured."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    reading = divisor_rows(UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
+                                      scale={"width": 256}), seeds=8)
+    (lost,) = reading.unmeasured
+    assert not reading.held and lost.startswith(("latent.weight", "rms_norm"))
+    assert "is refused" in reading.unmeasured[lost] and "not the traced graph" in reading.unmeasured[lost]
 
 
 def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():

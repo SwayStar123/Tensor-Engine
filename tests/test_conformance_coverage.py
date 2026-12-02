@@ -798,6 +798,11 @@ def test_a_branch_is_not_decided_at_a_build_off_its_laws():
     chosen, why = finite_width.branch(declared_d, "down.weight", lr, {"width": 2, "granularity": 2}, "width",
                                       "down.weight.lr")
     assert chosen is None and "counts move along granularity x2 (read at x1)" in why
+    off_base = finite_width.declare(d, ADAM, replace(law, built=(("batch", 2.0),)), damping=0.0)
+    ratios = {"width": 2, "granularity": 1, "batch": 2}
+    chosen, why = finite_width.branch(off_base, "down.weight", lr, ratios, "width", "down.weight.lr")
+    assert chosen is None and "read at batch x2, not at the base build" in why    # the base is one of the two compared
+    assert finite_width.branch(off_base, "down.weight", lr, ratios, "width", "down.weight.lr", (2, 4))[0] is not None
 
 
 def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
@@ -875,7 +880,7 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
     sweep = result.sweeps["width"]      # its only located meeting is the open lr's: today's sweep, reported
     assert sweep.ratios == beyond.ratios["width"] and sweep.unplaced is None
-    assert max(end for *_, end in sweep.meetings) == pytest.approx(at)
+    assert max(end for *_, end in sweep.meetings if end is not None) == pytest.approx(at)
     assert beyond.ratios["width"][0] >= at > beyond.ratios["width"][0] / 2
     assert ("update", "down.weight") in result.opened["width"]
     straddled = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "down.weight"]
@@ -904,34 +909,54 @@ def _narrow_declared(**p_eff):
     return traced, finite_width.declare(d, ADAM, found, damping=0.0)
 
 
-def _crossovers(d) -> list:
-    return [c for cs in d.crossovers.values() for c in cs]
+def _crossed(d, ratios) -> list:
+    """One crossed row per crossover ``ratios`` cross along width (`Check.crossings`, as `_checks` emits them)."""
+    from tensor_engine.validate import SMALL_SIZES
+    found = {c for cs in d.crossovers.values() for c in cs if c.axis == "width" and c.applies(1)
+             and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)}
+    return [Check("delta", c.tensor, math.nan, math.nan, undetermined="crossed", crossings=(c,)) for c in found]
 
 
 def test_the_second_sweep_starts_past_every_meeting_its_first_crosses():
     """With the up-projection's and head's reads declared at a P_eff whose meetings (fan-in 64, ~3.1x) sit past the
     down-projection's (fan-in 32 at P_eff 30, ~1.5x), the first sweep (1 .. 4) crosses all three; today's second sweep,
-    past the open lr's meeting only, would still cross up's and head's. The second starts past the last
-    (`_past_sweep`), reports every meeting, and crosses none (`_unplaced`); a widest build the caller cannot make
-    refuses it. A read with no location is reported, not placed; with no placeable meeting there is no second sweep."""
+    past the open lr's meeting only, would still cross up's and head's. Planned from the rows' crossings
+    (`Check.crossings`), the second starts past the last (`_past_sweep`), reports every meeting, and its rows cross
+    none (`_unplaced`); a widest build the caller cannot make refuses it. An unknown crossing beside a finite one of
+    the same op and claim leaves the finite end placed; with no placeable meeting there is no second sweep."""
     from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios, _past_sweep, _unplaced
     traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
-    base, found = traced.bases["width"], _crossovers(d)
-    sweep = _past_sweep(found, "width", DEFAULT_RATIOS, base, {}, 1, None)
+    base, rows = traced.bases["width"], _crossed(d, DEFAULT_RATIOS)
+    sweep = _past_sweep(rows, "width", DEFAULT_RATIOS, base, {}, None)
     ends = {op: end for op, _, end in sweep.meetings}
     up, head, down = (next(end for op, end in ends.items() if op.split(".")[0] == stem)
                       for stem in ("up", "head", "down"))
     today = _past_ratios(DEFAULT_RATIOS, base, down)
-    assert today[0] < max(up, head) <= DEFAULT_RATIOS[-1] and _unplaced(found, "width", today, 1)
-    assert sweep.ratios[0] >= max(ends.values()) > sweep.ratios[0] / 2 and sweep.unplaced is None
-    assert "up" in _unplaced(found, "width", DEFAULT_RATIOS, 1) and str(sweep).startswith(f"ratios {sweep.ratios}")
-    capped = _past_sweep(found, "width", DEFAULT_RATIOS, base, {}, 1, sweep.ratios[-1] / 2)
+    assert today[0] < max(up, head) <= DEFAULT_RATIOS[-1] and _unplaced(_crossed(d, today))
+    assert sweep.ratios[0] >= max(ends.values()) > sweep.ratios[0] / 2 and not _crossed(d, sweep.ratios)
+    assert "up" in _unplaced(rows) and str(sweep).startswith(f"ratios {sweep.ratios}")
+    capped = _past_sweep(rows, "width", DEFAULT_RATIOS, base, {}, sweep.ratios[-1] / 2)
     assert capped.ratios is None and "exceeds" in capped.refused
-    _, undeclared_up = _narrow_declared(head=128.0, down=30.0)
-    partial = _past_sweep(_crossovers(undeclared_up), "width", DEFAULT_RATIOS, base, {}, 1, None)
-    assert partial.ratios is not None and "sign_update_coherence of up" in partial.unplaced
-    assert "at an unknown ratio" in partial.unplaced
-    assert _past_sweep(_crossovers(_narrow()[2]), "width", DEFAULT_RATIOS, base, {}, 1, None) is None
+    unknown = [replace(check, crossings=tuple(c.unlocated() for c in check.crossings)) for check in rows]
+    both = _past_sweep(rows + unknown[:1], "width", DEFAULT_RATIOS, base, {}, None)
+    assert both.ratios == sweep.ratios and None in {end for *_, end in both.meetings}
+    assert _past_sweep(unknown, "width", DEFAULT_RATIOS, base, {}, None) is None
+    assert _past_sweep([], "width", DEFAULT_RATIOS, base, {}, None) is None
+
+
+def test_a_location_moving_along_a_held_axis_is_unknown_at_the_held_build():
+    """A crossover whose op and claim also move along an axis the builds held off its base (`Executed.held`) has its
+    base-count location along the measured axis read unknown (`_evidenced`), so its rows stay crossed; held at its
+    base, it keeps its location."""
+    from tensor_engine.validate import Executed, _evidenced
+    _, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    c = next(c for cs in d.crossovers.values() for c in cs if c.axis == "width" and c.crossover is not None)
+    moving = replace(d, crossovers={**d.crossovers, ("delta", "held-axis twin"): (replace(c, axis="depth"),)})
+    for ratio, known in ((2.0, False), (1.0, True)):
+        read = _evidenced(moving, Executed((0.0,), None, True, held={"depth": ratio}))
+        located = [x.crossover for cs in read.crossovers.values() for x in cs
+                   if (x.tensor, x.claim, x.axis) == (c.tensor, c.claim, "width")]
+        assert located and all((x is not None) is known for x in located), ratio
 
 
 def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep():
@@ -981,23 +1006,29 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
     decided base row is returned beside it, the base row judged."""
     def check(quantity, measured, undetermined=None, unresolved=frozenset()):
         return Check(quantity, "w", -1.0, measured, 0.01, 8, undetermined=undetermined, unresolved=unresolved)
-    keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w"), ("decay", "w")]
+    keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w"), ("decay", "w"),
+            ("grad", "w"), ("param", "w")]
+    refuted = Check("grad", "w", math.nan, -0.3, 0.01, 8, undetermined="refuted alignment", refuted="refuted alignment")
     base = {keys[0]: check("update", 0.0, "w's lr is open"), keys[1]: check("delta", 0.0), keys[2]: check("own", -1.0),
-            keys[4]: check("damped", -1.0), keys[5]: check("decay", 0.0, "measured across a crossover")}
+            keys[4]: check("damped", -1.0), keys[5]: check("decay", 0.0, "measured across a crossover"),
+            keys[6]: refuted, keys[7]: check("param", 0.0, "measured across a crossover")}
     later = {keys[0]: check("update", -1.0), keys[1]: check("delta", -1.0), keys[2]: check("own", 0.0),
              keys[3]: check("step", 0.0, "w's lr is open"),
              keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF})),
-             keys[5]: check("decay", -1.0)}
+             keys[5]: check("decay", -1.0), keys[6]: check("grad", -1.0),
+             keys[7]: replace(check("param", -1.0), unmeasured="units unread")}
     here, there = object(), object()        # each row's `_Shifts`, at its sweep's ratios
     found, moved, lost = _merged_rows(keys, base, here, (later, there), ERROR_RATE)
-    assert moved == [keys[0], keys[5]] and lost == [later[keys[4]]]      # decay: no open lr reaches it
+    # decay: no open lr reaches it; grad: refuted in the first sweep, kept; param: the second's verdict unmeasured
+    assert moved == [keys[0], keys[5]] and lost == [later[keys[4]]]
     assert [(k, c, s) for k, c, s in found] == [(keys[0], later[keys[0]], there), (keys[1], base[keys[1]], here),
                                                 (keys[2], base[keys[2]], here), (keys[2], later[keys[2]], there),
-                                                (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there)]
+                                                (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there),
+                                                (keys[6], refuted, here), (keys[7], base[keys[7]], here)]
     cell = _cell("w", "lr", keys[:4], found[:4], ERROR_RATE, {keys[3]: "its step is unread"})
     assert cell.status is Outcome.FAILED and str(base[keys[1]]) in cell.reason and str(later[keys[2]]) in cell.reason
     assert _merged_rows(keys, base, here, None, ERROR_RATE) == (
-        [(k, base[k], here) for k in (*keys[:3], keys[4], keys[5])], [], [])
+        [(k, base[k], here) for k in (*keys[:3], *keys[4:])], [], [])
 
 
 def test_a_row_refuting_its_premise_fails_its_cell():
@@ -1144,7 +1175,7 @@ def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers
     """At P_eff = 64 the dense read's builds straddle the meeting: its lr is open with a past ratio, its weight decay
     (an envelope no sign crossover reads) open without one. Blockers are per coefficient: the rows only the lr reaches
     qualify for the run past the meeting (`Executed.opened`) and are lost to the straddle (`Unresolved.STRADDLED`); its
-    decay row, which the decay blocks too, is neither."""
+    decay row, which the decay blocks too, does not qualify and is lost with no run to read it (`Unresolved.UNPLACED`)."""
     example, traced, d, rules, positions, declared_d = _dense(4, 16)
     assert {w.side for r in finite_width.report(d, ADAM, positions, "width", (1, 2, 4), damping=0.0)
             if r.param == "w.weight" for w in r.widths} == {finite_width.BEFORE, finite_width.AFTER}
@@ -1156,4 +1187,4 @@ def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers
     assert ("update", "w.weight") in result.opened["width"] and ("decay", "w.weight") not in result.opened["width"]
     # the update row's one blocker is the straddled lr; the decay row's are it and the decay, which no wider run reads
     assert checks["update", "w.weight"].unresolved == {validate.Unresolved.STRADDLED}
-    assert checks["decay", "w.weight"].unresolved == frozenset()
+    assert checks["decay", "w.weight"].unresolved == {validate.Unresolved.UNPLACED}

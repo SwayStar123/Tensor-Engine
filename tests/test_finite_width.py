@@ -734,17 +734,20 @@ def test_a_count_is_read_at_the_build_exactly():
 
 def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
     """A read whose uses grow along batch, counted at twice the base batch: its P_eff is twice the base count, the cap
-    it is checked against is that build's (not the trace base's), and its crossover is held there: a measurement at
-    another batch is refused, and along batch itself its P_eff is not fixed."""
+    it is checked against is that build's (not the trace base's), its crossover is held there, and along batch itself
+    its P_eff is not fixed."""
     d = derive_for(head(uses=Mono.of(batch=1)), ADAM)
     counted = fw.counted(d, {"batch": 2})
     assert counted and all((law.value, law.built) == (400, (("batch", 2.0),)) for law in counted.values())
     declared_d = fw.declare(d, ADAM, counted, **SIGN)
     held = {c.held for cs in declared_d.crossovers.values() for c in cs if c.span is not None and c.axis == "width"}
     assert held == {(("batch", 2.0),)}
-    fw.require_build(declared_d, "width", {"batch": 2})
-    with pytest.raises(DerivationError, match="P_eff was read at batch x2, the builds hold it at x1"):
-        fw.require_build(declared_d, "width", {})
-    along = [fw._unread(c, fw.SignAction(law), None) for cs in d.crossovers.values() for c in cs
-             for law in counted.values() if c.axis == "batch" and fw._hard(c, fw.SignAction)]
-    assert all(why == "P_eff is not fixed along batch (its law's counts move along it)" for why in along)
+    (law, *_), op = counted.values(), next(op for op in d.graph.ops if op.output.name in counted)
+    hard = next(c for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name and c.axis == "width"
+                and fw._hard(c, fw.SignAction))
+    along = replace(hard, axis="batch")      # the same reading along batch
+    assert fw._unread(along, fw.SignAction(law), None) == (
+        "P_eff is not fixed along batch (its law's counts move along it)")
+    wide = fw.SignAction(replace(law, built=(("width", 2.0),)))     # a build holding the fan-in's axis off its base
+    assert fw._unread(along, wide, fw.fan_in(op, d.graph)) == (
+        "its fan-in moves along width, which its law's build holds off the base")

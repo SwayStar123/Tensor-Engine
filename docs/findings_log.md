@@ -17,7 +17,7 @@ whatever the keys' correlation (across sources or uses), the sources' RMS and th
   behind the normaliser two sources give U at every rho.
 - **The premise, stated** (`ISOTROPIC_ACTION_COTANGENTS`): E[z z^T / |z|^2 | H, z != 0] = I_r / r for the cotangent's
   projection z on the action's range; a jointly spherical cotangent independent of the action's context suffices.
-  Equal variance at every use does not (my first two statements of it were too weak). Two executed negative controls
+  Equal variance at every use does not (the first two statements of it were too weak). Two executed negative controls
   exceed the bound: a loss masked to a use of near-collinear sources (count ~80 times U (S - 1)), and two uses at
   equal cotangent variances, the weakly acting one hit with chance 0.99 (count 59 .. 86 against 2). Not checked on
   the user's module.
@@ -33,9 +33,9 @@ whatever the keys' correlation (across sources or uses), the sources' RMS and th
   gains. The rule is unchanged.
 - **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
   last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (sign reads' counts at the held
-  axes, caps checked there), `EffectivePositions.built` / `Crossover.held` / `finite_width.require_build`. The
-  meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a build is after it from the upper end, never
-  before it.
+  axes, caps checked there), `EffectivePositions.built` / `Crossover.held` (builds holding another ratio read the
+  location unknown, `validate._evidenced`). The meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a
+  build is after it from the upper end, never before it.
 - **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
   limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids
   the count extrapolated in 1/N is 1 / (0.03148 +- 0.00102) against the derived 32 (1 / 0.03125); 48 = U S is
@@ -59,7 +59,7 @@ Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fi
 input moment falling as n^-1) has an eps crossover along width with no location (no base value through the stream).
 A location is not needed to apply a target: the build itself is the evidence. `validate.divisor_rows` reads, at the
 sizes a model executes, every row of each eps-free floored divisor with a crossover against the larger of its traced
-and executed eps (the build's own eps, refused where it is not read equal to the traced one), named with that
+and executed eps (each seed's instance, refused by the frontend where its eps is not the traced one), named with that
 build, and `PastCrossover.excludes` keeps only that build on the branch, only where no location is derived (an
 init-only reading, stated: `assumptions.DIVISOR_ROWS_AT_BUILD`);
 `UserModule(scale=...)` runs the user's module at the target build for it. On the reduced K3 replica (and V4.1's) no
