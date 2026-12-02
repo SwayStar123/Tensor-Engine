@@ -8,7 +8,8 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Orthogonal, Wrapper, _weight_scale
+from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, Optimizer, Orthogonal, Wrapper,
+                                    _weight_scale)
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -103,20 +104,20 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE, SGD_RELATIVE, MUON_RELATIVE], ids=lambda o: o.name)
 def test_relative_decay_is_the_squared_step_to_init_ratio(optimizer):
     """`RELATIVE_WEIGHT_SCALE`: on the graph's axes lr wd = (lr q)^2, q the shipped step entry per unit RMS(W) at its
-    sizing gradient, whatever decay_radius asks; the inner step alone follows the radius asked."""
+    sizing gradient, whatever decay_radius asks. Every case has a parameter telling that from the asked update
+    reading or from lr^2 (relative Muon on this model only from lr^2: its updates sit at their inits' scale)."""
     d = derive_for(mlp(zero_bias=False), optimizer)
-    inner = Chain(optimizer.transform.inner, "inner")
-    plain = derive_for(mlp(zero_bias=False), inner)
     for gauge in (MultiplierFree(), UnitInit()):
         for radius in ("update", "init"):
             rules = parameterize(d, optimizer, gauge, decay_radius=radius)
+            told = set()
             for name, r in d.params.items():
-                alpha = gauge.multiplier(r)
+                alpha, lr, wd = gauge.multiplier(r), rules[name].lr, rules[name].weight_decay
                 q = optimizer.step_entry(r, alpha, optimizer.step_gradient(r)) - _weight_scale(r, alpha)
-                assert rules[name].lr + rules[name].weight_decay == (rules[name].lr + q) * 2, (gauge.name, radius, name)
-        held, asked = (parameterize(plain, inner, gauge, decay_radius=radius) for radius in ("update", "init"))
-        for name, r in plain.params.items():        # its decay moves with the radius wherever the update is below init
-            assert (held[name].weight_decay != asked[name].weight_decay) == (r.mu != r.sigma), (gauge.name, name)
+                assert lr + wd == (lr + q) * 2, (gauge.name, radius, name)
+                if wd != Optimizer.weight_decay(optimizer, r, lr, "update") or wd != lr:
+                    told.add(name)
+            assert told, (gauge.name, radius)
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)

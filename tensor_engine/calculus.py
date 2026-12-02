@@ -3477,10 +3477,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).eps_crossovers(param.name, geometry)
 
     def weight_decay(self, r, lr, radius: str = "update"):
-        """A weight-relative step scales with its weight, so the update radius (radius = step) cannot hold: it takes
-        the init reading, lr wd = (lr q)^2, q its entry per unit RMS(W) at its sizing gradient, whatever ``radius``
-        asks. Not an error: the radius is one setting for every group (an assignment mixes relative and absolute
-        steps), and the override is a stated assumption of the derivation (`relative.RELATIVE_WEIGHT_SCALE`)."""
+        """A weight-relative step's weight keeps its init's scale (`relative.RELATIVE_WEIGHT_SCALE`), so it takes the
+        init reading whatever ``radius`` asks (the readings differ only where mu != sigma): lr wd = (lr q)^2, q its
+        entry per unit RMS(W) at its sizing gradient. Not an error: the radius is one setting for every group (an
+        assignment mixes relative and absolute steps), and the override is stated."""
         weight_relative = self._for(r.param, r.geometry).weight_relative
         return super().weight_decay(r, lr, DecayRadius.INIT.value if weight_relative else radius)
 

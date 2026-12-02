@@ -28,10 +28,10 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "A weight-relative step's weight keeps its init's scale while it trains (update <= init on every axis) and moves "
     "slowly against the optimizer's memory, so RMS(W) is a deterministic lr factor in the width, batch and duration "
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
-    "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction). A step that scales "
-    "with its weight cannot be its own radius, so on the graph's axes decay takes `weight_decay_equilibrium`'s init "
-    "reading whatever the radius asked: lr wd = (lr q)^2 (exponent 2 (mu - sigma); lr^2 where q is 1), q the step's "
-    "entry per unit RMS(W) at its sizing gradient (`step_gradient`). Batch and duration take `sde.schedule`'s decay.",
+    "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction). Its weight "
+    "keeping its init's scale, on the graph's axes decay takes `weight_decay_equilibrium`'s init reading whatever the "
+    "radius asked: lr wd = (lr q)^2 (exponent 2 (mu - sigma); lr^2 where q is 1), q the step's entry per unit RMS(W) "
+    "at its sizing gradient (`step_gradient`). Batch and duration take `sde.schedule`'s decay.",
     consequence=("weight_decay_equilibrium",))
 
 
