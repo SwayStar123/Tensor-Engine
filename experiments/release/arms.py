@@ -36,7 +36,7 @@ from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import UserModule, module_conformance, sinkhorn_logit_bound
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -78,21 +78,32 @@ def initialize(cfg, model):
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
+        confirmed = base_evidence(cfg, traced, derivation, rules)
     scale = target_scale(cfg)
     with reference_executors(model):
-        traced.init_(model, rules, scale)
+        traced.init_(model, rules, scale, confirmed=confirmed)
     info = {
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
         "stated": [str(item) for item in derivation.stated],
+        "confirmed": confirmed,
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
-                                 seq_len=cfg.seq)
+                                 seq_len=cfg.seq, confirmed=confirmed)
     return info
+
+
+def base_evidence(cfg, traced, derivation, rules):
+    """The premise sources the base build confirms for every build's setup (`parameterization.require_branch`): the
+    Sinkhorns whose logits a uniform bound keeps within H* on it at the config's seed (`validate.sinkhorn_logit_bound`).
+    """
+    build, example = _builders(_engine_key(cfg))
+    base = UserModule(build, example, traced, derivation, rules, seq_len=cfg.seq)
+    return sinkhorn_logit_bound(base, first_seed=cfg.seed).held
 
 
 @contextlib.contextmanager
@@ -120,7 +131,8 @@ def make_groups(cfg, model, info):
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
-                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
+                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
+                                     confirmed=info["confirmed"], reference_confirmed=info["confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)

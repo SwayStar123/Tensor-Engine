@@ -202,8 +202,9 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
     by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
-    Sinkhorns by `validate.sinkhorn_logit_range` on the base build (their premise is about the base value the location
-    is placed from); only these confirm a premised location (`PastCrossover.premise`)."""
+    Sinkhorns by `validate.sinkhorn_logit_bound` on the base build (a uniform bound: their premise is about the base
+    value at init the location is placed from; the sampled `validate.sinkhorn_logit_range` confirms nothing); only
+    these confirm a premised location (`PastCrossover.premise`)."""
     off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")

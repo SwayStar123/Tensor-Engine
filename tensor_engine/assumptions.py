@@ -172,7 +172,7 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
-          "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
+          "sinkhorn_logit_bound": ("sinkhorn logits within the retention bound",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1895,7 +1895,7 @@ def floor_attained(side: str, name: str) -> Stated:
     raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
 
 
-FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK = "upstream_floor_rows", "sinkhorn_logit_range"     # `primitives.base.Premise`
+FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK = "upstream_floor_rows", "sinkhorn_logit_bound"     # `primitives.base.Premise`
 PREMISE_CHECKS = (FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK)      # those confirming a premised location (`lower_premise`)
 
 
@@ -1911,15 +1911,25 @@ def lower_premise(check: str, name: str, premises: list) -> Stated:
 
 def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a multi-stream residual's mean rests on
-    (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*."""
+    (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H* at the base build at
+    init (`validate.sinkhorn_logit_bound`); its `Stated.remainder`: in training."""
     bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
+    sources = ", ".join(p.source for p in premises)
+    trained = Stated("sinkhorn logits within the retention bound in training",
+                     f"{name}: every logit of {sources} stays within its H* at every training step. Trainable logit "
+                     "parameters (a projection, a logit scale or bias) have no uniform cap under an optimizer without "
+                     "a radius (`lipschitz.projected_norms`): the location is not claimed past init.")
     return Stated("sinkhorn logits within the retention bound",
-                  f"{name}: at the base build every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
-                  "where the spread invariant holds and the stream's mean keeps at least 1/2 of its start's mean "
-                  "square over the base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so "
-                  "the stream's base value is at least its start's times sqrt(1/2). It places this crossover's "
-                  "location only, which reads the base build's base value: it is confirmed on the base build, "
-                  "whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK)
+                  f"{name}: at the base build at init every logit Z of {bounds} has |Z| <= H* almost surely given the "
+                  "event E that a bound over every input (its certificate at the drawn parameters theta it reads, "
+                  "through their norms) is within H*. H* is the edge of the range where the spread invariant holds "
+                  "and the stream's mean keeps at least 1/2 of its start's mean square over the base build's blocks "
+                  "(claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so given E the stream's base value is "
+                  "at least its start's times sqrt(1/2): E leaves the other parameters' and the data's laws and each "
+                  "draw's sign symmetry as they are, and no base value the location reads rests on theta's own law. "
+                  "It places this crossover's location only, which reads the base build's base value: it is confirmed "
+                  "on the base build, whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK,
+                  remainder=trained)
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

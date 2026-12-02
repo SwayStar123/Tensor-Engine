@@ -1620,14 +1620,68 @@ def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(mo
     assert seen == {"backend": "gloo", "timeout": timedelta(minutes=60)}
 
 
-def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
-    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
-    updates' moments (`keeps_stream_moment`, todo O26): their eps-free ends are underived, so a width target past the
-    base build refuses rather than apply a coefficient whose branch is not established there."""
-    cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
-    _, _, rules = arms.engine(cfg)
+@pytest.fixture(scope="module")
+def deepseek_engine(tmp_path_factory):
+    """The tiny DeepSeek-V4.1 release config at width 128 (twice the trace's base) and its engine arm's derivation."""
+    cfg, _ = _tiny_config(tmp_path_factory.mktemp("deepseek"), "deepseek-premise", "deepseek", width=128)
+    return cfg, *arms.engine(cfg)
+
+
+ENCODER_KV = "enc.0.attn.body.kv_norm.weight"
+ENCODER_FLOOR = "enc.0.attn.norm.weight"        # the source of its floored rows' premise
+
+
+def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_are_unlocated(deepseek_engine):
+    """DeepSeek-V4.1's encoder kv norm is located under the Sinkhorn logits' and its attention norm's rows' premises;
+    the c and global kv norms (its compressor pool has no base rule) and the decoder's kv norm (its stream does not
+    start as exact copies) read underived base values (todo O26): a width target past the base build refuses rather
+    than apply a coefficient whose branch is not established there."""
+    cfg, _, _, rules = deepseek_engine
     norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None}
-    assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
-                     "dec.0.attn.body.kv_norm.weight"}
+    assert norms == {"enc.0.attn.body.c_norm.weight", "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
+    premises = {p.premise for rule in rules.values() for p in rule.past_crossover if p.tensor == ENCODER_KV}
+    assert premises == {(ENCODER_FLOOR, "sinkhorn", "sinkhorn_1")}
     with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
         build(cfg)
+
+
+@pytest.mark.parametrize("evidence", ["bounded", "planted logit scale", "no seq_len", "unbounded"])
+def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bound(deepseek_engine, evidence,
+                                                                                  monkeypatch):
+    """The encoder kv norm's location rests on both encoder mixings' logits within H* (0.545 over the base build's one
+    block). Their uniform bound on the base build (`validate.sinkhorn_logit_bound`, the release's `base_evidence`)
+    conditions on each mixing's projection, logit scale and bias, which no base value the location reads rests on
+    beyond the projection's sign symmetry: about 0.12 at alpha_res 0.01, so the conformance gate (`_evidenced`, the
+    floored rows' evidence given) and the setup gate (`PastCrossover.excludes`) keep the location at twice the width.
+    A planted logit scale (alpha_res 1: bound ~12) refutes it; a reading with no positions to certify at or no finite
+    bound (planted: a norm without a Lipschitz rule) is unmeasured; either way both gates withhold it."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.lipschitz import no_rule
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.validate import Executed, UserModule, _evidenced, sinkhorn_logit_bound
+    cfg, traced, derivation, rules = deepseek_engine
+    if evidence == "planted logit scale":
+        monkeypatch.setitem(traced.base_init, "enc.0.attn.hc.alpha_res", ("const", 1.0))
+    if evidence == "unbounded":
+        monkeypatch.setattr(Norm, "lipschitz", lambda self, op, xs, weight, ctx: no_rule(op, "planted"))
+    build_base, example = arms._builders(arms._engine_key(cfg))
+    base = UserModule(build_base, example, traced, derivation, rules,
+                      seq_len=None if evidence == "no seq_len" else cfg.seq)
+    reading = sinkhorn_logit_bound(base, first_seed=cfg.seed)
+    bounded = evidence == "bounded"
+    if bounded:
+        assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == {"sinkhorn", "sinkhorn_1"}
+        assert all(4 < margin < 5 for found in reading.margins.values() for margin in found)
+    elif evidence == "planted logit scale":
+        assert reading.refuted == ("sinkhorn",) and reading.held == {"sinkhorn_1"}
+    else:
+        reason = "no seq_len" if evidence == "no seq_len" else "its logits have no magnitude bound"
+        assert not reading.margins and all(reason in why for why in reading.unmeasured.values())
+    executed = Executed(tuple(np.log((1, 2, 4))), None, True, above_eps=frozenset({ENCODER_FLOOR}),
+                        logits_bounded=reading.held)
+    (location,) = [c for c in _evidenced(derivation, executed).crossovers[("forward", ENCODER_KV)]
+                   if c.claim == FLOORED_DIVISOR and c.tensor == ENCODER_KV]
+    assert (location.crossover is not None) is bounded
+    end = next(p for rule in rules.values() for p in rule.past_crossover if p.tensor == ENCODER_KV)
+    ratios = {axis: 2 if axis == "width" else 1 for axis, _ in end.orders}
+    assert end.excludes(ratios, reading.held | {ENCODER_FLOOR}) is not bounded
