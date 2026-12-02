@@ -1,9 +1,9 @@
 """`validate._own_rows` and `_own_at`: the own rows read ahead in forked workers come back with their logs, which replay
-at each row's place as a serial reading's would; a worker the kernel kills for memory (SIGKILL, an out-of-memory kill
-counted) loses only the row it held (read at its place, with a warning), even one sent and unread; any other end, an
-unattributed SIGKILL or a message that does not unpickle included, fails its row; the first failing row in order raises
-its own error, with its row, and stops the workers holding later rows; workers forked after threaded torch work, while
-another thread holds the empty-cone lock, run."""
+at each row's place as a serial reading's would; a worker killed by SIGKILL (cause not attributed) loses only the row it
+held (read at its place, with a warning), even one sent and unread; any other end, a message that does not unpickle or a
+worker past the row budget included, fails its row; the first failing row in order raises its own error, with its row,
+and stops the workers holding later rows; the fork lock and the engine's locks are waited for within the budget only;
+workers forked after threaded torch work, while another thread holds the empty-cone lock, run."""
 import multiprocessing
 import os
 import pickle
@@ -23,7 +23,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import validate
+from tensor_engine import exponents, validate
 from tensor_engine.claims.core import claims_used, log_claim_reads
 
 FORKS = "fork" in multiprocessing.get_all_start_methods()
@@ -51,27 +51,44 @@ def _await(mark: Path) -> None:
 
 
 @contextmanager
+def held(lock) -> Iterator[None]:
+    """Another thread holds ``lock`` throughout."""
+    taken, done = threading.Event(), threading.Event()
+
+    def hold():
+        with lock:
+            taken.set()
+            done.wait()
+    thread = threading.Thread(target=hold)
+    thread.start()
+    taken.wait()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
+@contextmanager
 def reading(serial: list, workers: int = 2) -> Iterator[Path]:
     """``workers`` forked workers and an ``_own_row`` logging one claim per row; read in a worker, a row named for it
-    is killed (SIGKILL; "for memory": an out-of-memory kill counted first, once this process has received a result:
-    `_marking_reads`), killed just after its result, segfaults, exits, raises (after ``late`` seconds, or once a message
-    failed to unpickle here), sleeps, or returns what does not pickle or not unpickle; read here, it joins ``serial``.
-    Yields the directory of the marks: `validate._oom_kills` counts its "oom" ones."""
+    is killed by SIGKILL (at once, or once this process has received a result: `_marking_reads`), killed just after its
+    result, segfaults, exits, raises (after ``late`` seconds, or once a message failed to unpickle here), sleeps, waits
+    for good on a lock ("stuck"), or returns what does not pickle or not unpickle; read here, it joins ``serial``.
+    Yields the directory of the marks."""
     parent = os.getpid()
 
     def row(name, *args):
         if os.getpid() != parent:
             if name == "killed":
                 os.kill(os.getpid(), signal.SIGKILL)
-            if name == "killed after the memory kill":     # once that worker is reaped: its kill read first
-                _until(lambda: any(marks.glob("oom *")), "no out-of-memory kill")
-                reaped = f"/proc/{next(marks.glob('oom *')).name.split()[1]}"
-                _until(lambda: not os.path.exists(reaped), "the worker killed for memory is not reaped")
-                os.kill(os.getpid(), signal.SIGKILL)
-            if name == "killed for memory":
+            if name == "killed after a result":
                 _await(marks / "received")
-                (marks / f"oom {os.getpid()}").touch()      # the kernel counts its kill before the SIGKILL
                 os.kill(os.getpid(), signal.SIGKILL)
+            if name == "stuck":
+                lock = threading.Lock()
+                lock.acquire()
+                lock.acquire()
             if name == "dies after":        # once its result is sent
                 threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGKILL)).start()
             if name == "segfaults":
@@ -96,7 +113,6 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
         return name.upper()
     with (tempfile.TemporaryDirectory() as directory, mock.patch.object(validate, "_own_row", row),
           mock.patch.object(validate, "_forks_fitting", lambda: workers),
-          mock.patch.object(validate, "_oom_kills", lambda: len(list(marks.glob("oom *")))),
           mock.patch.object(os, "sched_getaffinity", lambda pid: set(range(workers)), create=True)):
         marks = Path(directory)
         yield marks
@@ -131,27 +147,29 @@ def failing_fork(at: int) -> Iterator[list]:
         yield started
 
 
-def test_a_worker_killed_for_memory_loses_only_its_row_and_logs_replay_in_row_order(monkeypatch):
-    """Two workers: once this process has received "a"'s result, the one holding "killed for memory" is killed with an
-    out-of-memory kill counted; the other reads every other row; only that row is read here, and the rows' claim logs,
-    replayed or read, come in row order."""
-    serial, names = [], ["a", "killed for memory", "b", "c"]
+def test_a_worker_killed_by_sigkill_loses_only_its_row_and_logs_replay_in_row_order(monkeypatch):
+    """Two workers: once this process has received "a"'s result, the one holding "killed after a result" is killed by
+    SIGKILL; the other reads every other row; only that row is read here, with a warning not attributing the kill, and
+    the rows' claim logs, replayed or read, come in row order."""
+    serial, names = [], ["a", "killed after a result", "b", "c"]
     with reading(serial) as marks:
         _marking_reads(monkeypatch, marks)
-        with pytest.warns(RuntimeWarning, match=r"\['killed for memory'\]") if FORKS else nullcontext():
+        with (pytest.warns(RuntimeWarning, match=r"\['killed after a result'\] read here: worker killed by SIGKILL; "
+                                                 r"cause not attributed \(memory pressure or an external kill\)")
+              if FORKS else nullcontext()):
             ahead = validate._own_rows(names)
         with claims_used() as log:
             read = [validate._own_at(name, ahead) for name in names]
     assert sorted(ahead) == (["a", "b", "c"] if FORKS else [])
     assert all(logs.claims for _, logs in ahead.values())
-    assert read == ["A", "KILLED FOR MEMORY", "B", "C"]
-    assert serial == (["killed for memory"] if FORKS else names)
+    assert read == ["A", "KILLED AFTER A RESULT", "B", "C"]
+    assert serial == (["killed after a result"] if FORKS else names)
     assert [claim.name for claim in log] == [f"claim of {name}" for name in names]
 
 
 @forking
-def test_a_worker_killed_for_memory_before_reading_the_row_it_was_sent_loses_only_that_row(monkeypatch):
-    """The first worker to start is killed for memory before its first read: the row sent to it (unread, or refused by
+def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(monkeypatch):
+    """The first worker to start is killed by SIGKILL before its first read: the row sent to it (unread, or refused by
     its closed pipe) is left to be read here; every other row comes from the other worker."""
     worker = validate._own_worker
 
@@ -160,7 +178,6 @@ def test_a_worker_killed_for_memory_before_reading_the_row_it_was_sent_loses_onl
             os.close(os.open(marks / "first", os.O_CREAT | os.O_EXCL))
         except FileExistsError:
             return worker(rows, args)
-        (marks / "oom first").touch()
         os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.setattr(validate, "_own_worker", first_dies)
     with reading([]) as marks, pytest.warns(RuntimeWarning, match="killed") as warned:
@@ -175,7 +192,6 @@ def test_a_worker_killed_for_memory_before_reading_the_row_it_was_sent_loses_onl
     (["a", "raises", "b"], ValueError, "raises"),
     (["raises late 0.5", "raises"], ValueError, "raises late 0.5"),       # the first in row order, not in time
     (["a", "exits"], RuntimeError, "own row exits: its worker ended with exit code 3"),
-    (["a", "killed"], RuntimeError, "own row killed: its worker was killed (SIGKILL) with no out-of-memory kill"),
     (["a", "segfaults"], RuntimeError, f"own row segfaults: its worker ended with exit code {-signal.SIGSEGV}"),
     (["a", "unpicklable"], pickle.PicklingError, "unpicklable"),
     (["a", "unrebuilt"], RuntimeError, "own row unrebuilt: its worker's message does not unpickle here")])
@@ -186,21 +202,39 @@ def test_a_row_failing_in_its_worker_raises_with_its_row(names, raised, match):
 
 
 @forking
-def test_one_counted_out_of_memory_kill_excuses_only_one_killed_worker(monkeypatch):
-    """One worker is killed for memory (one kill counted), then, once it is reaped, another is killed otherwise: the
-    count is read for the first only, so the second fails its row."""
-    with reading([], workers=3) as marks:
-        _marking_reads(monkeypatch, marks)
-        with pytest.raises(RuntimeError, match="own row killed after the memory kill: its worker was killed "
-                                               r"\(SIGKILL\) with no out-of-memory kill counted"):
-            validate._own_rows(["a", "killed for memory", "killed after the memory kill"])
+def test_a_sigkill_beside_an_unrelated_kill_is_read_unattributed():
+    """An unrelated process is killed by SIGKILL as a worker is: only the worker's row is read here, its warning naming
+    no cause (no host-wide count is read, so the unrelated kill changes nothing)."""
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    bystander.kill()
+    with reading([]), pytest.warns(RuntimeWarning, match=r"\['killed'\] read here: worker killed by SIGKILL; cause not "
+                                                         "attributed") as warned:
+        ahead = validate._own_rows(["a", "killed", "b"])
+    bystander.wait()
+    assert sorted(ahead) == ["a", "b"] and len([w for w in warned if w.category is RuntimeWarning]) == 1
 
 
 @forking
-def test_a_kill_where_the_kernel_counts_none_fails_its_row():
-    with reading([]), mock.patch.object(validate, "_oom_kills", lambda: None), pytest.raises(
-            RuntimeError, match=r"own row killed: its worker was killed \(SIGKILL\), and no out-of-memory kill count"):
-        validate._own_rows(["a", "killed"])
+def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
+    """"stuck" waits for good on a lock: within its 2 s budget plus a little the run raises that row's timeout and no
+    worker outlives it."""
+    start = time.monotonic()
+    with reading([]), pytest.raises(TimeoutError, match=r"own row stuck: unread after the row budget \(2 s\)"):
+        validate._own_rows(["a", "stuck", "b"], budget=2)
+    assert time.monotonic() - start < 30
+    assert not multiprocessing.active_children()
+
+
+@forking
+@pytest.mark.parametrize("lock, match", [
+    (validate._FORKING, "another thread's forks held the fork lock past the row budget"),
+    (exponents._EMPTY_CONES_LOCK, "the engine's locks were not free within the row budget")])
+def test_a_lock_held_past_the_budget_at_the_forks_raises(lock, match):
+    start = time.monotonic()
+    with reading([]), held(lock), pytest.raises(TimeoutError, match=match):
+        validate._own_rows(["a", "b"], budget=0.5)
+    assert time.monotonic() - start < 30
+    assert not multiprocessing.active_children()
 
 
 @forking
@@ -259,19 +293,13 @@ def test_a_fork_failing_partway_raises_its_error_and_leaves_no_worker():
     assert not multiprocessing.active_children() and started[0].exitcode is not None
 
 
-@pytest.mark.skipif(not os.path.exists("/proc/vmstat"), reason="no /proc/vmstat")
-def test_the_out_of_memory_kills_are_read_from_the_kernels_count():
-    with open("/proc/vmstat") as vmstat:
-        counted = any(line.startswith("oom_kill ") for line in vmstat)
-    assert isinstance(validate._oom_kills(), int) if counted else validate._oom_kills() is None
-
-
+@forking
 def test_workers_forked_after_threaded_torch_while_a_thread_holds_the_empty_cone_lock_run():
     """A process whose torch pool ran 4 threads forks the workers while another thread holds the empty-cone lock (until
     the first fork has begun); each worker runs an op large enough to go parallel and takes that lock
     (`exponents._positive_ray`): they finish within the timeout and the process's threads are restored. (A worker would
     hang on the inherited torch pool without one thread set on either side of the fork, or on a lock its parent's other
-    thread held at the fork: `fork_locks.fork_held` takes it before.)"""
+    thread held at the fork: `fork_locks.holding` takes it before.)"""
     script = textwrap.dedent("""
         import os
         import threading
@@ -308,4 +336,4 @@ def test_workers_forked_after_threaded_torch_while_a_thread_holds_the_empty_cone
             raise
     assert run.returncode == 0, err
     ray = "{'width': Fraction(1, 1)}"
-    assert out.strip() == (f"[('a', (1, {ray})), ('b', (1, {ray})), ('c', (1, {ray}))] 4" if FORKS else "[] 4")
+    assert out.strip() == f"[('a', (1, {ray})), ('b', (1, {ray})), ('c', (1, {ray}))] 4"

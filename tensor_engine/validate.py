@@ -33,6 +33,7 @@ import math
 import multiprocessing
 import os
 import signal
+import time
 import warnings
 from bisect import bisect_left
 from collections import Counter
@@ -53,7 +54,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import finite_width, roles, rule_memo
+from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
@@ -2525,29 +2526,24 @@ def _decoded(message: bytes, name: str) -> tuple:
         raise Undecoded(f"own row {name}: its worker's message does not unpickle here") from error
 
 
-def _oom_kills() -> int | None:
-    """The kernel's out-of-memory kills so far (/proc/vmstat's oom_kill counts each, a cgroup's included, before its
-    SIGKILL is sent); None where it does not say."""
-    if not os.path.exists("/proc/vmstat"):
-        return None
-    with open("/proc/vmstat") as vmstat:
-        return next((int(line.split()[1]) for line in vmstat if line.startswith("oom_kill ")), None)
-
-
 _FORKING = Lock()       # torch's thread count is held at one across one `_own_rows`' forks
+# The seconds a forked worker may take over one own row before it is stopped and the row fails: the longest own row read
+# serially in a release part (DeepSeek-V4.1 experts' enc.0.moe.body.w_down, ~3,000 s on a 4-core VM) times a margin of
+# 4 for VM variance and memory pressure. It also bounds the wait for the locks taken at each fork (`fork_locks`).
+OWN_ROW_BUDGET = 12_000.0
 
 
-def _own_rows(names: list[str], *args) -> dict:
+def _own_rows(names: list[str], *args, budget: float = OWN_ROW_BUDGET) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
     recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a
-    worker never resizes an inherited pool) and the engine's locks free (`fork_locks`); assumed: no other thread is in a
-    call into torch, HiGHS or an import at the fork (a worker would wait there for good, and nothing times out). A row
-    whose worker the kernel kills for memory (SIGKILL, with more out-of-memory kills counted since the workers started
-    than already read so, `_oom_kills`) is left to be read here, with a warning; the first row in order that fails
-    otherwise raises (a message that does not unpickle, or any other SIGKILL, fails its row), the rows after it
-    unread."""
+    worker never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
+    ``budget`` seconds for them, else it raises). A worker holding a row past ``budget`` seconds is stopped and the row
+    fails (a worker stuck on a lock or pool another thread held at the fork, inside torch, HiGHS or an import). A row
+    whose worker is killed by SIGKILL (the kernel for memory, or an external kill: not told apart) is left to be read
+    here, with a warning; the first row in order that fails otherwise raises (a message that does not unpickle, or any
+    other end, fails its row), the rows after it unread."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
@@ -2556,7 +2552,7 @@ def _own_rows(names: list[str], *args) -> dict:
         return {}
     context, order = multiprocessing.get_context("fork"), {name: k for k, name in enumerate(names)}
     workers, todo, found, lost, failed = {}, names[::-1], {}, [], {}     # workers: its pipe -> [process, its row]
-    oom = _oom_kills()
+    since = {}      # per pipe, when its row was sent
 
     def fail(pipe, error: BaseException) -> None:
         """Row ``workers[pipe]``'s failure; the workers holding later rows are stopped (a serial run reads none)."""
@@ -2569,19 +2565,14 @@ def _own_rows(names: list[str], *args) -> dict:
                 held[1] = None
 
     def ended(pipe) -> None:
-        """The worker on ``pipe`` ended: killed for memory, the row it held is read here; else that row fails."""
+        """The worker on ``pipe`` ended: killed by SIGKILL, the row it held is read here; else that row fails."""
         worker, name = workers[pipe]
         worker.join()
         if name is None:        # it had sent every result
             return
-        if worker.exitcode == -signal.SIGKILL and oom is not None and _oom_kills() - oom > len(lost):
+        if worker.exitcode == -signal.SIGKILL:
             lost.append(name)
             workers[pipe][1] = None
-        elif worker.exitcode == -signal.SIGKILL:
-            fail(pipe, RuntimeError(f"own row {name}: its worker was killed (SIGKILL) with no out-of-memory kill "
-                                    "counted for it (/proc/vmstat oom_kill)" if oom is not None else
-                                    f"own row {name}: its worker was killed (SIGKILL), and no out-of-memory kill count "
-                                    "says why (no /proc/vmstat oom_kill)"))
         else:
             fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
 
@@ -2599,18 +2590,28 @@ def _own_rows(names: list[str], *args) -> dict:
             found[name] = value
             hand(pipe)
 
+    def late(pipe) -> None:
+        """The worker on ``pipe`` held its row past the budget: it is stopped and the row fails."""
+        fail(pipe, TimeoutError(f"own row {workers[pipe][1]}: unread after the row budget ({budget:g} s); its worker "
+                                "was stopped"))
+        workers[pipe][0].kill()
+        workers[pipe][0].join()
+
     def hand(pipe) -> None:
         workers[pipe][1] = todo.pop() if todo and not failed else None
+        since[pipe] = time.monotonic()
         try:
             pipe.send(workers[pipe][1])
         except OSError:     # killed since its last result (a broken pipe)
             ended(pipe)
     try:
-        with _FORKING:
-            threads = torch.get_num_threads()
+        if not _FORKING.acquire(timeout=budget):
+            raise TimeoutError(f"own rows: another thread's forks held the fork lock past the row budget ({budget:g} s)")
+        threads = torch.get_num_threads()
+        try:
             torch.set_num_threads(1)
             gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
-            try:
+            with fork_locks.holding(budget) as held:
                 for _ in range(count):
                     pipe, end = context.Pipe()
                     try:
@@ -2622,13 +2623,18 @@ def _own_rows(names: list[str], *args) -> dict:
                     finally:
                         end.close()
                     workers[pipe] = [worker, None]
-            finally:
-                gc.unfreeze()
-                torch.set_num_threads(threads)
+                    if held.missed:
+                        raise TimeoutError(f"own rows: the engine's locks were not free within the row budget "
+                                           f"({budget:g} s) at a fork: a worker could wait on one for good")
+        finally:
+            gc.unfreeze()
+            torch.set_num_threads(threads)
+            _FORKING.release()
         for pipe in workers:
             hand(pipe)
         while busy := [pipe for pipe, (_, name) in workers.items() if name is not None]:
-            for pipe in wait(busy):
+            ready = wait(busy, timeout=max(0.0, min(since[pipe] for pipe in busy) + budget - time.monotonic()))
+            for pipe in ready:
                 if workers[pipe][1] is None:        # stopped by a failure read earlier in this batch
                     continue
                 try:
@@ -2637,6 +2643,9 @@ def _own_rows(names: list[str], *args) -> dict:
                     ended(pipe)
                 else:
                     received(pipe, message)
+            for pipe in busy:
+                if pipe not in ready and workers[pipe][1] is not None and time.monotonic() - since[pipe] > budget:
+                    late(pipe)
     finally:
         for pipe, (worker, _) in workers.items():
             pipe.close()
@@ -2646,8 +2655,8 @@ def _own_rows(names: list[str], *args) -> dict:
     if failed:
         raise failed[min(failed, key=order.get)]
     if lost:
-        warnings.warn(f"own rows read here, their workers killed (out of memory): {sorted(lost)}", RuntimeWarning,
-                      stacklevel=2)
+        warnings.warn(f"own rows {sorted(lost)} read here: worker killed by SIGKILL; cause not attributed (memory "
+                      "pressure or an external kill)", RuntimeWarning, stacklevel=2)
     return found
 
 
