@@ -728,6 +728,28 @@ def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pa
     assert len(checks) == index + 1                     # the earlier passes' checks ran and passed
 
 
+def test_each_build_checks_the_reference_on_its_measured_passes_not_on_its_class_probes(monkeypatch, sdpa_case):
+    """The float64 reference check runs on each build's first pass (the eval graph, with gradients), its step (the
+    training graph) and its after-step pass (the eval graph, no gradients); the class probes rerun the eval graph at one
+    class's first step each, unchecked."""
+    from tensor_engine import validate
+    checked, builds, check, initialised = [], [], validate._ModuleRecorder.check_reference, validate._initialised
+
+    def recording(self, *args):
+        checked.append((self.module, torch.is_grad_enabled()))
+        return check(self, *args)
+
+    def counted(*args, **kwargs):
+        builds.append(None)
+        return initialised(*args, **kwargs)
+    monkeypatch.setattr(validate._ModuleRecorder, "check_reference", recording)
+    monkeypatch.setattr(validate, "_initialised", counted)
+    _sdpa_conformance(sdpa_case, seeds=1)
+    assert builds and len(checked) == 3 * len(builds)
+    for (first, graded), (step, stepped), (after, after_graded) in zip(*[iter(checked)] * 3):
+        assert (first is after is not step) and (graded, stepped, after_graded) == (True, True, False)
+
+
 def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch, sdpa_case):
     def key_without_gradient(query, key, *args, **kwargs):
         return sdpa(query, key.detach(), *args, **kwargs)
