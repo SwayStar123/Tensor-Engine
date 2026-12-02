@@ -204,8 +204,9 @@ def test_an_onset_eps_under_the_batch_law_is_stated():
 
 def test_eps_sized_for_one_optimizer_are_refused_for_another():
     """`solve.eps_mismatch`: a transformer's eps sized for Adam are not Shampoo2's (its falling steps keep W_q / W_k's
-    at the training gradient), so Shampoo2 refuses that derivation and takes the one derived for it; an optimizer whose
-    sizing of the same gradients is Adam's (SOAP) takes it."""
+    at the training gradient), so Shampoo2 refuses that derivation and takes the one derived for it; SOAP sizes the
+    same gradients as Adam, but reads other update structures, so `parameterize` refuses it there
+    (`solve.structure_mismatch`)."""
     adam = derive_for(transformer(), ADAM)
     with pytest.raises(ValueError, match="its eps are sized for adam, not shampoo2: W_k0, W_k1, W_q0, W_q1 sized"):
         parameterize(adam, SHAMPOO2)
@@ -214,7 +215,9 @@ def test_eps_sized_for_one_optimizer_are_refused_for_another():
     names = solve.eps_params(adam, SOAP)
     resized = solve.eps_sized_for(adam, SOAP)
     assert names and all(resized.params[n].eps_gradient == adam.params[n].eps_gradient for n in names)
-    assert stated(resized) == stated(adam) and solve.eps_mismatch(adam, SOAP) is None and parameterize(adam, SOAP)
+    assert stated(resized) == stated(adam) and solve.eps_mismatch(adam, SOAP) is None
+    with pytest.raises(ValueError, match="derived for adam, which reads its structures otherwise than soap"):
+        parameterize(adam, SOAP)
 
 
 def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():

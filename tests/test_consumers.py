@@ -12,6 +12,7 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
+from tensor_engine.contract import Contract, item
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
@@ -63,7 +64,7 @@ PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", 0, (("width
 EVERY = CONSUMERS
 
 # field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it, what a
-# consumer's refusal of it must say (None: none refuses))
+# consumer's refusal of it must say (None: none refuses; a dict: per consumer))
 EXECUTABLE = {
     Rule: {
         "multiplier": ("free", None, _wider("multiplier"), EVERY, None),
@@ -75,8 +76,14 @@ EXECUTABLE = {
         "verification": ("free", None, _rules(lambda r, d: replace(r, verification={
             c: replace(v, level=Level.STATED if v.level is not Level.STATED else Level.DERIVED)
             for c, v in r.verification.items()})), EVERY, None),
+        # the engine's step checks it against the rule's contract; the stock class against what AdamW executes
         "gradient_coupled_l2": ("free", None, _rules(lambda r, d: replace(r, gradient_coupled_l2=True)), EVERY,
-                                "adds L2 to the gradient, which torch.optim.AdamW does not"),
+                                {**dict.fromkeys(("GraphModel", "Traced"), "executes coupled l2: 'True', its rules were "
+                                                 "derived for coupled l2: 'False'"),
+                                 **dict.fromkeys(("stock", "codegen"), "adds L2 to the gradient, which "
+                                                 "torch.optim.AdamW does not")}),
+        "contract": ("free", None, _rules(lambda r, d: replace(r, contract=Contract(
+            r.contract.optimizer, (*r.contract.update, "planted: 'item'")))), EVERY, "whose planted: 'item' is adam's"),
         "step_share": ("free", CHOSEN, _rules(lambda r, d: replace(r, step_share=Undetermined("planted"))), EVERY,
                        "its step share is not derived"),
         "decay_reading": ("free", CHOSEN, _rules(lambda r, d: replace(r, decay_reading=None)), EVERY,
@@ -114,7 +121,8 @@ EXECUTABLE = {
 REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementError)
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
-           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings"},
+           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
+           "lr_crossovers"},    # a hint on which build decides the lr's branch (#501), not a claim the step reads
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
@@ -126,7 +134,8 @@ RECORDS = {
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
-        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met"},
+        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
+        "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 
 
@@ -194,8 +203,36 @@ def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
     base = _outputs(name, shared, steps)
     perturbed = _outputs(name, perturbation if shared is None else _then(shared, perturbation), steps)
     assert not [c for c in consumers if _equal(base[c], perturbed[c])], perturbed
-    assert not [c for c in consumers if _refused(perturbed[c]) and (refusal is None or refusal not in
+    said = {c: refusal[c] if isinstance(refusal, dict) else refusal for c in consumers}
+    assert not [c for c in consumers if _refused(perturbed[c]) and (said[c] is None or said[c] not in
                                                                      perturbed[c][2])], perturbed
+
+
+def _stock_free(consumer, edit):
+    """``consumer``'s two steps, its stock groups built given no descriptor (the rules' contract checks them)."""
+    if consumer == "stock":
+        return _traced_leg("free", ADAM, "mup", DECAY, stock=True, edit=edit, descriptor=False)[2]
+    return _generated_leg("free", ADAM, "mup", DECAY, edit=edit, descriptor=False)[0]
+
+
+def _recorded_stock(contract, stock):
+    """``contract`` recording ``stock`` as the class executing its update."""
+    return Contract(contract.optimizer, tuple(item("stock", stock) if i.startswith("stock: ") else i
+                                              for i in contract.update))
+
+
+@pytest.mark.parametrize("consumer", ["stock", "codegen"])
+def test_a_stock_consumer_given_no_descriptor_executes_the_contract(consumer):
+    """Unperturbed it steps as given the descriptor; a rule without its contract, or whose contract records another
+    class, is refused by name before any step."""
+    steps = _stock_free(consumer, None)
+    with_descriptor = (_traced_leg("free", ADAM, "mup", DECAY, stock=True)[2] if consumer == "stock" else
+                       _generated_leg("free", ADAM, "mup", DECAY)[0])
+    assert _equal(steps, with_descriptor)
+    for contract, said in ((lambda c: None, "torch.optim.AdamW but records no optimizer contract"),
+                           (lambda c: _recorded_stock(c, "SGD"), "does not name torch.optim.AdamW")):
+        with pytest.raises(ValueError, match=said):
+            _stock_free(consumer, _rules(lambda r, d: replace(r, contract=contract(r.contract))))
 
 
 def _qualified():

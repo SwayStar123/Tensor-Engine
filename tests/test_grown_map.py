@@ -110,7 +110,7 @@ def _executed_step(optimizer, d, name: str, w: torch.Tensor, x: torch.Tensor, de
     p = torch.nn.Parameter(w.clone())
     (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
     config = update_config(optimizer, d.graph.params[name], d.params[name].geometry)
-    EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, **group}]).step()
+    EngineOptimizer([{"optimizer": optimizer, **config, "params": [p], "lr": lr, "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, **group}]).step()
     return p.detach() - w
 
 
@@ -606,7 +606,7 @@ def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
         b1, b2 = 1 - rule.one_minus_beta1.value(at), 1 - rule.one_minus_beta2.value(at)
         p = torch.nn.Parameter(torch.zeros(n, n, **DOUBLE))
         config = update_config(optimizer, d.graph.params["W_a"], r.geometry)
-        engine = EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
+        engine = EngineOptimizer([{"optimizer": optimizer, **config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
         signs = (torch.ones(1, n, **DOUBLE), torch.ones(1, n, **DOUBLE).index_fill(1, torch.arange(1, n, 2), -1.0))
         grads = []
         for sign in signs:
@@ -650,7 +650,7 @@ def test_cached_quarter_power_roots_keep_the_capped_rank_premise():
         assert math.isclose(lr, mu * n / math.sqrt(rank), rel_tol=8 * EPS)
         p = torch.nn.Parameter(torch.zeros(n, n, **DOUBLE))
         config = update_config(optimizer, d.graph.params["W_a"], result.geometry)
-        engine = EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
+        engine = EngineOptimizer([{"optimizer": optimizer, **config, "params": [p], "lr": lr, "betas": (b1, b2), "eps": eps}])
         basis = torch.eye(n, **DOUBLE)[:rank]
         first = math.sqrt(s) * basis
         second = math.sqrt(g * n / rank) * basis[:1].expand(rank, -1)
@@ -824,7 +824,7 @@ def test_raw_stiefel_keeps_its_premise_after_per_head_score_clipping(epsilon):
     inputs = torch.tensor([[[2.0, 0.0, 1.0, 0.0]]], **DOUBLE)
     maxima = model(None, inputs={"x": inputs}, record=True)[1]["scores"][0].abs().amax(dim=(0, 1, 2))
     clip = ScoreClip(model, tau=float(maxima.min()))
-    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}], score_clip=clip)
+    engine = EngineOptimizer([{"optimizer": optimizer, **config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}], score_clip=clip)
 
     model(None, inputs={"x": inputs})
     p.grad = torch.zeros_like(p)

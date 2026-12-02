@@ -26,7 +26,7 @@ from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import _unrefused, module_conformance
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
@@ -305,14 +305,17 @@ def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
     gaps = {reader: g - largest for reader, (g, _) in blocks.items()}
     (weak,) = [reader for reader, gap in gaps.items() if gap.get("depth") < 0]
     issues = [i for i in d.row_steps[1].issues if i.params == (fused,)]
+    rules = parameterize(d, optimizer)
     if step is MUON:
-        assert issues == [] and ROW_BLOCK_SATURATION in d.param_stated[fused]
+        assert issues == [] and ROW_BLOCK_SATURATION in d.param_stated[fused] and rules[fused].refused == ()
     else:
         (issue,) = issues
         assert isinstance(issue, NotDerived) and f"{weak} takes no step in the limit" in issue
+        assert rules[fused].refused == (str(issue),)
 
-    # Use the six individual seed slopes: module_conformance fits log RMS separately for each seed.
-    result = module_conformance(build, example, traced, d, parameterize(d, optimizer), optimizer,
+    # Use the six individual seed slopes: module_conformance fits log RMS separately for each seed. Balanced's refused
+    # rule is executed as rendered (`_unrefused`) to measure the weak slice below it.
+    result = module_conformance(build, example, traced, d, _unrefused(rules), optimizer,
                                 ratios={"width": (1, 2, 4), "depth": (2, 4, 8, 16)}, seeds=6)
     (check,) = [c for c in result["depth"] if (c.quantity, c.name) == ("delta", weak)]
     mean = Mean(check.measured, check.se, check.seeds - 1)

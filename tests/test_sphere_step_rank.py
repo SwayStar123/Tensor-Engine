@@ -11,6 +11,7 @@ from experiments import xarch_common as X
 from tensor_engine.calculus import Identity
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine import SGD
 
 
 class TinyData:
@@ -39,7 +40,7 @@ def test_stable_rank_is_number_of_equal_singular_values():
 
 
 def _optimizer(cls, parameter, sphere):
-    return cls([{
+    return cls([{"optimizer": SGD, 
         "params": [parameter],
         "betas": (0.9, 0.99),
         "lr": 0.25,

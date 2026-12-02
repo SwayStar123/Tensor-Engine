@@ -11,7 +11,7 @@ import torch
 from scipy.optimize import minimize
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
@@ -26,8 +26,10 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
-from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off, stale
+from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, measured, off,
+                                     powered_seeds, stale)
 
+STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
 n = Mono.of(width=1)
 ONE = Mono()
 
@@ -385,7 +387,7 @@ def _stacked_tied() -> Graph:
     a linear use of the shared parameter, as a head (transposed): a tied parameter with `Param.group_dims`."""
     g = Graph()
     d, vocab, grp = g.dim("d", width=1), g.dim("vocab", width=1), g.dim("grp")
-    g.grouped(g.input("tok", vocab), grp, d, "E")
+    g.loss(g.grouped(g.input("tok", vocab), grp, d, "E"), MSE)     # the lookup reaches a loss: a live use
     head = g.act(g.linear(g.input("dense", d, encoding="dense"), vocab, "head", shared="E"), "relu", name="a")
     g.loss(g.linear(head, g.dim("out"), "R"))
     return g
@@ -400,14 +402,14 @@ def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms
     norm = param_geometry(graph)["E"].norm
     assert graph.params["E"].group_dims and (norm.kind, norm.flipped) == ("spectral", True)
     assert [(use.kind, use.governs) for use in norm.uses] == [("columns", False), ("spectral", True)]
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     members = _gradients(2, 5)
     table = torch.nn.Parameter(torch.zeros(3, 2, 5, dtype=torch.double))
-    (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+    (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=STILL,
                                    graph=graph, base_betas=(0.9, 0.99))
     assert group["group_ndim"] == 1
     table.grad = torch.stack(members)
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = -table.detach() / group["lr"]
     own = Dual(kind="spectral", flipped=True)
     scales = []
@@ -505,7 +507,8 @@ def _tied_derivation(optimizer):
     return graph, d, parameterize(d, optimizer)
 
 
-@pytest.mark.parametrize("d_model, optimizer", [(4, DUAL), (4, SOLVE), (16, DUAL)], ids=["4", "4-solve", "16"])
+@pytest.mark.parametrize("d_model, optimizer", [(4, STILL), (4, SOLVE.with_settings(momentum=0.0)), (16, STILL)],
+                         ids=["4", "4-solve", "16"])
 def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimizer):
     """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on a tied transformer (vocab 64;
     d_model 4: C = 2, `solve` solves; 16: C = 1/2). The gradient the step dualises is autograd's, the sum of
@@ -537,7 +540,7 @@ def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimize
     assert all(part.abs().sum() > 0 for part in parts)
     torch.testing.assert_close(p.grad, sum(parts))
     before, grad = p.detach().clone(), p.grad.clone()
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = (before - p.detach()) / group["lr"]
     torch.testing.assert_close(step, group["transform"].direction(grad, group["eps"]))
     assert max(norm_value(use, 0, step) for use in param_geometry(graph)["embed"].norm.uses) <= 1 + 1e-12
@@ -554,17 +557,17 @@ def test_a_tied_matrix_stored_transposed_steps_transposed():
     """Stored (vocab, d) as nn.Embedding: every use's layout flips, so the step is the stored-orientation step
     transposed."""
     graph = M.deep_transformer(tied=True)
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     torch.manual_seed(5)
     grad = torch.randn(8, 64, dtype=torch.double)
     steps = []
     for transposed in (False, True):
         table = torch.nn.Parameter(torch.zeros((64, 8) if transposed else (8, 64), dtype=torch.double))
         (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                       optimizer=DUAL, graph=graph, transposed={"embed"} if transposed else (),
+                                       optimizer=STILL, graph=graph, transposed={"embed"} if transposed else (),
                                        base_betas=(0.9, 0.99))
         table.grad = grad.T.clone() if transposed else grad.clone()
-        EngineOptimizer([group], momentum=0.0).step()
+        EngineOptimizer([group]).step()
         steps.append(-table.detach() / group["lr"])
     torch.testing.assert_close(steps[1], steps[0].T)
 
@@ -593,14 +596,14 @@ def test_a_score_bias_table_shared_by_two_layers_steps_in_its_one_norm():
     graph = _shared_score_bias()
     norm = param_geometry(graph)["rel"].norm
     assert norm.kind == "columns" and norm.uses == () and all(f"biased{i}" in norm.reason for i in range(2))
-    d = derive_for(graph, DUAL)
+    d = derive_for(graph, STILL)
     assert d.lazy() == {}
     table = torch.nn.Parameter(torch.zeros(4, 8, dtype=torch.double))
-    (group,) = bridge_param_groups({"rel": table}, parameterize(d, DUAL), {"width": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+    (group,) = bridge_param_groups({"rel": table}, parameterize(d, STILL), {"width": 1.0}, 1.0, 1e-12, optimizer=STILL,
                                    graph=graph, base_betas=(0.9, 0.99))
     torch.manual_seed(7)
     table.grad = torch.randn_like(table)
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     torch.testing.assert_close(-table.detach() / group["lr"], table.grad / table.grad.square().mean().sqrt())
 
 
@@ -628,16 +631,16 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
                    objective=CROSS_ENTROPY)
     norm = param_geometry(traced.graph)["attn.in_proj_bias"].norm
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
-    rules = parameterize(derive_for(traced.graph, DUAL), DUAL)
+    rules = parameterize(derive_for(traced.graph, STILL), STILL)
     model = _Attention(16).double()
-    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
+    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=STILL,
                                                base_betas=(0.9, 0.99), reference=traced.bases)
                 if g["name"] == "attn.in_proj_bias"]
     (bias,) = group["params"]
     torch.manual_seed(6)
     bias.grad = torch.randn_like(bias)
     before = bias.detach().clone()
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = (before - bias.detach()) / group["lr"]
     for g, d in zip(bias.grad.split(16), step.split(16)):
         torch.testing.assert_close(d, g * 4 / g.norm())
@@ -650,12 +653,16 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
 CLT_CLASSES = -0.5
 CROSSOVER = ("the head's RMS over vocab = 512 classes is dominated by the CLT classes at these widths (d_model 32-256 "
              "<< vocab / k), below the aligned logits' exponent")
-HEAD_CROSSOVER = tuple(Deviation(quantity, "unembed", UPPER, CROSSOVER) for quantity in ("forward", "delta"))
+# the tied embedding's own change is one RMS over its use outputs' changes (`validate._class_changes`): the head's vocab
+# logits per position outnumber the lookup's d_model entries, so it shows the same crossover
+HEAD_CROSSOVER = (*(Deviation(quantity, "unembed", UPPER, CROSSOVER) for quantity in ("forward", "delta")),
+                  Deviation("own", "embed", UPPER, CROSSOVER))
 # the finite-size allowance (`validate.off`) of the dense transformer's width check at these settings: a pre-norm
 # block's subleading terms over d_model 32-256 at two heads (`test_conformance.TRANSFORMER_SIZES`)
 TIED_SIZES = 0.3
-# seeds giving every check of each run k se within TIED_SIZES (`validate.off`'s power rule)
-TIED_SEEDS, PARTS_SEEDS = 28, 12
+# seeds giving every check of each run k se within TIED_SIZES (`validate.off`'s power rule): the width run's, 32 needed
+# at 28 seeds (the damped W_q; 29 on held-out seeds 2000-2027, none on 1000-1027)
+TIED_SEEDS, PARTS_SEEDS = powered_seeds(32), 12
 _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
 
@@ -663,8 +670,9 @@ _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 8
 def test_tied_transformer_conformance_across_widths():
     """deep_transformer(tied=True) under DUAL on the shipped path at d_model 32-128, vocab 512 (sqrt(vocab) <= d <<
     vocab: the head's own step, rescaled), 4 positions per step: every expected quantity is measured, and has the
-    engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two: the crossover's
-    deviation below the engine's (seen), at its CLT classes' exponent within the same allowance."""
+    engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two and the tied
+    embedding's own change (read over the head's logits too): the crossover's deviation below the engine's (seen), at
+    its CLT classes' exponent within the same allowance."""
     graph = M.deep_transformer(tied=True)
     checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
                          seq=4, seeds=TIED_SEEDS, gradient_scale="init")

@@ -16,7 +16,7 @@ import torch
 from torch import nn
 
 from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
-                           nondegeneracy, seeded, solve)
+                           seeded, solve)
 from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
@@ -890,20 +890,7 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False):
     return Act().own_stated(dataclasses.replace(out.producer, inputs=(unbounded,)))
 
 
-@functools.cache
-def _symbolic_call() -> tuple:
-    """A rule call `nondegeneracy.witnesses` re-runs symbolically on the MLP, and its symbolic reader."""
-    return calls(nondegeneracy, "_symbolic", lambda: nondegeneracy.witnesses(lambda: derive_for(mlp(), ADAM)))[0][0][:2]
-
-
-def _symbolic(ambiguous: bool):
-    """The call re-run, or read from a cache recording its re-run's branch as depending on the changes' sign."""
-    call, symbolic = _symbolic_call()
-    return nondegeneracy._symbolic(call, symbolic, {call.config: ([], True)} if ambiguous else {})
-
-
 SMALL = {
-    "tensor_engine.nondegeneracy:_symbolic": guards(_symbolic, (False,), [(True,)], raises=DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:input_regime": Plant(

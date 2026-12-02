@@ -497,7 +497,7 @@ def _executed_change(group, size, retract=True):
     basis = torch.linalg.qr(torch.randn(cols, k, generator=gen, dtype=torch.float64))[0]
     p = torch.nn.Parameter(torch.randn(rows, cols, generator=gen, dtype=torch.float64))
     p.grad = torch.randn(rows, k, generator=gen, dtype=torch.float64) @ basis.T
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": 1.0, "transform": Orthogonal(),
+    optimizer = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": 1.0, "transform": Orthogonal(),
                                   **group}])
     start = p.detach().clone()
     if not retract:

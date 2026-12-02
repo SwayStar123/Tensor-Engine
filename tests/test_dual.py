@@ -1,26 +1,28 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
-from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
-from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
+from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize, validate
+from tensor_engine.calculus import Chain, Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
-from tensor_engine.sde import TrainingScale, _filter_gain, schedule
+from tensor_engine.sde import TrainingScale, _filter_gain
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, off, stale
+from tensor_engine.validate import UPPER_ONLY_EPS, Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
+
+STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -197,10 +199,10 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
     """`param_groups` + `EngineOptimizer` on a GraphModel: each parameter's update, per unit lr, is its kind's unit
     step (a 1-d bias is one column, a gain entrywise, the lookup per selected column, a matrix spectral)."""
     graph = M.deep_transformer(biases=True)
-    d = derive_for(graph, DUAL)
+    d = derive_for(graph, STILL)
     shape = Shape({"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 2.0, "depth": 1.0}, {"stream": 1})
-    model = GraphModel(graph, d, parameterize(d, DUAL), shape).double()
-    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99))
+    model = GraphModel(graph, d, parameterize(d, STILL), shape).double()
+    groups = param_groups(model, 1e-3, 1e-12, optimizer=STILL, base_betas=(0.9, 0.99))
     torch.manual_seed(1)
     before = {}
     for group in groups:
@@ -209,7 +211,7 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
         if group["name"].startswith("embed"):
             p.grad[:, : p.shape[1] // 2] = 0          # tokens not in the batch
         before[group["name"]] = p.detach().clone()
-    EngineOptimizer(groups, momentum=0.0).step()
+    EngineOptimizer(groups).step()
     for group in groups:
         (p,) = group["params"]
         step = (before[group["name"]] - p.detach()) / group["lr"]
@@ -258,7 +260,7 @@ def _unit_step(groups):
         (p,) = group["params"]
         p.grad = torch.randn_like(p)
         before.append(p.detach().clone())
-    EngineOptimizer(groups, momentum=0.0).step()
+    EngineOptimizer(groups).step()
     return [(b - group["params"][0].detach()) / group["lr"] for b, group in zip(before, groups)]
 
 
@@ -266,17 +268,17 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     """A shortconv's taps (rows: per channel, norm 1 / sqrt(taps)) and an embedding stored (vocab, d) as nn.Embedding
     does (a flipped lookup: every token's row unit RMS)."""
     graph = conformance_cases()["shortconv"].graph()
-    d = derive_for(graph, DUAL)
-    model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
+    d = derive_for(graph, STILL)
+    model = GraphModel(graph, d, parameterize(d, STILL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
                                                               {"width": 1.0}, {})).double()
-    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL,
+    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=STILL,
                                       base_betas=(0.9, 0.99)) if g["name"].startswith("conv")]
     (taps,) = _unit_step(groups)
     torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
     graph = M.deep_transformer()
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
-    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
+    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=STILL,
                                  graph=graph, transposed={"embed"}, base_betas=(0.9, 0.99))
     (rows,) = _unit_step(groups)
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
@@ -293,20 +295,66 @@ CROSSOVER_CAPS = listed("dual crossover caps")
 SETTLED_SIZES = 0.1
 
 
+def _exempt(d, graph, axis: str, ratios) -> set:
+    """The rows a run leaves without an exponent: displacements and own changes whose first step crosses a crossover
+    inside ``ratios`` (`first_step_crossed`), and first-step rows resting on a count no one step shows
+    (`first_step_unverified`)."""
+    return first_step_crossed(d, DUAL, axis, ratios) | first_step_unverified(d, DUAL, graph)
+
+
+def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
+    """The run's batch and sequence halved (the batch first) until its first step reads no exempt row (`_exempt`)."""
+    batch, seq = kwargs.get("batch", 4), kwargs.get("seq", 16)
+    while batch * seq > 1:
+        batch, seq = (batch // 2, seq) if batch > 1 else (batch, seq // 2)
+        at = validate.at_measurement(graph, kwargs.get("base"), kwargs.get("base_depth", {}), batch=batch, seq=seq)
+        if not _exempt(derive_for(at, DUAL), graph, axis, ratios):
+            return {**kwargs, "batch": batch, "seq": seq}
+    raise AssertionError(f"no batch and sequence below the run's reads no exempt row along {axis}")
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
-def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
+def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
-    seen in its runs."""
+    seen in its runs. The only rows without an exponent are the run's exempt ones (`_exempt`), and the damped rows whose
+    step crosses (`damped_crossed`) or whose eps an upper-only gradient sizes; a control run at fewer tokens per step,
+    where none is exempt (`_clean_shape`), measures the exempt rows and they pass."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
+    derived, derive = [], validate.derive_for
+
+    def record(*args, **kwargs):        # the derivation each run compares with
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+    monkeypatch.setattr(validate, "derive_for", record)
+
+    def run(kwargs: dict) -> tuple:
+        before = len(derived)
+        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations() + own, axis)
+        assert len(derived) == before + 1       # the one derivation this run compares with
+        return derived[-1], checks
     runs = []
     for axis in case.axes:
-        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
-        assert off(runs[-1], case.allowance) == []
+        ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+        d, checks = run(dict(case.kwargs))
+        runs.append(checks)
+        exempt = _exempt(d, case.graph(), axis, ratios)
+        open_rows = {(c.quantity, c.name): c.undetermined for c in runs[-1] if c.undetermined is not None}
+        assert {key for key in open_rows if key[0] != "damped"} == exempt
+        # a damped row is open where its step crosses, or where its eps is sized on an upper-only gradient (`_checks`)
+        crossed = damped_crossed(d, DUAL, axis, ratios)
+        assert crossed <= open_rows.keys() and all(key in crossed or why.startswith(UPPER_ONLY_EPS)
+                                                   for key, why in open_rows.items() if key[0] == "damped")
+        assert off([c for c in runs[-1] if c.undetermined is None], case.allowance) == []
+        if exempt:
+            control_d, control = run(_clean_shape(case.graph(), dict(case.kwargs), axis, ratios))
+            assert not _exempt(control_d, case.graph(), axis, ratios)
+            rows = [c for c in control if (c.quantity, c.name) in exempt]
+            assert {(c.quantity, c.name) for c in rows} == exempt and off(rows, case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 
 
@@ -370,8 +418,9 @@ def test_slow_memory_refuses_an_explicit_momentum(make):
 
 
 def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
-    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
+    group = {"optimizer": Chain(Orthogonal(memory_class="slow")), "params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
              "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
     with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
         EngineOptimizer([group], momentum=0.9)
-    EngineOptimizer([dict(group, transform=Orthogonal(memory_class="fixed"))], momentum=0.9)
+    fixed = Orthogonal(memory_class="fixed")
+    EngineOptimizer([dict(group, optimizer=Chain(fixed), transform=fixed)], momentum=0.9)

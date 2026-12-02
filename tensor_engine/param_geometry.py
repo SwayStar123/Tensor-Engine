@@ -69,6 +69,19 @@ def lookup_ids(t) -> Mono:
     return t.size if t.ids is None else t.ids.count
 
 
+def step_uses(op, graph) -> tuple[Mono, int | None]:
+    """A use's hard per-step count, the batch times `sequence_uses` (`base.weight_gradient`'s), and its base value: the
+    traced count at the step's batch (`Graph.step_batch`); None where the graph records no base count."""
+    base = graph.base_uses.get(op.output.name)
+    if base is None:
+        return graph.batch + sequence_uses(op), None
+    count = base * graph.step_batch
+    if count.denominator != 1:
+        raise DerivationError(f"{op.output.name}: {base} traced uses at the step's batch are {count}, "
+                              "not a whole count")
+    return graph.batch + sequence_uses(op), int(count)
+
+
 def is_lookup_input(t) -> bool:
     """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
     (`claims.LINEAR_LOOKUP`)."""
@@ -411,15 +424,15 @@ def member_share(op) -> Share | None:
     return op_share(op) if op.attrs.get("support_over") in op.param.group_dims else None
 
 
-def use_terms(uses: Mono, base: int | None, routed: Share | None):
+def use_terms(uses: Mono, base: int | None, routed: Share | None) -> tuple[Mono, Fraction | int | None] | None:
     """A use's per-step outer-product terms as (scale, base value): all ``uses`` for a use that is not a routed member,
-    its share ``routed`` of them for one. None: a member whose share is `UNRECORDED`."""
+    its share ``routed`` of them for one, an expected count (exact; under `BALANCED_EXPOSURE` a mean, not a whole
+    count). None: a member whose share is `UNRECORDED`."""
     if routed is None:
         return uses, base
     if routed == UNRECORDED:
         return None
-    return (uses + routed.scale,
-            None if base is None else routed_share(base, routed.constant, "a routed member's terms per step"))
+    return uses + routed.scale, None if base is None else base * Fraction(routed.constant)
 
 
 def summed(what: str, counts) -> tuple[Mono, int | None]:
@@ -521,7 +534,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             )
         base = graph.base_uses.get(op.output.name)
         bound = use_bound(op, distinct) if matrix and len(op.inputs) == 1 else None
-        if name in graph.depth_tied and (streams := held.get(id(op), ())):
+        if op.param.depth_tied and (streams := held.get(id(op), ())):
             varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
             count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
         counts.setdefault(name, []).append((count, base))

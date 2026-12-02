@@ -1149,7 +1149,7 @@ def _group_norm_setup(affine):
     build = lambda width: _GroupedStack(width, affine)  # noqa: E731
     example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
     traced = trace(build, example, (8, 16), {"image": "BCHW"})
-    return build, example, traced, derive(traced.graph)
+    return build, example, traced, derive_for(traced.graph, ADAM)
 
 
 def _group_norm_checks(affine, seeds, edit=lambda rules: rules):

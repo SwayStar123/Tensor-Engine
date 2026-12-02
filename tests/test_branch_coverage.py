@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, window
 
 pytestmark = pytest.mark.skipif(not HAVE_MONITORING, reason="needs sys.monitoring (Python 3.12+)")
 
@@ -126,6 +126,20 @@ def test_only_the_window_counts_and_helpers_count_once_entered():
     assert taken[("never_called", "x", "true")] is False and taken[("never_called", "x", "false")] is False
     # a function nobody named and nothing entered is not part of the universe
     assert not any(function == "unlisted" for function, _, _ in taken)
+
+
+def test_outside_a_window_inside_it_nothing_counts():
+    with BranchRecorder([THIS], RULES) as recorder:
+        with window():
+            caller(1)
+            with outside():
+                caller(0)
+                chain(1, 1)
+            chain(-10)
+    taken = _taken(recorder)
+    assert taken[("helper", "x", "true")] is True and taken[("helper", "x", "false")] is False
+    assert taken[("chain", "x > 0 and y is not None", "true")] is False
+    assert taken[("chain", "x > 0 and y is not None", "false")] is True     # the window counts again after it
 
 
 def unlisted(x):

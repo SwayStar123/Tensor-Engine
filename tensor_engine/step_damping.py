@@ -177,6 +177,7 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
+    """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``."""
     with scoped(zero_set(derivation)), fixpoint.memoized():
         return _damping(derivation, optimizer, steps)
 

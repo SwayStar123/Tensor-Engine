@@ -10,7 +10,7 @@ import torch
 from scipy.optimize import minimize_scalar
 
 from experiments.fuzz.optimum import Optimum, base_centre, optimum
-from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
+from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, Rendered, exponent_along, on_seeds, path,
                                         render, variable, warm_steps)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
@@ -24,7 +24,7 @@ def _heavy_ball(rendered: Rendered, quad: Quadratic) -> None:
     expected = torch.randn((1, *quad.shape), generator=generator, dtype=torch.float64)
     p = expected.clone().requires_grad_(True)
     group = rendered.group
-    optimizer = EngineOptimizer([{**group, "params": [p], **layout(group["transform"].entrywise, quad, 1)}])
+    optimizer = EngineOptimizer([on_seeds(group, p, group["transform"].entrywise, quad, 1)])
     m = torch.zeros_like(expected)
     for _ in range(3):
         p.grad = torch.randn(expected.shape, generator=generator, dtype=torch.float64)

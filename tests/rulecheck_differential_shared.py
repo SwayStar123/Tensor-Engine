@@ -73,7 +73,7 @@ from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Ten
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, unreviewed, window
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
@@ -2840,7 +2840,8 @@ def _attribute_accesses(active_reads):
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:
-                return flag(env)
+                with outside():     # nor its branches: they compute the field's value, which the query carries
+                    return flag(env)
             finally:
                 active_reads[0] = saved
         return read
@@ -3329,7 +3330,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
+              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share",
+              "use_batch": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

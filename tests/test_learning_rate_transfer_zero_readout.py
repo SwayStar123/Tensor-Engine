@@ -43,7 +43,7 @@ def _step(initial, eta, rules, changed=None, exponent_shift=0):
         lr = eta * rules[name].lr.value({"width": n})
         if name == changed:
             lr *= n ** exponent_shift
-        groups.append(dict(params=[p], lr=lr, direction="sgd", betas=(0.0, 0.0)))
+        groups.append(dict(optimizer=SGD, params=[p], lr=lr, direction="sgd", betas=(0.0, 0.0)))
     optimizer = EngineOptimizer(groups)
     ((_output(params) - 1).square() / 2).backward()
     for name in ("W_in", "W_h1"):

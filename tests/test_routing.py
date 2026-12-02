@@ -37,7 +37,8 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
-                                       FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
+                                       FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
+                                       POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -68,8 +69,9 @@ from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
-                                            moe_block, rebase_routes, route, router_use_splits, support_stated)
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
+                                            eps_selections, row_keeping_use, moe_block, rebase_routes, route,
+                                            router_use_splits, selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -78,16 +80,16 @@ from experiments.release.coord import fit_passes, law_fit, low_side, row_law, sl
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
-from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, expected_quantities, gate,
-                                     held_reading, measure, measured, powered_seeds)
+from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
+from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare, conformance,
+                                    expected_quantities, gate, held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
-from tests.rank_counts import first_step_crossed
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 
 F_ = Fraction
 
@@ -832,6 +834,199 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"),
            CROSS_ENTROPY)
     return g
+
+
+def test_an_eps_operand_transfers_where_its_limiting_member_holds():
+    """`route.eps_selections`: an expert's eps operand reads its route's limiting member at every step of the run,
+    within the tail bound c >= (2 / delta^2) ln(N T / eta) of the mean c = P k / N over the run's T = D / B steps
+    (`LIMITING_MEMBER_TAIL`). Its eps transfers between two builds of the same counts (along width) or two in the
+    region, which starts at the least whole batch the bound gives at T, a longer run moving it out; it is refused
+    otherwise: along the experts either way at the base, out of the region along the batch (at a fixed T, the tokens
+    moving with it), or with the run's steps undeclared (`Rule.past_crossover`, kept through a rules export). Coupled
+    L2's operand is unlocated: it moves along neither. The tied router's operand has none: at top 1 its routed use gets
+    no gradient, at top 2 its dense use keeps every unit live; nor does a step with no eps."""
+    coupled = Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)
+    steps = 1000
+    for top in (1, 2):
+        graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
+                                        batch=1, seq=8)
+        d = derive_for(graph, ADAM)
+        routed = next(op for op in d.graph.ops if op.output.name == "router")
+        assert selection_crossovers(routed, d.graph) and ("router" in d.trained_uses) == (top == 2)
+        selections = eps_selections(d, ADAM)
+        (tail,) = selections["expert"]
+        assert "router" not in selections and tail.under == (BALANCED_EXPOSURE, LIMITING_MEMBER_TAIL)
+        assert (tail.positions[0], tail.selected[0], tail.members[0]) == (8, top, 8)
+
+        def admits(reference, target, held=tail, run=Run(Fraction(steps), math.floor)):
+            return held.refusal(reference, target, run) is None
+
+        def at(b):      # a batch ratio b at T = steps
+            return {"batch": b, "tokens": b}
+        # the least batch ratio b with top b >= (2 / delta^2) ln(8 T / eta)
+        least = math.ceil(2 / TAIL_SHORTFALL ** 2 * math.log(8 * steps / TAIL_CHANCE) / top)
+        assert admits({}, {"width": 4}) and not admits({}, {"experts": 2}) and not admits({}, {"experts": 0.5})
+        assert admits(at(2 * least), at(least)) and not admits(at(2 * least), at(least - 1))
+        assert not admits(at(2 * least), at(least), run=Run(Fraction(10 ** 6 * steps), math.floor))
+        assert admits(at(4 * least), {**at(4 * least), "experts": 2})
+        assert not admits(at(4 * least), {**at(4 * least), "experts": 64})
+        assert "not declared" in tail.refusal(at(2 * least), at(least), None)
+        (held,) = eps_selections(d, coupled)["expert"]
+        assert held.why is not None and admits({}, {"width": 4}, held)
+        assert not admits(at(4 * least), at(2 * least), held)
+        if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
+            rules = parameterize(d, ADAM)
+            (past,) = rules["expert"].past_crossover
+            assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
+                                                                                          ())
+            assert LIMITING_MEMBER_TAIL in rules["expert"].assumes
+            assert not past.excludes({"width": 4}) and past.excludes({"experts": 2}, steps=steps)
+            assert not past.excludes(at(least), reference=at(2 * least), steps=steps)
+            assert past.excludes(at(least), reference=at(2 * least))
+            sizes = {"width": 16, "experts": 8}
+            data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=sizes)))
+            assert load_rules(data).rules["expert"].past_crossover == (past,)
+            ds = derive_for(graph, SGD)     # the operand still crosses; a step with no eps bounds nothing
+            assert eps_selections(ds, SGD) == {} and "expert" not in eps_params(ds, SGD)
+            sgd = parameterize(ds, SGD)
+            assert "expert" in sgd and all("eps" not in past.fields for rule in sgd.values()
+                                           for past in rule.past_crossover)
+
+
+def test_a_route_selecting_every_member_carries_no_selection():
+    """k = N selects every member at every step (`selects_every_member`): its uses carry no coverage crossover and its
+    eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
+    for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
+        graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
+        d = derive_for(validate.at_measurement(graph, {**MOE_BASE, "topk": top}, {}, batch=1, seq=2), ADAM)
+        routed = [op for op in d.graph.ops if "support_over" in op.attrs]
+        assert routed and any(selection_crossovers(op, d.graph) for op in routed) == carried
+        assert bool(eps_selections(d, ADAM)) == carried
+        assert any(p.tail for rule in parameterize(d, ADAM).values() for p in rule.past_crossover) == carried
+
+
+def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
+    """A trace at 2 sequences of 16 with an effective batch of 8 (`trace`'s ``scale_bases``): the routed members'
+    positions per step are 8 x 16 (`Graph.step_batch`), and a batch-only move crosses the tail bound: each build run
+    one step, from batch 8 (c = P k / N = 64, in the region) to 16 its eps transfers, to 1 (c = 8) it is refused."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    assert t.graph.step_batch == 4
+    rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
+    (past,) = (p for p in rules_["w_gate"].past_crossover if p.tail is not None)
+    assert (past.tail.positions[0], past.tail.selected[0]) == (8 * 16, 8 * 16 * 2 / 4)
+    reference = t.ratios({"batch": 8}, set())
+    assert not past.excludes(t.ratios({"batch": 16}, set()), reference=reference, steps=(1, 1))
+    assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference, steps=(1, 1))
+
+
+@pytest.mark.parametrize("sequences, bases", [(2, {"batch": 3}), (3, None)], ids=["effective batch", "traced"])
+def test_a_routed_members_expected_count_need_not_be_whole(sequences, bases):
+    """Sequences of 65 at 3 per step (an effective batch over 2 traced, or 3 traced directly), top 2 of 4 experts:
+    P = 195 positions per step, a whole count, and c = P k / N = 97.5 a mean, not a count: the derivation keeps it
+    exact (`param_geometry.use_terms`) and the tail is located at it (`route._selected`), not refused."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (sequences, 65)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases=bases)
+    d = derive_for(t.graph, ADAM)
+    (tail,) = eps_selections(d, ADAM)["w_gate"]
+    assert (tail.positions[0], tail.selected[0], tail.why) == (195, Fraction(195, 2), None)
+    assert [p.tail for p in parameterize(d, ADAM)["w_gate"].past_crossover if p.tail is not None] == [tail]
+
+
+def test_a_longer_run_at_the_same_counts_is_refused():
+    """P = 128, k = 2 of N = 4 (c = 64): the same counts over T = 1 step (the cutoff 8 ln(4 / 0.01) = 47.9) and over
+    T = 100 (84.8, above c) are not the same regime: the shortcut for equal counts needs equal steps too, and a
+    duration move with the steps undeclared is refused by name."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    assert tail.selected[0] == 64
+    longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
+    assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
+    run = Run(Fraction(1), math.floor)
+    assert tail.refusal({}, longer, run) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
+    assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
+    assert "rule for them is not declared" in tail.refusal({}, longer, 1)
+    assert tail.refusal({}, {"tokens": 2}, run) is None
+
+
+@pytest.mark.parametrize("executed, refused", [(math.floor, False), (math.ceil, True)], ids=["floor", "ceil"])
+def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
+    """c = 52, N = 4, a target budget of 1.25 batches: its D / B (cutoff 8 ln(4 x 1.25 / 0.01) = 49.7) is no step count.
+    A trainer that drops the partial batch runs 1 step (cutoff 47.9, in the region); one that runs it, 2 (53.5, out of
+    it): the region reads the executed steps of the declared rule, and a bare T is refused there."""
+    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()))
+    target = {"tokens": Fraction(5, 4)}
+    assert (tail.refusal({}, target, Run(Fraction(1), executed)) == "the target build lies outside it") == refused
+    assert "rule for them is not declared" in tail.refusal({}, target, Fraction(1))
+    half = {"tokens": Fraction(1, 2)}
+    assert tail.refusal({}, half, Run(Fraction(1), math.floor)) == "a build's run executes no step"
+    with pytest.raises(ValueError, match="math.floor or math.ceil"):
+        Run(Fraction(1), round)
+
+
+def test_a_traced_seq_move_takes_each_builds_steps():
+    """Batch 4, seq 64 to 32 at a budget of 1024 tokens, top 2 of 4: c goes 128 to 64 and T 4 to 8, the target's
+    cutoff 8 ln(32 / 0.01) = 64.6 above its c. The tokens per optimizer step move along seq, which T = D / B does not
+    see: a single declared T is refused, each build's own steps decide it."""
+    class Sized(MoE):
+        def __init__(self, width, experts, batch, seq):
+            super().__init__(width, experts, 2)
+            self.batch, self.seq = batch, seq
+    t = trace(Sized, lambda m: (torch.randint(0, 64, (m.batch, m.seq)),), None, {"idx": "BT"},
+              axes={"width": (32, 64), "experts": (4, 8), "batch": (4, 8), "seq": (32, 64)}, objective=CROSS_ENTROPY)
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    reference, target = t.ratios({"batch": 4, "seq": 64}, set()), t.ratios({"batch": 4, "seq": 32}, set())
+    per_step = tail.refusal(reference, target, Run(Fraction(4), math.floor))
+    assert "tokens per optimizer step move along ['seq']" in per_step
+    assert tail.refusal(reference, target, (4, 8)) == "the target build lies outside it"
+    assert tail.refusal(reference, target, (4, 4)) is None
+
+
+def test_a_route_selecting_every_member_at_one_endpoint_holds_there():
+    """From P = 128, k = 2 of N = 4 (c = 64, in the region at one step) to P = 16, N = 2 = k: the target selects every
+    member at every step, so it lies in the region whatever its c (`SelectionTail._inside`); at N = 4 there (c = 8) it
+    does not."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    reference = t.ratios({"batch": 8, "experts": 4}, set())
+    assert tail.refusal(reference, t.ratios({"batch": 1, "experts": 2}, set()), (1, 1)) is None
+    assert "target" in tail.refusal(reference, t.ratios({"batch": 1, "experts": 4}, set()), (1, 1))
+
+
+def test_a_runtime_only_axis_moves_no_routed_eps():
+    """A ``seq`` recorded only as a base value (`Graph.blind_axes`): no trace read how the positions per step move along
+    it, so a routed eps transferred along it is refused (64 to 8 tokens would take c from 128 to 16), while one at the
+    same seq transfers as before."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8, "seq": 64})
+    (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
+    assert tail.blind == ("seq",)
+    reference = t.ratios({"seq": 64}, set())
+    assert "no traced law along ['seq']" in tail.refusal(reference, t.ratios({"seq": 8}, set()), (1, 1))
+    assert tail.refusal(reference, t.ratios({"seq": 64, "width": 64}, set()), (1, 1)) is None
+
+
+@pytest.mark.parametrize("axis, batch, seq", [("width", 8, 16), ("experts", 2, 256), ("experts", 1, 2)],
+                         ids=["same counts", "in the region", "crossed"])
+def test_an_experts_damped_row_is_compared_only_where_its_selection_holds(axis, batch, seq):
+    """The MoE block, Adam, W_gate's damped row (`route.eps_selections`). Along width the counts do not move; along the
+    experts at 512 positions per step c = P k / N falls from 256 to 64, every build in the tail bound's region: both
+    rows are derived and pass the gate. Along the experts at 2 positions it falls from 1 to 1/4, out of the region: the
+    row is undetermined, and its measured slope does depart from the eps rule's exponent (a member then sums about one
+    position, whatever N)."""
+    graph, ratios, seeds = moe_block("sqrt_softplus", shared_act="softplus"), (1, 2, 4), 32
+    (row,) = (c for c in conformance(graph, ADAM, axis, ratios=ratios, base=MOE_BASE, batch=batch, seq=seq,
+                                     seeds=seeds) if c.quantity == "damped" and c.name == "W_gate")
+    d = derive_for(validate.at_measurement(graph, MOE_BASE, {}, batch=batch, seq=seq), ADAM)
+    (tail,) = eps_selections(d, ADAM)["W_gate"]
+    if tail.refusal({axis: ratios[0]}, {axis: ratios[-1]}, (1, 1)) is None:     # the conformance run: 1 step
+        assert row.undetermined is None and gate([row], SMALL_SIZES) == ([], [])
+        return
+    engine = validate.engine_slope(parameterize(d, ADAM)["W_gate"].eps, axis, ratios)
+    assert LIMITING_MEMBER_TAIL.name in row.undetermined
+    assert abs(row.measured - engine) > float(stats.t.isf(LEVEL / 2, seeds - 1)) * row.se, (row, engine)
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
@@ -2068,17 +2263,23 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
 def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     """A7's measurement (the route case, Adam, along the experts across P k / N = 1): the members' and the router's
     changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
-    the allowance; every row the derivation still determines conforms."""
+    the allowance; so are their damped rows, which read a member's units only at the steps selecting it; every row the
+    derivation still determines conforms."""
     from tensor_engine import validate
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["route"]
     selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
     checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
-    crossed = {c.name: c for c in checks if c.undetermined is not None}
-    assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
-    assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
-    assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
+    crossed = {(c.quantity, c.name): c for c in checks if c.undetermined is not None}
+    routed = ("W_router", "W_gate", "W_up", "W_down")
+    assert {(quantity, name) for quantity in ("delta", "damped") for name in routed} <= set(crossed)
+    assert all(ROUTED_SELECTION.name in c.undetermined for (quantity, _), c in crossed.items() if quantity != "damped")
+    # a damped row is open across its eps operand's selection tail, or first where an upper-only gradient sizes its eps
+    # (`_checks`)
+    assert all(LIMITING_MEMBER_TAIL.name in c.undetermined or c.undetermined.startswith(UPPER_ONLY_EPS)
+               for (quantity, _), c in crossed.items() if quantity == "damped")
+    assert all(crossed["delta", name].measured < -case.allowance for name in routed)
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
 
 
@@ -2360,7 +2561,7 @@ def test_values_gradient_carries_the_exposure():
 
 def _muon_group(param, rows_ndim=1, group_ndim=1, sphere=False):
     from tensor_engine.torch_optim import EngineOptimizer
-    return EngineOptimizer([{"betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
+    return EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
                              "out_ndim": rows_ndim,
                              "group_ndim": group_ndim, "sphere": sphere, "per": "matrix", "step": "normalized",
                              "eps": 1e-7}], momentum=0.0)
@@ -3476,8 +3677,9 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
 
 
-# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
-MUON_GRANULARITY_SEEDS = powered_seeds(13)
+# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule): the
+# members' damped rows need ~26
+MUON_GRANULARITY_SEEDS = powered_seeds(26)
 
 
 def _crossover_bounded(checks, derivation, axis: str) -> list:
@@ -3507,15 +3709,49 @@ def test_granularity_conformance_muon():
     assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
-    # meets the read fan-in) the ratios cross
-    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
-    assert {key for key, c in checks.items() if c.undetermined is not None} == unread
-    checks = {key: c for key, c in checks.items() if key not in unread}
+    # meets the read fan-in) the ratios cross, and the members' first-step rows and the changes downstream of their
+    # uses, whose rank reads a routing share no one step shows (`first_step_unverified`)
+    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"]) | first_step_unverified(d, MUON, graph)
+    assert {key for key, c in checks.items() if c.undetermined is not None and key[0] != "damped"} == unread
+    # a damped row is open where its step or its eps operand's selection tail crosses (`damped_crossed`) or an
+    # upper-only gradient sizes its eps
+    damped = damped_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+    open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+                                                for key, why in open_damped.items())
+    checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
+
+
+def test_granularity_conformance_muon_with_every_member_selected():
+    """The control of `test_granularity_conformance_muon`'s unverified rows: with k = N every member is selected at
+    every step (`selects_every_member`), so its routing share is every use and one step shows its count. The members'
+    first-step rows and the changes downstream of their uses, unverified at k = N / 2, are then measured, and pass the
+    gate (open below where the crossovers lower them, `_crossover_bounded`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    base = {**MOE_BASE, "topk": MOE_BASE["experts"]}
+    every = moe_block("sqrt_softplus", shared_act="softplus", every_member=True)
+    kwargs = {**GRANULARITY, "base": base}
+    shape = {"batch": GRANULARITY["batch"], "seq": GRANULARITY["seq"]}
+    sparse = derive_for(validate.at_measurement(graph, MOE_BASE, {}, **shape), MUON, assumptions=INIT)
+    unverified = first_step_unverified(sparse, MUON, graph)
+    assert unverified       # the rows this control measures: none would let the gate below pass vacuously
+    d, _, checks = _measured(every, MUON, "granularity", seeds=MUON_GRANULARITY_SEEDS, **kwargs)
+    assert not first_step_unverified(d, MUON, every)
+    assert {key for key, c in checks.items() if c.undetermined is not None and key[0] != "damped"} == \
+        first_step_crossed(d, MUON, "granularity", kwargs["ratios"])
+    # a damped row is open where it crosses (`damped_crossed`) or an upper-only gradient sizes its eps (`_checks`)
+    damped = damped_crossed(d, MUON, "granularity", kwargs["ratios"])
+    open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+                                                for key, why in open_damped.items())
+    rows = [c for key, c in checks.items() if key in unverified]
+    assert {(c.quantity, c.name) for c in rows} == unverified
+    assert gate(_crossover_bounded(rows, d, "granularity"), SMALL_SIZES) == ([], [])
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------
@@ -3801,7 +4037,7 @@ def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
     scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
     routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
     (sign * routed + (aux * z).sum() * (case in "cd")).backward()
-    groups = [{"params": [weights], "lr": ETA / n}, {"params": [bias], "lr": ETA if case == "c" else 0.0}]
+    groups = [{"optimizer": ADAM, "params": [weights], "lr": ETA / n}, {"optimizer": ADAM, "params": [bias], "lr": ETA if case == "c" else 0.0}]
     (torch.optim.SGD(groups) if optimizer == "sgd" else torch.optim.Adam(groups, eps=1e-12)).step()
     cut = ranking()[1].detach().sort(descending=True).values[TOP - 1:TOP + 1]
     return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()

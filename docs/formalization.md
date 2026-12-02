@@ -4,8 +4,7 @@ What each area verifies in the engine, and through which bridge (claims → rule
 in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
 says what is proved; the map says what the proofs are for.
 
-Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
-material"):
+Goal: what the engine implements is what is formally verified. Mechanism:
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
@@ -1219,7 +1218,7 @@ TP3's thm:FreeIndependencePrinciple. `bodyGram_trace_moments`, `mlp_body_gate_sp
 `mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. The formula's
 identification with the free multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
 Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
-[TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
+TP3 §9a (docs/papers/tp3.md) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
 Each counterexample claim is stated on independent widths (`RectDraw.canonical`, `MLPDraw.canonical`, the product
 of the width laws), so it exhibits a failing draw; the Lean theorems hold for every coupling.
 
@@ -1277,7 +1276,7 @@ TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled pro
 for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
 deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
 unconditional ε = 0 extension is false (`adam_eps0_two_step_counterexample`).
-See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
+See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -2426,8 +2425,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 - **Per-head concentration for growing heads.** The fourth-moment / union bound is proved and linked to the engine's
   `headSq`; open is a fourth-moment or stronger tail bound for the executed trained changes, and integration with the
   exact-exponent `Upper` theorem. The explicit `H=k^4`, threshold `k^3 B` corollary has failure at most `k^-2`. Parked
-  2026-10-10 after two astra rounds: an H-uniform bound for iid Gaussian rows is easy, but no executed growing-head
-  witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
+  2026-10-10 after two model-generated proof attempts: an H-uniform bound for iid Gaussian rows is easy, but no executed
+  growing-head witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
   (init and registered history). Related, "Round 5, the TRAINED attention block": whether the softmax rule survives an
   adversarial one-head concentration.
 - **The Gaussian attention witness** (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270, with H-free K_Z;
@@ -2540,8 +2539,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
     reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the gap),
     with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The
-    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra
-    rounds (2026-10-08/10) did not reach either;
+    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Two model-generated
+    proof rounds (2026-10-08/10) did not reach either;
   - discharge the assumptions introduced specifically by readout composition: `init_independence`,
     `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited.
 
@@ -2858,15 +2857,15 @@ growth", not as a long-training result.
   QK-normalised attention (the present witness proves only a conditional bound and nonzero parameter steps); a
   finite-size shipped-path uniformity regression (the former regression used a separate network implementation); Muon
   for the transformer's matrices; RoPE.
-- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one astra attempt 2026-10-22
-  produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
+- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one model-generated attempt
+  2026-10-22 produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
   non-gradient history satisfying `BSym` and `PNBase0`; a gradient history remains the separate HDEPTH question; mixed
   optimizers beyond Muon matrices + Adam gains; a model with a separate gain channel (P0.8.4).
 - **HPOS for t ≥ 1 of `prenorm_t_steps_eps0`** (positivity of the limit norm moments along training): a stated
   hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance.
 - **External Theorem 4's new parts** (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
-  2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates, horizon) ->
-  induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
+  2026-10-22 after two model-generated proof attempts: missing lemma = executed Adam history (`adamDir`, `adamCSMax`,
+  rates, horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
   compose with the block bound and give a nonzero growing-depth witness.
 - **Stream's init-map part (prop) at α = 1:** `prenorm_stream_init_part_one` bounds it by depth^-1/2 under the blocks'
   sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is
