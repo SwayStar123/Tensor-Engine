@@ -79,7 +79,10 @@ def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
             if (count := _count(local)) > BUDGET:
                 return frozenset(), (f"whole solve: {name}: {count} union worlds times box vertices in its component, "
                                      f"over the budget {BUDGET}")
-            key = (k, local.order)      # one component's nominal and single-end worlds, shared by its forms
+            # one component's nominal and single-end worlds, shared by its forms: keyed by its variables (components
+            # partition them, and the renderer's own are in it, so the set names one)
+            key = (k, frozenset({*form[0], *local.order, *local.pins}).union(
+                *(row.form for row in (*local.rows, *local.branch_rows))))
             if key not in axis.ends:
                 axis.ends[key] = nominal(local), end_stages(local, {t for t in local.tags if t.startswith(FORMAL)})
             stages, ends = axis.ends[key]
@@ -99,7 +102,7 @@ def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
             if tag:
                 return frozenset(), f"whole solve: test B keeps {tag} (its contract's end moves the value or a prefix stage)"
             try:
-                kept |= release(lp, form).kept
+                kept |= release(lp, form, start, ends).kept
             except DerivationError as error:
                 return frozenset(), f"whole solve: {name}: {error}"
         if len(values) > 1:
@@ -107,6 +110,7 @@ def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
                                  f"({', '.join(map(str, sorted(values)))}), and a failure world may take either")
     if tags := sorted(tag for tag in kept if tag.startswith(FORMAL)):
         return frozenset(), f"whole solve: test B keeps {', '.join(tags[:3])}{' ...' * (len(tags) > 3)}"
+    # what is kept now is the released tags' contracts' given premises (`narrowing._release`): each must be stated
     stated = {s.name for s in d.stated} | {s.name for found in d.param_stated.values() for s in found}
     if unstated := sorted(kept - stated):
         return frozenset(), f"whole solve: the release rests on {', '.join(unstated)}, which the derivation does not state"
@@ -133,6 +137,8 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         return f"no premise of {', '.join(SIGN_PREMISES)} is stated"
     if why := _decided_on_values(d, traced):
         return why
+    if a.propagation is None:
+        return "the solve's assumptions hold no built shares (`Assumptions.propagation` is None)"
     solved = _signature(traced.rows, traced.stability, traced.imposed, traced.enforced)
     # a derived share lies between nothing built and the whole change built (the default): the rows must read neither
     ends = (None,) if all(share == ONE for _, share in a.propagation.shares) and a.propagation.default == ONE else (
@@ -143,6 +149,9 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         if isinstance(keys, str):
             return keys
         if _signature(*keys[1:]) != solved:
+            nominal_build = _shadow(traced, a, None)       # told apart only on refusal
+            if isinstance(nominal_build, str) or _signature(*nominal_build[1:]) != solved:
+                return "the shadow build's rows or requests are not the solve's"
             return ("the rows with " + ("nothing" if share is None else "the whole change") + " built through a "
                     "weight's transpose are not the solve's: they read a built share (`Assumptions.propagation`), which "
                     "another solve derived")

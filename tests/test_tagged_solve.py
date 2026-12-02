@@ -87,6 +87,14 @@ def test_a_gain_reaches_another_op_s_row_through_an_exact_form():
     assert attributed.param is None and attributed.output.name == "tanh(W0)"
 
 
+def test_a_shadow_that_is_not_the_solve_is_told_from_a_built_share():
+    """Planted: a solve missing one row. Its shadow differs at nothing built and at the nominal shares alike, so the
+    refusal names the mismatch, not a built share."""
+    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    traced = replace(d.traced, rows=d.traced.rows[:-1], built=d.traced.built - 1, tagged=None, released={})
+    assert tagged_solve._tagged(d, traced) == "the shadow build's rows or requests are not the solve's"
+
+
 def test_an_untagged_gain_reading_refuses(monkeypatch):
     d = derive_for(wide(1), ADAM, NO_DESIDERATA)
     monkeypatch.setattr("tensor_engine.rules.premise_tags.read", lambda key, terms, failure: terms)
@@ -276,6 +284,21 @@ def test_the_order_and_desiderata_lps_must_both_release_and_render_alike():
         axis, (order, single), {x: 0, y: 1}, {"§t": ("a",)})], form("sigma", "a")) == (
         frozenset(), "whole solve: width: the order's and the desiderata's optima render it differently (0, 1), and "
                      "a failure world may take either")
+
+
+def test_a_release_resting_on_an_unstated_given_premise_refuses():
+    """A released tag's contract given a premise (`Interval.given`) keeps it: the derivation must state it."""
+    x, y = Var("sigma", "a"), Var("mu", "a")
+    lp = TaggedLP(("x", "y"), (TaggedRow({0: Fraction(1)}, Fraction(1)),
+                               TaggedRow({1: Fraction(1)}, Fraction(1), {"§t": Fraction(1)})), (0, 1),
+                  {"§t": Interval(Fraction(-1, 2), Fraction(0), ("G",))})
+    axis = tagged_solve.AxisLPs(solve.TracedAxis("width", {}, frozenset(), "order", {x: 1, y: 1}), (lp,), {x: 0, y: 1},
+                                {"§t": ("a",)})
+    stated = SimpleNamespace(name="G")
+    assert tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [axis], form("sigma", "a")) == (
+        frozenset(), "whole solve: the release rests on G, which the derivation does not state")
+    assert tagged_solve._released(SimpleNamespace(stated=(stated,), param_stated={}), [axis], form("sigma", "a")) == (
+        frozenset(SIGN_PREMISES), "released by test B on width")
 
 
 def test_the_falsifiers_refuse_only_what_test_b_keeps():

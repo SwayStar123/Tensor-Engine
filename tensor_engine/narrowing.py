@@ -299,16 +299,17 @@ def certify(lp: TaggedLP, renderer: Row, released: Collection[str]) -> Narrowing
     return _certify(lp, renderer, frozenset(released), values, shortest) if released else nominal
 
 
-def _release(lp: TaggedLP, renderer: Row, held: frozenset[str] = frozenset()) -> Narrowed:
+def _release(lp: TaggedLP, renderer: Row, held: frozenset[str] = frozenset(), start=None, ends=None) -> Narrowed:
     """Release the tags but ``held`` one at a time in name order (the result depends on it), each only if the joint
     release so far still passes test B; the released tags' ``given`` tags stay kept, being premises of their
-    contracts."""
-    start = nominal_start(lp, renderer)
+    contracts. ``start`` and ``ends``: ``lp``'s `nominal_start` and (some of) its `end_stages`, where known."""
+    start = nominal_start(lp, renderer) if start is None else start
     if isinstance(start, str):
         raise DerivationError(f"the nominal LP has no certificate: {start}")
     values, shortest, certificate = start
     released: frozenset[str] = frozenset()
-    ends = end_stages(lp, lp.tags - held)
+    known = ends or {}
+    ends = {**known, **end_stages(lp, lp.tags - held - {tag for tag, _ in known})}
     for tag in sorted(lp.tags - held):
         if refuting(lp, renderer, values, shortest, {key: found for key, found in ends.items() if key[0] == tag}):
             continue
@@ -358,16 +359,17 @@ def component(lp: TaggedLP, renderer: Row) -> TaggedLP:
         tuple(group for group in lp.disjunctions if any(set(row.form) & joined for branch in group for row in branch)))
 
 
-def release(lp: TaggedLP, renderer: Row) -> Narrowed:
+def release(lp: TaggedLP, renderer: Row, start=None, ends=None) -> Narrowed:
     """A sufficient tag set for the rendered coefficient's value given that the derivation exists: its component's
     tags that test B cannot release jointly, and every other tag whose failure may be arbitrary or whose contract's
     ``given`` tags it rests on (other components factor out of the lexicographic optimum only under failures that keep
-    their rows' support). With `exists`'s, a sufficient set for the coefficient."""
+    their rows' support). With `exists`'s, a sufficient set for the coefficient. ``start`` and ``ends``: the
+    component's (`component`) `nominal_start` and `end_stages`, where the caller has them."""
     local = component(lp, renderer)
     outside = lp.tags - local.tags      # factored out: sound only for failures keeping their rows' support
     arbitrary = frozenset(tag for tag in outside if tag not in lp.contracts)
     premises = frozenset(given for tag in outside - arbitrary for given in lp.contracts[tag].given)
-    narrowed = _release(local, renderer, premises)
+    narrowed = _release(local, renderer, premises, start, ends)
     return replace(narrowed, kept=narrowed.kept | arbitrary)
 
 
