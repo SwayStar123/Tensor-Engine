@@ -17,12 +17,19 @@ from .base import ForwardSum
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
 
 
+def stream_updates(stream: Tensor, graph) -> list:
+    """The ops updating ``stream`` (a stream start's output), in graph order."""
+    from . import of
+    return [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
+
+
 def spread_bounded(t: Tensor, axis, graph) -> bool:
     """Whether the spread invariant along ``axis`` (claims.STREAM_MEAN_RETENTION: E S <= n (n - 1) E||mean||^2, one K
     for every mixing over that axis) holds at ``t`` under the premises its base rests on: exact copies along it (S = 0,
     the base case), or the output of an update of a stream every update of which keeps a premised share along it
     (`premised_retention`: each block keeps the invariant) and whose own start holds it (by induction over its blocks
-    and the update's prefix of them)."""
+    and the update's prefix of them). Those shares are premised, so ``t``'s only base is its premised one, resting on
+    their premises (`premised_base`), which a stream started from it inherits."""
     from .. import copies
     from . import of
     if axis in t.dims and t.dims.index(axis) in copies.exact_axes(graph).get(t.name, frozenset()):
@@ -30,8 +37,8 @@ def spread_bounded(t: Tensor, axis, graph) -> bool:
     if t.producer is None or of(t.producer).stream_role != "update":
         return False
     stream = graph.stream_of(t)
-    updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
-    return (all(isinstance(of(o), KeepsStreamMoment) and of(o).retains_along(o) is axis for o in updates)
+    return (all(isinstance(of(o), KeepsStreamMoment) and of(o).retains_along(o) is axis
+                for o in stream_updates(stream, graph))
             and spread_bounded(stream.producer.inputs[0], axis, graph))
 
 
@@ -105,15 +112,14 @@ class Stream(InitRows, BaseValue, Primitive):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
         induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
         keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
-        quantity by h (`premised_retention`: each keeps the spread invariant, whose base case is a start of exact
-        copies along the share's axis), over the base build's L blocks the product of rho_i(h)^L is at least
+        quantity by h (`premised_retention`: each keeps the spread invariant), over the base build's L blocks the product of rho_i(h)^L is at least
         `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
         `PREMISED` on |quantity| <= H* (`Premise`), for a start whose spread the invariant bounds (`spread_bounded`);
         with no base block count, none."""
         from . import of
         if graph is None or bases[0] is None:
             return None
-        updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        updates = stream_updates(op.output, graph)
         rules = [of(o) if isinstance(of(o), KeepsStreamMoment) else None for o in updates]
         base = bases[0]
         for o, rule in zip(updates, rules):
@@ -174,12 +180,10 @@ class Stream(InitRows, BaseValue, Primitive):
         """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
         the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing
         depth has none: the writes' failure probabilities add up along it."""
-        from . import of
         if provenance.count_grows(op.attrs["depth"]):
             return None
         graph = rows.d.graph
-        updates = [o.output for o in graph.ops
-                   if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        updates = [o.output for o in stream_updates(op.output, graph)]
         return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
     def odd_slots(self, op):
