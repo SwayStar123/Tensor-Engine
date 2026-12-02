@@ -1466,18 +1466,27 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "with sign mu = sign c holds iff every law's "
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
-    "a tail-energy bound. The rule reads the declared positions P_eff as the response order, a / P_eff <= mu^2 <= "
-    "b / P_eff with a > 0 and a, b independent of the scaling axes (a = b = 2/pi for conditionally Gaussian "
-    "coordinates, P_eff = (c^2 + v) / c^2 there). Read alone (the change channels' own part), the n term "
-    "Var y = n (1 - mu^2) is of order n only where mu^2 <= s < 1 with s independent of the scaling axes (s = 2/pi "
-    "for conditionally Gaussian coordinates at any P_eff >= 1); at mu^2 = 1 (x_j = sign G_j, e.g. Rademacher x_j = "
-    "G_j) it vanishes. The terms' constants (2/pi and 1, whose meeting `crossover` and `finite_width.SignAction` "
-    "locate) are the conditionally Gaussian instance's; another a meets at (2/pi)/a times it. Beyond step 1 the "
-    "rule reads the per-step P_eff: proved only for g_t = alpha_t G (one scalar schedule), where the executed Adam "
-    "step at eps = 0 is rho_t sign G (`sign_update_coherence`); for EMAs mixing different examples it is assumed, "
-    "not derived.",
+    "a tail-energy bound. The rule reads E y^2 = n + n (n - 1) mu^2: pairs (x_j, G_j) pairwise independent across the "
+    "fan-in with a common mu, and the declared positions P_eff as the response order, a / P_eff <= mu^2 <= b / P_eff "
+    "with a > 0 and a, b independent of the scaling axes (a = b = 2/pi for conditionally Gaussian coordinates, P_eff "
+    "= (c^2 + v) / c^2 there). Read alone (the change channels' own part), the n term Var y = n (1 - mu^2) is of "
+    "order n only where mu^2 <= s < 1 with s independent of the scaling axes (s = 2/pi for conditionally Gaussian "
+    "coordinates at any P_eff >= 1); at mu^2 = 1 (x_j = sign G_j, e.g. Rademacher x_j = G_j) it vanishes. Beyond step "
+    "1 the rule reads the per-step P_eff: proved only for g_t = alpha_t G (one scalar schedule), where the executed "
+    "Adam step at eps = 0 is rho_t sign G (`sign_update_coherence`); for EMAs mixing different examples it is "
+    "assumed, not derived.",
     consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
+)
+
+
+GAUSSIAN_SIGN_RESPONSE = Stated(
+    "Gaussian sign response constant",
+    "A located sign-coherence crossover (`crossover`, `finite_width.SignAction`; `sign_update_coherence`'s terms' "
+    "constants 2/pi and 1) reads the conditionally Gaussian response mu^2 P_eff = 2/pi (the claim's Gaussian "
+    "conjunct) and is an upper bound only where mu^2 P_eff >= 2/pi at the declared P_eff: a response constant "
+    "a < 2/pi moves the meeting out by about (2/pi)/a. It locates where the derived exponent is measurable, not the "
+    "exponent.",
 )
 
 

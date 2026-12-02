@@ -8,9 +8,10 @@ from fractions import Fraction
 import mpmath as mp
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import crossover as crossover_module
-from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+from tensor_engine.assumptions import GAUSSIAN_SIGN_RESPONSE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
@@ -23,7 +24,9 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tests import bands
 from tests.cached import copied
+from tests.test_claims_updates import _se, _uniform_unit
 
 HALF = Fraction(1, 2)
 TOLERANCE = 0.15
@@ -72,8 +75,8 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
                                     bound=True),)
         assert c.crossover == pytest.approx(math.pi / 2 * 200 / fan_in)
         assert c.constant == pytest.approx(2 / math.pi) and c.conservative
-        assert c.stated == c.under == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        assert f"identity under {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}" in str(c)
+        assert c.stated == c.under == (GAUSSIAN_SIGN_RESPONSE,)
+        assert f"identity under {GAUSSIAN_SIGN_RESPONSE.name}" in str(c)
     assert (split.quantity, split.leading, split.dropped, split.kind) == ("delta", 1, HALF, "identity")
     assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
@@ -100,6 +103,23 @@ def test_the_closure_over_includes_a_dominated_input():
     e = solve.evaluate(g, scales, d.assumptions, d.factors)
     assert e.delta["head"].at({"width": 1}) > e.delta["W1"].at({"width": 1})
     assert e.crossovers["delta", "W1"] and set(e.crossovers["delta", "W1"]) <= set(e.crossovers["delta", "head"])
+
+
+def test_the_sign_crossover_is_no_upper_bound_below_the_gaussian_response():
+    """Why the located crossover states `GAUSSIAN_SIGN_RESPONSE`: for x uniform and G = x + R, R uniform on [-4, 4]
+    (P_eff = (c^2 + v) / c^2 = 19/3 at c = 1, v = 16/3) the held-out response has mu^2 P_eff below 2/pi, and the terms
+    n^2 mu^2 and n (1 - mu^2) of the claim's identity meet past the crossover located at that P_eff."""
+    gen = torch.Generator().manual_seed(11)
+    x = _uniform_unit(gen, 1_000_000)
+    z = x * torch.sign(x + (torch.rand(1_000_000, generator=gen, dtype=torch.float64) * 2 - 1) * 4)
+    upper = (abs(float(z.mean())) + bands.z() * _se(z)) ** 2          # mu^2's upper confidence end
+    p_eff = Fraction(19, 3)
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    counts = (BaseCount("positions", "P_eff", Mono(), p_eff), BaseCount("fan_in", "fan-in", Mono.of(width=1), 1))
+    (located,) = crossovers("W", "delta", reads, counts)        # at base fan-in 1: the meeting fan-in itself
+    assert located.under == (GAUSSIAN_SIGN_RESPONSE,) and located.conservative
+    assert upper * p_eff < SIGN_UPDATE_COHERENCE.term_constants[0].lo
+    assert (1 - upper) / upper > located.crossover
 
 
 @pytest.mark.parametrize("kind", [k for k in TERMS_KINDS if k != "identity"])

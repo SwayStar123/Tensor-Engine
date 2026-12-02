@@ -353,8 +353,9 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
     ``part``: "whole", or the change channels' parts (`Channel`): "coherent" (a sign update's n^2 term, (E y)^2) and
-    "own" (its n term, Var y, which includes the coherent part's spread, not only a fluctuation given the input:
-    claims.SIGN_UPDATE_COHERENCE terms 0 and 1); any other structure is read whole as coherent, with no own part.
+    "own" (its n term, Var y = n (1 - mu^2), the unconditional variance: it includes the spread of y's
+    input-conditional mean; claims.SIGN_UPDATE_COHERENCE terms 0 and 1); any other structure is read whole as
+    coherent, with no own part.
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
@@ -362,11 +363,10 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         directly. At any fixed r the gain exponent is fi, the same exponent as for an aligned update.
     Otherwise dW @ x is a sum over fan-in (`sum_gains`):
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
-    "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
-        input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; `positions` is the
-        declared or derived covariance P_eff. The actual response mu is not read (claims.SIGN_RESPONSE_SUM).
-        Derivation and checks: docs/findings.md.
+    "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): E y^2 = n^2 mu^2 + n (1 - mu^2)
+        (claims.SIGN_UPDATE_COHERENCE), mu^2 read as order 1 / P_eff (`positions`: the declared or derived covariance
+        P_eff, not the actual response mu, claims.SIGN_RESPONSE_SUM; assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE):
+        gain max(fi - p/2, fi/2). Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):

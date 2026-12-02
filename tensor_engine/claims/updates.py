@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
-from ..assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+from ..assumptions import GAUSSIAN_SIGN_RESPONSE
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
 
 AREA = "Updates"
@@ -79,9 +79,8 @@ SIGN_UPDATE_COHERENCE = Claim(
                "N^p >= 1) needs a / P_eff <= mu^2 <= b / P_eff: the sum is n^2/P_eff + n within min(a, 1/2) and "
                "max(1, b). Read separately (`rules.update_gains` parts), the coherent term needs the same, the own "
                "term mu^2 <= s < 1 (Rademacher x_j = G_j: mu = 1, Var y = 0). The terms' constants 2/pi and 1 "
-               "(`term_constants`) are the Gaussian instance's, the identity's premise "
-               "(assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): another a meets at (2/pi)/a times that "
-               "crossover. Beyond step 1 only a gradient direction fixed across steps (g_t = alpha_t G) is covered: "
+               "(`term_constants`) are the Gaussian instance's: a crossover they locate rests on "
+               "assumptions.GAUSSIAN_SIGN_RESPONSE (another a meets about (2/pi)/a times later). Beyond step 1 only a gradient direction fixed across steps (g_t = alpha_t G) is covered: "
                "the executed Adam step at eps = 0 is rho_t sign(G) with one scalar rho_t = m^^alpha / sqrt(v^^alpha) "
                "(bias-corrected EMAs), so the identity holds times rho_t^2, rho_t = 1 for constant alpha > 0 and in "
                "[alpha_min/alpha_max, alpha_max/alpha_min] if 0 < alpha_min <= alpha_t <= alpha_max "
@@ -89,11 +88,10 @@ SIGN_UPDATE_COHERENCE = Claim(
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
     counts=("fan_in", "positions"),
     terms_kind="identity",
-    # under `identity_under` (a = b = 2/pi): n^2 mu^2 = (2/pi) n^2 / P_eff (3.14159265358979323 < pi <
-    # 3.14159265358979324), tied to Lean by the identity's Gaussian conjunct; n (1 - mu^2) read as n, an over- not an
-    # under-estimate of that term, so the located meeting is an upper bound
+    # under `identity_under` (mu^2 P_eff = 2/pi, the Gaussian conjunct's; 3.14159265358979323 < pi <
+    # 3.14159265358979324): n (1 - mu^2) read as n over-estimates that term, so the located meeting is an upper bound
     term_constants=(Enclosure(F(2 * 10 ** 17, 314159265358979324), F(2 * 10 ** 17, 314159265358979323)), F(1)),
-    identity_under=CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+    identity_under=GAUSSIAN_SIGN_RESPONSE,
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k μ : ℝ) (X : Fin n → Ω → ℝ) (G : Fin m → Fin n → Ω → ℝ) (i : Fin m),
   (∀ j, MemLp (X j) 2) → (∀ j, AEMeasurable (G i j)) →

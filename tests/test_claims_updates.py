@@ -197,16 +197,14 @@ def test_sign_response_identity_holds_off_the_gaussian_model():
     """Conjunct (A) of `sign_update_coherence` and its mean have no Gaussian hypothesis: x uniform, G = x + R with R
     Laplace, pairs independent across j; E y = k n mu and E y^2 = k^2 (n^2 mu^2 + n (1 - mu^2)) with mu = E[x sign G]
     from 4e6 held-out pairs, and Var y sits in the own term's band k^2 [(1 - s) n, n] (scaling, third conjunct) at s
-    the held-out mu^2's upper end, below 1. Tolerances: the declared level's normal quantile over the five bands
+    the held-out mu^2's upper end, below 1. Tolerances: the declared level's normal quantile over the four bands
     (`bands.z`) times the standard errors (the 2e5 draws' and mu's, propagated). One shared R (pairs dependent across
-    j) misses E y^2 by more than 10 tolerances. Off the Gaussian model the response constant mu^2 P_eff (P_eff =
-    (c^2 + v) / c^2 = 3: c = 1, Laplace(0, 1)'s v = 2) is not the stored 2/pi: the crossover needs its premise
-    (`identity_under`)."""
+    j) misses E y^2 by more than 10 tolerances."""
     n, k, held = 16, 0.3, 4_000_000
     gen = torch.Generator().manual_seed(7)
     x = _uniform_unit(gen, held)
     z = x * torch.sign(x + _laplace(gen, held))
-    mu, mu_se, quantile = float(z.mean()), _se(z), bands.z(tests=5)
+    mu, mu_se, quantile = float(z.mean()), _se(z), bands.z(tests=4)
     y = _sign_rows(False, n, k)
     predicted = k ** 2 * (n ** 2 * mu ** 2 + n * (1 - mu ** 2))
     tolerance = quantile * math.hypot(_se(y.square()), k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
@@ -216,8 +214,6 @@ def test_sign_response_identity_holds_off_the_gaussian_model():
     spread = quantile * _se((y - y.mean()).square())
     assert s < 1 and k ** 2 * (1 - s) * n - spread <= float(y.var()) <= k ** 2 * n + spread
     assert abs(float(_sign_rows(True, n, k).square().mean()) - predicted) > 10 * tolerance
-    gaussian, margin = SIGN_UPDATE_COHERENCE.term_constants[0], quantile * 3 * 2 * abs(mu) * mu_se
-    assert not gaussian.lo - margin <= 3 * mu ** 2 <= gaussian.hi + margin
 
 
 def test_sign_own_term_vanishes_at_full_response():
