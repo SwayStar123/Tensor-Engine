@@ -2294,3 +2294,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
   are now conditional on that premise (with the signal's noncancellation); `test_damped`'s W_z check passes. Qwen3's
   per-head q / k norm gains are one-sided (honest since #484).
+- **MoE routers' gradients attained under their stated spread (2026-12-02).** #484 made the solver read upper_only ATTAINS
+  rows, and the block softmax's derivative (feature_softmax, pool) was typed upper_only although each op states spread
+  weights: the router gate's update went unwitnessed, its Theta(1)-in-training desideratum fell on its pinned init and
+  lint reported a conflict on every MoE router and DeepSeek's compressor gate. Those rows are now conditional on the
+  op's spread premise (`SPREAD_MEMBERS` gains the derivative's noncancellation; `SPREAD_POOLING` already stated it);
+  `test_damped`'s W_z coherent-reading check passes. Qwen3's per-head q / k norm gains are one-sided (honest, #484).
+- **Desiderata on a partial witness left open (2026-12-02).** A nondegenerate or non-lazy row whose witness dropped
+  upper-only terms (`Lowered.rest`: a weak gradient's update, an upper-only claim term, a change's unattained part) no
+  longer turns an infeasible desiderata solve into a stability conflict: the axis or joint-ray solve retries with the
+  partial rows its named conflict holds enforced at their upper bound (`Desideratum.necessary`, `solve._opened`),
+  stated (`partly witnessed desiderata open`, `Derivation.opened`); a conflict without partial rows is still one.
+  Fixes `_stacked_moe(squashed=True)`'s conflict and the upper_only score rows' (`test_attention_logits_...`).

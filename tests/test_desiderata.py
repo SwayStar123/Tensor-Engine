@@ -765,8 +765,9 @@ def test_a_forced_laziness_is_derived_and_reported():
 def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(optimizer, monkeypatch):
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
-    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
-    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
+    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read's
+    witness is its vanishing init alone: left open at its upper bound and stated (`solve._opened`), no conflict with
+    stability; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
@@ -779,9 +780,11 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
+    assert set(unmet) == {"nondegenerate"}
     assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
+    assert {item.subject for items in d.opened.values() for item in items} == set(unmet["nondegenerate"])
+    assert "partly witnessed desiderata open" in {s.name for s in d.stated}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
@@ -970,6 +973,9 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
+    # fully witnessed: conflicts, not reads left open (`solve._opened`)
+    assert not any(item.partial for c in derived.desiderata_conflicts.values() for item in c.conflict.desiderata)
+    assert not derived.opened
     # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
     assert derived.params["q_norm"].sigma == derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 4))
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
