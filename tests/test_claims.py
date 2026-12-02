@@ -555,7 +555,7 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
     "norm_floor_backward": "on the floor ms(u)/(8 eps) <= ms(vjp) <= ms(u)/eps",
 }
-# reviewed: `Bounds.EXACT` from a sandwich, though the conclusion also holds equalities that are not the exponent's sides
+# reviewed: `Bounds.EXACT` from a sandwich; the conclusion's equalities are not the exponent's sides
 _SANDWICH_BESIDE_EQUALITIES = {
     "norm_floor_output": "on the floor lo ms(x)/(2 eps) <= ms(out) <= hi ms(x)/eps (lo <= g_i^2 <= hi); its equalities "
                          "are the output's linearity in the gain",

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — The floor-bound norm, proved: what is two-sided below eps and what is only an upper bound
+
+O25. For the executed rms / l2 / layer norms with a per-channel gain (lo <= g_i^2 <= hi) and m <= eps: the output is
+x / sqrt(eps) within 2 hi / lo (two-sided, the lower side resting on the gain staying away from 0, stated); the backward
+is u / sqrt(eps) within the factor 8 for rms and l2 with no radial-share assumption (below eps nothing is projected
+out), so a floor-bound rms / l2 norm no longer states `bounded radial share`; the gain gradient reads the norm's own
+output entries. Only upper bounds: an input change (two-sided where both endpoints are on the floor) and the centred
+norm's backward (its lower side needs the centred share). The proofs found one rule error: an l2 gain's own update on
+the floor was read at mu + x + size / 2 (the vector length counted twice); it is mu + x, the floor output with the
+update as its gain, and the rule now reads that claim. Open (todo O25): graph-level soundness of a floor-bound norm.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

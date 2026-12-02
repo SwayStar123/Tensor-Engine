@@ -1882,7 +1882,8 @@ _FLOOR_OUTPUT = (
     "the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at or below. Each is an "
     "upper bound under every row law (E A <= min(1, E m / eps): averaging keeps it), attained iff E A is of the "
     "order min(1, E m / eps), which E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as "
-    "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m")
+    "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m, and on the "
+    "floor-bound branch the gain's squared entries stay at least a constant share of its scale (`norm_floor_output`)")
 _FLOOR_GRADIENT = (
     "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
     "change passes the same way. On the floor-bound branch the rule reads 1 / sqrt(eps): an upper bound for every "
