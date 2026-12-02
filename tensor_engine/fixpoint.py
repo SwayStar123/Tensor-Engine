@@ -186,11 +186,10 @@ def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Diverges`
     or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
-    w >= 0), or the equations wait on each other and `_enforced` refuses them; `ScaleTooComplex` past the monomial
-    cap. Inside
-    `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each variable's
-    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one, and a
-    divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
+    w >= 0), or the equations wait on each other and `_enforced` refuses them; `ScaleTooComplex` past the monomial cap.
+    Inside `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each
+    variable's bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are
+    one, and a divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
     check_monotone(system)
     raised = bounds()
     bound_start = len(raised or ())

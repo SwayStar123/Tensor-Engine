@@ -514,8 +514,7 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x, y = streams.get("s", {}).get("x", Mono()), streams.get("s", {}).get("y")
         grown = [x, n(width=1) + x / 2] + ([] if y is None else [n(width=5) - y * 2])
-        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
-                                                                                               "y": y}}
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown), "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     _solve_refused(monkeypatch)

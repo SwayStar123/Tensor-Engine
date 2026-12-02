@@ -8526,9 +8526,10 @@ def _reach(d: Derivation, axis: str) -> dict:
     a probe moves its slope, which the crossover's direction is read from. The premises are stated
     (`crossover.CROSSOVER_PROBE`, recorded in ``d.stated``).
     A raised sweep derived to diverge (each reason `DIVERGES`: the lifted cycle's divergence is derived, not assumed)
-    is hopped (`_hop_rates`, `crossover.CYCLE_RATE`); hops that grow no row periodically give no reading (the unsettled sweep's
-    last iterate is no result). Any other probe sweep that fails or does not settle has no reading: refused (the solve
-    decides nothing), or derived to jump (its fixed point is finite, so no growth to hop, but no scale, so no slope).
+    is hopped (`_hop_rates`, `crossover.CYCLE_RATE`); hops that grow no row periodically give no reading (the
+    unsettled sweep's last iterate is no result). Any other probe sweep that fails or does not settle has no reading:
+    refused (the solve decides nothing), or derived to jump (its fixed point is finite, so no growth to hop, but no
+    scale, so no slope).
     The crossover then reaches the rows of its `rests_on` closure mixed, `Reach.why` naming the probe and the solve's
     reasons; so do all where the derivation or its unprobed re-run does not settle. The sweep re-run unprobed must give
     the derivation's rows on the ray."""
