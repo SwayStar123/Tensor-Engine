@@ -671,7 +671,8 @@ ADAM_EPS_PLACEMENT = Claim(
     bounds=Bounds.EXACT,
     used_by=("solve.size_eps (the eps placement: an eps sized at or below every gradient reading of its run leaves a "
              "per-entry Adam step undamped up to a bounded factor; a row it leaves unsized or flags states "
-             "assumptions.EPS_DAMPED_ONSET, outside this claim)"),
+             "assumptions.EPS_DAMPED_ONSET, outside this claim) and calculus.Elementwise.below_damping_degree (a step "
+             "its eps damps is linear in the gradient: the degree onset._step_order and parts._own_shifts read)"),
     statement=("Per entry, eps outside the root (`Ops.adamUpdate`), at a fixed step count t (not the duration axis). "
                "(below) Gradients N^gamma_k a_k with every gamma_k >= delta, eps = N^delta eps0, N >= 1 and "
                "eps0 <= kappa sqrt(v_hat) at N = 1 (kappa per entry at the base scale; which entries carry a fixed "

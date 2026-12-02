@@ -56,8 +56,8 @@ def test_every_claim_of_the_area_is_covered_here():
     assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
-                     "adam_damping", "adam_eps_placement", "moment_estimator_damping", "orthogonal_damping", "kronecker_damping",
-                     "graft_norm", "rotated_rank_one", "rotated_damping"}
+                     "adam_damping", "adam_eps_placement", "moment_estimator_damping", "orthogonal_damping",
+                     "kronecker_damping", "graft_norm", "rotated_rank_one", "rotated_damping"}
 
 
 # ---------------------------------------------------------------- (a) the claims' readings equal the transforms'
@@ -924,10 +924,10 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
 @pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("kappa", [0.05, 1.0, 4.0])
 def test_eps_at_or_below_the_damped_quantity_is_a_bounded_factor(seed, kappa):
-    """`adam_eps_placement`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) at base scale keeps every entry's
-    update(eps) / update(0) on the same gradients in [1/(1 + kappa), 1] when each step's gradient grows by its own
-    factor >= 1 with eps fixed, moving toward 1 under a common growing factor; an eps above kappa sqrt(v_hat) on some
-    entry leaves the band."""
+    """`adam_eps_placement`'s eps-below conjunct: eps = kappa x the smallest sqrt(v_hat) at base scale keeps every
+    entry's update(eps) / update(0) on the same gradients in [1/(1 + kappa), 1] when each step's gradient grows by its
+    own factor >= 1 with eps fixed, moving toward 1 under a common growing factor; an eps above kappa sqrt(v_hat) on
+    some entry leaves the band."""
     gen = torch.Generator().manual_seed(200 + seed)
     grads = torch.randn(9, 6, generator=gen, dtype=torch.float64) * torch.logspace(-2, 2, 6, dtype=torch.float64)
     betas, low = (0.9, 0.99), 1 / (1 + kappa)
