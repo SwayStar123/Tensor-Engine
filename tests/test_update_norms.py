@@ -27,7 +27,8 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.rules import update_gains
 from tensor_engine.sde import schedule
-from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
+from tensor_engine import use_limit
+from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
@@ -325,8 +326,8 @@ def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum()
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
     """The rank-one structure is `step_rank_at_most_gradient_rank` (a rank-one update) or, from three normalisations,
     `rank_one_step_is_sign_outer_product` (aligned, and the first step on a one-use gradient a sign step, its declared
-    one-use direction at tau = 0): without a fact the rule does not assume what it proves (the first step is read on
-    the gradient's draw; without both, rank one reads as a position sum)."""
+    one-use direction at tau = 0): without a fact the rule does not assume what it proves (the first step is read in
+    the uses' width limit, `use_limit.balanced_step`; without both, rank one reads as a position sum)."""
     one = Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
@@ -336,7 +337,9 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
     assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT,))
-    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
+    gain, size = use_limit.balanced_step([(1, np.eye(1), np.eye(1))], np.ones(16), np.ones(16), 11, Balanced().tau)
+    step = Balanced().first_step(one_use, BETAS)
+    assert (step.gain, step.fro) == (pytest.approx(0.1 * gain, rel=1e-12), pytest.approx(size, rel=1e-12))
     assert Balanced(tau=0).one_use_direction is None
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
@@ -1391,14 +1394,17 @@ def test_bare_unit_rms_is_off_on_the_embedding_and_head():
     assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
 
 
-def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():
-    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read on the gradient's draw."""
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_action
+def test_post_second_moment_is_not_spectral_and_its_action_reads_the_inners_map():
+    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read in the uses' width limit over the
+    inner's singular-value map (`use_limit.normalised_action`)."""
     t = PostSecondMoment(Orthogonal(), "rows")
     assert Orthogonal().spectral and not t.spectral
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
-    assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)
+    limit = use_limit.normalised_action([(4, np.eye(1), np.eye(1))], np.ones(16), np.ones(24), "rows",
+                                        Orthogonal().singular_map())
+    assert t.action_ratio(law, BETAS) == pytest.approx(limit, rel=1e-12)
+    assert limit != pytest.approx(Orthogonal().action_ratio(law, BETAS))
 
 
 def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():

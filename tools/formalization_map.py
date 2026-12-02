@@ -375,7 +375,7 @@ ASSUMPTION_DISPOSITIONS = {
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
-    "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "the spectral mean response of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
@@ -992,9 +992,11 @@ ASSUMPTION_DISPOSITIONS = {
                                 "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
-    "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
-                         "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
-                         "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
+    "gradient ensemble equivalent": ("approximation, no error bound — the deterministic equivalent of the gradient "
+                                     "law's Gaussian ensemble (`spectral_law`, `use_limit`): row and column "
+                                     "normalisations exact, the rest width limits; random matrix theory, not proved; "
+                                     "its Gaussian rows and columns are too uniform (Adafactor's gain 20% high at "
+                                     "K = 8 on a gelu MLP)"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

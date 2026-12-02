@@ -1,4 +1,5 @@
-"""Planted faults of the spectral law's, the Gaussian moments' and the quadratic forms' refusals."""
+"""Planted faults of the spectral law's, the Gaussian moments', the quadratic forms' and the uses' width limit's
+refusals."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -10,11 +11,15 @@ import numpy as np
 from tensor_engine import gaussian_moments as GM
 from tensor_engine import quadratic_forms as QF
 from tensor_engine import spectral_law as SL
+from tensor_engine import use_limit as UL
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.quadratic_forms import QuadratureError
 from tests.plants import Plant, guards
 
 ONE = Fraction(1)
+FLAT = ((4, ((1.0,),), ((1.0,),)),)      # four uncorrelated uses
+COHERENT = ((1, ((1.0,),), ((1.0,),)),)  # one use
+UNIT = (np.ones(16), np.ones(16))
 # the moments m1..m4 of a measure of mass 1 with atoms 1 and 3 of mass 1/2 each
 MOMENTS = [2.0, 5.0, 14.0, 41.0]
 
@@ -84,6 +89,21 @@ PLANTS = {
         Plant(lambda: _quadrature_with(NODE_CAP=1), lambda: _quadrature_with(), raises=QuadratureError),
         Plant(lambda: _quadrature_with(RELATIVE_TOLERANCE=0.0), lambda: _quadrature_with(),
               raises=QuadratureError)),
+    "tensor_engine.use_limit:coordinates": guards(
+        UL.coordinates, (FLAT,), [([(4, [[1.0]], np.eye(2))],), ([(0, [[1.0]], [[1.0]])],)]),
+    "tensor_engine.use_limit:_vector": guards(
+        UL._vector, (np.ones(3), "rows"), [(np.ones((3, 3)), "rows"), (np.zeros(0), "rows"), (-np.ones(3), "rows")]),
+    "tensor_engine.use_limit:_rank_limit": guards(UL._rank_limit, (4.0, 16, 16), [(17.0, 16, 32)], FirstStepRefused),
+    "tensor_engine.use_limit:normalised_step": guards(
+        lambda block: UL.normalised_step(FLAT, *UNIT, block), ("rows",), [("diagonal",)]),
+    "tensor_engine.use_limit:normalised_action": guards(
+        lambda spaces, block: UL.normalised_action(spaces, *UNIT, block), (FLAT, "rows"),
+        {(FLAT, "diagonal"): ValueError, (None, "rows"): FirstStepRefused}),
+    "tensor_engine.use_limit:factored_action": guards(
+        lambda spaces: UL.factored_action(spaces, np.ones(16)), (FLAT,), [(None,)], FirstStepRefused),
+    "tensor_engine.use_limit:balanced_step": guards(
+        lambda spaces, iterations, size: UL.balanced_step(spaces, np.ones(size), np.ones(size), iterations, 1e-3),
+        (FLAT, 11, 64), {(FLAT, 10, 64): ValueError, (COHERENT, 11, 4096): FirstStepRefused}),
     "tensor_engine.spectral_law:Spectrum.of": guards(
         SL.Spectrum.of, ([1.0, 2.0],), [([1.0, 2.0], [1.0]), ([1.0, float("nan")],), ([1.0, 2.0], [1.0, -1.0])]),
     "tensor_engine.spectral_law:spectral_law": (

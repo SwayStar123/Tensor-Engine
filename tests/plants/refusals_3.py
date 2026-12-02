@@ -19,7 +19,6 @@ import torch
 import tensor_engine
 from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
-from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
@@ -241,15 +240,7 @@ def _accumulated(gain):
     return _error("y", Accumulation("sum", n, gain, forward=True), BF16, Rounding.NEAREST, None)
 
 
-def _quintic(steps, s, t) -> float:
-    """The quintic divided difference at the claim's (3, -4, 1.5): ``1e100`` overflows a power, ``1e77`` a sum."""
-    return quintic_divided_difference({"ns_a": 3.0, "ns_b": -4.0, "ns_c": 1.5}, steps=steps, s=s, t=t)
-
-
 NUMERIC = {
-    "tensor_engine.claims.step_constants:quintic_divided_difference": guards(
-        _quintic, (2, 0.5, 0.5), [(-1, 0.5, 0.5), (2, math.nan, 0.5), (2, 0.5, -0.5), (1, 1e100, 1e100),
-                                  (1, 1e77, 1e77)]),
     "tensor_engine.precision.accumulation:_error": guards(_accumulated, (n / 2,), [(n * 2,)]),
     "tensor_engine.primitives.dependence:copies": guards(
         lambda fn: copies(fn, [(5,)]), (lambda xs: xs[0].flip(0),), [(lambda xs: xs[0].sort().values,)]),

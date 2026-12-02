@@ -16,7 +16,6 @@ namespace TensorEngine
 #print axioms weighted_sum_fourth_moment_identity_holds
 #print axioms step_function_space_coherent_identity_holds
 #print axioms readout_coherence_identity_holds
-#print axioms quintic_divided_difference_identity_holds
 #print axioms StepConstants.orthogonalise_rank_one
 #print axioms StepConstants.orthogonalise_rank_one_ne_zero
 

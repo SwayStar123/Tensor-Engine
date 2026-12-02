@@ -232,16 +232,6 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, rounded)
 
 
-def project(matrix: np.ndarray, batch: int) -> Block:
-    """The Block (I_B (x) E + 1 1^T (x) F) nearest to a K x K matrix over sequence-major uses: F the mean of its between-sequence
-    T x T blocks, E + F the mean of its within-sequence ones (the model is exchangeable over sequences)."""
-    t = matrix.shape[0] // batch
-    blocks = matrix.reshape(batch, t, batch, t).transpose(0, 2, 1, 3)
-    within = np.mean([blocks[b, b] for b in range(batch)], axis=0)
-    across = (blocks.sum(axis=(0, 1)) - batch * within) / (batch * (batch - 1)) if batch > 1 else np.zeros((t, t))
-    return Block(within - across, across, batch)
-
-
 def cross_shared(a: Template, b: Template, uses: float) -> float:
     """K tr(A B'^T) / (tr A tr B) for two parameters' templates (A = S Gamma, B' = S' M'): the overlap of their coherent
     logit changes over the uses relative to their aligned parts (for one parameter it is `Coherence.shared` at the mean
@@ -249,22 +239,3 @@ def cross_shared(a: Template, b: Template, uses: float) -> float:
     bt = Block(b.sm.e.T, b.sm.f.T, b.sm.batch)
     return float(uses * (a.weights @ bt).trace() / (a.trace * b.trace)) if min(a.trace, b.trace) > 0 else 1.0
 
-
-def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:
-    """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``: every
-    sequence shares one vector (weight across) and adds its own colouring of independent noise (the within-sequence
-    correlation less the shared part, clipped to be positive semidefinite). ``spectrum`` (one entry per row, mean 1): the
-    rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
-    Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
-    t = u.seq
-    across = (u.across_matrix + u.across_matrix.T) / 2
-    inner = u.within - across
-    w, v = np.linalg.eigh((inner + inner.T) / 2)
-    colour = v * np.sqrt(np.clip(w, 0.0, None))
-    if np.all(across == across[0, 0]):      # one shared scalar per row (the draw stream of a constant between-sequence part)
-        shared = rng.standard_normal((rows, 1)) * np.sqrt(max(float(across[0, 0]), 0.0))
-    else:
-        wa, va = np.linalg.eigh(across)
-        shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
-    out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
-    return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

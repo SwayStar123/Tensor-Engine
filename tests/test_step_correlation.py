@@ -19,8 +19,6 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 DECAY = 0.98        # the contraction of `decay_correlation_factor` checked: a memory of 50 steps
 REPLICATES = 8      # independent simulations a statistic's standard error is read from (>= 8 for a Student-t band)
 CHUNKS = 10         # independent chunks one orthogonal-map simulation is split into for the same reason
-TABLE_SAMPLES = 1500        # the stored higher-chaos tables' draws per rho (`newton_schulz.ORTHOGONAL_HIGHER`)
-TABLE_DIGITS = 4        # the stored values' decimals: each is rounded to within half a unit of the last
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
@@ -71,19 +69,49 @@ def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
     assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=band)
 
 
+def simulated_map(shape, rhos, samples, orthogonaliser=newton_schulz.Orthogonaliser.NEWTON_SCHULZ):
+    """f(rho) = E<O(A), O(B)> / E|O|^2 of the executed orthogonaliser on Gaussian pairs of entry correlation rho, one
+    row per independent chunk of ``samples // CHUNKS`` pairs (so a standard error reads off the chunks)."""
+    chunk = samples // CHUNKS
+    rows = []
+    for seed in range(1, CHUNKS + 1):
+        gen = torch.Generator().manual_seed(seed)
+        row = []
+        for rho in rhos:
+            dot = norm = 0.0
+            for _ in range(chunk):
+                a = torch.randn(*shape, generator=gen)
+                b = rho * a + math.sqrt(1 - rho * rho) * torch.randn(*shape, generator=gen)
+                oa, ob = orthogonaliser(a), orthogonaliser(b)
+                dot += (oa * ob).sum().item()
+                norm += 0.5 * ((oa * oa).sum().item() + (ob * ob).sum().item())
+            row.append(dot / norm)
+        rows.append(row)
+    return np.array(rows)
+
+
+def outside_bounds(runs, rhos, lower, upper):
+    """The rhos at which the simulated map's mean lies outside [lower(rho), upper(rho)] beyond its band."""
+    band = np.array([bands.mean(runs[:, i], tests=2 * len(rhos)) for i in range(len(rhos))])
+    mean = runs.mean(axis=0)
+    return [rho for rho, m, e, lo, hi in zip(rhos, mean, band, lower(rhos), upper(rhos)) if m < lo - e or m > hi + e]
+
+
 @pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
-def test_orthogonal_table_regenerates(orthogonaliser):
-    table = orthogonaliser.rules.higher_chaos
-    rhos = [r for r, _ in table if 0 < r < 1]
-    chunk = 150 // CHUNKS
-    runs = [newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=chunk, seed=seed,
-                                         orthogonaliser=orthogonaliser) for seed in range(1, CHUNKS + 1)]
-    # the stored value carries the noise of TABLE_SAMPLES draws, the regenerated mean that of CHUNKS * chunk
-    stored_noise = math.sqrt(1 + CHUNKS * chunk / TABLE_SAMPLES)
-    for i, (rho, stored) in enumerate(table[1:-1]):
-        draws = [run[i][2] for run in runs]
-        band = bands.mean(draws, tests=len(rhos)) * stored_noise + 0.5 * 10 ** -TABLE_DIGITS
-        assert np.mean(draws) == pytest.approx(stored, abs=band), rho
+@pytest.mark.parametrize("shape", [(32, 32), (64, 64), (32, 96)])
+def test_orthogonal_correlation_map_lies_between_its_chaos_bounds(shape, orthogonaliser):
+    """An odd map of Gaussian matrices has f(rho) = sum over odd k of a_k rho^k, a_k >= 0 summing to 1, a_1 = c1
+    derived: c1 rho <= f(rho) <= c1 rho + (1 - c1) rho^3 on [0, 1], and `newton_schulz.correlation_map` is the upper
+    bound. Planted faults: c1 raised breaks the lower bound; dropping the non-linear part breaks the upper one."""
+    rhos = np.array([0.3, 0.6, 0.9])
+    c1 = newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser)
+    stated = newton_schulz.correlation_map(*shape, orthogonaliser)
+    runs = simulated_map(shape, rhos, 200, orthogonaliser)
+    assert outside_bounds(runs, rhos, lambda r: c1 * r, stated) == []
+    assert stated(0.0) == 0 and stated(1.0) == pytest.approx(1.0, abs=1e-15)
+    assert 0.3 in outside_bounds(runs, rhos, lambda r: (c1 + 0.1) * r, stated)
+    if shape == (32, 32):       # the non-linear part is visible only where c1 is well below 1
+        assert 0.9 in outside_bounds(runs, rhos, lambda r: c1 * r, lambda r: c1 * r)
 
 
 def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, lags=200):
@@ -155,21 +183,19 @@ def test_dual_decay_correlation_factor_matches_the_executed_steps(transform, sha
 
 
 def test_orthogonal_map_is_measured_at_the_matrix_shape():
-    """The tabulated higher-chaos part (one shape) is ~1.5% off at 32 x 96; the measured map agrees with a separate
-    simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`). Stated maps are used as
-    they are."""
+    """The stated map is the third-chaos upper bound: at 32 x 96 and rho = 0.9 the measured map lies below it by more
+    than its standard error, and agrees with a separate simulation of the executed orthogonalisation there. Stated
+    maps are used as they are."""
     muon = transform_named("muon")
     error = 1e-3
     measured = step_correlation.shape_map(muon, 32, 96, error=error)
-    chunk = 400 // CHUNKS
-    runs = [newton_schulz.orthogonal_map((32, 96), (0.5, 0.9), samples=chunk, seed=seed)
-            for seed in range(1, CHUNKS + 1)]
-    for i, rho in enumerate((0.5, 0.9)):
-        simulated = [run[i][1] for run in runs]
+    rhos = (0.5, 0.9)
+    runs = simulated_map((32, 96), rhos, 400)
+    for i, rho in enumerate(rhos):
         # two independent estimates: the measured map (standard error ``error``) and the simulation (chunk spread)
-        band = math.hypot(bands.mean(simulated, tests=2), bands.z(tests=2) * error)
-        assert measured(rho) == pytest.approx(np.mean(simulated), abs=band), rho
-    assert abs(measured(0.9) - muon.correlation_map(32, 96)(0.9)) > 0.01
+        band = math.hypot(bands.mean(runs[:, i], tests=2), bands.z(tests=2) * error)
+        assert measured(rho) == pytest.approx(runs[:, i].mean(), abs=band), rho
+    assert muon.correlation_map(32, 96)(0.9) - measured(0.9) > bands.z() * error
     assert step_correlation.measured_map(transform_named("adam"), 32, 96) is None
     assert step_correlation.shape_map(transform_named("adam"), 32, 96)(0.5) == 0.5
 

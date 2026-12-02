@@ -186,7 +186,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose', 'g.rms == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose.sweep', 'g.rms == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_rule', 'factor != 1.0', 2, EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/step_constants.py', 'spectral_divergence', 'norm == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/structural.py', '_softmax', "x == float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/tp/compare.py', '_nondegeneracy', "floor == float('inf')", 1, INF),
     Site('float-equality', 'tensor_engine/validate.py', '_radial_margin', 'smallest == math.inf', 1, INF),

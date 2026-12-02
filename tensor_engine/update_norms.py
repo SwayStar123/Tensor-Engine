@@ -415,11 +415,13 @@ class Balanced(Transform):
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
         `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
-        Several uses, or too few normalisations for the sign outer product: the executed alternating row / column
-        normalisations have no closed form; read on the gradient's draw (`drawn_step`)."""
+        Several uses, or too few normalisations for the sign outer product: the alternating row / column
+        normalisations read in the uses' width limit (`use_limit.balanced_step`; side "out" on G^T)."""
         if law.uses > 1 or not _rank_one_is_sign(self.iterations):
-            from .step_constants import drawn_step
-            return drawn_step(law, self, betas)
+            from . import use_limit
+            from .step_constants import use_step
+            return use_step(law, lambda *ensemble: use_limit.balanced_step(*ensemble, self.iterations, self.tau),
+                            transposed=self.side == "out")
         return Elementwise().first_step(law, betas)
 
     def transposed(self):
@@ -541,6 +543,9 @@ class SignOrthogonal(Orthogonal):
             raise DerivationError(f"SignOrthogonal rank 'auto' read {rank}: Sign(M) keeps no rank cap")
         return dataclasses.replace(self, rank=rank)
 
+    def singular_map(self):
+        return None         # Sign(M) mixes M's singular directions
+
     def lag_response(self, t, uses):
         """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
         return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
@@ -584,24 +589,32 @@ class SignOrthogonal(Orthogonal):
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
         sqrt(nonzero), so the step is p(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`; p the orthogonaliser's
-        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: read on the
-        gradient's draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_step
+        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: refused
+        (`_several_uses`)."""
+        from .step_constants import StepResponse
         if not law.matrix:
             raise FirstStepRefused("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
-            return drawn_step(law, self, betas)
+            raise self._several_uses()
         nonzero = law.nonzero()
         p = float(self.orthogonaliser.rules.singular_value_map(1.0)) if nonzero > 0 else 0.0
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
     def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): Sign(M) leaves G's row space, so Muon's rule does not carry
-        over (`SIGN_SHARED_INPUT`); a lookup's is 1."""
+        """One use: the step is a positive multiple of Sign(G) (`first_step`), so its ratio is the sign step's. Several
+        uses: refused (`_several_uses`; Sign(M) leaves G's row space, so Muon's rule does not carry over,
+        `SIGN_SHARED_INPUT`); a lookup's is 1."""
         if law.x is None:
             return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
+        if law.uses > 1:
+            raise self._several_uses()
+        return Elementwise().action_ratio(law, betas)
+
+    @staticmethod
+    def _several_uses() -> FirstStepRefused:
+        return FirstStepRefused("the first step of Newton-Schulz of Sign(G) on several uses: Sign(G) is the kernel "
+                                "matrix sign(d_i . x_j), whose lifted modes grow with the width (no fixed-uses width "
+                                "limit, `SIGN_TERM_COUNT`) and whose finite-size singular-value law is not derived")
 
     def correlation_map(self, rows, cols):
         import numpy as np
@@ -784,15 +797,16 @@ class PostSecondMoment(Wrapper):
         sqrt(m), or the sign step's. ||x|| and ||delta|| are read as root mean squares (Jensen upper bounds, exact as the
         coordinates' squares concentrate).
 
-        Otherwise (several uses, a population mean, an inner declaring no one-use direction): per entry the step is
-        sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
-        (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
-        draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step, profile_active, profile_root
+        Otherwise (several uses, a population mean, an inner declaring no one-use direction) the inner must be a spectral
+        map (`Transform.singular_map`), read in the uses' width limit (`use_limit.normalised_step`; refused otherwise,
+        and for a population mean). Per entry the step is sign(Q): the gain is a E ||G||_1, a the limit's sign agreement
+        of Q with G over that of G itself, and E ||G||_1 the law's, which carries its signals' tails; its size
+        sqrt(nonzero) is exact."""
+        from . import use_limit
+        from .step_constants import StepResponse, profile_active, profile_root, use_step
         scale = 1 / math.sqrt(1 - self._beta(betas))
         direction = self.inner.one_use_direction
-        rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
-        if rank_one and direction is not None:
+        if self._one_use_closed_form(law):
             l1, nonzero, k = law.grad_l1(), law.nonzero(), abs(law.multiplier)
             along = direction is OneUseDirection.GRADIENT
             if self.block is SecondMoment.ENTRY:
@@ -808,17 +822,43 @@ class PostSecondMoment(Wrapper):
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
+        singular_map, block = self._spectral_inner(), self.block.value
+        step = use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, block, singular_map))
         if self.block is not SecondMoment.ENTRY:
-            return drawn_step(law, self, betas)
-        agreement, nonzero = drawn_signs(law, self.inner, betas)
-        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
+            return StepResponse(scale * step.gain, scale * step.fro)
+        sign = use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, block))
+        agreement = step.gain / sign.gain if sign.gain > 0 else 0.0
+        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(law.nonzero()))
 
     def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""
+        """One use where `first_step` has a closed form: its step is a positive multiple of the sign step (per entry, or
+        a row or column block of a multiple of Sign(G)) or of the block step (a row or column block of a multiple of
+        G), whose ratio it has. Otherwise read in the uses' width limit (`use_limit.normalised_action`) over a spectral
+        inner, refused over any other; a lookup's is 1."""
         if law.x is None:
             return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
+        if self._one_use_closed_form(law):
+            along = self.inner.one_use_direction is OneUseDirection.GRADIENT
+            block = self.block if along else SecondMoment.ENTRY
+            return Elementwise(moment=block).action_ratio(law, betas)
+        from . import use_limit
+        from .step_constants import use_action
+        singular_map, block = self._spectral_inner(), self.block.value
+        return use_action(law, lambda *ensemble: use_limit.normalised_action(*ensemble, block, singular_map))
+
+    def _one_use_closed_form(self, law) -> bool:
+        """One use without a population part, under an inner declaring a one-use direction (`first_step`)."""
+        return (law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
+                and self.inner.one_use_direction is not None)
+
+    def _spectral_inner(self):
+        """The inner's singular-value map (`Transform.singular_map`); refused for an inner that is no spectral map."""
+        singular_map = self.inner.singular_map()
+        if singular_map is None:
+            raise FirstStepRefused(f"the first step of {self.name} beyond its one-use closed forms: its inner "
+                                   f"{self.inner.name} is no spectral map, and no deterministic equivalent of its "
+                                   "block rescaling is derived")
+        return singular_map
 
     def vectors(self):
         return self.inner.vectors()

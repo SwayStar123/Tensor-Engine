@@ -229,7 +229,7 @@ def fixed_uses_gap(size: float, f: Callable, slope: Callable, law: SL.SpectralLa
     shift = np.array([2.0 / size * sum(c[j] / (c[k] - c[j]) for j in range(len(c)) if j != k) for k in range(len(c))])
     kappa = max(sum(c[j] / abs(c[k] - c[j]) for j in range(len(c)) if j != k) for k in range(len(c)))
     predicted = float(np.sum(slope(tau) * tau * (shift - tau @ shift)))
-    gap = law.sum(f) - float(np.sum(f(tau)))
+    gap = float(law.weights.sum(axis=1) @ f(law.tau)) - float(np.sum(f(tau)))      # the limit, without `values`' motion
     allowed = RELATIVE * float(np.sum(f(tau))) + abs(predicted) * 2.0 * kappa / size
     return abs(gap - predicted) / allowed
 
@@ -256,11 +256,23 @@ def test_a_rank_one_population_is_one_singular_value_at_one():
     assert law.weights[:-1].sum() < RELATIVE
 
 
-def test_a_carried_sum_is_the_law_s_sum():
-    law = spectral_law(*nonflat(1))
+def test_a_carried_sum_is_the_law_s_sum_for_flat_rows():
+    base, (_, cols) = nonflat(1)
+    law = spectral_law(base, (flat(9), cols))
     for f in (np.sqrt, square_tau, lambda tau: (tau > 0.01).astype(float)):
         total = float(np.dot(law.population.counts, law.carried(f)))
         assert total == pytest.approx(law.sum(f), rel=1e-12, abs=0.0)
+
+
+def test_the_rows_response_has_its_closed_form_first_moment():
+    """Non-flat rows: E[A Q] = C m1(cols) along each population eigenvector, at the law's scale sum(C) m1(rows)
+    m1(cols) (exact under `values`' motion at power 1); the carried density's own first moment differs."""
+    base, (rows, cols) = nonflat(1)
+    law = spectral_law(base, (rows, cols))
+    expected = np.array(base.values) / (base.size * base.moment(1) * rows.moment(1))
+    np.testing.assert_allclose(law.carried(lambda tau: tau, 1.0), expected, rtol=RELATIVE, atol=0.0)
+    carried = (law.tau @ law.weights) / np.array(base.counts)
+    assert float(np.max(np.abs(carried / expected - 1.0))) > 100 * RELATIVE
 
 
 def test_every_population_eigenvalue_carries_one_singular_value_when_the_uses_are_the_rank():
@@ -496,11 +508,11 @@ def test_the_spike_is_a_single_point_at_the_mean_of_its_squared_singular_value(s
 
 
 def test_the_spike_carries_its_eigenvector_overlap(spiked):
-    """carried of the indicator of the top point at the spike's eigenvalue is E (top singular vector . e_spike)^2,
+    """The top point's response weight at the spike's eigenvalue is E (top singular vector . e_spike)^2,
     strictly between 0 and 1; its leak 1 - overlap is compared (the overlap itself is within 1e-3 of 1)."""
     laws, estimates = [], []
     for law, draws in zip(spiked.laws, spiked.draws):
-        overlap = law.carried(lambda tau: (tau >= law.tau[-1]).astype(float))[law.population.values.index(SPIKE)]
+        overlap = law.response[np.flatnonzero(law.single)[-1], law.population.values.index(SPIKE)]
         assert 0.0 < overlap < 1.0
         laws.append(1.0 - float(overlap))
         estimates.append(mean_estimate(draws.leak))
@@ -515,7 +527,7 @@ def test_the_spike_checks_fail_for_a_wrong_aspect_and_a_wrong_spike(spiked):
     for scale in SIZES:
         base, (rows,) = spike_spectra(scale)
         half_rows = spectral_law(base, (flat(rows.size / 2),))
-        leak.append(1.0 - float(half_rows.carried(lambda tau: (tau >= half_rows.tau[-1]).astype(float))[1]))
+        leak.append(1.0 - float(half_rows.response[np.flatnonzero(half_rows.single)[-1], 1]))
         weak = spectral_law(Spectrum.of([SPIKE / 2, 1.0], base.counts), (rows,))
         location.append(top_point(weak))
     assert convergence_excess(leak, [mean_estimate(d.leak) for d in spiked.draws]) > 0.0

@@ -1,6 +1,6 @@
 """A matrix step read in the width limit at its uses: deterministic expectations over the uses' Gaussian vectors.
 
-The summed gradient at unit scale is G = Delta X^T over K uses (`step_constants._draw`'s ensemble): row i of Delta is
+The summed gradient at unit scale is G = Delta X^T over K uses (`step_constants.gradient_ensemble`): row i of Delta is
 p_i^(1/2) d_i, row j of X is s_j^(1/2) x_j, all independent, d_i ~ N(0, C_d), x_j ~ N(0, C_x). ``spaces`` gives the use
 covariances on their invariant subspaces, ``[(multiplicity, D, S), ...]`` (`use_kernels.Block`: E with multiplicity
 B - 1, E + B F once); ``rows`` = p (m entries), ``cols`` = s (n entries). With C_d^(1/2) C_x^(1/2) = P diag(sigma) Q^T,
@@ -69,19 +69,40 @@ def _norm_mean(v: np.ndarray) -> float:
     return root_mean(v, np.ones_like(v)).value
 
 
-def _coefficients(spaces, m: int, n: int, singular_map):
-    """(sigma^2, counts, r, pi): pi_k the coefficient of u_k v_k in the step's argument Y: sigma_k (Y = G), or
-    p(sigma_k / ||sigma||) for a spectral map U p(S / ||G||_F) V^T, whose singular vectors and values concentrate on
-    the uses' (Y = Delta Psi X^T, Psi deterministic) only while the rank K of the uses stays below min(m, n)."""
-    sigma2, counts, r = coordinates(spaces)
-    if singular_map is None:
-        return sigma2, counts, r, np.sqrt(sigma2)
-    rank = float(counts[sigma2 > 0].sum())
+def _rank_limit(rank: float, m: int, n: int) -> None:
+    """A spectral step's width limit holds its singular vectors to the uses' (or the live columns') only while their
+    count stays below min(m, n)."""
     if rank > min(m, n):
         raise FirstStepRefused(f"a spectral step on {rank:g} uses of a {m} x {n} gradient: rank {rank:g} exceeds "
                                "min(rows, cols), so its singular vectors are not the uses' (no width limit)")
-    norm = math.sqrt(float(counts @ sigma2))
-    return sigma2, counts, r, np.asarray(singular_map(np.sqrt(sigma2) / norm), dtype=float)
+
+
+def _mapped_row_mean(m: int, s: np.ndarray, singular_map) -> float:
+    """E <G's row, Y's row> / ||Y's row|| per unit row variance for independent entries under a spectral map Y: as
+    m -> inf at fixed live columns n', G^T G / Sum p -> Sum p diag(s), so Y -> G diag(w), w_j = p(t_j) / t_j, t_j =
+    (s_j / Sum s)^(1/2) (on a repeated s_j the map is one scalar, whatever basis eigh picks): Sum_j s_j w_j E[z_j^2 /
+    sqrt(Sum s w^2 z^2)]. A limit as `_coefficients`'s, refused for n' > m."""
+    live = s > 0
+    _rank_limit(float(np.count_nonzero(live)), m, s.size)
+    t = np.sqrt(s[live] / s.sum())
+    w = np.zeros_like(s)
+    w[live] = np.asarray(singular_map(t), dtype=float) / t
+    return float(np.sum(s * w * _weights(s * w ** 2, np.ones_like(s), inverse_root_weights)))
+
+
+def _coefficients(spaces, m: int, n: int, singular_map):
+    """(sigma^2, counts, r, pi): pi_k the coefficient of u_k v_k in the step's argument Y: sigma_k (Y = G), or
+    p(sigma_k / ||sigma||) for a spectral map U p(S / ||G||_F) V^T, whose singular vectors and values concentrate on
+    the uses' (Y = Delta Psi X^T, Psi deterministic) only while the rank K of the uses stays below min(m, n). The map
+    acts on the nonzero singular values only (a direction G does not have stays zero, as a negative power leaves it)."""
+    sigma2, counts, r = coordinates(spaces)
+    if singular_map is None:
+        return sigma2, counts, r, np.sqrt(sigma2)
+    live = sigma2 > 0
+    _rank_limit(float(counts[live].sum()), m, n)
+    pi = np.zeros_like(sigma2)
+    pi[live] = singular_map(np.sqrt(sigma2[live] / float(counts @ sigma2)))
+    return sigma2, counts, r, pi
 
 
 def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[float, float]:
@@ -92,15 +113,16 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[
     Phi. Y = G: exact at every size. A spectral map: a limit m, n -> inf at fixed K, refused for K > min(m, n); its error
     is O(K / min(m, n)) once the map is smooth on the singular values' finite-size spread O((K / min)^(1/2)), as the
     polar factor (measured gain gap 0.27 K / min); Muon's quintic oscillates on that scale, so at m <= 512 its gap
-    stays ~2% (measured, tests/test_use_limit.py)."""
+    stays ~2% (measured, tests/test_use_limit.py). Independent entries under a spectral map: Y -> G diag(w) as m -> inf
+    at fixed live columns (`_mapped_row_mean`), so the column and entry steps are G's and the rows' read w."""
     if block not in BLOCKS:
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
+    row_mean = _norm_mean(s)
     if spaces is None:
-        if singular_map is not None:
-            raise FirstStepRefused("a spectral step on independent entries: its spectrum does not concentrate on "
-                                   "deterministic directions")
         phi = 1.0
+        if singular_map is not None:
+            row_mean = _mapped_row_mean(p.size, s, singular_map)
     else:
         sigma2, counts, _, pi = _coefficients(spaces, p.size, s.size, singular_map)
         if singular_map is None:
@@ -109,7 +131,7 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[
             phi = float(np.sum(counts * np.sqrt(sigma2) * pi * _weights(pi ** 2, counts, inverse_root_weights)))
     live_rows, live_cols = np.count_nonzero(p), np.count_nonzero(s)
     if block == "rows":
-        return (math.sqrt(s.size) * np.sqrt(p).sum() * _norm_mean(s) * phi, math.sqrt(s.size * live_rows))
+        return (math.sqrt(s.size) * np.sqrt(p).sum() * row_mean * phi, math.sqrt(s.size * live_rows))
     if block == "columns":
         return (math.sqrt(p.size) * np.sqrt(s).sum() * _norm_mean(p) * phi, math.sqrt(p.size * live_cols))
     return math.sqrt(2 / math.pi) * np.sqrt(p).sum() * np.sqrt(s).sum() * phi, math.sqrt(live_rows * live_cols)
@@ -140,6 +162,11 @@ def normalised_action(spaces, rows, cols, block: str, singular_map=None) -> floa
     return (s.sum() * trace + (np.sqrt(s).sum() ** 2 - s.sum()) * coherent) / (np.count_nonzero(s) * trace * s.mean())
 
 
+def transposed(spaces):
+    """The spaces of G^T: each use subspace's D and S exchanged (None stays None)."""
+    return None if spaces is None else [(multiplicity, s, d) for multiplicity, d, s in spaces]
+
+
 def factored_step(spaces, rows, cols) -> tuple[float, float]:
     """(gain, size) of Adafactor's first step g_ij sqrt(Sum R) / sqrt(R_i C_j) (R, C: g^2's row and column sums). In the
     limit R_i -> p_i Sum s d^T C_x d, C_j -> s_j Sum p x^T C_d x, Sum R -> Sum p Sum s tr, so U_ij -> sqrt(tr) d.x /
@@ -157,13 +184,13 @@ def factored_step(spaces, rows, cols) -> tuple[float, float]:
     return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e ** 2)))
 
 
-def factored_action(spaces, rows, cols) -> float:
+def factored_action(spaces, cols) -> float:
     """`normalised_action` of `factored_step`'s limit U: [((Sum s^(1/2))^2 - Sum s) X + Sum s D] / (n' Sum sigma^2 e^2
     tr C_x mean s), X = Sum_k sigma_k^2 h_k^2 e_k r_kk (a row's coherent part over its columns), D = E[Sum_k sigma_k^2
     e_k v_k^2 v^T r v / Q(v)] (one entry's), whose fourth moments E[v_k^2 v_l^2 / Q] are E[1 / Q] with the counts of
     k and l raised by 2 (a coordinate's z^2 tilts chi^2_1 to chi^2_3; E[v_k^4 / Q] = 3 E[1 / Q] with k's raised by 4).
-    The same limit as `factored_step`."""
-    p, s = _vector(rows, "rows"), _vector(cols, "cols")
+    The same limit as `factored_step`; free of the rows' variances, which U's limit divides out."""
+    s = _vector(cols, "cols")
     if spaces is None:
         raise FirstStepRefused("action ratio on independent entries: no per-use inputs")
     sigma2, counts, r = coordinates(spaces)

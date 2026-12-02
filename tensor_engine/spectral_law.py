@@ -33,7 +33,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-
 from .errors import FirstStepRefused
 
 RANK_TOLERANCE = 1e-12      # a population eigenvalue below this share of the largest is a rounded zero (as `eigh` leaves)
@@ -46,6 +45,8 @@ SETTLED = 1e-9              # a cell is settled when its midpoint moves each cer
 CERTIFIED = 1e-5            # the solved law's mass, mean and second moment against their closed forms (1e4 cells)
 INSIDE = 1e-4               # singular values per unit log tau above which a grid point lies in the law's support
 SINGLE = 1e-3               # a support component holds one singular value when its mass is within this of 1
+NORM_NODES = 24             # Gauss-Legendre nodes per factor of a single value's norm fluctuation
+NORM_RANGE = 7.0            # their range in the norm's widths: beyond it the Gaussian tail is below 1e-11
 
 
 @dataclass(frozen=True)
@@ -93,16 +94,51 @@ class SpectralLaw:
     # the mass below tau goes as tau^edge as tau -> 0 (1/2: the rank fills two of the ensemble's sizes; 1/3: all three);
     # None: the nonzero singular values are bounded away from 0
     edge: float | None
+    single: np.ndarray          # the grid points that are one singular value alone in its support component
+    norms: tuple[float, ...]    # per Gaussian factor, the Gamma shape of a unit direction's squared norm over its mean
 
-    def sum(self, f) -> float:
-        """The expected Sum_j f(tau_j) over the nonzero singular values."""
-        return float(self.weights.sum(axis=1) @ f(self.tau))
+    def values(self, f, power: float = 0.0) -> np.ndarray:
+        """E[(||G||_F^2 / E ||G||_F^2)^power f(tau_j)] per grid point. The law's tau is the sizes' limit; at the
+        sizes a single value (``single``) still moves: with the factors' Gaussian vectors a_i along its direction,
+        its square is its mean times xi = prod_i |a_i|_Xi^2 / E |a_i|_Xi^2 (exactly so for a rank-one gradient, to
+        leading order for an isolated value), and ||G||_F^2 moves with it, by D = 1 + tau (xi - 1), so every tau
+        moves to tau / D. Each |a_i|^2 is read Gamma at its mean and variance (chi^2 for a flat factor), integrated
+        on `NORM_NODES` nodes (`_norm_rule`); several single values add at first order."""
+        base = f(self.tau)
+        out = np.array(base, dtype=float)
+        if not self.single.any():
+            return out
+        rules = [_norm_rule(shape) for shape in self.norms]
+        xi = functools.reduce(np.multiply.outer, [x for x, _ in rules]).ravel()
+        weight = functools.reduce(np.multiply.outer, [w for _, w in rules]).ravel()
+        for i in np.flatnonzero(self.single):
+            moved = 1.0 + self.tau[i] * (xi - 1.0)
+            tau = self.tau[None, :] / moved[:, None]
+            tau[:, i] *= xi
+            # no singular value exceeds ||G||_F (the first-order motion of the others can)
+            out += weight @ (moved[:, None] ** power * f(np.minimum(tau, 1.0))) - base
+        return out
 
-    def carried(self, f) -> np.ndarray:
-        """Per population eigenvalue (one of its multiplicity), f over the singular values it carries, weighted as
-        the rows' mean response: the diagonal entry of E[A Q h(T Q)] at f(lambda) = lambda h(lambda), E f(P) itself
-        for flat rows (up to their scale)."""
-        return f(self.tau) @ self.response
+    def sum(self, f, power: float = 0.0) -> float:
+        """The expected Sum_j (||G||_F^2 / E ||G||_F^2)^power f(tau_j) over the nonzero singular values."""
+        return float(self.weights.sum(axis=1) @ self.values(f, power))
+
+    def carried(self, f, power: float = 0.0) -> np.ndarray:
+        """Per population eigenvalue (one of its multiplicity), f over the singular values it carries (`values`),
+        weighted as the rows' mean response: the diagonal entry of E[A Q h(T Q)] at f(lambda) = lambda h(lambda),
+        E f(P) itself for flat rows (up to their scale)."""
+        return self.values(f, power) @ self.response
+
+
+def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
+    """Nodes and weights of Gamma(shape) / shape, by Gauss-Legendre in its root t (density t^(2 shape - 1)
+    exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape))."""
+    width = 0.5 / math.sqrt(shape)
+    lo, hi = max(1.0 - NORM_RANGE * width, 0.0), 1.0 + NORM_RANGE * width
+    u, w = np.polynomial.legendre.leggauss(NORM_NODES)
+    t = lo + (hi - lo) * (u + 1.0) / 2.0
+    w = w * np.exp((2.0 * shape - 1.0) * np.log(t) - shape * (t * t - 1.0))
+    return t * t, w / w.sum()
 
 
 def _moments(base: Spectrum, factors: tuple[Spectrum, ...]) -> tuple[float, float]:
@@ -266,6 +302,12 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     else:
         response = equations.response(x, y) * _log_weights(x)[:, None]
         response[weights.sum(axis=1) == 0] = 0.0
+        # E[A Q] = C prod_i m1(X_i) over the other factors: the kernel's first moment, in closed form
+        mean = np.asarray(base.values) * math.prod(other.moment(1) for other in factors[1:])
+        worst = float(np.max(np.abs(x @ response / mean - 1.0)))
+        if not worst <= CERTIFIED:
+            raise FirstStepRefused(f"the mean response of a {base.size:g}-use ensemble misses its closed-form first "
+                                   f"moment by {worst:.2g} (limit {CERTIFIED:g})")
     found = [float(np.sum(weights.sum(axis=1) * x ** k)) / base.size for k in range(3)]
     expected = [rank / base.size, m1, m2]
     worst = max(abs(f / e - 1.0) for f, e in zip(found, expected))
@@ -273,8 +315,9 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
         raise FirstStepRefused(f"the spectral law of a {base.size:g}-use ensemble misses its closed-form mass, mean "
                                f"or second moment by {worst:.2g} (limit {CERTIFIED:g})")
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
-    tau, weights, response = _single_values(x / (base.size * m1), weights, response, inside)
-    return SpectralLaw(tau, weights, response, base, rank, edge=1.0 / filled if filled > 1 else None)
+    tau, weights, response, single = _single_values(x / (base.size * m1), weights, response, inside)
+    norms = tuple(x.size * x.moment(1) ** 2 / (2 * x.moment(2)) for x in factors)
+    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, single, norms)
 
 
 def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, inside: np.ndarray):
@@ -282,7 +325,7 @@ def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, i
     that one value's fluctuation, of the order of the true one (which ||G||_F shares where the value dominates it,
     so tau fluctuates less than the law's width says); a single value is at one place, and as the sizes grow that
     place is the component's (the outlier of a finite-rank population: Baik-Ben Arous-Peche). A component of several
-    values keeps its shape: they fill it."""
+    values keeps its shape: they fill it. Also returns which grid points are such single values."""
     edges = np.flatnonzero(np.diff(np.concatenate([[False], inside, [False]]).astype(int)))
     keep = weights.sum(axis=1) > 0
     points, rows, responses = [], [], []
@@ -291,11 +334,12 @@ def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, i
         mass = float(part.sum())
         if abs(mass - 1.0) < SINGLE:
             keep[start:stop] = False
-            points.append(float(part.sum(axis=1) @ tau[start:stop]) / mass)
+            points.append(min(float(part.sum(axis=1) @ tau[start:stop]) / mass, 1.0))      # tau <= 1: its quadrature's rounding
             rows.append(part.sum(axis=0))
             responses.append(response[start:stop].sum(axis=0))
     width = weights.shape[1]
     tau = np.concatenate([tau[keep], points])
     order = np.argsort(tau)
+    single = np.concatenate([np.zeros(int(keep.sum()), dtype=bool), np.ones(len(points), dtype=bool)])
     return (tau[order], np.concatenate([weights[keep], np.reshape(rows, (len(rows), width))])[order],
-            np.concatenate([response[keep], np.reshape(responses, (len(responses), width))])[order])
+            np.concatenate([response[keep], np.reshape(responses, (len(responses), width))])[order], single[order])

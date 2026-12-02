@@ -1799,7 +1799,7 @@ HEAD_AVERAGED_SCORES = Stated(
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
     "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
-    "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
+    "as ratios of their expectations, and a spectral step's mean response (`step_constants.mean_response`); "
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
 

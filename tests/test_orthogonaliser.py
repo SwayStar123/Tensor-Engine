@@ -13,9 +13,8 @@ import torch
 from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
-                                         QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
+                                         QUINTIC_WITNESS, Orthogonaliser, polar)
 from tensor_engine.torch_optim import EngineOptimizer
-from tests import bands
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
@@ -167,15 +166,17 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
 
 
 def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
-    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is its
-    executed step on the gradient's draw; it states its own spectrum and an uncertified capture (with attainment) in
-    place of the claims about `Ops.orthogonalise`, has no first-step coefficient form, and refuses the linear branch."""
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
+    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is the
+    spectral step of power 0 on the gradient's law (the nuclear norm and sqrt(rank)); it states its own spectrum and an
+    uncertified capture (with attainment) in place of the claims about `Ops.orthogonalise`, has no first-step
+    coefficient form, and refuses the linear branch."""
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, gradient_spectrum
     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
     assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
-    step, drawn = exact.first_step(law, (0.9, 0.99)), drawn_step(law, exact, (0.9, 0.99))
-    assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
+    step, (spectrum, frob) = exact.first_step(law, (0.9, 0.99)), gradient_spectrum(law)
+    nuclear = min(max(frob * spectrum.sum(np.sqrt), step.bounds[0]), step.bounds[1])
+    assert (step.gain, step.fro) == (pytest.approx(nuclear, rel=1e-12), pytest.approx(math.sqrt(8), rel=1e-12))
     assert exact.assumes == (EXACT_POLAR_SPECTRUM, UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
     assert ORTHOGONAL_INPUT_CAPTURE in shipped.assumes
     assert exact.step_form is None and shipped.step_form is not None
@@ -213,19 +214,6 @@ def test_exact_polar_cites_no_newton_schulz_certificate():
     assert "W_h1" in derive_for(graph, MUON, init_independent_of=("depth",)).capture
     assert isinstance(_transform(exact, op, graph), Unavailable)
     assert not isinstance(_transform(MUON, op, graph), Unavailable)
-
-
-def test_exact_polar_correlation_map_is_its_simulated_map():
-    """The exact polar factor's stated correlation map (its derived c1 and tabulated h) against a simulation of the
-    executed op at the table's shape."""
-    rhos, samples, table_samples, table_digits = (0.5, 0.9), 25, 1500, 5e-5     # newton_schulz.py: POLAR_HIGHER
-    runs = [orthogonal_map((128, 128), rhos, samples=samples, seed=seed, orthogonaliser=POLAR) for seed in range(3, 11)]
-    stated = correlation_map(128, 128, POLAR)
-    for i, rho in enumerate(rhos):
-        f = np.array([run[i][1] for run in runs])
-        # the table's own noise: a replicate's spread at the table's sample count; its digits round h by <= 5e-5
-        table = bands.t(len(f) - 1, tests=len(rhos)) * f.std(ddof=1) * math.sqrt(samples / table_samples)
-        assert abs(f.mean() - stated(rho)) < math.hypot(bands.mean(f, tests=len(rhos)), table) + table_digits, rho
 
 
 def test_polar_runs_under_vmap():

@@ -800,6 +800,12 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
+    def singular_map(self) -> Callable | None:
+        """Its first step as a map of the normalised singular values t = s / ||G||_F on G's own singular vectors, U p(t)
+        V^T at eps = 0, up to a positive factor (numpy; read by a block rescaling of it, `update_norms.PostSecondMoment`);
+        None: its first step is no such map."""
+        return None
+
     def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -953,6 +959,9 @@ class Wrapper(Transform):
         (`scalar_reads_step`); it scales both terms, so the law's meeting and slopes stay. Else none."""
         law = self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
         return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
+
+    def singular_map(self):
+        return self.inner.singular_map() if self.scalar_multiple else None
 
     def lifted_by(self, geometry):
         """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
@@ -1575,16 +1584,20 @@ class Elementwise(Transform):
         factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`). A vector in one block
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
         Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
-        gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS), and
-        factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2), they
-        have none over the law: they are read on its draw (`drawn_step`)."""
-        from .step_constants import StepResponse, block_rank_one_step, drawn_step
+        gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS) they
+        are read on the law's Gaussian ensemble, exactly (`use_limit.normalised_step`), and factored steps on several
+        uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2) in its width limit
+        (`use_limit.factored_step`)."""
+        from . import use_limit
+        from .step_constants import StepResponse, block_rank_one_step, use_step
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
         if self.moment.rank_one_blocks(law):
             return block_rank_one_step(law, rows=self.moment is SecondMoment.ROWS)
+        if self.moment is SecondMoment.FACTORED and not self.moment.sign_first_step(law):
+            return use_step(law, use_limit.factored_step)
         if not self.moment.sign_first_step(law):
-            return drawn_step(law, self, betas)
+            return use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, self.moment.value))
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
@@ -1593,14 +1606,17 @@ class Elementwise(Transform):
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it). The factored step is the sign step on one use; a vector
         in one block is a scalar rescaling of g, SGD's ratio; the other factored and block steps are read on the
-        gradient's draw (`drawn_action`)."""
+        law's Gaussian ensemble (`use_limit.normalised_action`, `use_limit.factored_action`)."""
         if law.x is None:
             return 1.0
         if self.moment.whole_vector(law):
             return Identity().action_ratio(law, betas)
         if not self.moment.sign_first_step(law):
-            from .step_constants import drawn_action
-            return drawn_action(law, self, betas)
+            from . import use_limit
+            from .step_constants import use_action
+            if self.moment is SecondMoment.FACTORED:
+                return use_action(law, lambda spaces, rows, cols: use_limit.factored_action(spaces, cols))
+            return use_action(law, lambda *ensemble: use_limit.normalised_action(*ensemble, self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
@@ -2457,6 +2473,9 @@ class Orthogonal(Transform):
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
 
+    def singular_map(self):
+        return self.orthogonaliser.rules.singular_value_map
+
     def first_step(self, law, betas):
         """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
         s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
@@ -2483,7 +2502,7 @@ class Orthogonal(Transform):
         return correlation_map(rows, cols, self.orthogonaliser)
 
     def stateless_step(self):
-        return self.orthogonaliser        # the higher-chaos table is for one shape
+        return self.orthogonaliser        # its correlation map is measured at each shape (`step_correlation`)
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted
@@ -2715,6 +2734,13 @@ class Kronecker(Transform):
             reused(left)
             reused(right)
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
+
+    def singular_map(self):  # boundary: float — numeric singular-value map
+        """s -> s^(1 - 2 (e_left + e_right)) on the nonzero singular values (`first_step`); blocked: none."""
+        if self.block is not None:
+            return None
+        power = float(1 - 2 * self._powers)
+        return lambda t: np.power(np.where(t > 0, t, 1.0), power) * (np.asarray(t) > 0)
 
     def first_step(self, law, betas):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
@@ -2995,6 +3021,10 @@ class Rotated(Transform):
         root = (state["v"] / v_correction).sqrt()
         return ql @ (m_rotated / (root + consumed(eps, self._root, root))) @ qr.T     # rotated: not the stored rows
 
+    def singular_map(self):  # boundary: float — numeric singular-value map
+        """U V^T, two-sided and unblocked (`first_step`): every nonzero singular value to 1."""
+        return (lambda t: (np.asarray(t) > 0).astype(float)) if self.spectral else None
+
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
         values s_j, zero off the r = rank G diagonal entries; eigh's column signs cancel), and Adam's first step is its
@@ -3221,10 +3251,13 @@ class Grafted(Transform):
     def zero_state_term(self, betas):
         return self.direction.zero_state_term(betas)
 
+    def singular_map(self):
+        return self.direction.singular_map()        # a positive multiple of Q2(G)
+
     def first_step(self, law, betas):
         """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
-        Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
-        spectrum, so the ratio is taken within one realisation, not of independent means)."""
+        Q1's and the gain is Q1's size times Q2's gain per unit step (a ratio of expectations, exact where both sizes
+        concentrate)."""
         from .step_constants import StepResponse
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
         return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)  # boundary: float — numeric first-step constants

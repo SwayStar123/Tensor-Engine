@@ -286,8 +286,6 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [x] Softmax backward second moment on the executed `Ops.causalSoftmaxBackRow` (`softmax_backward_second_moment`; `Softmax.claims` names it)
 - [x] The readout's anisotropy (`readout_coherence`, `Wishart.lean`: `isserlis_four`, `quad_second`, `bilinear_second`, `wishart_moments`): E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W and fixed symmetric A; `wishart_inv_width` and `logit_moment` read it
 - [x] The rank-capped Muon bracket (T3's `muon_rank_cap`) is read by the engine (`muon_rank_cap_range`) and checked against the engine's model and the measured step size
-- [ ] The scalar quintic divided-difference identities (distinct and repeated-positive) are proved. The matrix
-  Daleckii--Krein derivative, normalisation and zero cases, composition proof, and Stein bridge remain open.
 - [ ] The population part of the loss gradient (`_loss_stat`, `population_gradient`): derived, measured, not in Lean
 - [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
 - [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)
@@ -2449,7 +2447,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
     (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
-  - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
+  - unproved, stated: `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
     proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
@@ -2962,9 +2960,7 @@ numbering starts at 2; item 1 is gone):
   - **First-step coverage gate (parked 2026-10-12 after rounds 8-9).** Missing: a variant inventory derived from the
     builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact exclusion
     set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
-- (7) Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
-  Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including fivefold
-  composition and zero singular values); Stein's identity for those weights; the population gradient; the invariance
+- (7) Lean open: Stein's identity for the spectral mean-response weights; the population gradient; the invariance
   sweep (`Primitive.invariance`, `onset.invariant_params`);
 - (8) parameter init values the init statistics ignore (`bias` has its rule, 2026-10-31): a random (zero_init=False)
   pool positional bias, depth_read query or sink logit (`predict` reads them at zero), the normalised residual's step in

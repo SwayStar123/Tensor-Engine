@@ -901,8 +901,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.11 Reference-audit follow-ups.** 11.1 paper references, 11.3 gain lr, post-filter SDE transfer validation,
   11.6 Adam feature learning, the Power Lines decay conflict, the SDE limit after a momentum filter.
   → `research/reference_audit.md`
-- **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
-  `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+- **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), the first steps `use_limit`
+  refuses (AdaMuon on several uses), AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,

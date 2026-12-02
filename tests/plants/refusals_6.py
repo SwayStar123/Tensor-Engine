@@ -39,8 +39,8 @@ from tensor_engine.rulelang import MaxOf, Var, lean
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
-from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
-                                          gradient_matrix, mix_uses, spectral_divergence, step_constants)
+from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, mix_uses, step_constants,
+                                          use_action)
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
@@ -795,10 +795,6 @@ def _law(uses=8, **fields):
     return replace(case_law(uses), **fields)
 
 
-def _spectral(g, f=lambda t: t, normalised=True):
-    return spectral_divergence(np.asarray(g, dtype=float), f, lambda t: np.ones_like(t), normalised)
-
-
 @cache
 def _profile_case(kind):
     """A ``kind`` op of a dense input: an act carries a gradient's profile, a norm maps it, a contraction declares no
@@ -861,16 +857,16 @@ STEP = {
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
-    "tensor_engine.step_constants:spectral_divergence": guards(_spectral, (np.eye(2),), [
-        (np.zeros((2, 2)),), (np.diag([1.0, 0.0]), lambda t: t + 1.0)]),
-    "tensor_engine.step_constants:gradient_matrix": guards(lambda rows, cols: gradient_matrix(
-        case_law(rows=rows, cols=cols)), (4, 4), [(1 << 12, 1 << 13)], FirstStepRefused),
-    "tensor_engine.step_constants:_executed_first": guards(
-        lambda g: sc_module._executed_first(SGD.transform, np.asarray(g), DEFAULT_BETAS), (np.ones((2, 2)),),
-        [(np.full((2, 2), np.inf),)], FirstStepRefused),
-    "tensor_engine.step_constants:drawn_action": guards(
-        lambda law: drawn_action(law, SGD.transform, DEFAULT_BETAS), (_law(),),
-        [(_law(uses=1e6),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
+    "tensor_engine.step_constants:gradient_spectrum": guards(
+        lambda mean: sc_module.gradient_spectrum(_law(mean=mean)), (0.0,), [(0.05,)], FirstStepRefused),
+    "tensor_engine.step_constants:spectral_response": guards(
+        lambda uses: sc_module.spectral_response(case_law(uses, rows=16, cols=16), -0.5), (8,), [(64,)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:_use_ensemble": guards(
+        lambda mean: sc_module._use_ensemble(_law(mean=mean)), (0.0,), [(0.05,)], FirstStepRefused),
+    "tensor_engine.step_constants:use_action": guards(
+        lambda delta: use_action(_law(delta=delta), lambda *ensemble: 1.0), (Stat(0.1),), [(Stat(0.0),)],
+        FirstStepRefused),
     "tensor_engine.step_constants:_loss_stat": guards(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
                                                       ((0.25,) * 4,), [((0.5, 0.5),)]),
     "tensor_engine.step_constants:_profiled": guards(_profiled, ("act",), [

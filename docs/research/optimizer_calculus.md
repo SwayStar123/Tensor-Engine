@@ -13,13 +13,11 @@ reason.
   (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4).
 - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
   global clip are not per-tensor steps.
-- `drawn_step` (Adam-mini's blocks, Adafactor and the row / column post-step moments on several uses, Sign
-  Newton-Schulz, Sinkhorn) draws Gaussian entries, blind to heavy-tailed signals (post-step moments on one use
-  are closed forms in the law, an entry moment reads its E ||G||_1); a Gamma-matched draw of the signals' tails
-  would remove that bias. Relative's first step on a vector needs the law to carry the stored init RMS.
-- A drawn first step is refused above `DRAWN_ENTRIES` (2^24 entries), so those steps on a realistic vocab x d
-  embedding or head (50k x 1k) have no first-step prediction until a closed form or a draw that does not
-  materialise the matrix replaces them.
+- `use_limit` (Adam-mini's blocks, Adafactor, post-step moments over a spectral map and Sinkhorn on several uses)
+  reads the gradient's Gaussian ensemble, blind to heavy-tailed signals (one-use post-step moments are closed forms
+  in the law, an entry moment reads its E ||G||_1). Newton-Schulz of Sign(G) on several uses (AdaMuon), a post-step
+  moment over any other inner, a population mean and a spectral map past min(rows, cols) uses refuse. Relative's
+  first step on a vector needs the law to carry the stored init RMS.
 - The capture ledger constant is read at the fixed `capture.BETAS` (0.9, 0.99): exact for Muon / MARS-Muon (own
   momentum), not for a filter built from the group's beta1 (beta / (1 - beta) ranges 9 to 99); the group's betas
   would need to reach capture.

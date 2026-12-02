@@ -1,5 +1,5 @@
-"""`use_limit` against Monte Carlo of the shipped transforms executed on `step_constants._draw`'s Gaussian ensemble
-(G = Delta X^T, the uses coloured by `use_kernels.draw`), its closed forms and its refusals. Exact formulas must sit
+"""`use_limit` against Monte Carlo of the shipped transforms executed on `step_constants.gradient_ensemble`'s Gaussian
+ensemble (G = Delta X^T, the uses coloured by their covariance, `use_kernels.dense`), its closed forms and its refusals. Exact formulas must sit
 within a t-quantile band of the Monte Carlo standard error; limits within their stated order times a constant (twice
 the largest gap measured over the validated shapes) plus that band, and their gap must shrink when the sizes double.
 Each formula also has a planted fault (a wrong covariance or a wrong map) shown to fail its check."""
@@ -17,7 +17,7 @@ from tensor_engine.calculus import Elementwise, Orthogonal, SecondMoment
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, chi_mean, dense_columns
 from tensor_engine.update_norms import Balanced, PostSecondMoment
-from tensor_engine.use_kernels import Uses, draw, equicorrelated
+from tensor_engine.use_kernels import Uses, dense, equicorrelated
 
 BETAS = (0.9, 0.999)
 POST_BETA = 0.95
@@ -37,11 +37,10 @@ BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
 FACTORED_CONSTANT = {"gain": 0.5, "size2": 0.7, "action": 2.0}     # measured 0.22, 0.35, 0.96 x (1/m + 1/n)
 BALANCED_CONSTANT = 0.6                                             # measured 0.28 x (1/m + 1/n)
 COLUMNS_ACTION_CONSTANT = 1.0                                       # measured 0.52 / m
-POLAR_MOMENT_CONSTANT = {"gain": 0.55, "size2": 0.0, "action": 1.8}  # measured 0.27, exact, 0.88 x K / min(m, n)
-# Muon's quintic oscillates on the scale of its singular values' finite-size spread, so its gap is not yet O(K / min):
-# on these correlated uses measured up to 0.047 (gain) and 0.17 (action) at (32, 32, 8), still ~0.018 and ~0.037 at
-# (256, 256, 8)
-QUINTIC_MOMENT_BAND = {"gain": 0.095, "size2": 0.0, "action": 0.34}
+# measured on the polar factor: 0.27, exact, 0.88 x K / min(m, n). Muon's quintic sits inside it at this test's shapes
+# (32, 64; measured 0.19 gain, 0.58 action), but oscillates on its singular values' finite-size spread, so its gap
+# stays ~0.018 (gain) and ~0.037 (action) at (256, 256, 8), past this order (`use_limit.normalised_step`)
+MOMENT_CONSTANT = {"gain": 0.55, "size2": 0.0, "action": 1.8}
 
 
 def spaces(name: str, identity_inputs: bool = False):
@@ -74,9 +73,18 @@ class Estimate:
         return abs(value - self.mean)
 
 
+def draw(uses: Uses, batch: int, rows: int, rng, variances) -> np.ndarray:
+    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_kernels.dense` (sequence-major), row i scaled
+    by variances_i^(1/2)."""
+    w, v = np.linalg.eigh(dense(uses, batch))
+    colour = v * np.sqrt(np.clip(w, 0.0, None))
+    return np.sqrt(variances)[:, None] * (rng.standard_normal((rows, colour.shape[0])) @ colour.T)
+
+
 @functools.cache
 def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False) -> dict[str, Estimate]:
-    """Monte Carlo of the executed first step (eps = 0, t = 1, as `step_constants._executed_first`): gain <G, U>,
+    """Monte Carlo of the executed first step (eps = 0, t = 1; a 0 / 0 entry in a zero row or column read as its eps > 0
+    limit, 0): gain <G, U>,
     ||U||_F^2 and the action ratio's numerator mean_u ||U x_u||^2 over its denominator ||U||_F^2 mean(x^2) (a ratio of
     means; delta-method standard error)."""
     torch.set_num_threads(2)
@@ -158,7 +166,7 @@ def _shrinks(gaps):
 def _factored(m, n, uses="correlated", identity=False):
     gain, size = use_limit.factored_step(spaces(uses, identity), *ones(m, n))
     return {"gain": gain, "size2": size ** 2,
-            "action": use_limit.factored_action(spaces(uses, identity), *ones(m, n))}
+            "action": use_limit.factored_action(spaces(uses, identity), np.ones(n))}
 
 
 def test_factored_limit():
@@ -198,9 +206,9 @@ def test_balanced_limit():
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])
 @pytest.mark.parametrize("inner", ["polar", "newton_schulz"])
 def test_post_moment_limit(inner, block):
-    """An orthogonaliser's step over its block's first second moment, Psi deterministic at fixed K: the polar factor
-    within O(K / min(m, n)), its gap shrinking as the sizes double; Muon's quintic within its measured band. Planted:
-    the inner's map dropped (Q read as G)."""
+    """An orthogonaliser's step over its block's first second moment, Psi deterministic at fixed K: within O(K / min(m,
+    n)) at these shapes, the polar factor's gap shrinking as the sizes double (the quintic's need not, past them:
+    `MOMENT_CONSTANT`). Planted: the inner's map dropped (Q read as G)."""
     k = 4 * USES["correlated"][2]
     scale = 1 / math.sqrt(1 - POST_BETA)
     singular_map = INNERS[inner].orthogonaliser.rules.singular_value_map
@@ -210,15 +218,14 @@ def test_post_moment_limit(inner, block):
         gain, size = use_limit.normalised_step(spaces("correlated"), *ones(m, n), block, chosen)
         return {"gain": scale * gain, "size2": (scale * size) ** 2,
                 "action": use_limit.normalised_action(spaces("correlated"), *ones(m, n), block, chosen)}
-    polar = inner == "polar"
-    order = (lambda m, n: k / min(m, n)) if polar else (lambda m, n: 1.0)
-    constant = POLAR_MOMENT_CONSTANT if polar else QUINTIC_MOMENT_BAND
+    def order(m, n):
+        return k / min(m, n)
     gaps = _limit(f"{inner}_{block}", formula, ("gain", "size2", "action"), "correlated", ((32, 32), (64, 64)), 400,
-                  order, constant)
-    if polar:
+                  order, MOMENT_CONSTANT)
+    if inner == "polar":
         _shrinks(gaps["gain"])
     mc = executed(f"{inner}_{block}", 64, 64, "correlated", 400)
-    assert not within(mc["gain"], formula(64, 64, mapped=False)["gain"], constant["gain"] * order(64, 64))
+    assert not within(mc["gain"], formula(64, 64, mapped=False)["gain"], MOMENT_CONSTANT["gain"] * order(64, 64))
 
 
 # ----- closed forms ----------------------------------------------------------------------------------------------------
@@ -241,7 +248,7 @@ def test_one_use_matches_the_rank_one_closed_forms():
     assert use_limit.normalised_step(one, *ones(m, n), "entry") == pytest.approx(sign)
     assert use_limit.factored_step(one, *ones(m, n)) == pytest.approx(sign)
     assert use_limit.balanced_step(one, *ones(m, n), 11, 0.0) == pytest.approx(sign)
-    assert use_limit.factored_action(one, *ones(m, n)) == pytest.approx(1 + (n - 1) * 2 / math.pi)
+    assert use_limit.factored_action(one, np.ones(n)) == pytest.approx(1 + (n - 1) * 2 / math.pi)
     scale = 1 / math.sqrt(1 - POST_BETA)
     for block, ratio in (("entry", 1.0), ("rows", chi_mean(n) / math.sqrt(n))):
         expected = PostSecondMoment(Orthogonal(), SecondMoment(block), beta=POST_BETA).first_step(law, BETAS)
@@ -286,15 +293,63 @@ def test_independent_entries():
     assert not within(mc["rows"], use_limit.normalised_step(None, np.ones(m), np.ones(n), "rows")[0])
 
 
+def test_a_spectral_map_acts_on_the_live_singular_values():
+    """The map reads only the nonzero singular values (a direction G lacks stays zero, as a negative power leaves it),
+    and a block normalisation is free of the map's scale: a power map times 3 is the power map, Shampoo's power 0 and
+    SOAP's U V^T are the polar factor, and a negative power on uses with a zero direction is finite."""
+    from tensor_engine.calculus import Kronecker, Rotated
+    degenerate = [(2, np.diag([1.0, 1.0]), np.diag([2.0, 0.0])), (3, [[1.0]], [[1.0]])]
+    shampoo = Kronecker("1/8", "1/4", memory_class="fixed").singular_map()            # t -> t^(1/4)
+    inverse = Kronecker("1/2", "1/8", memory_class="fixed").singular_map()            # t -> t^(-1/4)
+    polar = INNERS["polar"].orthogonaliser.rules.singular_value_map
+    for block in ("entry", "rows", "columns"):
+        def step(singular_map, block=block):
+            return use_limit.normalised_step(degenerate, *ones(32, 48), block, singular_map)
+        assert step(lambda t: 3 * shampoo(t)) == pytest.approx(step(shampoo), rel=1e-12)
+        for unit in (Kronecker("1/4", "1/4", memory_class="fixed").singular_map(), Rotated().singular_map()):
+            assert step(unit) == pytest.approx(step(polar), rel=1e-12)
+        assert np.all(np.isfinite(step(inverse))) and step(inverse) != pytest.approx(step(shampoo))
+
+
+def test_independent_entries_under_a_spectral_map():
+    """A lookup's independent columns, 6 live of 32 with unequal variances: under a spectral map Y -> G diag(w) as the
+    rows grow, so the column and entry steps are G's and the rows step reads w (`use_limit._mapped_row_mean`), whose
+    gap to the executed post-step moment over either inner shrinks beyond its band as the rows grow eightfold; planted:
+    the map dropped."""
+    torch.set_num_threads(2)
+    cols = np.zeros(32)
+    cols[:6] = [3.0, 1.0, 1.0, 2.0, 1.0, 5.0]
+    scale = 1 / math.sqrt(1 - POST_BETA)
+    for inner in INNERS.values():
+        singular_map = inner.orthogonaliser.rules.singular_value_map
+        for block in ("entry", "columns"):
+            assert (use_limit.normalised_step(None, np.ones(32), cols, block, singular_map)
+                    == pytest.approx(use_limit.normalised_step(None, np.ones(32), cols, block), rel=1e-12))
+        transform = PostSecondMoment(inner, SecondMoment("rows"), beta=POST_BETA)
+        gaps = []
+        for m in (32, 256):
+            gains = []
+            for seed in range(400):
+                g = np.sqrt(cols) * np.random.default_rng(seed).standard_normal((m, 32))
+                u = transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+                gains.append(np.sum(g * np.where(np.isfinite(u), u, 0.0)))
+            mc = Estimate(float(np.mean(gains)), float(np.std(gains, ddof=1) / math.sqrt(len(gains))))
+            value = scale * use_limit.normalised_step(None, np.ones(m), cols, "rows", singular_map)[0]
+            gaps.append(((mc.mean - value) / value, mc.se / value))
+            planted = scale * use_limit.normalised_step(None, np.ones(m), cols, "rows")[0]
+            assert not within(mc, planted, abs(gaps[-1][0]))
+        _shrinks(gaps)
+
+
 # ----- refusals --------------------------------------------------------------------------------------------------------
 
 def test_refusals():
     with pytest.raises(FirstStepRefused, match="exceeds min"):
         use_limit.normalised_step([(64, [[1.0]], [[1.0]])], *ones(32, 48), "rows", NEWTON_SCHULZ)
-    with pytest.raises(FirstStepRefused, match="independent entries"):
-        use_limit.normalised_step(None, *ones(8, 8), "entry", NEWTON_SCHULZ)
+    with pytest.raises(FirstStepRefused, match="exceeds min"):
+        use_limit.normalised_step(None, *ones(4, 8), "rows", NEWTON_SCHULZ)     # 8 live columns on 4 rows
     with pytest.raises(FirstStepRefused, match="no per-use inputs"):
-        use_limit.factored_action(None, *ones(8, 8))
+        use_limit.factored_action(None, np.ones(8))
     with pytest.raises(ValueError, match="block"):
         use_limit.normalised_step(None, *ones(8, 8), "diagonal")
 

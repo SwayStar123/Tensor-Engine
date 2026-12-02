@@ -352,11 +352,17 @@ MISSES: tuple[Miss, ...] = (
     # tests/step_constants_cases.py `test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps`:
     # (optimizer, batch, parameter key), pinned beyond the 0.15 band (`assert_gains_within` gaps)
     Miss("factored mlp gain gaps", ("adafactor", 8, ("W_h1", 0)),
-         "W_h1 1.20 predicted / measured (se <= 0.02) against 0.15",
-         "`DRAWN_STEP` reads a Gaussian draw whose rows' and columns' 8-use norms are too uniform (rho 0.97 each, "
+         "W_h1 1.20 predicted / measured (se 0.008) against 0.15",
+         "`GRADIENT_ENSEMBLE`'s Gaussian ensemble (whose executed mean its width limit, `use_limit.factored_step`, "
+         "meets here within the standard error) has 8-use row and column norms too uniform (rho 0.97 each, "
          "measured 0.89 / 0.88: gelu kurtosis and per-row / per-column weight scales the uses share)",
          "todo 'Generality audit 2 (task 88)' (research/generality_audit.md 'Drawn first steps read i.i.d. Gaussian "
          "rows'); findings 2026-11-04 'Adafactor's 8-use gap is the draw's too-uniform rows'"),
+    Miss("factored mlp gain gaps", ("adafactor", 8, ("W_out", 0)),
+         "W_out 1.20 predicted / measured (se 0.009) against 0.15",
+         "the same too-uniform Gaussian norms; the fixed-seed draw this replaced read 3% under its own ensemble's "
+         "mean (one draw's sd), inside the band by that; the width limit is 1.7% over the mean at 10 rows",
+         "todo O17 (b), open: non-Gaussian rows and columns in the gradient's ensemble; findings 2026-12-02"),
     # tests/step_constants_cases.py `OPEN_RMS`: (case, name) -> the engine-over-executed per-entry mean square, pinned
     # within its sampling margin both ways (`_check_rms`; 1,800 hashed seeds)
     Miss("square signal rms pins", ("two_layer", "W_q"),

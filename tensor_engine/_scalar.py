@@ -1,8 +1,7 @@
 """Scalar normalization at numeric domain boundaries."""
 
-from fractions import Fraction
 from math import isfinite
-from numbers import Integral, Rational, Real
+from numbers import Integral, Real
 from operator import index
 
 
@@ -36,8 +35,3 @@ def finite_real(value) -> Real:
         raise ValueError("expected a finite real scalar")
     return value
 
-
-def exact_ratio(value) -> Fraction:
-    if isinstance(value, Rational):
-        return Fraction(value)
-    return Fraction(*value.as_integer_ratio())

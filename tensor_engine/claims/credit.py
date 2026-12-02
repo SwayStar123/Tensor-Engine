@@ -123,7 +123,6 @@ BRIDGES = {
     'orthogonal_full_rank_rms': 'rule',
     'propagation_split': 'conditional',
     'qk_clip': 'undeclared',
-    'quintic_divided_difference': 'rule',
     'rank_one_frobenius': 'undeclared',
     'readout_coherence': 'undeclared',
     'reshape_backward_scatter': 'conditional',

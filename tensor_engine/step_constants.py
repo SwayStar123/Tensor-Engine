@@ -32,11 +32,12 @@ Assumptions (each says where a mismatch with a measurement could come from): (1)
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward
 signal at a use is independent of its forward input (gradient independence); (3) the K uses of a weight have the correlation
 structure the rules compute (`use_kernels.Uses`: inputs S, signals Gamma, Jacobian Gram M, within and across sequences; independent
-beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS the forward pass predicts; (5) Muon's gain needs
-the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law, whose inputs and signals have flat
-covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; random matrix theory, not proved here; exact for one
-use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
-entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
+beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS the forward pass predicts; (5) a step without a
+closed form over its law's entries (Muon's singular values, a row, column or factored normalisation, a post-step moment,
+a Sinkhorn balance) reads the deterministic equivalent of the law's Gaussian ensemble, whose inputs and signals have flat
+covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; `spectral_law`, `use_limit`; random matrix
+theory, not proved here; exact for one use; its Gaussian entries miss non-Gaussian signals such as the readout's:
+`GRADIENT_ENSEMBLE`); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
 by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
 everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
@@ -71,11 +72,11 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .gaussian_moments import power_bounds, trace_moments
 from .spectral_law import RANK_TOLERANCE, SpectralLaw, Spectrum, spectral_law
-from .use_kernels import (Block, Coherence, Template, Uses, coherence, cross_shared, draw, equicorrelated,
-                          indicator_uses, mean_offdiagonal)
+from .use_kernels import (Block, Coherence, Template, Uses, coherence, cross_shared, equicorrelated, indicator_uses,
+                          mean_offdiagonal)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                     MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
+                     MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .errors import FirstStepRefused
 from .objectives import law as objective_law
@@ -673,7 +674,7 @@ class GradientLaw:
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
     # None: Gamma-matched from the kurtoses)
     root: float | None = None
-    # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
+    # the step context a first step read on the law's Gaussian ensemble states `GRADIENT_ENSEMBLE` in (None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self):
@@ -982,21 +983,6 @@ def ns_iterate(steps: int, t):
     return t
 
 
-def ns_derivative(steps: int, t: float) -> float:
-    """d p^steps(t) / dt for Muon's executed quintic (chain rule through the iterates)."""
-    a, b, c = (float(STEP_FIRST_ORDER_GAIN.value(name)) for name in ("ns_a", "ns_b", "ns_c"))
-    d = 1.0
-    for _ in range(steps):
-        d *= a + 3 * b * t ** 2 + 5 * c * t ** 4
-        t = a * t + b * t ** 3 + c * t ** 5
-    return d
-
-
-def ns_divided_difference(steps: int, s: float, t: float) -> float:
-    """The claim's composed divided difference for Muon's executed quintic."""
-    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
-
-
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
     spectrum when it has one for this many features, else flat (independent coordinates)."""
@@ -1010,62 +996,31 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 GRADIENT_ENSEMBLE = Stated(
     "gradient ensemble equivalent",
     "a first step that reads more of its gradient than its entries' law (a spectral map's singular values and mean "
-    "response, unless the gradient has one singular value; a row, column or factored normalisation, a post-step "
-    "second moment or a Sinkhorn balance on several uses) reads the deterministic equivalent of the law's Gaussian "
-    "ensemble (`spectral_law`, `use_limit`): exact as rows and cols grow, at fixed uses or in proportion to them; at "
-    "the shape's sizes it is off by O(1 / size) (random matrix theory, not bounded), except the power statistics, "
-    "held inside the certified bounds of the ensemble's exact moments (`gain_bounds`). A spectral step's coherence "
-    "ratio reads the mean response alone, a lower bound (its fluctuation, of relative order uses / cols, is not "
-    "derived). The ensemble's Gaussian entries miss non-Gaussian signals and inputs and a scale a row or column "
-    "shares across uses: on K << rows, cols uses a factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's "
-    "(column's) K-use vector, read as a Gaussian's (docs/findings_log.md, 2026-11-04)")
-
-DRAWN_STEP = GRADIENT_ENSEMBLE      # the drawn path's statement until its last reader is replaced
+    "response; a row, column or factored normalisation, a post-step "
+    "second moment or a Sinkhorn balance, and their action ratios) reads the deterministic equivalent of the law's "
+    "Gaussian ensemble (`spectral_law`, `use_limit`): a row or column normalisation's step exactly at every size; the "
+    "rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them; a post-step moment over "
+    "one at fixed uses, refused past min(rows, cols) of them), off by O(1 / size) at the shape's sizes (random matrix "
+    "theory, not bounded) except the power statistics, held inside the certified bounds of the ensemble's exact "
+    "moments (`gain_bounds`), and a post-step moment over Muon's quintic, which oscillates on its singular values' "
+    "finite-size spread: a gap of a few percent at practical sizes, measured, not derived (tests/test_use_limit.py). "
+    "A spectral step's coherence ratio reads the mean response alone, a lower bound (its fluctuation, of relative "
+    "order uses / min(rows, cols) and the larger part past it, is not derived). The ensemble's Gaussian entries miss non-Gaussian signals and inputs and a "
+    "scale a row or column shares across uses: on K << rows, cols uses a factored gain goes as rho = E||a|| / "
+    "sqrt(E||a||^2) of a row's (column's) K-use vector, read as a Gaussian's (docs/findings_log.md, 2026-11-04)")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the certified bounds read (`gaussian_moments`)
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
-    """The rows' relative variances in a draw: the signal's coordinate profile, else its covariance spectrum (`_spectrum`)."""
+    """The rows' relative variances in the ensemble: the signal's coordinate profile, else its covariance spectrum
+    (`_spectrum`)."""
     spectrum = _spectrum(law.delta, law.rows)
     if law.delta.profile is None:
         return spectrum
     if not np.allclose(spectrum, 1.0):
         raise FirstStepRefused("a probe's covariance spectrum of a signal with a coordinate profile: not composed")
     return law.delta.profile
-
-
-def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = False):
-    """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses
-    are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
-    O((rows + cols) * K) memory; they never replace large-K correlations with independence. States `DRAWN_STEP` in the
-    law's step context, except for a ``spectral`` read of a single rank-one pair (or none): its spectrum is exact."""
-    a, b = _draw(law, rng)
-    if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
-        law.context.state(DRAWN_STEP)
-    return a, b
-
-
-def _draw(law: GradientLaw, rng: np.random.Generator):
-    k, m = int(round(law.uses)), law.rows
-    coh = law.coherence
-    if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
-        cols = [c for c in law.columns for _ in range(int(round(c.count * c.active)))]
-        if not cols:
-            return None, None
-        scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
-        rows = 1.0 if law.delta.profile is None else np.sqrt(law.delta.profile)[:, None]
-        return rng.standard_normal((m, len(cols))) * scale * rows, None
-    if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
-        # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
-        # part shared by all uses is a spike above the bulk
-        return (draw(coh.signals, coh.batch, m, rng, _row_scale(law)),
-                draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
-    if k > 8 * max(m, int(law.cols)):                    # many uses: the sum is an i.i.d. Gaussian matrix
-        g = rng.standard_normal((m, int(law.cols)))
-        return g * np.sqrt(np.outer(_row_scale(law), _spectrum(law.x, int(law.cols)))), None
-    return (rng.standard_normal((m, k)) * np.sqrt(_row_scale(law))[:, None],
-            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None])
 
 
 def _psd(matrix: np.ndarray) -> np.ndarray:
@@ -1133,7 +1088,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     """The law of the summed gradient's singular values (`spectral_law.SpectralLaw`: squared, over ||G||_F^2) and
     sqrt(E ||G||_F^2): the deterministic equivalent of its Gaussian ensemble (`gradient_ensemble`); None for a zero
     gradient. A spectral transform's first step is a function of it. States `GRADIENT_ENSEMBLE` in the law's step
-    context, unless the gradient has one singular value (its tau is 1, exactly). A population mean
+    context (one singular value too: its tau is 1, its size the ensemble's norms'). A population mean
     (`GradientLaw.mean`) is a rank-one part the ensemble does not carry: refused."""
     if law.mean or law.mean_sd:
         raise FirstStepRefused("a spectral first step of a gradient with a population mean: its rank-one part is "
@@ -1143,7 +1098,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     if ensemble is None or frob <= 0:
         return None, 0.0
     spectrum = spectral_law(*ensemble)
-    if law.context is not None and spectrum.rank > 1:
+    if law.context is not None:
         law.context.state(GRADIENT_ENSEMBLE)
     return spectrum, frob
 
@@ -1164,21 +1119,23 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     return lower, upper
 
 
-def mean_response(law: GradientLaw, spectrum: SpectralLaw, chi: Callable) -> tuple[float | None, Template | None]:
+def mean_response(law: GradientLaw, spectrum: SpectralLaw, chi: Callable,
+                  power: float) -> tuple[float | None, Template | None]:
     """The coherence ratio R = K tr((S M)^2) / tr(S M)^2 of a spectral step F = U f(S) V^T on correlated uses (as
     `use_kernels.Coherence.shared`, the inputs' Gram S replaced by the step's mean response) and its template S M.
     By Stein's lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the
     Jacobian of use u applied to its loss gradient, D_jl = Sum_i dF_ij / dG_il the map's partial divergence; over the
-    signals, C_d E[X^T D X] = E[Delta^T F(G) X] exactly, and Delta^T F X = chi(W_d W_x) with chi(s^2) = s f(s) and
-    W = Delta^T Delta, X^T X. Its deterministic equivalent is chi's mean over the singular values each population
-    eigenvector carries (`SpectralLaw.carried`), so S = C_d^-1/2 chi^(C_d^1/2 C_x C_d^1/2) C_d^-1/2: an
-    orthogonalising map responds little along a direction all uses share. ``chi``: of tau, at any scale. The mean
-    response alone: R is a lower bound (`GRADIENT_ENSEMBLE`). None where the law carries no correlations of its uses
-    (its own R applies)."""
+    signals, C_d E[X^T D X] = E[Delta^T R^-1 F(G) X] exactly (R the rows' variances), which for flat rows is
+    E chi(W_d W_x), chi(s^2) = s f(s), W = Delta^T Delta, X^T X. Its deterministic equivalent is chi over the
+    singular values each population eigenvector carries, weighted as the rows' response (`SpectralLaw.carried`), so
+    S = C_d^-1/2 chi^(C_d^1/2 C_x C_d^1/2) C_d^-1/2: an orthogonalising map responds little along a direction all
+    uses share. S is this mean, never a mean of per-draw X^T D X (infinite for f(0) != 0 where the singular values
+    reach 0). ``chi``: of tau, at any scale, times (||G||_F^2 / E ||G||_F^2)^``power``. The mean response alone: R is a lower bound (`GRADIENT_ENSEMBLE`).
+    None where the law carries no correlations of its uses (its own R applies)."""
     coh = law.coherence
     if law.x is None or coh is None or coh.inputs is None or coh.batch * coh.inputs.seq != int(round(law.uses)):
         return None, None
-    carried = dict(zip(spectrum.population.values, spectrum.carried(chi)))
+    carried = dict(zip(spectrum.population.values, spectrum.carried(chi, power)))
     gram = Block.of(law.delta.gram if law.delta.gram is not None else coh.signals, coh.batch)
     grams = [gram.e, gram.e + coh.batch * gram.f][-len(use_spaces(law)):]
     responses = []
@@ -1208,9 +1165,9 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
 
     def gain(tau):
         return np.sqrt(tau) * ns_iterate(steps, np.sqrt(tau))
-    shared, template = mean_response(law, spectrum, gain)
+    shared, template = mean_response(law, spectrum, gain, 0.5)
     size = math.sqrt(spectrum.sum(lambda tau: ns_iterate(steps, np.sqrt(tau)) ** 2))
-    return StepResponse(frob * spectrum.sum(gain), size, shared, template)
+    return StepResponse(frob * spectrum.sum(gain, 0.5), size, shared, template)
 
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
@@ -1246,64 +1203,60 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
 
     def gain(tau):
         return tau ** exponent
-    value = frob ** (1 + power) * spectrum.sum(gain)
+    value = frob ** (1 + power) * spectrum.sum(gain, exponent)
     bounds = gain_bounds(law, exponent)
     if bounds is not None:
         value = min(max(value, bounds[0]), bounds[1])
-    size = spectrum.rank if power == 0 else frob ** (2 * power) * spectrum.sum(lambda tau: tau ** power)
-    shared, template = mean_response(law, spectrum, gain)
+    size = spectrum.rank if power == 0 else frob ** (2 * power) * spectrum.sum(lambda tau: tau ** power, power)
+    shared, template = mean_response(law, spectrum, gain, exponent)
     return StepResponse(value, math.sqrt(size), shared, template, bounds)
 
 
-# the largest (rows, cols) a drawn step materialises: the draw, its noise, the executed step and the transform's
-# temporaries are each an array of this many float64 entries
-DRAWN_ENTRIES = 1 << 24
-
-
-def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
-    """One fixed-seed draw of the summed gradient as its (rows, cols) matrix: the noise of `gradient_spectrum`'s draw
-    rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
-    (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses).
-    Refused above `DRAWN_ENTRIES` entries."""
-    cols = int(round(law.cols))
-    if law.rows * cols > DRAWN_ENTRIES:
-        raise FirstStepRefused(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
-                                  f"exceed the draw's cap of {DRAWN_ENTRIES}")
-    a, b = _gradient_draw(law, np.random.default_rng(0))
-    g = np.zeros((law.rows, cols))
-    if a is not None:
-        noise = a if b is None else a @ b.T
-        norm = float(np.linalg.norm(noise))
-        g[:, :noise.shape[1]] = noise * (math.sqrt(_noise_f2(law)) / norm if norm > 0 else 0.0)
+def _use_ensemble(law: GradientLaw):
+    """The law's Gaussian ensemble as `use_limit` reads it, (spaces, rows, cols, scale): its uses' invariant subspaces
+    (`use_spaces`; None for a lookup's independent columns), the rows' and columns' relative variances (as
+    `gradient_ensemble`'s; a lookup's active columns' energies, zero for the rest) and the gradient's scale per unit
+    of them, |k| rms(delta) rms(x) (|k| rms(delta) for a lookup); None for a zero gradient. States
+    `GRADIENT_ENSEMBLE`."""
     if law.mean or law.mean_sd:
-        g += law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
-    return g, b
+        raise FirstStepRefused("a first step read in its uses' width limit (`use_limit`) of a gradient with a "
+                               "population mean: its rows' norms are noncentral, whose means are no Gaussian "
+                               "quadratic form's")
+    if law.grad_f2() <= 0:
+        return None
+    if law.context is not None:
+        law.context.state(GRADIENT_ENSEMBLE)
+    scale = abs(law.multiplier) * law.delta.rms
+    if law.x is not None:
+        spaces = [(space.count, space.signals, space.inputs) for space in use_spaces(law)]
+        return spaces, _row_scale(law), _spectrum(law.x, int(law.cols)), scale * law.x.rms
+    cols = np.zeros(int(round(law.cols)))
+    active = [c.energy / c.active for c in law.columns for _ in range(round(c.count * c.active))]
+    cols[:len(active)] = active
+    rows = np.ones(law.rows) if law.delta.profile is None else law.delta.profile
+    return None, rows, cols, scale
 
 
-def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
-    """``transform``'s executed step at t = 1 on the (rows, cols) gradient g at eps = 0 (`Transform.execute`). An entry
-    in an identically zero row or column of g may be 0 / 0 there; it is 0 for every eps > 0, so its limit is taken. Any
-    other non-finite entry is an error."""
-    import torch
+def use_step(law: GradientLaw, read: Callable, transposed: bool = False) -> StepResponse:
+    """``read(spaces, rows, cols)``'s (gain, size) (`use_limit`) on the law's ensemble (`_use_ensemble`; of G^T where
+    ``transposed``), the gain in the law's units; a zero gradient steps by zero."""
+    from . import use_limit
+    ensemble = _use_ensemble(law)
+    if ensemble is None:
+        return StepResponse(0.0, 0.0)
+    spaces, rows, cols, scale = ensemble
+    if transposed:
+        spaces, rows, cols = use_limit.transposed(spaces), cols, rows
+    gain, size = read(spaces, rows, cols)
+    return StepResponse(float(scale * gain), float(size))
 
-    u = transform.execute(torch.from_numpy(g), {}, 1, betas, 0.0).numpy()
-    bad = ~np.isfinite(u)
-    dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
-    if np.any(bad & ~dead):
-        raise FirstStepRefused(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and "
-                               "columns")
-    return np.where(bad, 0.0, u)
 
-
-def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
-    """The first step of a transform whose step is a map of the whole gradient matrix without a closed form over the
-    law (a row, column or factored normalisation, Newton-Schulz of Sign(G), a post-step second moment): its executed
-    step at t = 1 (eps = 0) on one fixed-seed draw of the gradient's assumed ensemble (`gradient_matrix`), as
-    `gradient_spectrum` reads Muon's spectrum (random matrix theory: the draw is within O(1 / sqrt(rows cols)) of the
-    ensemble's expectation; not proved)."""
-    g, _ = gradient_matrix(law)
-    u = _executed_first(transform, g, betas)
-    return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
+def use_action(law: GradientLaw, read: Callable) -> float:
+    """``read(spaces, rows, cols)``'s action ratio (`use_limit`) on the law's ensemble (`_use_ensemble`)."""
+    ensemble = _use_ensemble(law)
+    if ensemble is None:
+        raise FirstStepRefused("the action ratio of a zero first step: it acts on no input")
+    return float(read(*ensemble[:3]))
 
 
 def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
@@ -1312,9 +1265,8 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
     independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
     its spread to the energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other
-    atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
-    would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
-    expectation."""
+    atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The
+    Gaussian ensemble (`use_step`) would read ||delta||_1 / ||delta||_2 over m Gaussian entries, not the signal's law."""
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
     if x is None:
         # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
@@ -1329,31 +1281,6 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     # ||delta||^2 = Sum_i profile_i z_i^2: mean m ms, variance m (kurt - 1) ms^2 mean(profile^2), Gamma-matched
     delta_l2 = d.rms * gamma_root_var(m, (d.kurt - 1.0) * profile_square(d))
     return StepResponse(k * x_l1 * math.sqrt(m) * delta_l2, math.sqrt(m * law.active_cols()))
-
-
-def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
-    """The signs of a transform's first step Q on the gradient's draw (`drawn_step`): their agreement with G, <G, sign Q>
-    / ||G||_1 (scale-free, so free of the draw's Gaussian magnitudes; 0 for a zero gradient, whose gain is 0), and Q's
-    nonzero count."""
-    g, _ = gradient_matrix(law)
-    q = _executed_first(transform, g, betas)
-    l1 = float(np.sum(np.abs(g)))
-    return (float(np.sum(g * np.sign(q))) / l1 if l1 > 0 else 0.0), int(np.count_nonzero(q))
-
-
-def drawn_action(law: GradientLaw, transform, betas) -> float:
-    """`Transform.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
-    inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs, and a zero step weighs
-    no input: both refused."""
-    g, x = gradient_matrix(law)
-    if x is None:
-        raise FirstStepRefused(f"action ratio of {transform.name}: the gradient's draw keeps no per-use inputs "
-                                  "(an i.i.d. draw of many uses)")
-    u = _executed_first(transform, g, betas)
-    total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
-    if total <= 0:
-        raise FirstStepRefused(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
-    return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -1416,7 +1343,7 @@ class ParamStep:
     @property
     def ratio_closure(self) -> bool:
         """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
-        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
+        (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's mean response (`mean_response`)."""
         shared = self.share != 0.0 and (self.response.shared is not None or self.coherence is not None)
         return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 

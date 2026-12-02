@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import quadratic_forms as qf
+from tests import bands
 
 mp.mp.dps = 25
 
@@ -151,7 +152,7 @@ def test_monte_carlo_agrees_within_measured_standard_error():
     for kind, draws in samples.items():
         standard_error = draws.std() / math.sqrt(draws.size)
         assert standard_error < 2e-3 * exact[kind]
-        assert abs(draws.mean() - exact[kind]) < 5 * standard_error
+        assert abs(draws.mean() - exact[kind]) <= bands.mean(draws, tests=len(samples))
 
 
 def test_zero_weight_expectations_diverge_by_the_tail_exponent():

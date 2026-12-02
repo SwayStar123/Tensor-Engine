@@ -341,9 +341,14 @@ UPDATE_NORMS = {
     "tensor_engine.update_norms:SignOrthogonal.resolved": Plant(
         lambda: SignOrthogonal(rank="auto").resolved(_geometry(WIDTH)),
         lambda: SignOrthogonal(rank="auto").resolved(_geometry(ONE)), raises=DerivationError),
-    "tensor_engine.update_norms:SignOrthogonal.first_step": Plant(
-        lambda: SignOrthogonal().first_step(replace(_law(uses=1), matrix=False), DEFAULT_BETAS),
-        lambda: SignOrthogonal().first_step(_law(uses=1), DEFAULT_BETAS), raises=FirstStepRefused),
+    "tensor_engine.update_norms:SignOrthogonal.first_step": guards(
+        lambda law: SignOrthogonal().first_step(law, DEFAULT_BETAS), (_law(uses=1),),
+        [(replace(_law(uses=1), matrix=False),), (_law(uses=8),)], FirstStepRefused),
+    "tensor_engine.update_norms:SignOrthogonal.action_ratio": guards(
+        lambda uses: SignOrthogonal().action_ratio(_law(uses=uses), DEFAULT_BETAS), (1,), [(8,)], FirstStepRefused),
+    "tensor_engine.update_norms:PostSecondMoment._spectral_inner": guards(
+        lambda inner: PostSecondMoment(inner, "rows")._spectral_inner(), (Orthogonal(),), [(SignOrthogonal(),)],
+        FirstStepRefused),
 }
 
 
