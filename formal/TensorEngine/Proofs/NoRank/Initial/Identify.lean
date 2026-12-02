@@ -290,16 +290,6 @@ lemma exists_ginv {V W : Type*} [AddCommGroup V] [Module ℝ V] [AddCommGroup W]
   rw [LinearMap.comp_apply, h1]
   exact h2
 
-/-- ZMoment at the horizon: θ̊_K = E ψ_K(θ̊_(<K); Z). -/
-theorem momLimV_top :
-    momLimV mat tr σ φ ψ μ A K K
-      = ∫ ξ, ψ K (fun j : Fin K => momLimV mat tr σ φ ψ μ A K j) (zV mat tr σ φ ψ μ A K ξ) ∂(stdPi (d + K)) := by
-  rw [momLimV]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  refine (encPsi_add (ψ := ψ) μ A K _ _).trans (congrArg (fun m => ψ K m (zV mat tr σ φ ψ μ A K ξ)) (funext fun j => ?_))
-  rw [eg, dif_pos (by omega)]
-  exact GenX.momStar_eq _ _ _ _ _ (by omega)
-
 /-! ### TP4 Def 7.3 for the limit with initial vectors -/
 
 variable {φ}
