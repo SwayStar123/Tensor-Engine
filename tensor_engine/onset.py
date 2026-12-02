@@ -380,6 +380,21 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
+def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
+    """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
+    gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
+    the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
+    (`gets_gradient`), not one the loss is invariant to in it (`Invariances.null_uses`)."""
+    def compute():
+        _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
+                                   ignored=loss_ignored(graph))
+        reached = frozenset(t for t, zero in gzero.items() if not zero)
+        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+        return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
+                                  and op.output.name not in null and gets_gradient(op, backward_cuts(op)[1]))
+    return rule_memo.once(("gradient reach", graph), graph, compute)
+
+
 def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """The trainable `gradient_free` parameters: the derivation does not step them (`solve.unstepped_graph`)."""
     return frozenset(p for p in gradient_free(graph, zero) if graph.params[p].trainable)
@@ -430,7 +445,7 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     found, inside = _block_invariances(graph, zero), roles.containing(graph)
     outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
     flags = {("param", p): tuple(f.null.get(p, False) for f in found)
-             for p in block_null(graph, zero) - outside - graph.depth_tied}
+             for p in block_null(graph, zero) - outside if not graph.params[p].depth_tied}
     return {key: null for key, null in flags.items() if not all(null)}
 
 
@@ -561,7 +576,7 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
                     break
         else:
             out.append((frozenset(upstream), frozenset(p for p, streams in uses.items()
-                                                       if streams == {(name,)} and p not in graph.depth_tied)))
+                                                       if streams == {(name,)} and not graph.params[p].depth_tied)))
     return out
 
 

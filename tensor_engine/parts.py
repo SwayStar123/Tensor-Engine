@@ -520,7 +520,8 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 if (id(op), i) not in made:
                     made[id(op), i] = _copy(g, op, previous, reader)
                     if op.param is not None:
-                        new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}")
+                        new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}",
+                                                              init_use=made[id(op), i])
                         g.params[new.name] = new
                         parts[new.name] = Part(op.param.name, reader)
                         copies.params.setdefault(op.param.name, []).append(new.name)
@@ -533,7 +534,6 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
-    g.depth_tied |= {c for name in g.depth_tied for c in copies.params.get(name, ())}
     return g, parts, copies
 
 
