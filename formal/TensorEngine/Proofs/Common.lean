@@ -60,36 +60,4 @@ theorem second_moment_weighted {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeas
         refine Finset.sum_congr rfl fun j _ => ?_
         ring
 
-/-- E[(Σ_j p_j (m + ξ_j))²] = (Σ p)² m² + (Σ p²) s² for independent, mean-zero ξ_j of second
-    moment s² and fixed weights p. -/
-theorem mean_plus_noise_weighted {Ω : Type*} [MeasureSpace Ω]
-    [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (p : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ)
-    (hL2 : ∀ j, MemLp (ξ j) 2) (hind : iIndepFun ξ) (hmean : ∀ j, ∫ ω, ξ j ω = 0)
-    (hvar : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) :
-    ∫ ω, (∑ j, p j * (m + ξ j ω)) ^ 2 = (∑ j, p j) ^ 2 * m ^ 2 + (∑ j, p j ^ 2) * s ^ 2 := by
-  set X : Ω → ℝ := fun ω => ∑ j, ξ j ω * p j with hX
-  have hnoise : ∫ ω, X ω ^ 2 = s ^ 2 * ∑ j, p j ^ 2 :=
-    second_moment_weighted n s ξ p hL2 hind hmean hvar
-  have hXL2 : MemLp X 2 := memLp_finsetSum _ fun j _ => (hL2 j).mul_const (p j)
-  have hXint : Integrable X := hXL2.integrable one_le_two
-  have hXmean : ∫ ω, X ω = 0 := by
-    rw [hX, integral_finsetSum _ fun j _ => ((hL2 j).integrable one_le_two).mul_const _]
-    simp [integral_mul_const, hmean]
-  have hexpand : ∀ ω, (∑ j, p j * (m + ξ j ω)) ^ 2
-      = ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω + X ω ^ 2 := by
-    intro ω
-    have : ∑ j, p j * (m + ξ j ω) = (∑ j, p j) * m + X ω := by
-      rw [hX, Finset.sum_mul, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [this]
-    ring
-  simp_rw [hexpand]
-  have hlin : Integrable (fun ω => ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω) :=
-    (integrable_const _).add (hXint.const_mul _)
-  rw [integral_add hlin hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
-    integral_const, integral_const_mul, hXmean, hnoise]
-  simp
-  ring
-
 end TensorEngine

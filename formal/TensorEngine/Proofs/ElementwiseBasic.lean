@@ -436,7 +436,7 @@ lemma hasDerivAt_affine_sum2 {K n : ℕ} (f : Fin K → Fin n → ℝ → ℝ) (
 
 /-! #### Second moments of sums of pairwise-uncorrelated terms (only second moments enter)
 
-Local versions of `second_moment_weighted` / `mean_plus_noise_weighted` (Proofs/Common.lean) whose
+Versions of `second_moment_weighted` (Proofs/Common.lean) and of its mean-plus-noise expansion whose
 hypothesis is pairwise orthogonality `E[W_i W_j] = 0` (i ≠ j) instead of `iIndepFun`; with mean zero this is
 pairwise uncorrelatedness. `Elementwise.orth_of_iIndepFun` recovers the independent case. -/
 
