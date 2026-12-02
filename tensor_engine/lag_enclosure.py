@@ -377,12 +377,18 @@ def _log(x: float) -> I:
     return ln_bounds(Decimal(x)) if x > 0 else I(-INF, -INF)
 
 
+def _ln(x: Fraction) -> I:
+    """ln of a positive rational (a count may be an exact mean, e.g. a routed member's k / N of its uses)."""
+    x = Fraction(x)
+    return ln_bounds(Decimal(x.numerator)) - ln_bounds(Decimal(x.denominator))
+
+
 def _log_range(value: tuple[float, float]) -> I:
     return I(_log(value[0]).lo, _log(value[1]).hi)
 
 
-def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_base: int, other_exponent: Fraction,
-             end: I | None) -> list[I]:
+def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, other_base: Fraction,
+             other_exponent: Fraction, end: I | None) -> list[I]:
     """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
     ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent (a different exponent: a
     term of R's own exponent never changes the min's). Over log ratios s the gap
@@ -391,8 +397,8 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
     interval Newton; a narrow cell over which L is one value is decided in closed form (`linear`); a cell still holding
     zero at relative width `_WIDTH` is kept. Refused past `_CELLS` cells."""
     sigma = exponent - other_exponent
-    log_base = ln_bounds(Decimal(base))
-    c = log_base - ln_bounds(Decimal(other_base))
+    log_base = _ln(base)
+    c = log_base - _ln(other_base)
     limit = end.hi if end is not None else INF
 
     def clipped(box):
@@ -441,7 +447,8 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         roots = divide(-gap, I.of(sigma))       # past ``start`` h lies within gap + sigma s
         top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
     if not math.isfinite(top):
-        raise DerivationError(f"lifted meeting of {base} x^{exponent} L: the lift's range is unbounded (no last meeting)")
+        raise DerivationError(f"lifted meeting of {base} x^{exponent} L: the lift's range is unbounded (no last "
+                              "meeting)")
     cells, visited = [(0.0, top)], 0
     while cells:
         a, b = cells.pop()
