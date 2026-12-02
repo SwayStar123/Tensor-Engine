@@ -4591,7 +4591,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
               if p.check == SINKHORN_RANGE_CHECK}
 
-    def margin(op, xs):
+    def margin(op, xs) -> float:
         largest = xs[0].abs().max().item()
         if not math.isfinite(largest):
             raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
@@ -4615,10 +4615,10 @@ def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_
         values = LOGIT_SHARE * premised_base(op.inputs[0], graph).value
         floors[op] = (max(floors.get(op, (0.0, 0.0))[0], values), max(floors.get(op, (0.0, 0.0))[1], p.bound))
 
-    def margin(op, xs):
+    def margin(op, xs) -> float:
         r = op.attrs["block"].base_size
 
-        def rms(x):
+        def rms(x) -> float:
             x = x[:, :x.shape[1] // r * r]
             return (x[..., x.shape[-1] // 2:] if op.attrs["overlap"] else x).double().pow(2).mean().sqrt().item()
         return min(rms(x) / floor for x, floor in zip(xs[:2], floors[op]))
