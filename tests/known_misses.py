@@ -1,6 +1,6 @@
 """Every known conformance or first-step miss: an executed check beyond its calibrated band that the suite tolerates.
 
-The one list (CLAUDE.md, "Experiment protocol"). A test reads its entries by group (`listed`) and fails on a miss not
+The one list (CONTRIBUTING.md, "Experiment protocol"). A test reads its entries by group (`listed`) and fails on a miss not
 listed there and on a listed miss that now passes (`slope_null.expected_miss`, a stale offset, a closed gap, an
 improved pin), so the list only shrinks. An entry measured on a release model fails every coefficient of it
 (`verification.failed`); the release check requires none (`release_blockers`).

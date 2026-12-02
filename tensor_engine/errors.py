@@ -67,6 +67,10 @@ class OpenBranchConstants(DerivationError):
     relative O(1) constants, which the theory leaves open (`exponents.moved`)."""
 
 
+class StraddledCrossover(OpenBranchConstants):
+    """An open envelope whose builds straddle the located crossover its branches meet at (`finite_width.branch`)."""
+
+
 class FirstStepRefused(DerivationError):
     """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
 

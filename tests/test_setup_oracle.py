@@ -64,17 +64,19 @@ def _run(named, optimizer, forward):
 
 
 def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups"), stock_class=None, edit=None,
-                base_steps=None):
+                base_steps=None, descriptor=True):
     """``stock_class``: a torch.optim class run in place of the groups' (a planted update); ``edit``: `_setup`'s;
-    ``base_steps``: the groups'. Returns (model, inputs, its two steps, its groups)."""
+    ``base_steps``: the groups'; ``descriptor``: False builds stock groups given no descriptor (the rules' contract
+    checks them). Returns (model, inputs, its two steps, its groups)."""
     traced, d, rules, unit = _setup(name, optimizer, gauge, edit)
     scale = CASES[name][3]
     model, inputs = _model(name)
     steps = {"init": lambda: traced.init_(model, rules, scale),
              "apply": lambda: traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d),
                                                        **unit),
-             "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, optimizer, decay, base_betas=BETAS,
-                                                   reference=traced.bases, stock=stock, base_steps=base_steps)}
+             "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, optimizer if descriptor else None,
+                                                   decay, base_betas=BETAS, reference=traced.bases, stock=stock,
+                                                   base_steps=base_steps)}
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -86,15 +88,15 @@ def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "g
 
 
 def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups"), plant=lambda runtime: None,
-                   edit=None, base_steps=None):
+                   edit=None, base_steps=None, descriptor=True):
     """``plant``: a change made to the generated module before it runs (a planted coefficient); ``edit``,
-    ``base_steps``: as `_traced_leg`'s. Returns its two steps and its source."""
+    ``base_steps``, ``descriptor``: as `_traced_leg`'s. Returns its two steps and its source."""
     traced, d, rules, unit = _setup(name, optimizer, gauge, edit)
     scale = CASES[name][3]
     model, inputs = _model(name)
     code = generate(traced, model, rules, scale, LR, EPS, d.factors, decay, branches=factor_branches(d),
-                    optimizer=optimizer, premises=coefficient_premises(d), base_betas=BETAS, reference=traced.bases,
-                    base_steps=base_steps, **unit)
+                    optimizer=optimizer if descriptor else None, premises=coefficient_premises(d), base_betas=BETAS,
+                    reference=traced.bases, base_steps=base_steps, **unit)
     runtime = code.load()
     plant(runtime)
     steps = {"init": lambda: runtime["init_"](model), "apply": lambda: runtime["apply_multipliers"](model),
