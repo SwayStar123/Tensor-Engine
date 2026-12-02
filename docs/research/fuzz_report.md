@@ -388,7 +388,7 @@ shrink budget 0 on 19 seeds (0–4, 6, 8, 9, 11, 14, 15, 19, 23, 25, 26, 30, 31,
 | A12 | KeyError | derives; dead parameters unstepped |
 | M9 | slow `Dual(sign)` derived | refused |
 | A1, A7, A13, C2 | silent | read or stated (`RANK_READING` / `FULL_RANK_GRADIENT`, `ROUTED_SELECTION`, `TRAINING_GRADIENT_LR`, `UNIT_LOSS_GRADIENT`) |
-| A10 | fixed-memory Lion / Muon Undetermined | Lion and exact-polar Muon derive (B/D)^½ (task 79); quintic Muon open |
+| A10 | fixed-memory Lion / Muon Undetermined | Lion and exact-polar Muon derive (B/D)^½ (task 79); quintic Muon under isotropic innovations (O10, findings 2026-12-01) |
 | A11 | open | open (depth-read seeds 4, 8, 9 fire `delta` + depth) |
 
 Sweep verdicts (every recipe derived): agree 13799, mismatch 1180, unresolved 3041, unobservable 512. The groups left
