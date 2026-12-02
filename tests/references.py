@@ -691,7 +691,7 @@ KNOWN_DISAGREEMENTS.update({
 })
 
 # Batch and duration claims about the fixed-memory normalised steps (Muon, sign, Lion, Scion, HyperP's MuonH) that carry an
-# exponent. Their `docs/papers` notes transcribe no `% [prefix:N]` TeX lines, so these sit outside PAPER_CLAIM_RECORDS'
+# exponent. Their paper notes transcribe no `% [prefix:N]` TeX lines, so these sit outside PAPER_CLAIM_RECORDS'
 # source check; each cites its note line. Exponents over batch (tokens fixed) or tokens (batch fixed).
 LITERATURE_BATCH_DURATION = {
     # HyperP, MuonH (momentum 0.95, no decay), measured fits: lr ~ B^0.558 over 256K-2M tokens, which the paper places between the
