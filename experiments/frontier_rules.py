@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, DUAL, MUON, derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, PRESETS
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import format_table, parameterize
 
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "dual": DUAL, "hyperp": HYPERP, "moonlight": MOONLIGHT,
@@ -42,7 +43,7 @@ def derive(model: str, optimizer: str):
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None,
-                   {"idx": "BT"}, axes=rep.trace_axes)
+                   {"idx": "BT"}, axes=rep.trace_axes, objective=CROSS_ENTROPY)     # a language-model loss
     opt = OPTIMIZERS[optimizer]
     d = derive_for(traced.graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge

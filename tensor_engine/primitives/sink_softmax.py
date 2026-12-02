@@ -60,6 +60,9 @@ class SinkSoftmax(Primitive):
     def keeps_entries(self, op):
         return False
 
+    def key_inputs(self, op):
+        return (0,)                         # each query's row of keys normalised: the probabilities keep them
+
     def index_map(self, op):
         # over the keys of each query, those at or before it under a causal mask
         return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)

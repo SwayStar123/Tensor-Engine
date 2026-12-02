@@ -1223,7 +1223,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
                           exact=g.exact)
         _gradient_provenance(result, g, occurrences=(p,))
         uses = sum(other.param is op.param for other in cfg.graph.ops)
-        if uses == 1 and p not in cfg.graph.depth_tied and p not in g.occurrences:
+        if uses == 1 and not op.param.depth_tied and p not in g.occurrences:
             result.centred_in |= {p}
         return result
     if k in ("bias", "reshape", "stream"):

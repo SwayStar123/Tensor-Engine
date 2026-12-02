@@ -19,14 +19,15 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
-from tensor_engine import rule_memo
+from tensor_engine import roles, rule_memo, solve
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
-from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
-                                       bounded_input_range, nonpositive_input, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (DENSE_GRADIENT_SUPPORT, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE, UNREACHED_PARAMETER,
+                                       Assumptions, ExactRank, GradientScale, bounded_data, bounded_input_range,
+                                       nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.solve import position_reads
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -1472,7 +1473,7 @@ class ParameterMath(nn.Module):
 
 def rules_for(build, example, layouts, free=None, check=True, objective=None):
     t = trace(build, example, (32, 64), layouts, free, check=check, objective=objective)
-    d = derive(t.graph, optimizer=ADAM)
+    d = derive_for(t.graph, ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -1685,7 +1686,7 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
             return self.linear(x)
 
     with torch.no_grad(), pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 1), {"x": "BF"})
+        trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
 @pytest.mark.slow
@@ -1722,7 +1723,7 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
     # Whole-gradient scaling exceeds the roundoff budget at either shape.
     rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, width), {"x": "BF"})
+        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, 2 * width), {"x": "BF"})
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -1811,7 +1812,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     gradient = torch.autograd.grad(output.sum(), engine_alpha)[0]
     assert tuple(gradient.shape) == stored_shape
 
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                                                         reference=traced.bases, stock=True)
                  if group["name"] == "alpha")
@@ -1850,7 +1851,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         assert actual_gradient.shape == expected_gradient.shape
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
                        premises=coefficient_premises(d), base_betas=(0.9, 0.99),
@@ -1917,7 +1918,7 @@ def test_graph_check_accepts_fully_frozen_models(linear):
             parameter.requires_grad_(False)
         return model
 
-    trace(frozen, lambda m: (torch.randn(2, 3),), (3, 3), {"x": "BF"})
+    trace(frozen, lambda m: (torch.randn(2, 3),), (3, 6), {"x": "BF"})
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
@@ -2506,7 +2507,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
     optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
-    rules = parameterize(derive(traced.graph), optimizer)
+    rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     model = Shared(8, 12)      # a and b doubled together: weight's lr envelope moves in every branch alike
     group = traced.param_groups(model, rules, {"a": 8, "b": 12}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99), reference=traced.bases)[0]
@@ -2594,15 +2595,14 @@ def _layout_example(model):
 
 @cache
 def _direct_layout_view(check):
-    direct = trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
-    return direct, parameterize(derive(direct.graph), ADAM)
+    return trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
 
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("view", LAYOUT_VIEWS)
 def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
     traced = trace(lambda w: LayoutViewNet(w, view), _layout_example, (8, 16), {"x": "BF"}, check=check)
-    direct, direct_rules = _direct_layout_view(check)
+    direct = _direct_layout_view(check)
     assert traced.transposed == {"weight"}
     assert direct.transposed == set()
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
@@ -2611,8 +2611,14 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
     assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
-    rules = parameterize(derive(traced.graph), ADAM)
-    assert rules["weight"] == direct_rules["weight"]
+    # the traced derivations agree; under Adam's reads only the direct one states dense gradient support (open,
+    # findings 2026-11-28): the executed rules agree but for those two statements
+    assert parameterize(derive(traced.graph), ADAM)["weight"] == parameterize(derive(direct.graph), ADAM)["weight"]
+    rules, direct_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (traced, direct))
+    assert replace(rules["weight"], assumes=()) == replace(direct_rules["weight"], assumes=())
+    assert {s.name for s in set(direct_rules["weight"].assumes) - set(rules["weight"].assumes)} == {
+        DENSE_GRADIENT_SUPPORT.name, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE.name}
+    assert set(rules["weight"].assumes) <= set(direct_rules["weight"].assumes)
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
                                 base_betas=(0.9, 0.99), reference=traced.bases)[0]
@@ -2679,7 +2685,7 @@ def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name
     scale = {"width": 8, "depth": 3}
 
     def sides(traced, model):
-        rules = parameterize(derive(traced.graph), ADAM)
+        rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
         groups = traced.param_groups(model, rules, scale, 0.1, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
                                      reference=traced.bases)
         return {group["name"]: group["side"] for group in groups if group["name"].endswith((".up", ".down"))}
@@ -2864,7 +2870,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
     optimizer = Chain(Kronecker("1/8", "3/8"), "asymmetric")      # its rank is read off the trace's counts
-    rules = parameterize(derive(traced.graph), optimizer)
+    rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99), reference=traced.bases)[0]
     assert group["out_ndim"] == 1
@@ -3473,10 +3479,11 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
                                                                          descriptor):
     from tensor_engine.torch_optim import EngineOptimizer
 
+    descriptor = descriptor.with_settings(momentum=0.8)
     build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
     traced = trace(build, images, (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
-    rules = parameterize(derive(traced.graph), descriptor)
+    rules = parameterize(derive_for(traced.graph, descriptor), descriptor)
     model = build(8)
     group = traced.param_groups(model, rules, {"width": 8}, 0.1, 1e-7, optimizer=descriptor, base_betas=(0.9, 0.99),
                                 reference=traced.bases)[0]
@@ -3486,7 +3493,7 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
         model.conv.weight.copy_(expected.view_as(model.conv.weight))
     radius = expected.norm(dim=(1, 2), keepdim=True)
     momentum = torch.zeros_like(expected)
-    optimizer = EngineOptimizer([group], momentum=0.8)
+    optimizer = EngineOptimizer([group])
     coordinates = torch.arange(expected.numel()).reshape(member_shape)
     for step in range(3):
         gradient = torch.sin(coordinates * (0.13 + 0.07 * step) + step) + 0.2 * step
@@ -3716,10 +3723,37 @@ class ClsViT(TableViT):
         return self.head(self.ln_f(x)[:, 0])
 
 
+def unread_params(graph) -> set[str]:
+    """The parameters the loss reads at no position through no stream branch (`solve.position_reads`)."""
+    edges = position_reads(graph)[1]
+    return {op.param.name for op in graph.ops if op.param is not None
+            and any(edges[(id(op), i)].unread for i in range(len(op.inputs)))}
+
+
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
-    _, reference = vit_rules(TableViT)
+    """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
+    position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
+    reference_trace, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
-    same_rules(r, reference, [k for k in reference if k != "shift"])
+    unread = unread_params(t.graph)
+    assert unread == {"patch_embed.weight", "patch_embed.bias"} and not unread_params(reference_trace.graph)
+    same_rules(r, reference, [k for k in reference if k != "shift" and k not in unread])
+    # the head reads no patch position through the stream (findings 2026-11-25, N3): there the gradient is the L
+    # blocks' branch reads (each the write's gain on the stream), summed at the depth sums' coherence per gradient
+    # scale; eps is sized on the smaller reading (`solve.eps_readings`), the mean read's on the identity path
+    d = derive(t.graph)
+    patch = next(op for op in d.graph.ops if op.param is not None and op.param.name == "patch_embed.weight")
+    assert solve.position_reads(d.graph)[0][patch.output].must == frozenset()
+    (block,) = roles.blocks(d.graph).values()
+    stream, write = block.updates[0].inputs
+    gain = d.forward[write.name] - d.forward[stream.name]
+    sums = [term for scale in GradientScale for terms in solve._depth_sums(
+        d.graph, replace(d.assumptions, gradient_scale=scale), solve._branch_reads(d.graph)).values() for term in terms]
+    shift = mono_min([term + gain for term in sums])
+    assert shift.get("depth") < 0
+    for k in unread:
+        assert (r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr)
+        assert r[k].eps == reference[k].eps + shift, k
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]
@@ -3829,7 +3863,7 @@ def test_init_is_reproducible_across_independent_traces():
         torch.manual_seed(state)
         t = trace(MLP, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
         rng_kept.append(torch.equal(torch.rand(8), torch.rand(8, generator=torch.Generator().manual_seed(state))))
-        d = derive(t.graph)
+        d = derive_for(t.graph, ADAM)
         r = parameterize(d, ADAM)
         model = MLP(256)
         torch.manual_seed(0)
@@ -3987,7 +4021,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
 def gpt_stacks():
     """The traced GPT with its stacks declared, its derivation and rules, built once."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    d = derive(t.graph)
+    d = derive_for(t.graph, ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -4099,7 +4133,7 @@ SCENARIOS = {
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     build, message, error = SCENARIOS[scenario]
     with pytest.raises(error, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
@@ -4109,7 +4143,7 @@ def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
 def test_setup_checks_a_mapped_parameter_at_its_stored_shape(setup):
     traced = trace(lambda width: ParameterOperation(width, "neg"), lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert len(traced.graph.params["weight"].shape) == 1        # the graph reads one row of the (n, n) storage
     SETUPS[setup](traced, ParameterOperation(64, "neg"), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("weight: (32, 32) is not its shape at scale {'width': 64}")):
@@ -4131,7 +4165,7 @@ class FrozenZeroBias(nn.Module):
 def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
     t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert "fc.bias" not in t.graph.params
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
 
 
@@ -4139,7 +4173,7 @@ def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
 def test_setup_compares_each_dim_not_the_entries(setup):
     """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
     with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, TwoDims(64, fan=64), rules, {"width": 128})
@@ -4150,7 +4184,7 @@ def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
     """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
     model."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
 
@@ -4160,7 +4194,7 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
     """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
     model, a size further away is not."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     for width in (64, 100, 130):
         SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
@@ -4172,7 +4206,7 @@ def test_setup_accepts_a_hidden_width_floored_at_the_base_too(setup):
     """int(8 * width / 3) is 85, 170, 341 at the traced widths 32, 64, 128: no multiple of 85 at 4x. Those sizes put
     the unrounded base in (85, 85.5), so 4x of it in (340, 342) and 8x in (680, 684); 344 (built at 129) is not."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     for width in (128, 256):
         SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
@@ -4194,7 +4228,7 @@ class ConvHidden(nn.Module):
 
 def _conv_trace():
     t = trace(ConvHidden, lambda m: (torch.randn(2, 3, 6, 6),), (48, 96), {"x": "BCHW"})
-    return t, parameterize(derive(t.graph), ADAM)
+    return t, parameterize(derive_for(t.graph, ADAM), ADAM)
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -4237,7 +4271,7 @@ def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(se
     that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
     where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
     t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
@@ -4264,7 +4298,7 @@ def test_setup_checks_a_scaling_dim_whose_base_size_is_one(setup):
     """The readout's stored (4, 1) at base: the 1 is the scaling block count, so (4, 4) at width 64 is its shape and
     (4, 8) is not."""
     t = trace(PerBlockReadout, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     SETUPS[setup](t, PerBlockReadout(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("out.weight: (4, 8) is not its shape at scale")):
         SETUPS[setup](t, PerBlockReadout(64, blocks=8), rules, {"width": 64})
@@ -4274,7 +4308,7 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     from tensor_engine.codegen import generate
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    d = derive(t.graph)
+    d = derive_for(t.graph, ADAM)
     rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
                     premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases).groups
@@ -4290,7 +4324,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     from tensor_engine.codegen import generate
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    d = derive(t.graph)
+    d = derive_for(t.graph, ADAM)
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
                          premises=coefficient_premises(d), init_law="orthogonal", base_betas=(0.9, 0.99),
@@ -4306,7 +4340,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    rules = parameterize(derive(t.graph), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
         SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 
@@ -5294,6 +5328,16 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         assert d.unresolved == [], fn
         exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
         assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
+
+
+def test_a_literal_one_multiplied_or_divided_traces_as_no_op():
+    """x * 1 and x / 1 are exact no-ops (`_Builder.multiply`), as x + 0 (`add_constant`): no scale op is traced."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    for fn in (lambda x: x * 1, lambda x: 1.0 * x, lambda x: x / 1, lambda x: x + 0):
+        t = trace(lambda w: Hidden(w, fn), example, (32, 64), {"x": "BF"})
+        assert [op.kind for op in t.graph.ops if op.kind in ("scale", "offset", "mul")] == []
+    doubled = trace(lambda w: Hidden(w, lambda x: x * 2), example, (32, 64), {"x": "BF"})
+    assert [op.kind for op in doubled.graph.ops if op.kind in ("scale", "offset", "mul")] == ["scale"]
 
 
 class Bounded(nn.Module):
@@ -6459,7 +6503,7 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
     its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not; a
     target declaring it sets up (`Traced.check_forward` folds it with its families)."""
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
 
     high = 2.0 if declared == "matching" else 2.5
     family = BufferFamily("linspace profile",
@@ -6497,7 +6541,7 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
 
 
 def _tabled(families):
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
 
     class Tabled(nn.Module):
         def __init__(self, width):
@@ -6530,7 +6574,8 @@ def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
 
 
 def test_family_that_cannot_sample_its_op_is_a_frontend_error():
-    from tensor_engine import AlibiSlopes, BufferFamily, RotaryFrequencies
+    from tensor_engine import AlibiSlopes, RotaryFrequencies
+    from tensor_engine.buffers import BufferFamily
 
     for family in (BufferFamily("needs an absent dim", lambda op, ctx: ctx.size(op.attrs["over"])),
                    RotaryFrequencies(), AlibiSlopes(("x", 1))):

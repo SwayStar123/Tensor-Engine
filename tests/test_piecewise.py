@@ -854,16 +854,21 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
 
 
 def _stack_gate(graph, optimizer, base, base_depth=None):
-    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts."""
+    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts; the only
+    rows without an exponent are the changes its first step's eps damping crosses (`validate.first_step_eps_crossed`)."""
     base_depth = base_depth or {}
     counted = validate.at_measurement(graph, base, base_depth, batch=validate.BATCH, seq=validate.SEQ)
     d = derive_for(counted, optimizer, init_independent_of=("depth",))
+    ratios = (1, 2, 4, 8)
 
     def gate(axis, deviations=()):
-        checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
+        checks = validate.conformance(graph, optimizer, axis, ratios=ratios, base=base, base_depth=base_depth,
                                       seeds=STACK_SEEDS, derivation=d)
         checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
-        assert validate.off(checks, STACK_SIZES) == []
+        changes = {(c.quantity, c.name) for c in checks if c.quantity == "delta"}
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+            validate.first_step_eps_crossed(d, optimizer, axis, ratios).keys() & changes
+        assert validate.off([c for c in checks if c.undetermined is None], STACK_SIZES) == []
         return checks
 
     gate.derivation = d

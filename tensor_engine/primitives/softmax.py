@@ -84,6 +84,9 @@ class Softmax(Primitive):
     def keeps_entries(self, op):
         return False
 
+    def key_inputs(self, op):
+        return (0,)                         # each query's row of keys normalised: the probabilities keep them
+
     def index_map(self, op):
         # over the keys of each query; a causal first query sees one key, its row the constant one-hot
         causal = _mask(op) == "causal"

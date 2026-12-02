@@ -30,12 +30,15 @@ _DERIVATIONS = {}
 DEFAULT_BATCH = 16
 
 
-def engine(model: str):
+def engine(model: str, batch: int | None = None, steps: int | None = None):
+    """The replica's trace and rules; with a training ``batch`` and run ``steps``, at those per-step counts
+    (`trace`'s ``scale_bases``: tokens in example units, so the run's steps are tokens / batch)."""
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     torch.manual_seed(0)
+    bases = None if batch is None else {"batch": batch, "tokens": batch * steps}
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None,
-                   {"idx": "BT"}, axes=rep.trace_axes)
+                   {"idx": "BT"}, axes=rep.trace_axes, scale_bases=bases)
     d = derive_for(traced.graph, MOONLIGHT)
     assert not d.unresolved, d.unresolved
     _DERIVATIONS[id(traced)] = d
@@ -47,18 +50,25 @@ def scale_of(sizes: dict, traced) -> dict:
     return {a: sizes[a] for a in traced.bases}
 
 
-def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, reference: dict):
-    """``lr`` is the base lr at ``reference``, the build it is selected at."""
+def run_counts(traced, batch: int | None, steps: int | None) -> dict:
+    """A run's batch and tokens where the trace recorded them (`engine`)."""
+    return {"batch": batch, "tokens": batch * steps} if batch is not None and "batch" in traced.bases else {}
+
+
+def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, reference: dict,
+          batch: int | None = None, steps: int | None = None):
+    """``lr`` is the base lr at ``reference``, the build it is selected at; ``batch`` and ``steps``: this run's."""
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     torch.manual_seed(seed)
     net = rep.build(**sizes)
-    scale = scale_of(sizes, traced)
+    scale = scale_of({**sizes, **run_counts(traced, batch, steps)}, traced)
     if arm == "engine":
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
+    base_steps = reference["tokens"] / reference["batch"] if "tokens" in reference else None
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
-                                 reference=reference)
+                                 reference=reference, base_steps=base_steps)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -111,12 +121,12 @@ def fit(net, opt, base, seed: int, steps: int, batch: int, data) -> float:
 
 
 def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference):
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference)
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, batch, steps)
     return net, fit(net, opt, base, seed, steps, batch, data)
 
 
 def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference, axis="width") -> dict:
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference)
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, batch, steps)
     outputs = {}
     hooks = [module.register_forward_hook(
         lambda _module, _inputs, output, name=name: outputs.__setitem__(name, output.detach())
@@ -414,17 +424,18 @@ def main():
     rep = REPLICAS[args.model]
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
     data = text(rep.seq)
-    traced, rules = engine(args.model)
+    traced, rules = engine(args.model, args.batch, args.steps)     # traced at the reference's training counts
     # every base lr is its value at the tuning build (its sizes and batch), the one whose selected lr reports transfer
     sweep = {"model": args.model, "arm": args.arm, "axis": args.axis, "steps": args.steps, "peff_width": args.peff_width,
              "reference": {**base_sizes, args.axis: args.reference, "batch": args.batch}}
+    reference = scale_of({**sweep["reference"], **run_counts(traced, args.batch, args.steps)}, traced)
     done = done_cells(args.out)
     for value in values:
         sizes = {**base_sizes, args.axis: value}
+        cell_batch = max(1, round(args.batch * value / args.reference)) if args.peff_width else args.batch
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
-            describe(traced, rules, sizes, args.axis)
-        cell_batch = max(1, round(args.batch * value / args.reference)) if args.peff_width else args.batch
+            describe(traced, rules, {**sizes, **run_counts(traced, cell_batch, args.steps)}, args.axis)
         for e in lrs:
             for seed in seeds:
                 rec = {**sweep, "value": value, **sizes, "log2_lr": e, "seed": seed, "batch": cell_batch}
@@ -434,7 +445,7 @@ def main():
                     continue
                 t0 = time.time()
                 res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules,
-                              scale_of(sweep["reference"], traced), args.axis)
+                              reference, args.axis)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "
