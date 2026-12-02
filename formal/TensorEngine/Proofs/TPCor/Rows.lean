@@ -65,7 +65,7 @@ theorem decode_measurable (k : ℕ) :
   exact hpl.continuous.measurable
 
 /-- The inverse encoding is affine, including when the seed covariance is singular. -/
-private theorem decode_growth (k : ℕ) :
+theorem decode_growth (k : ℕ) :
     ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + k) → ℝ,
       ‖IV.encRow P.μ (CFC.sqrt P.S) u k‖ ≤ C * (1 + ‖u‖) := by
   let A := CFC.sqrt P.S
@@ -99,7 +99,7 @@ private theorem decode_growth (k : ℕ) :
       nlinarith [norm_nonneg P.μ, norm_nonneg u, mul_nonneg (norm_nonneg P.μ) (norm_nonneg u)]
 
 /-- A linear growth bound on the argument preserves the subquadratic exponent. -/
-private theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.Controlled f) {C : ℝ} (hC : 0 ≤ C)
     (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
     Programs.Measurable.Controlled (fun u => f (r u)) := by
@@ -128,7 +128,7 @@ private theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → �
       ring
 
 /-- Encoding the seed coordinates preserves Borel measurability at every stage. -/
-private theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
+theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
   by_cases hd : j < d
   · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg (not_le.mpr hd)
     rw [e]
@@ -140,7 +140,7 @@ private theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
     exact (P.borel a).comp (P.decode_measurable a)
 
 /-- The seed instructions and the executed gates retain controlled growth. -/
-private theorem encoded_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
+theorem encoded_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
     (j : ℕ) (hj : j < d + k) : Programs.Measurable.Controlled (P.encGate j) := by
   by_cases hd : j < d
   · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg (not_le.mpr hd)
@@ -169,11 +169,11 @@ private theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → �
     _ = A * (1 + C) ^ p * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
 
 /-- Unexecuted gates can be padded by zero to satisfy the global growth hypothesis. -/
-private def prefixGate (K : ℕ) (φ : (j : ℕ) → (Fin j → ℝ) → ℝ) (j : ℕ) (u : Fin j → ℝ) : ℝ :=
+def prefixGate (K : ℕ) (φ : (j : ℕ) → (Fin j → ℝ) → ℝ) (j : ℕ) (u : Fin j → ℝ) : ℝ :=
   if j < K then φ j u else 0
 
 /-- Zero padding preserves measurability of the instruction family. -/
-private theorem prefixGate_measurable {K : ℕ} {φ : (j : ℕ) → (Fin j → ℝ) → ℝ}
+theorem prefixGate_measurable {K : ℕ} {φ : (j : ℕ) → (Fin j → ℝ) → ℝ}
     (hm : ∀ j, Measurable (φ j)) (j : ℕ) : Measurable (prefixGate K φ j) := by
   by_cases hj : j < K
   · have e : prefixGate K φ j = φ j := funext fun u => if_pos hj
@@ -291,7 +291,7 @@ private theorem testRate_of_encoded {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ
   simp only [X, G, row, ← hrow]
 
 /-- Agreement below the horizon identifies both the padded program and its regression expectation. -/
-private theorem testRate_of_prefix {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ} {tr' : ℕ → Bool}
+theorem testRate_of_prefix {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ} {tr' : ℕ → Bool}
     (hm : Measurable f) (htr : ∀ j < d + k, tr' j = P.encTr j)
     (h : Rate.CvI Rate.InvSqRate (fun n => matsLaw ((M + 1) + d) n)
       (fun n W => (∑ i, f (IV.encRow P.μ (CFC.sqrt P.S)
@@ -342,7 +342,7 @@ structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
   parity : IV.BPLikeV P.tr P.φ ro k
 
 /-- Subquadratic exponential growth is integrable under a finite standard Gaussian product. -/
-private theorem controlled_integrable_stdPi {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hm : Measurable f)
+theorem controlled_integrable_stdPi {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hm : Measurable f)
     (hf : Programs.Measurable.Controlled f) : Integrable f (stdPi j) := by
   classical
   obtain ⟨β, h0, h2, hbound⟩ := hf.exists_bound
