@@ -26,9 +26,9 @@ from functools import lru_cache
 import numpy as np
 
 from .errors import QuadratureRefused
-from .float_intervals import PI, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up, where
+from .float_intervals import PI, UNIT, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up, where
 
-TOLERANCE = 1e-10                   # the largest relative half-width a reading returns; above it the reading refuses
+BUDGET = 1e-10                      # the relative half-width a reading guarantees; past it the reading refuses
 STEP = 1 / 8                        # the outer lattice's step in u = log t
 INNER = 1e-15                       # each inner integral's target relative discretisation bound
 TAIL = 1e-17                        # each truncation's target relative bound
@@ -49,15 +49,18 @@ class Certified:
     def value(self) -> float:
         return float(self.lo / 2 + self.hi / 2)
 
+    def box(self) -> Box:
+        return Box(np.array(self.lo), np.array(self.hi))
+
     @property
     def bound(self) -> float:
         """A bound on the exact value's distance from `value`."""
         return 0.0 if self.lo == self.hi else float(max(up(self.hi - self.value), up(self.value - self.lo)))
 
-    def checked(self, what: str, tolerance: float = TOLERANCE) -> float:
-        """`value`, refused when `bound` exceeds ``tolerance`` of it."""
-        if not self.bound <= tolerance * abs(self.value):
-            raise QuadratureRefused(f"{what}: certified half-width {self.bound:.3g} exceeds {tolerance:g} of "
+    def checked(self, what: str) -> float:
+        """`value`, refused when `bound` exceeds `BUDGET` of it."""
+        if not self.bound <= BUDGET * abs(self.value):
+            raise QuadratureRefused(f"{what}: certified half-width {self.bound:.3g} exceeds {BUDGET:g} of "
                                     f"{self.value:.6g}")
         return self.value
 
@@ -93,8 +96,9 @@ def _omega(log_x: np.ndarray) -> np.ndarray:
 
 
 def _relative_strip(log_ratio: Box, d, h) -> Box:
-    """2 e^R / (e^(2 pi d / h) - 1), enclosed."""
-    return 2.0 * log_ratio.exp() / ((Box.of(2.0 * np.asarray(d)) * PI / h).exp() - 1.0)
+    """2 e^R / (e^x - 1), x = 2 pi d / h, enclosed as 2 e^(R - x) / (1 - e^-x) (no overflow where R and x are large)."""
+    x = Box.of(2.0 * np.asarray(d)) * PI / h
+    return 2.0 * (log_ratio - x).exp() / one_minus_exp(x)
 
 
 def _tail(log_end: Box, slope: np.ndarray, h) -> np.ndarray:
@@ -115,10 +119,10 @@ def _log_sum(a, b) -> np.ndarray:
     return np.where(finite, found, top)
 
 
-def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[Box, bool]:
-    """(log of the integral, whether the left-out nodes are within `TAIL` of the sum) from the kept nodes' trapezoid sum
-    (terms e^log_terms, rows along axis 0), the left-out nodes' log bound and the strip bound: [T / (1 + s), (T + h
-    outside) / (1 - s)], scaled by each row's largest term."""
+def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[Box, np.ndarray]:
+    """(log of the integral, per row whether the left-out nodes are within `TAIL` of the sum) from the kept nodes'
+    trapezoid sum (terms e^log_terms, rows along axis 0), the left-out nodes' log bound and the strip bound: [T / (1 + s),
+    (T + h outside) / (1 - s)], scaled by each row's largest term."""
     top = np.max(log_terms.hi, axis=-1)
     total = positive_sum((log_terms - top[..., None]).exp()) * h
     outside = up((Box.of(log_outside) - top).exp().hi * h)
@@ -126,7 +130,21 @@ def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[B
     if not np.all(s < 1):
         raise QuadratureRefused("softmax moments: a strip bound of 1 or more")
     scaled = Box(np.maximum(down(total.lo / up(1.0 + s)), 0.0), up(up(total.hi + outside) / down(1.0 - s)))
-    return scaled.log() + top, bool(np.all(outside <= TAIL * total.lo))
+    return scaled.log() + top, outside <= TAIL * total.lo
+
+
+def _per_row(rows: int, attempt, what: str) -> Box:
+    """Each row's enclosure from ``attempt(rows, count)`` at the first node count (`NODES`, doubling) whose left-out nodes
+    fit that row: a function of the row's own arguments, whatever rows it is computed beside."""
+    lo, hi = np.empty(rows), np.empty(rows)
+    pending, count = np.arange(rows), NODES
+    while pending.size:
+        if count > MAX_NODES:
+            raise QuadratureRefused(f"{what}: inner tails beyond {MAX_NODES} nodes")
+        found, fits = attempt(pending, count)
+        lo[pending[fits]], hi[pending[fits]] = found.lo[fits], found.hi[fits]
+        pending, count = pending[~fits], count * 2
+    return Box(lo, hi)
 
 
 def _nodes(centre: np.ndarray, h: np.ndarray, count: int) -> Box:
@@ -135,70 +153,81 @@ def _nodes(centre: np.ndarray, h: np.ndarray, count: int) -> Box:
     return Box.of(centre[:, None]) + Box.of(k) * Box.of(h[:, None])
 
 
-def _tilted(sigma: float, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
-    """log phi_l(e^u S) enclosed, log S = ``scale`` (None: 0). Shifting z = w + c: phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)),
-    a = c - l sigma, y = u + sigma c, the shift c near the Jensen optimum. Strip: |integrand(w + i d)| integrates to
-    e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2 + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2,
-    b = e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log
-    b), cos x >= 1 - x^2/2, and J >= e^-b by Jensen."""
-    s_box = Box.of(sigma)
-    pull = Box.of(float(l)) * sigma
+def _rms(sigma) -> tuple[Box, float]:
+    """(the score RMS enclosed, a float inside it for the free choices)."""
+    s_box = sigma if isinstance(sigma, Box) else Box.of(float(sigma))
+    return s_box, float(s_box.lo / 2 + s_box.hi / 2)
+
+
+def _tilted(sigma, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
+    """log phi_l(e^u S) enclosed, log S = ``scale`` (None: 0), ``sigma`` a float or an enclosure. Shifting z = w + c:
+    phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)), a = c - l sigma, y = u + sigma c, the shift c
+    near the Jensen optimum. Strip: |integrand(w + i d)| integrates to e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2
+    + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2, b = e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log
+    b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log b), cos x >= 1 - x^2/2, and J >= e^-b by Jensen. At
+    sigma 0, x = 1: phi_l = e^(-e^u S)."""
+    s_box, sf = _rms(sigma)
     shift = Box.of(0.0) if scale is None else scale
-    c = l * sigma - _omega(2 * math.log(sigma) + u + shift.hi + l * sigma ** 2 + sigma ** 2 / 2) / sigma
+    if s_box.hi == 0:
+        return -(Box.of(u) + shift).exp()
+    pull = Box.of(float(l)) * s_box
+    c = l * sf - _omega(2 * math.log(sf) + u + shift.hi + l * sf ** 2 + sf ** 2 / 2) / sf
     a, y = Box.of(c) - pull, Box.of(u) + s_box * c + shift
     half_var = s_box.square() * 0.5
     b = (y + half_var).exp()
     excess = (a + s_box * b).square() * 0.5
     # the strip half-width and step per row, chosen in floats (any choice is valid)
+    # (strip widths up to 12, and ones near the optimum 1 / sqrt(1 + sigma^2 b) where sigma^2 b is large)
     theta = np.linspace(0.05, 1.35, 27)
-    d = np.minimum(theta / sigma, 12.0)
     b_f, shift_f = b.hi[:, None], excess.hi[:, None]
-    ratio = d * d / 2 + b_f * (sigma ** 2 / 2 - np.log1p(-(sigma * d) ** 2 / 2)) + shift_f
+    d = np.concatenate([np.broadcast_to(np.minimum(theta / sf, 12.0), b_f.shape[:1] + theta.shape),
+                        np.minimum(theta * (12.0 / 1.35) / np.sqrt(1.0 + sf * sf * b_f), theta / sf)], axis=1)
+    ratio = d * d / 2 + b_f * (sf ** 2 / 2 - np.log1p(-(sf * d) ** 2 / 2)) + shift_f
     steps = 2 * math.pi * d / (ratio + math.log(2 / INNER + 1))
     best = np.argmax(steps, axis=1)
-    d, h = d[best], steps[np.arange(len(best)), best]
+    d, h = d[np.arange(len(best)), best], steps[np.arange(len(best)), best]
     log_ratio = Box.of(d).square() * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + excess
     strip = _relative_strip(log_ratio, d, h)
     centre = np.zeros_like(u)
     for _ in range(30):                     # the integrand's mode: -w - a - sigma e^(y + sigma w) = 0, decreasing in w
-        grow = np.exp(np.minimum(y.hi + sigma * centre, 700.0))
-        centre = centre + (-centre - a.hi - sigma * grow) / (1 + sigma * sigma * grow)
-    count = NODES
-    while True:
-        w = _nodes(centre, h, count)
-        a_, y_ = a[:, None], y[:, None]
+        grow = np.exp(np.minimum(y.hi + sf * centre, 700.0))
+        centre = centre + (-centre - a.hi - sf * grow) / (1 + sf * sf * grow)
+
+    def attempt(rows, count):
+        w = _nodes(centre[rows], h[rows], count)
+        a_, y_ = a[rows][:, None], y[rows][:, None]
         grow = (y_ + s_box * w).exp()
         log_terms = -(w.square() * 0.5) - a_ * w - grow - LOG_ROOT_2PI
         slope = -w - a_ - s_box * grow
-        outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h), _tail(log_terms[:, -1], slope[:, -1].hi, h))
-        log_j, fits = _enclosed(log_terms, h, outside, strip)
-        if fits:
-            return log_j + Box.of(c) * (pull - Box.of(c) * 0.5)
-        count *= 2
-        if count > MAX_NODES:
-            raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond {MAX_NODES} nodes")
+        outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h[rows]),
+                           _tail(log_terms[:, -1], slope[:, -1].hi, h[rows]))
+        return _enclosed(log_terms, h[rows], outside, strip[rows])
+    log_j = _per_row(len(u), attempt, f"softmax moments at score RMS {sf:g}")
+    return log_j + Box.of(c) * (pull - Box.of(c) * 0.5)
 
 
-def _complement(sigma: float, u: np.ndarray) -> Box:
-    """log(1 - F(u)) = E[1 - exp(-e^(u + sigma z))] enclosed. Strip: |1 - e^-c| <= min(|c|, 2) for Re c >= 0 (|sigma d| < pi/2),
-    so |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u + sigma z)) <= rho (1 - F), rho = 2 e^(d^2/2) / (1 -
-    1/e), as 1 - e^-y >= (1 - 1/e) min(1, y)."""
-    s_box = Box.of(sigma)
-    candidates = np.minimum(np.linspace(0.05, 0.95, 19) * math.pi / (2 * sigma), 12.0)
+def _complement(sigma, u: np.ndarray) -> Box:
+    """log(1 - F(u)) = E[1 - exp(-e^(u + sigma z))] enclosed, ``sigma`` a float or an enclosure. Strip: |1 - e^-c| <=
+    min(|c|, 2) for Re c >= 0 (|sigma d| < pi/2), so |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u + sigma
+    z)) <= rho (1 - F), rho = 2 e^(d^2/2) / (1 - 1/e), as 1 - e^-y >= (1 - 1/e) min(1, y). At sigma 0: log(1 - e^(-e^u))."""
+    s_box, sf = _rms(sigma)
+    if s_box.hi == 0:
+        return one_minus_exp(Box.of(u).exp()).log()
+    candidates = np.minimum(np.linspace(0.05, 0.95, 19) * math.pi / (2 * float(s_box.hi)), 12.0)
     steps = 2 * math.pi * candidates / (candidates ** 2 / 2 + math.log(4 / 0.632) + math.log(2 / INNER + 1))
     d, h = float(candidates[np.argmax(steps)]), float(steps.max())
     log_ratio = Box.of(d).square() * 0.5 + (Box.of(2.0) / ONE_MINUS_E).log()
     strip = _relative_strip(log_ratio, d, h)
-    centre = np.full_like(u, sigma)
+    centre = np.full_like(u, sf)
     for _ in range(30):                     # the mode: -z + sigma g(e^(u + sigma z)) = 0, g(x) = x / (e^x - 1)
-        x = np.exp(np.minimum(u + sigma * centre, 700.0))
+        x = np.exp(np.minimum(u + sf * centre, 700.0))
         with np.errstate(over="ignore"):
             g = np.where(x > 1e-8, x / np.expm1(x), 1 - x / 2)
-        centre = centre + (-centre + sigma * g) / (1 + sigma * sigma * g)
-    count = NODES
-    while True:
-        z = _nodes(centre, np.full_like(u, h), count)
-        grow = (Box.of(u[:, None]) + s_box * z).exp()
+        centre = centre + (-centre + sf * g) / (1 + sf * sf * g)
+
+    def attempt(rows, count):
+        z = _nodes(centre[rows], np.full(len(rows), h), count)
+        grow = (Box.of(u[rows][:, None]) + s_box * z).exp()
         rest = one_minus_exp(grow)
         log_terms = rest.log() - z.square() * 0.5 - LOG_ROOT_2PI
         # d log f / dz = -z + sigma x / (e^x - 1), e^x - 1 = (1 - e^-x) e^x; x / (e^x - 1) in (0, 1] where that underflows
@@ -207,53 +236,49 @@ def _complement(sigma: float, u: np.ndarray) -> Box:
         ratio = grow / Box(np.where(safe, den.lo, 1.0), np.where(safe, den.hi, 1.0))
         slope = -z + s_box * where(safe, ratio, Box(np.zeros(safe.shape), np.ones(safe.shape)))
         outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h), _tail(log_terms[:, -1], slope[:, -1].hi, h))
-        log_q, fits = _enclosed(log_terms, h, outside, strip)
-        if fits:
-            return log_q
-        count *= 2
-        if count > MAX_NODES:
-            raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond {MAX_NODES} nodes")
+        return _enclosed(log_terms, h, outside, Box(np.full(len(rows), strip.lo), np.full(len(rows), strip.hi)))
+    return _per_row(len(u), attempt, f"softmax moments at score RMS {sf:g}")
 
 
-class _Lattice:
-    """log phi_l(e^u) at u = k `STEP` per power l >= 1 and log F(u) for the other keys' power (l = 0, through log(1 - q)
-    where q = 1 - F is small), enclosed, over lattice indices k, extended on demand: one per score RMS."""
-
-    def __init__(self, sigma: float):
-        self.sigma = sigma
-        self.parts: dict = {}
-
-    def _compute(self, l: int, ks: np.ndarray) -> Box:
-        u = ks * STEP
-        found = _tilted(self.sigma, u, l)
-        if l:
-            return found
-        q = _complement(self.sigma, u).exp()
-        small = q.hi <= LOG1P_REACH
-        via_q = log_one_minus(Box(np.where(small, q.lo, 0.0), np.where(small, q.hi, 0.0)))
-        return Box(np.where(small, np.maximum(via_q.lo, found.lo), found.lo),
-                   np.where(small, np.minimum(via_q.hi, found.hi), found.hi))
-
-    def read(self, l: int, lo: int, hi: int) -> Box:
-        """The enclosures at lattice indices lo..hi."""
-        if l not in self.parts:
-            self.parts[l] = (lo, self._compute(l, np.arange(lo, hi + 1)))
-        start, values = self.parts[l]
-        end = start + len(values.lo) - 1
-        if lo < start or hi > end:
-            pieces = [self._compute(l, np.arange(lo, start))] if lo < start else []
-            pieces.append(values)
-            if hi > end:
-                pieces.append(self._compute(l, np.arange(end + 1, hi + 1)))
-            start = min(lo, start)
-            values = Box(np.concatenate([p.lo for p in pieces]), np.concatenate([p.hi for p in pieces]))
-            self.parts[l] = (start, values)
-        return values[lo - start:hi - start + 1]
+def inner(sigma, u: np.ndarray, l: int) -> Box:
+    """log phi_l(e^u) (`_tilted`); for l = 0, log F(u) also through log(1 - q) where q = 1 - F is small, the tighter end
+    of each kept."""
+    found = _tilted(sigma, u, l)
+    if l:
+        return found
+    q = _complement(sigma, u).exp()
+    small = q.hi <= LOG1P_REACH
+    via_q = log_one_minus(Box(np.where(small, q.lo, 0.0), np.where(small, q.hi, 0.0)))
+    return Box(np.where(small, np.maximum(via_q.lo, found.lo), found.lo),
+               np.where(small, np.minimum(via_q.hi, found.hi), found.hi))
 
 
-@lru_cache(maxsize=None)
-def _lattice(sigma: float) -> _Lattice:
-    return _Lattice(sigma)
+class Table:
+    """Enclosures ``compute(l, w)`` on the lattice w = index ``unit``, computed on demand: each a function of its own
+    arguments (`_per_row`), so a reading never depends on what was read before it."""
+
+    def __init__(self, compute, unit: float):
+        self.compute, self.unit = compute, unit
+        self.known: dict = {}
+
+    def read(self, l: int, index: np.ndarray) -> Box:
+        """The enclosures at the lattice ``index`` (an integer array of any shape)."""
+        keys, lo, hi = self.known.get(l, (np.empty(0, dtype=np.int64), np.empty(0), np.empty(0)))
+        new = np.setdiff1d(np.unique(index), keys)
+        if new.size:
+            found = self.compute(l, new * self.unit)
+            keys, lo, hi = np.concatenate([keys, new]), np.concatenate([lo, found.lo]), np.concatenate([hi, found.hi])
+            order = np.argsort(keys)
+            keys, lo, hi = keys[order], lo[order], hi[order]
+            self.known[l] = (keys, lo, hi)
+        at = np.searchsorted(keys, index)
+        return Box(lo[at], hi[at])
+
+
+@lru_cache(maxsize=16)   # a reading's tables (any evicted one recomputes to the same bits)
+def _lattice(sigma: float) -> Table:
+    """log phi_l(e^u) at u = k `STEP` (`inner`), one per score RMS."""
+    return Table(lambda l, u: inner(sigma, u, l), STEP)
 
 
 # ----- the outer integral ---------------------------------------------------------------------------------------------
@@ -275,6 +300,19 @@ def _closed(row: Row, m: int) -> Certified:
     return Certified(float(value.lo), float(value.hi))
 
 
+def flat(point: Box, first: float, second: float, sigma: float) -> Certified | None:
+    """A moment f(s) whose log moves at most ``slope`` |s_i| per score, ``point`` its value at equal scores, enclosed over
+    the scores' law by E e^(-L) and E e^L, L = Sum_i slope sigma |z_i| (z i.i.d. standard normal): E e^(t |z|) = 2 e^(t^2/2)
+    Phi(t) <= e^(t sqrt(2/pi) + t^2/2) (log Phi concave), E e^(-t |z|) >= e^(-t sqrt(2/pi)) (Jensen); ``first`` = Sum of
+    the slopes, ``second`` the bound's Sum of their squares over 2. None unless log E e^L is within a rounding unit."""
+    spread = Box.of(float(first)) * sigma * (2.0 / PI).sqrt()
+    log_high = spread + Box.of(float(second)) * Box.of(sigma).square()
+    if not log_high.hi <= UNIT:
+        return None
+    found = point * Box((-spread).exp().lo, log_high.exp().hi)
+    return Certified(float(found.lo), float(found.hi))
+
+
 @lru_cache(maxsize=None)
 def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
     """E[q_1^l_1 ... q_r^l_r Z^-e] over r distinct Gaussian keys (``powers`` = l, each >= 1; 0 if r exceeds the row's
@@ -294,6 +332,10 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
         return Certified(1.0, 1.0)
     if sigma == 0 or g == 0:
         return _closed(row, m)
+    # log of the weights' product moves by l_i - m q_i, at most m, per Gaussian score
+    near = flat(_closed(row, m).box(), g * m, g * m * m / 2, sigma)
+    if near is not None:
+        return near
     if sigma > MAX_RMS or m > 18:
         raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}, degree {m}: beyond the quadrature's reach")
     n = g - r
@@ -305,8 +347,8 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
         u = Box.of(np.arange(lo, hi + 1) * STEP)
         value = constant + u * float(m) - mass * u.exp()
         for l in sorted(set(powers)):
-            value = value + lattice.read(l, lo, hi) * float(powers.count(l))
-        return value + lattice.read(0, lo, hi) * float(n) if n else value
+            value = value + lattice.read(l, np.arange(lo, hi + 1)) * float(powers.count(l))
+        return value + lattice.read(0, np.arange(lo, hi + 1)) * float(n) if n else value
 
     def right_tail(hi) -> float:
         """Log of a bound on the outer nodes past index hi, under a majorant linear in u: a geometric sum."""

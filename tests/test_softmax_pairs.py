@@ -1,17 +1,18 @@
 """`softmax_pairs`: the exact two-row moments of softmax rows whose logits are correlated rho entry by entry, each enclosed
 by outward-rounded interval arithmetic. Exact reductions inside the enclosures (rho = 0: independent rows; rho = 1: one
 row; rho = -1 over two entries: q_1 = p_2), an independent mpmath reference (direct integration over the score
-differences) inside them, a planted fault the check fires on, and Monte Carlo as a check only."""
+differences) inside them, readings independent of what was read before, planted faults the checks fire on, and Monte
+Carlo as a check only."""
 
 import mpmath as mp
 import numpy as np
 import pytest
 
-from tensor_engine import softmax_pairs
+from tensor_engine import softmax_moments, softmax_pairs
 from tensor_engine.errors import QuadratureRefused
 from tensor_engine.float_intervals import Box
-from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment
-from tensor_engine.softmax_pairs import OVERLAP, PAIR_TOLERANCE, SAME, SPREAD, pair_moment, pair_moments
+from tensor_engine.softmax_moments import BUDGET, MAX_RMS, Certified, Row, moment
+from tensor_engine.softmax_pairs import OVERLAP, SAME, SPREAD, pair_moment, pair_moments
 from tests import bands
 
 
@@ -33,10 +34,10 @@ def test_independent_rows_are_products_of_one_rows_moments(n, sigma):
 @pytest.mark.parametrize("rho, powers", [(1.0, (2,)), (-1.0, (1, 1))])
 def test_the_degenerate_correlations_are_one_rows_moments(rho, powers):
     """Two entries at logit RMS 0.5: rho = 1 gives q = p, so E[p_1 q_1] = E[p_1^2]; rho = -1 gives q_1 = p_2, so E[p_1 q_1]
-    = E[p_1 p_2]. The general (Mehler) path's enclosure meets the one row's."""
+    = E[p_1 p_2]. The general path's enclosure (b = 0: the c-integral carries both rows) meets the one row's."""
     found = pair_moment.__wrapped__(2, 0.5, rho, OVERLAP)
     assert _overlaps(found, moment(Row(2, 0, 0.5), powers))
-    assert found.bound <= TOLERANCE * found.value
+    assert found.bound <= BUDGET * found.value
 
 
 def _difference_pair(sigma, rho, f):
@@ -81,33 +82,85 @@ def test_monte_carlo_agrees_within_its_band(rho):
         assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=6)
 
 
-def test_a_reading_beyond_its_bound_refuses():
-    """Logit RMS 2, rho 0.99 over 8 entries: the Mehler truncation leaves a half-width of ~5e-6 relative, beyond
-    `PAIR_TOLERANCE`: refused, naming the cause."""
-    with pytest.raises(QuadratureRefused, match="rho. near 1 at large logit RMS"):
-        pair_moments(8, 2.0, 0.99)
+def test_a_reading_beyond_its_reach_refuses():
+    """Logit RMS past `MAX_RMS`: refused, typed (the outer lattice's centre e^(-sigma^2/2) underflows past it)."""
+    with pytest.raises(QuadratureRefused, match="beyond the quadrature's reach"):
+        pair_moments(4, 2 * MAX_RMS, 0.5)
     with pytest.raises(ValueError, match="pair moment"):
         pair_moment(2, 1.0, 1.5, OVERLAP)
 
 
-def test_the_reduction_check_fires_on_a_dropped_mehler_remainder(monkeypatch):
-    """Planted fault: the expansion cut at k <= 3 with its Parseval rest set to 0 (the remainder bound dropped)."""
-    monkeypatch.setattr(softmax_pairs, "_pair_lattice", softmax_pairs._PairLattice)
+@pytest.mark.parametrize("sigma", [1e-300, 1e-30])
+def test_a_vanishing_logit_rms_is_the_uniform_rows_within_their_spread(sigma):
+    """Logits within a rounding unit of equal: the uniform rows' 1/n^2, enclosed by the derived spread bound (`flat`)."""
+    found = pair_moment(8, sigma, 0.3, OVERLAP)
+    assert found.lo <= 1 / 64 <= found.hi and found.bound <= BUDGET * found.value
+
+
+def test_the_reduction_check_fires_on_a_coarse_c_step_with_no_strip_bound(monkeypatch):
+    """Planted fault: the c-integral's step sized for a strip bound of 1, no strip error claimed (rho = -1 over two
+    entries: the c-integral is all of it)."""
     clean = pair_moment.__wrapped__(2, 0.5, -1.0, OVERLAP)
     assert _overlaps(clean, moment(Row(2, 0, 0.5), (1, 1)))
-    monkeypatch.setattr(softmax_pairs, "TERMS", 3)
-    real = softmax_pairs._hermite
-    monkeypatch.setattr(softmax_pairs, "_hermite",
-                        lambda sigma, u, i, terms=None: (real(sigma, u, i, terms)[0], np.zeros(len(u))))
+    monkeypatch.setattr(softmax_pairs, "INNER", 1.0)
+    monkeypatch.setattr(softmax_pairs, "_relative_strip", lambda log_ratio, d, h: log_ratio * 0.0)
+    monkeypatch.setattr(softmax_pairs, "_c_rule", softmax_pairs._c_rule.__wrapped__)
+    monkeypatch.setattr(softmax_pairs, "_cross", softmax_pairs._cross.__wrapped__)
     assert not _overlaps(pair_moment.__wrapped__(2, 0.5, -1.0, OVERLAP), moment(Row(2, 0, 0.5), (1, 1)))
 
 
+def _forgetful():
+    """Every cache emptied: a reading computed afresh."""
+    for module, names in ((softmax_moments, ("_lattice",)), (softmax_pairs, ("_c_rule", "_inner_table", "_outer_table",
+                                                                              "_cross", "pair_moment"))):
+        for name in names:
+            getattr(module, name).cache_clear()
+
+
+def _history_free(read, before) -> bool:
+    """Whether ``read()`` gives the same interval bit for bit fresh and after each of ``before``'s calls (ones sharing its
+    tables)."""
+    _forgetful()
+    fresh = read()
+    found = []
+    for call in before:
+        _forgetful()
+        call()
+        found.append(read())
+    return all((f.lo, f.hi) == (fresh.lo, fresh.hi) for f in found)
+
+
+HISTORIES = [
+    (lambda: softmax_pairs.pair_moment(4, 0.3, 0.9, OVERLAP),
+     (lambda: softmax_pairs.pair_moment(256, 0.3, 0.9, OVERLAP), lambda: softmax_pairs.pair_moment(2, 0.3, 0.9, OVERLAP),
+      lambda: softmax_pairs.pair_moment(4, 0.3, -0.5, OVERLAP))),
+    (lambda: softmax_moments.moment(Row(4, 0, 1.3), (2, 1)),
+     (lambda: softmax_moments.moment(Row(256, 0, 1.3), (2,)), lambda: softmax_moments.moment(Row(2, 0, 1.3), (1,)))),
+]
+
+
+@pytest.mark.parametrize("read, before", HISTORIES)
+def test_a_reading_is_a_function_of_its_arguments_alone(read, before):
+    assert _history_free(read, before)
+
+
+def test_the_history_check_fires_on_a_rule_kept_from_the_first_call(monkeypatch):
+    """Planted fault: the c-integral's rule kept per logit RMS from the first correlation read at it (as the former
+    series' order was kept from its first table): a reading then moves with its history."""
+    kept, rule = {}, softmax_pairs._c_rule.__wrapped__
+
+    def first(sigma, rho):
+        return kept.setdefault(sigma, rule(sigma, rho))
+    first.cache_clear = kept.clear
+    monkeypatch.setattr(softmax_pairs, "_c_rule", first)
+    assert not _history_free(*HISTORIES[0])
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("n, sigma, rho", [(4, 2.0, 0.9), (32, 0.125, 0.015625)])
-def test_the_formerly_refused_readings_agree_with_monte_carlo(n, sigma, rho):
-    """The readings refused at 1e-10 (logit RMS 2 at rho 0.9; 32 entries at RMS 0.125) are within `PAIR_TOLERANCE`, and a
-    2 * 10^6-pair Monte Carlo (a check only) lies within its band of them."""
+@pytest.mark.parametrize("n, sigma, rho", [(4, 2.0, 0.9), (32, 0.125, 0.015625), (4, 3.0, 0.999), (8, 8.0, 0.9)])
+def test_sharp_small_and_near_one_correlations_agree_with_monte_carlo(n, sigma, rho):
+    """A check only, where the earlier series route refused or was slowest: a 2 * 10^6-pair Monte Carlo lies within its
+    band of the readings, each within `BUDGET`."""
     draws = [_drawn(n, sigma, rho, 250_000, seed) for seed in range(8)]
     for value, drawn in zip(pair_moments(n, sigma, rho), (np.concatenate(d) for d in zip(*draws))):
-        assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=4)
-    assert pair_moment(n, sigma, rho, OVERLAP).bound <= PAIR_TOLERANCE * pair_moment(n, sigma, rho, OVERLAP).value
+        assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=8)

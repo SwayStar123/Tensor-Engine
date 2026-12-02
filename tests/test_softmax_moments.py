@@ -14,7 +14,7 @@ from tensor_engine import float_intervals, softmax_moments
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.errors import QuadratureRefused, RoundingModeError
 from tensor_engine.float_intervals import Box, log_one_minus, one_minus_exp
-from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment, power_sum
+from tensor_engine.softmax_moments import BUDGET, Certified, Row, moment, power_sum
 from tests import bands
 
 P2, P4 = power_sum(2), power_sum(4)
@@ -145,7 +145,7 @@ def test_the_weights_sum_to_one_as_a_moment_identity(row):
     mass = Box.of(float(row.constant)) + row.sink_weight()
     total = _box(moment(row, (1,))) * float(row.gaussian) + mass * _box(moment(row, (), 1))
     assert total.lo <= 1 <= total.hi
-    assert all(m.bound <= TOLERANCE * m.value for m in (moment(row, (1,)), moment(row, (), 1)))
+    assert all(m.bound <= BUDGET * m.value for m in (moment(row, (1,)), moment(row, (), 1)))
 
 
 @pytest.mark.parametrize("row", [Row(5, 0, 0.0), Row(3, 2, 0.0, 0.4), Row(0, 4, 1.0, -0.2)])
@@ -203,10 +203,10 @@ REFERENCES = [
 @pytest.mark.parametrize("row, powers, e, reference", REFERENCES)
 def test_moments_enclose_a_direct_high_precision_integral(row, powers, e, reference):
     """A 30-digit integral over the scores directly (no Gamma identity) lies in the moment's enclosure, whose half-width is
-    within `TOLERANCE`."""
+    within `BUDGET`."""
     found = moment(row, powers, e)
     assert _inside(found, *reference()), found
-    assert found.bound <= TOLERANCE * found.value
+    assert found.bound <= BUDGET * found.value
 
 
 @pytest.mark.parametrize("sigma", [1.0, 3.0])
@@ -218,7 +218,7 @@ def test_power_sum_polynomials_enclose_the_direct_integral(sigma):
         value, error = _two_keys(sigma, power, power)
         found = poly.expect(Row(2, 0, sigma))
         assert _inside(found, scale * value, scale * error)
-        assert found.bound <= TOLERANCE * found.value
+        assert found.bound <= BUDGET * found.value
 
 
 @pytest.mark.slow
@@ -233,7 +233,7 @@ def test_a_two_key_moment_with_a_constant_key_encloses_a_direct_2d_integral():
         value, error = mp.quad(f, [-mp.inf, 0, mp.inf], [-mp.inf, 0, mp.inf], error=True)
     found = moment(Row(2, 1, 2.0), (2, 1), 1)
     assert _inside(found, value, error)
-    assert found.bound <= TOLERANCE * found.value
+    assert found.bound <= BUDGET * found.value
 
 
 def _drawn(row: Row, functional, rows: int, seed: int, chunk: int = 200_000) -> np.ndarray:
@@ -291,7 +291,7 @@ def _agrees(row, powers, e, reference) -> bool:
 
 @pytest.fixture
 def fresh(monkeypatch):
-    monkeypatch.setattr(softmax_moments, "_lattice", softmax_moments._Lattice)
+    monkeypatch.setattr(softmax_moments, "_lattice", softmax_moments._lattice.__wrapped__)
     return monkeypatch
 
 

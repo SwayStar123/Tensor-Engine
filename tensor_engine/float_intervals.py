@@ -118,7 +118,7 @@ class Box:
         """sqrt on non-negative values: IEEE sqrt is correctly rounded, so one step outward encloses it."""
         if np.any(self.lo < 0):
             raise ValueError("sqrt of an interval reaching below 0")
-        return Box(np.maximum(down(np.sqrt(self.lo)), 0.0), up(np.sqrt(self.hi)))
+        return Box(np.maximum(down(np.sqrt(self.lo)), 0.0), np.where(self.hi == 0, 0.0, up(np.sqrt(self.hi))))
 
     def __pow__(self, k: int) -> Box:
         """x^k for an integer k >= 0 by repeated squaring."""
@@ -171,22 +171,16 @@ def signed_sum(x: Box, axis: int = -1) -> Box:
     return Box(down(lo - up(np.abs(x.lo).sum(axis=axis) * slack)), up(hi + up(np.abs(x.hi).sum(axis=axis) * slack)))
 
 
-def matmul(a: Box, b: Box) -> Box:
-    """a @ b by midpoint and radius: |fl(A_m B_m) - A_m B_m| <= gamma_k |A_m| |B_m| (Higham 2002, eq. 3.13), the radius
-    |A_m| B_r + A_r |B_m| + A_r B_r, both float products of non-negative terms within gamma_(k + 2) of themselves. A
-    product that underflows errs by at most half the least subnormal beyond that (a sum never does: a subnormal sum is
-    exact), so each entry's radius also carries k of them."""
-    def split(x):
-        mid = x.lo / 2 + x.hi / 2
-        return mid, up(np.maximum(up(x.hi - mid), up(mid - x.lo)))
-    (am, ar), (bm, br) = split(a), split(b)
+def positive_inner(a: Box, b: Box) -> Box:
+    """The matrix of inner products of a's rows with b's rows, boxes of non-negative values (a lower end below 0 read as
+    0): each end's float sum of products within gamma_k of its exact one (Higham 2002, eq. 3.13; any order), plus k halves
+    of the least subnormal for underflowing products (a subnormal sum is exact). numpy's own loops, not BLAS."""
     k = a.lo.shape[-1]
-    gamma = 3 * (k + 3) * np.finfo(float).eps / 2 * (1 + 1e-6)
-    with np.errstate(over="ignore", invalid="ignore"):
-        centre = am @ bm
-        radius = (np.abs(am) @ br + ar @ np.abs(bm) + ar @ br + gamma * (np.abs(am) @ np.abs(bm))) * (1 + gamma)
-    radius = up(up(up(radius) + up(np.abs(centre) * gamma)) + k * _TINY)
-    return Box(down(centre - radius), up(centre + radius))
+    gamma = k * UNIT * (1 + 1e-6)
+    with np.errstate(over="ignore", under="ignore"):
+        lo = np.einsum("ik,jk->ij", np.maximum(a.lo, 0.0), np.maximum(b.lo, 0.0))
+        hi = np.einsum("ik,jk->ij", a.hi, b.hi)
+    return Box(np.maximum(down(down(lo - up(lo * gamma)) - k * _TINY), 0.0), up(up(hi + up(hi * gamma)) + k * _TINY))
 
 
 # ----- constants and elementary functions ----------------------------------------------------------------------------

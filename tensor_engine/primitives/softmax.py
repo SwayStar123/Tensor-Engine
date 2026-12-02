@@ -419,7 +419,7 @@ class RowLaw:
     """Independent softmax rows over each query row's visible keys in two classes, each exchangeable: Gaussian keys (scores
     i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
     dropped. Every expectation is exact under this law: the moment tables (`row_moments`) carry certified bounds below
-    `softmax_moments.TOLERANCE`. Built by `row_law`."""
+    `softmax_moments.BUDGET`. Built by `row_law`."""
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool

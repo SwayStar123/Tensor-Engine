@@ -2,6 +2,7 @@
 `tensor_engine.float_intervals`)."""
 from __future__ import annotations
 
+import dataclasses
 from unittest import mock
 
 import numpy as np
@@ -37,7 +38,7 @@ def _moment():
 
 def _no_decay():
     """A moment whose outer right tail never decays: `_upper_log_f` with a positive slope, the lattice read as zeros."""
-    with mock.patch.object(sm._Lattice, "read", lambda self, l, lo, hi: fi.Box.of(np.zeros(hi - lo + 1))), \
+    with mock.patch.object(sm.Table, "read", lambda self, l, index: fi.Box.of(np.zeros(np.shape(index)))), \
             mock.patch.object(sm, "_upper_log_f", lambda v, sigma: (fi.Box.of(0.0), 1.0)):
         return _moment()
 
@@ -50,21 +51,20 @@ def _pair():
     return sp.pair_moment.__wrapped__(3, 1.0, 0.3, sp.OVERLAP)
 
 
-class _ZeroLattice:
-    """A pair lattice reading zeros: h tables, Parseval rests and log phi alike."""
-
-    def read(self, key, lo, hi):
-        rows = hi - lo + 1
-        if key[0] == "h":
-            return [np.zeros((rows, sp.TERMS + 1)), np.zeros((rows, sp.TERMS + 1)), np.zeros(rows)]
-        return [np.zeros(rows), np.zeros(rows)]
-
-
 def _pair_without_decay():
-    """A pair moment whose outer tail majorant never decays (`_upper_log_f` with a positive slope, zero tables)."""
-    with mock.patch.object(sp, "_pair_lattice", lambda sigma: _ZeroLattice()), \
+    """A pair moment whose outer tail majorant never decays (`_upper_log_f` with a positive slope, the outer table read
+    as zeros)."""
+    zeros = mock.Mock(read=lambda l, index: fi.Box.of(np.zeros(np.shape(index))))
+    with mock.patch.object(sp, "_outer_table", lambda sigma: zeros), \
             mock.patch.object(sp, "_upper_log_f", lambda v, sigma: (fi.Box.of(0.0), 1.0)):
-        return _pair()
+        return sp.pair_moment.__wrapped__(3, 1.0, 0.0, sp.OVERLAP)
+
+
+def _cross(strip: float):
+    """The c-integral's terms at logit RMS 1, correlation 0.3, its strip factor ``strip``."""
+    rule = dataclasses.replace(sp._c_rule(1.0, 0.3), strip=strip)
+    with mock.patch.object(sp, "_c_rule", lambda sigma, rho: rule):
+        return sp._cross.__wrapped__(1.0, 0.3, -24, -20)
 
 
 def _pair_patched(target, name, value):
@@ -78,9 +78,9 @@ PLANTS = {
     "tensor_engine.softmax_moments:Certified.checked": guards(
         lambda c: c.checked("a moment"), (sm.Certified(1.0, 1.0 + 2e-12),), [(sm.Certified(1.0, 1.0 + 2e-6),)],
         raises=QuadratureRefused),
-    "tensor_engine.softmax_moments:_tilted": Plant(_unbounded_tails(_tilted), _tilted, raises=QuadratureRefused),
-    "tensor_engine.softmax_moments:_complement": Plant(_unbounded_tails(_complement), _complement,
-                                                       raises=QuadratureRefused),
+    "tensor_engine.softmax_moments:_per_row": (Plant(_unbounded_tails(_tilted), _tilted, raises=QuadratureRefused),
+                                               Plant(_unbounded_tails(_complement), _complement,
+                                                     raises=QuadratureRefused)),
     "tensor_engine.softmax_moments:_enclosed": Plant(lambda: _enclosed(1.0), lambda: _enclosed(1e-15),
                                                      raises=QuadratureRefused),
     "tensor_engine.softmax_moments:moment": (
@@ -90,8 +90,10 @@ PLANTS = {
         Plant(_no_decay, _moment, raises=QuadratureRefused)),
     "tensor_engine.softmax_moments:_expected": guards(
         sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
+    "tensor_engine.softmax_pairs:_cross": Plant(lambda: _cross(1.0), lambda: _cross(1e-20), raises=QuadratureRefused),
     "tensor_engine.softmax_pairs:pair_moment": (
-        *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), [(2, 1.0, 1.5, sp.OVERLAP)]),
+        *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), {
+            (2, 1.0, 1.5, sp.OVERLAP): ValueError, (2, 2 * sm.MAX_RMS, 0.3, sp.OVERLAP): QuadratureRefused}),
         Plant(_pair_without_decay, _pair, raises=QuadratureRefused),
         Plant(_pair_patched(sp, "_relative_strip", lambda log_ratio, d, h: fi.Box.of(1.0)), _pair,
               raises=QuadratureRefused)),

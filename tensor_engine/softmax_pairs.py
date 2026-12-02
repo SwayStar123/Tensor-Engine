@@ -2,189 +2,156 @@
 rho entry by entry, enclosed: the forward overlap E Sum_e p_e q_e and the backward cross moment E Sum_e p_e q_e (1 - p_e -
 q_e + <p, q>) = E Sum_e p_e q_e (2 Sum_{f != e} p_f q_f + Sum_{f != g, both != e} p_f q_g), a positive combination.
 
-Route: the Gamma identity once per row, Z_p^-A Z_q^-B = (Gamma(A) Gamma(B))^-1 int int t^(A-1) t'^(B-1) e^(-t Z_p - t'
-Z_q) dt dt', factorises over the entries into chi_ij(t, t') = E[x^i x'^j e^(-t x - t' x')] (x = e^(sigma s), x' = e^(sigma
-s')), and Mehler's expansion chi_ij = Sum_k rho^k / k! h_ik(t) h_jk(t'), h_ik(t) = E[x^i e^(-t x) He_k(s)], separates the
-correlation from tables of sigma alone (`_PairLattice`). The terms past K are at most |rho|^(K+1) sqrt(R_i(t) R_j(t')),
-R_i = E[x^2i e^(-2tx)] - Sum_{k <= K} h_ik^2 / k! (Cauchy-Schwarz and Parseval). Each h_ik is a trapezoid sum (Trefethen &
-Weideman 2014, Thm 5.1) whose strip majorant is, by Cauchy-Schwarz, e^(d^2/2) sqrt(E|f(s + i d)|^2 E|He_k(s + i d)|^2)
-with E|x^i e^(-tx)|^2 at s + i d <= phi_2i(2t (1 - sigma^2 d^2 / 2)) (cos x >= 1 - x^2/2) and E|He_k(s + i d)|^2 = k!
-Sum_m C(k, m) d^2m / m!; its left-out nodes lie under tangent lines of the log-concave majorant phi(s) x^i e^(-tx) (|s| +
-nu_k)^k (|He_k(s)| = |E (s + iW)^k| <= (|s| + nu_k)^k, nu_k = (E|W|^k)^(1/k) by Minkowski). The outer double integral is
-a product trapezoid (each variable with the single row's strip bound, (1 - d^2 / 2)^-A); its left-out nodes lie under the
-product majorant chi_ab(t, t') <= sqrt(phi_2a(2t) phi_2b(2t')) (Cauchy-Schwarz). All in `float_intervals`."""
+Route: s_e = a c_e + b z_e, s'_e = +-a c_e + b z'_e (a = sigma sqrt|rho|, b = sigma sqrt(1 - |rho|), the sign rho's; c, z,
+z' independent standard normals). The Gamma identity once per row, Z_p^-A Z_q^-B = (Gamma(A) Gamma(B))^-1 int int e^(A u +
+B u' - e^u Z_p - e^u' Z_q) du du', factorises over the entries into X_ij(u, u') = E[(e^u x)^i e^(-e^u x) (e^u' x')^j
+e^(-e^u' x')] (x = e^s, x' = e^s'), and given c the rows are independent: X_ij = E_c[Psi_i(u + a c) Psi_j(u' +- a c)],
+Psi_i(w) = e^(i w) phi_i(e^w) the single row's inner integral at score RMS b (`softmax_moments.inner`). The c-integral is
+a trapezoid sum whose nodes a c_k fall on one lattice with the outer nodes (`_c_rule`), so X is a product of tabulated
+matrices (`positive_inner`). In the strip |Im c| < eta, cos(a eta) >= e^-D, D = `DROP` (Trefethen & Weideman 2014, Thm
+5.1, s = 2 / (e^(2 pi eta / h_c) - 1)): |Psi_i(w)| <= e^(i D) Psi_i(Re w - D), so (Cauchy-Schwarz, Jensen) X_ij is within s
+e^(eta^2/2 + (i + j) D) sqrt(P_i(u - D) P_j(u' - D)) of the full trapezoid sum, P_i(v) = E[(e^v Y)^2i e^(-2 e^v
+Y)], Y = e^(sigma z); and 1 - X_00 = E_c[q(u + a c) + q(u' +- a c) F(u + a c)] (q = 1 - F) within 4 e^(eta^2/2) s / (1 -
+1/e) of itself, as |q(w)| <= 2 q(Re w) / (1 - 1/e) and |F(w)| <= 1 there, and 1 - X_00 is at least either row's own 1 -
+F. The c-nodes left out lie under Psi_i <= min((i/e)^i, e^(i w + i^2 b^2 / 2)) and q <= min(1, e^(w + b^2/2)): Gaussian
+tails (`_gaussian_tail`). The outer double integral is a product trapezoid (each variable with the single row's strip
+bound, (1 - d^2 / 2)^-A); its left-out nodes lie under the product majorant X_ab(u, u') <= sqrt(P_a(u) P_b(u')). All in
+`float_intervals`."""
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 
 from .errors import QuadratureRefused
-from .float_intervals import PI, Box, matmul, positive_sum, signed_sum, up, where
-from .softmax_moments import (INNER, LOG_ROOT_2PI, MAX_NODES, NODES, TAIL, Certified, Row, _log_sum,
-                              _relative_strip, _tail, _tilted, _upper_log_f, power_sum)
+from .float_intervals import PI, Box, LOG1P_REACH, log_one_minus, one_minus_exp, positive_inner, positive_sum, up
+from .softmax_moments import (INNER, MAX_RMS, TAIL, Certified, Row, Table, _complement, _log_sum, _relative_strip, _tail,
+                              _tilted, _upper_log_f, flat, inner, power_sum)
 
-TERMS = 64                          # Mehler terms kept (k <= TERMS)
-# a two-row coefficient is read to a part per million: the Mehler truncation at |rho| near 1 is what limits it
-PAIR_TOLERANCE = 1e-6
 STEP = 1 / 4                        # the outer lattice's step in u = log t (strip bound below 1e-11)
+DROP = 8                            # the c-strip's majorant read D = DROP outer steps below (cos(a eta) >= e^-2)
+ETA = 10.0                          # the c-strip's half-width where a is small (e^(eta^2/2) against e^(2 pi eta / h_c))
+REACH = 10.0                        # c-nodes kept to |c| <= 2 a + REACH: the tails below e^-50 of their tilted law's
 LN2 = Box.of(2.0).log()
-FACTORIAL = [Box.of(float(math.factorial(k))) for k in range(TERMS + 1)]       # exact below 2^53 up to 18!, else boxed
-FACTORIAL = [f if k <= 18 else Box.rational(math.factorial(k)) for k, f in enumerate(FACTORIAL)]
-LOG_FACTORIAL = [f.log() for f in FACTORIAL]
+LOG_FACTORIAL = [Box.of(float(math.factorial(k))).log() for k in range(19)]
+ONE_MINUS_E = 1.0 - Box.of(-1.0).exp()
 
 
-def _log_abs_moment(k: int) -> Box:
-    """log E|W|^k, W standard normal: (k - 1)!! for even k, sqrt(2 / pi) 2^((k-1)/2) ((k-1)/2)! for odd k."""
-    if k % 2 == 0:
-        return Box.rational(math.prod(range(k - 1, 0, -2))).log()
-    return (LN2 - PI.log()) * 0.5 + LN2 * float((k - 1) // 2) + Box.rational(math.factorial((k - 1) // 2)).log()
+@dataclass(frozen=True)
+class _CRule:
+    """The c-integral's trapezoid rule: nodes c_k = k h_c, |k| <= ``count``, a c_k = k ``multiple`` lattice units of
+    `STEP` / ``divide``; weights h_c phi(c_k); the strip factor s at half-width ``eta``; ``tails`` G(t) >= Sum_{|k| >
+    count} h_c phi(c_k) e^(t c_k) at t = 0, a, 2a."""
+    divide: int
+    multiple: int
+    count: int
+    weights: Box
+    strip: float
+    eta: float
+    tails: tuple
+
+    @property
+    def unit(self) -> float:
+        return STEP / self.divide
 
 
-@lru_cache(maxsize=None)
-def _log_hermite_energy(d: float, terms: int) -> list[Box]:
-    """log E|He_k(s + i d)|^2 = log(k! Sum_m C(k, m) d^2m / m!) for k <= ``terms``."""
-    out = []
-    for k in range(terms + 1):
-        total, term = Box.of(1.0), Box.of(1.0)
-        for m in range(1, k + 1):
-            term = term * (Box.of(d) * d) * float(k - m + 1) / float(m * m)
-            total = total + term
-        out.append(LOG_FACTORIAL[k] + total.log())
-    return out
+def _gaussian_tail(h: Box, first: Box, t: Box) -> Box:
+    """Sum_{k >= 0} h phi(c_k) e^(t c_k) over c_k = first + k h (first > t) and over c_k = -first - k h (there e^(t c_k)
+    <= 1, t >= 0): log-concave terms under geometric sums."""
+    def side(start: Box) -> Box:
+        return h * (-(start.square() * 0.5)).exp() / (2.0 * PI).sqrt() / one_minus_exp(h * start)
+    return (t.square() * 0.5).exp() * side(first - t) + side(first)
 
 
-def _hermite(sigma: float, u: np.ndarray, i: int, terms: int | None = None) -> tuple[Box, np.ndarray]:
-    """(h_ik(e^u) for k <= ``terms`` (rows u, columns k; None: up to `TERMS`, stopping once the Parseval rest is within the
-    integral's width), an upper bound on R_i(e^u) at that order), enclosed (module docstring)."""
-    s_box = Box.of(sigma)
-    rows = len(u)
-    natural = _tilted(sigma, u, 2 * i, LN2)                       # log E[x^2i e^(-2tx)]
-    own = _tilted(sigma, u, i)                                    # log phi_i(t) = log h_i0
-    # each h_ik to INNER of h_i0 sqrt(k!), the scale its error enters chi with
-    target = [own + LOG_FACTORIAL[k] * 0.5 for k in range(TERMS + 1)]
-    best_h = np.zeros(rows)
-    best_d = np.zeros(rows)
-    best_log_m = [Box.of(np.zeros(rows)) for _ in range(TERMS + 1)]
-    for theta in (0.25, 0.5, 0.8, 1.1):
-        d = min(theta / sigma, 2.0)
-        floor = 1.0 - (s_box * d).square() * 0.5                  # <= cos(sigma d)
-        shifted = _tilted(sigma, u, 2 * i, (Box.of(2.0) * floor).log())
-        log_m = [Box.of(d).square() * 0.5 + (shifted + energy) * 0.5 for energy in _log_hermite_energy(d, TERMS)]
-        excess = np.max([(m - target[k]).hi for k, m in enumerate(log_m)], axis=0)
-        h = 2 * math.pi * d / (excess + math.log(2 / INNER + 1))
-        better = h > best_h
-        best_h, best_d = np.where(better, h, best_h), np.where(better, d, best_d)
-        best_log_m = [where(better, m, old) for m, old in zip(log_m, best_log_m)]
-    h, d = best_h, best_d
-    strips = [2.0 * m.exp() / ((Box.of(2.0 * d) * PI / h).exp() - 1.0) for m in best_log_m]
-    log_sizes = [target[k].lo for k in range(TERMS + 1)]
-    centre = np.zeros(rows)
-    for _ in range(30):                     # the mode of phi(s) x^i e^(-tx): -s + i sigma - sigma t x = 0
-        grow = np.exp(np.minimum(u + sigma * centre, 700.0))
-        centre = centre + (-centre + i * sigma - sigma * grow) / (1 + sigma * sigma * grow)
-    nus = [Box.of(1.0)] + [(_log_abs_moment(k) * (1.0 / k)).exp() for k in range(1, TERMS + 1)]
-    pull = Box.of(float(i)) * s_box
-    full = natural.exp()
-    # enough nodes that every row's window reaches across 0 (the tails' majorant reads |s| on each side)
-    count = max(NODES + 8 * int(math.sqrt(TERMS)), int(np.max(np.abs(centre) / h)) + 16)
-    while True:
-        s = Box.of(centre[:, None]) + Box.of(np.arange(-count, count + 1, dtype=float)) * Box.of(h[:, None])
-        grow = (Box.of(u[:, None]) + s_box * s).exp()
-        log_weight = -(s.square() * 0.5) - LOG_ROOT_2PI + s * pull - grow
-        weight = log_weight.exp()
-        slope = -s + pull - s_box * grow                          # d log(weight) / ds
-        left, right = s[:, 0], s[:, -1]
-        # |s| at the ends (only read where they straddle 0; elsewhere the nodes are refused below)
-        left_size, right_size = (-left).clamped(), right.clamped()
-        totals, parseval = [], Box.of(np.zeros(rows))
-        he_prev, he = Box.of(np.zeros_like(s.lo)), Box.of(np.ones_like(s.lo))
-        for k in range(TERMS + 1 if terms is None else terms + 1):
-            if k:
-                he_prev, he = he, s * he - he_prev * float(k - 1)
-            totals.append(signed_sum(weight * he) * Box.of(h))
-            parseval = parseval + totals[-1].square().clamped() / FACTORIAL[k]
-            # enough orders once the Parseval rest is within the integral's own width (a choice, not a bound)
-            if terms is None and k >= 2 and np.all((full - parseval).hi <= 1e-12 * full.lo):
-                break
-        orders = np.arange(len(totals), dtype=float)[:, None]
-        nu = Box(np.array([n.lo for n in nus[:len(totals)]])[:, None], np.array([n.hi for n in nus[:len(totals)]])[:, None])
-        out_left = _tail(log_weight[:, 0] + (left_size + nu).log() * orders,
-                         (-(slope[:, 0] - Box.of(orders) / (left_size + nu))).hi, h)
-        out_right = _tail(log_weight[:, -1] + (right_size + nu).log() * orders,
-                          (slope[:, -1] + Box.of(orders) / (right_size + nu)).hi, h)
-        # the majorant reads |s| as -s on the left end and s on the right: only where they straddle 0
-        log_outside = np.where((left.hi < 0) & (right.lo > 0), _log_sum(out_left, out_right), np.inf)
-        with np.errstate(divide="ignore"):
-            fits = bool(np.all(log_outside + np.log(h) <= math.log(TAIL) + np.array(log_sizes[:len(totals)])))
-        # wider windows only while affordable: a row left short keeps its (enclosed) tail in its error
-        if fits or count * 4 > MAX_NODES:
-            break
-        count *= 2
-    outside = up(Box.of(log_outside).exp().hi * h)
-    values = []
-    parseval = Box.of(np.zeros(rows))
-    for k, total in enumerate(totals):
-        error = up(strips[k].hi + outside[k])
-        values.append(Box(total.lo - error, total.hi + error))
-        parseval = parseval + values[-1].square().clamped() / FACTORIAL[k]
-    rest = np.maximum((full - parseval).hi, 0.0)
-    table = Box(np.stack([v.lo for v in values], axis=1), np.stack([v.hi for v in values], axis=1))
-    return table, rest
+@lru_cache(maxsize=64)
+def _c_rule(sigma: float, rho: float) -> _CRule:
+    if rho == 0:                        # independent rows: X_ij = Psi_i(u) Psi_j(u') exactly
+        return _CRule(1, 1, 0, Box.of(np.ones(1)), 0.0, 0.0, (Box.of(0.0),) * 3)
+    a = (Box.of(sigma).square() * abs(rho)).sqrt()
+    # eta with cos(a eta) >= 1 - (a eta)^2 / 2 >= e^-D; the step for a strip factor near INNER (a choice)
+    eta = min(ETA, 0.999 * math.sqrt(2 * (1 - math.exp(-DROP * STEP))) / float(a.hi))
+    while not (1.0 - (a * eta).square() * 0.5).lo >= Box.of(-DROP * STEP).exp().hi:
+        eta *= 0.999
+    h_max = 2 * math.pi * eta / (eta ** 2 / 2 + 2 * DROP * STEP + math.log(16 / 0.632 / INNER + 1))
+    ratio = float(a.lo) * h_max / STEP
+    divide = 1 if ratio >= 1 else 2 ** math.ceil(math.log2(1 / ratio))
+    multiple = math.floor(ratio) if ratio >= 1 else 1
+    h = Box.of(multiple * STEP / divide) / a
+    count = math.ceil((2 * float(a.hi) + REACH) / float(h.lo))
+    nodes = Box.of(np.arange(-count, count + 1, dtype=float)) * h
+    weights = h * (-(nodes.square() * 0.5)).exp() / (2.0 * PI).sqrt()
+    first = Box.of(float(count + 1)) * h
+    tails = tuple(_gaussian_tail(h, first, a * float(k)) for k in range(3))
+    return _CRule(divide, multiple, count, weights, float(_relative_strip(Box.of(0.0), eta, h).hi), eta, tails)
 
 
-class _PairLattice:
-    """Per logit RMS, on the outer lattice u = k `STEP`: h_ik with R_i (i = 0, 1) and log phi_l(2 e^u) (l = 0, 2, the
-    tails' product majorant), extended on demand."""
-
-    def __init__(self, sigma: float):
-        self.sigma = sigma
-        self.parts: dict = {}
-        self.order: int | None = None           # the Mehler order the first table stopped at, kept for every table
-
-    def _compute(self, key, ks) -> list:
-        u = ks * STEP
-        kind, index = key
-        if kind == "h":
-            table, rest = _hermite(self.sigma, u, index, self.order)
-            self.order = table.lo.shape[1] - 1
-            return [table.lo, table.hi, rest]
-        found = _tilted(self.sigma, u, index, LN2)
-        return [found.lo, found.hi]
-
-    def read(self, key, lo: int, hi: int) -> list:
-        """The arrays of ``key`` at lattice indices lo..hi."""
-        if key not in self.parts:
-            self.parts[key] = (lo, self._compute(key, np.arange(lo, hi + 1)))
-        start, arrays = self.parts[key]
-        end = start + len(arrays[0]) - 1
-        if lo < start or hi > end:
-            pieces = [self._compute(key, np.arange(lo, start))] if lo < start else []
-            pieces.append(arrays)
-            if hi > end:
-                pieces.append(self._compute(key, np.arange(end + 1, hi + 1)))
-            start = min(lo, start)
-            arrays = [np.concatenate([p[j] for p in pieces]) for j in range(len(arrays))]
-            self.parts[key] = (start, arrays)
-        return [a[lo - start:hi - start + 1] for a in arrays]
+def _independent_variance(sigma: float, rho: float) -> Box:
+    """b^2 = sigma^2 (1 - |rho|), enclosed (1 - |rho| exact from |rho| = 1/2 on, Sterbenz: b = 0 exactly at |rho| = 1)."""
+    if abs(rho) == 1:
+        return Box.of(0.0)
+    rest = Box.of(1.0 - abs(rho)) if abs(rho) >= 0.5 else 1.0 - Box.of(abs(rho))
+    return Box.of(sigma).square() * rest
 
 
-@lru_cache(maxsize=None)
-def _pair_lattice(sigma: float) -> _PairLattice:
-    return _PairLattice(sigma)
+@lru_cache(maxsize=16)
+def _inner_table(sigma: float, rho: float, unit: float) -> Table:
+    """Psi_l (l = 0, 1) and, at l = -1, q = 1 - F at score RMS b, on the lattice w = index ``unit``."""
+    b = _independent_variance(sigma, rho).sqrt()
+
+    def compute(l, w):
+        return (_complement(b, w) if l < 0 else inner(b, w, l) + Box.of(w) * float(l)).exp()
+    return Table(compute, unit)
 
 
-def _chi(lattice: _PairLattice, rho: float, i: int, j: int, lo: int, hi: int) -> Box:
-    """chi_ij(e^u, e^u') on the grid of lattice indices lo..hi (rows u, columns u'), enclosed (> 0)."""
-    hi_lo, hi_hi, rest_i = lattice.read(("h", i), lo, hi)
-    hj_lo, hj_hi, rest_j = lattice.read(("h", j), lo, hi)
-    order = hi_lo.shape[1] - 1
-    coefficients = [Box.of(rho) ** k / FACTORIAL[k] for k in range(order + 1)]
-    weights = Box(np.array([c.lo for c in coefficients], dtype=float), np.array([c.hi for c in coefficients], dtype=float))
-    found = matmul(Box(hi_lo, hi_hi) * Box(weights.lo[None, :], weights.hi[None, :]), Box(hj_lo.T, hj_hi.T))
-    bound = up((Box.of(abs(rho)) ** (order + 1)).hi * Box.of(np.outer(rest_i, rest_j)).sqrt().hi)
-    return Box(np.maximum(found.lo - bound, 0.0), up(found.hi + bound))
+@lru_cache(maxsize=16)
+def _outer_table(sigma: float) -> Table:
+    """log phi_l(2 e^u) at score RMS sigma on the outer lattice: the tails' and the c-strip's majorants."""
+    return Table(lambda l, u: _tilted(sigma, u, l, LN2), STEP)
+
+
+@lru_cache(maxsize=8)
+def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
+    """log X_ij on the outer grid lo..hi (rows u, columns u') for (i, j) in {0, 1}^2, enclosed (module docstring)."""
+    rule = _c_rule(sigma, rho)
+    table, outer = _inner_table(sigma, rho, rule.unit), _outer_table(sigma)
+    j = np.arange(lo, hi + 1)
+    k = np.arange(-rule.count, rule.count + 1)
+    own = j[:, None] * rule.divide + k[None, :] * rule.multiple
+    other = j[:, None] * rule.divide + np.sign(rho) * k[None, :] * rule.multiple if rho else own
+    weights = Box(rule.weights.lo[None, :], rule.weights.hi[None, :])
+    u = Box.of(j * STEP)
+    b2 = _independent_variance(sigma, rho)
+    # sqrt P_i at v = u - D: P_i(v) = e^(2 i v) phi_2i(2 e^v)
+    root = {i: ((outer.read(2 * i, j - DROP) + Box.of((j - DROP) * STEP) * float(2 * i)) * 0.5).exp().hi for i in (0, 1)}
+    found = {}
+    for i in (0, 1):
+        for jj in (0, 1):
+            total = positive_inner(table.read(i, own) * weights, table.read(jj, other))
+            strip = up(rule.strip * Box.of(rule.eta ** 2 / 2 + (i + jj) * DROP * STEP).exp().hi
+                       * np.outer(root[i], root[jj]))
+            crude = rule.tails[0] * (math.exp(-i) * math.exp(-jj) if i or jj else 1.0)
+            tilt = i + jj if rho >= 0 else abs(i - jj)
+            scaled = (u[:, None] * float(i) + u[None, :] * float(jj) + b2 * float((i + jj) / 2)).exp() * rule.tails[tilt]
+            left_out = np.minimum(up(crude.hi), scaled.hi)
+            found[i, jj] = Box(np.maximum(total.lo - strip, 0.0), up(up(total.hi + strip) + left_out)).log()
+    # 1 - X_00 by its positive complement, accurate where X_00 is near 1
+    single = positive_sum(table.read(-1, own) * weights)
+    complement = positive_inner(table.read(0, own) * weights, table.read(-1, other)) \
+        + Box(single.lo[:, None], single.hi[:, None])
+    left_out = np.minimum(rule.tails[0].hi, ((u + b2 * 0.5).exp() * rule.tails[1]).hi)
+    s_q = up(rule.strip * up((Box.of(4.0) * Box.of(rule.eta ** 2 / 2).exp() / ONE_MINUS_E).hi))
+    if not s_q < 1:
+        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: a c-strip bound of 1 or more")
+    complement = Box(complement.lo / up(1.0 + s_q),
+                     up(up(complement.hi + up(np.add.outer(left_out, left_out))) / (1.0 - s_q)))
+    small = complement.hi <= LOG1P_REACH
+    via = log_one_minus(Box(np.where(small, complement.lo, 0.0), np.where(small, complement.hi, 0.0)))
+    direct = found[0, 0]
+    found[0, 0] = Box(np.where(small, np.maximum(via.lo, direct.lo), direct.lo),
+                      np.where(small, np.minimum(via.hi, direct.hi), direct.hi))
+    return found
 
 
 @lru_cache(maxsize=None)
@@ -194,16 +161,22 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
     if not (0 < sigma < math.inf and -1 <= rho <= 1 and len(pattern) <= n):
         raise ValueError(f"pair moment of {pattern} over {n} entries at logit RMS {sigma} and correlation {rho}")
     big_a, big_b = sum(a for a, _ in pattern), sum(b for _, b in pattern)
+    # log of the product moves by a_e - A p_e (b_e - B q_e), at most A (B), per logit; Hoelder over the two rows
+    near = flat(1.0 / Box.of(float(n)) ** (big_a + big_b), n * (big_a + big_b), n * (big_a ** 2 + big_b ** 2), sigma)
+    if near is not None:
+        return near
+    if sigma > MAX_RMS:
+        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}: beyond the quadrature's reach ({MAX_RMS:g})")
     rest = n - len(pattern)
-    lattice = _pair_lattice(sigma)
+    outer = _outer_table(sigma)
     constant = -(LOG_FACTORIAL[big_a - 1] + LOG_FACTORIAL[big_b - 1])
 
     def grid(lo, hi) -> Box:
-        u = Box.of(np.arange(lo, hi + 1) * STEP)
-        value = (constant + u[:, None] * float(big_a) + u[None, :] * float(big_b)).exp()
+        cross = _cross(sigma, rho, lo, hi)
+        value = cross[0, 0] * float(rest) + constant
         for a, b in pattern:
-            value = value * _chi(lattice, rho, a, b, lo, hi)
-        return value * _chi(lattice, rho, 0, 0, lo, hi) ** rest if rest else value
+            value = value + cross[a, b]
+        return value.exp()
 
     def majorant(lo, hi, power) -> tuple[float, float, float]:
         """(log of the in-grid sum, of the sum below, of the sum above) of G(u) = e^(power u) / (power - 1)! prod_e
@@ -212,8 +185,7 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
         u = Box.of(np.arange(lo, hi + 1) * STEP)
         log_g = u * float(power) - LOG_FACTORIAL[power - 1]
         for c in own + [0] * rest:
-            found = lattice.read(("phi", 2 * c), lo, hi)
-            log_g = log_g + Box(found[0], found[1]) * 0.5
+            log_g = log_g + outer.read(2 * c, np.arange(lo, hi + 1)) * 0.5
         top = float(np.max(log_g.hi))
         inside = float((positive_sum((log_g - top).exp()).log() + top).hi)
         squares = Box.of(sigma).square()
@@ -232,7 +204,7 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
         above = float(_tail(level, np.array(slope), STEP))
         return inside, below, above
 
-    centre = round(-math.log(n * math.exp(sigma ** 2 / 2)) / STEP)
+    centre = round(-(math.log(n) + sigma ** 2 / 2) / STEP)
     lo, hi = centre - 100, centre + 60
     while True:
         value = grid(lo, hi)
@@ -276,19 +248,12 @@ def pair_moments(n: int, sigma: float, rho: float) -> tuple[float, float]:
         row = Row(n, 0, sigma)
         energy = power_sum(2) - 2 * power_sum(3) + power_sum(2) * power_sum(2)
         return power_sum(2).expect(row).checked(f"E Sum p^2 of {row}"), energy.expect(row).checked(f"energy of {row}")
-    what = (f"pair moments over {n} entries at logit RMS {sigma:g}, correlation {rho:g} (the Mehler truncation: |rho| "
-            "near 1 at large logit RMS)")
-    overlap = Box.of(float(n)) * _box(pair_moment(n, sigma, rho, OVERLAP))
+    what = f"pair moments over {n} entries at logit RMS {sigma:g}, correlation {rho:g}"
+    overlap = Box.of(float(n)) * pair_moment(n, sigma, rho, OVERLAP).box()
     cross = Box.of(0.0)
     if n >= 2:
-        cross = cross + Box.of(float(2 * n * (n - 1))) * _box(pair_moment(n, sigma, rho, SAME))
+        cross = cross + Box.of(float(2 * n * (n - 1))) * pair_moment(n, sigma, rho, SAME).box()
     if n >= 3:
-        cross = cross + Box.of(float(n * (n - 1) * (n - 2))) * _box(pair_moment(n, sigma, rho, SPREAD))
-    return (Certified(float(overlap.lo), float(overlap.hi)).checked(what, PAIR_TOLERANCE),
-            Certified(float(cross.lo), float(cross.hi)).checked(what, PAIR_TOLERANCE) if n >= 2 else 0.0)
-
-
-def _box(found: Certified) -> Box:
-    return Box(np.array(found.lo), np.array(found.hi))
-
-
+        cross = cross + Box.of(float(n * (n - 1) * (n - 2))) * pair_moment(n, sigma, rho, SPREAD).box()
+    return (Certified(float(overlap.lo), float(overlap.hi)).checked(what),
+            Certified(float(cross.lo), float(cross.hi)).checked(what) if n >= 2 else 0.0)
