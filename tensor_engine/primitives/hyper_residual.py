@@ -509,7 +509,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
                       streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
-                      logit_scale: float | None = None, final: str = "rms", width: int | None = None, reuse_mixing: bool = False) -> Graph:
+                      logit_scale: float | None = None, final: str = "rms", width: int | None = None,
+                      reuse_mixing: bool = False) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
     graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
