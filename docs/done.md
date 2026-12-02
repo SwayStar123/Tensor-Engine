@@ -2266,6 +2266,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **O28 Copy deviations capped at the trained scale (2026-12-02).** Each init and trained part is the minimum of its
+  terms' max and its tensor's trained scale (`copies.capped`): one exact minimum per part in the LP
+  (`_LPContext.saturate_max`), `mono_min` in the evaluation. A stream on a copy axis's name, refused on master for its
+  init deviation's O(1) row, derives and conforms executed; a stop-gradient probe of deviating copies keeps its CLT
+  init. Re-runs' exact minimums are named apart and kept with their rows (a desideratum read one in no row).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

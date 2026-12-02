@@ -20,6 +20,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.errors import DerivationError
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
+from tensor_engine.validate import mean_loss
 from tests.slope_null import SETS, Mean, log_slope
 
 COPIES, FEATURES = 4, 8
@@ -178,6 +180,130 @@ def cross_fed_streams() -> Graph:
     return g
 
 
+def detached_probe(copied: bool = True) -> Graph:
+    """A linear probe R (width -> a fixed k) of normalised features xf = norm(W (x + b)) through a stop-gradient:
+    nothing is built through R^T, so its init takes the CLT reading. ``copied``: x is COPIES exact copies and b a
+    per-copy random bias, so xf deviates (its trained part Theta(1)); the copy pass reads R's action on that centered
+    change as built through R^T (`copies.CENTERED_BUILT`), width^1/2 above R's own trained scale uncapped."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d", width=1), g.dim("k", base_size=PROBE_BASE["k"])
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    n = g.dim("n", base_size=COPIES)
+    if copied:
+        x = g.expand(x, (n, d), "copies", new=(0,))
+    xf = g.norm(g.linear(g.bias(x, "b", zero_init=False), d, "W", over=(d,)), "xf", gain=False)
+    y = g.linear(g.stop_gradient(xf, "detached"), k, "R", over=(d,))
+    g.loss(g.linear(g.reshape(y, (g.dim("nk", base_size=PROBE_BASE["nk"]),), "flat") if copied else y, vocab,
+                    "probe"), CROSS_ENTROPY)
+    if copied:
+        xf = g.mix(g.act(g.linear(xf, (n,), "W_pre"), "sigmoid", name="pre"), xf, n, "collapse")
+    g.loss(g.linear(g.norm(xf, "lnf"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+PROBE_BASE = {"vocab": 32, "d": 32, "n": COPIES, "k": 8, "nk": 8 * COPIES}
+
+
+def probe_constrained_by_copies() -> Fired:
+    """Whether the copied `detached_probe`'s R derives other scales than the uncopied one's: its deviation, at most
+    its trained scale, must not bound its init or step."""
+    return derive_for(detached_probe(), ADAM).scales["R"] != derive_for(detached_probe(False), ADAM).scales["R"]
+
+
+def deviation_above_scale(graph: Graph) -> Fired:
+    """Whether a derived copy deviation exceeds its tensor's trained scale (its forward scale or its change)."""
+    d = derive_for(graph, ADAM)
+    return any(v is not None and not v.le(mono_max(s for s in (d.forward[name], d.delta[name]) if s is not None))
+               for (name, _), v in d.deviation.items())
+
+
+def named_stream() -> Graph:
+    """A residual stream on W_a's output (f, vocab), whose fixed axis f is also the copy axis of an expand of it read
+    elsewhere: every tensor with an axis of that name joins its flow (`copies.flows`), the stream as a fully
+    deviating start. Uncapped, W_b's per-copy init part (its draws along f, at the stream's trained scale) bounds the
+    stream's init deviation above the stream's own scale: falsely infeasible ("stream stream's init deviation is
+    O(1)"); fuzz `ops` seed 120, shrunk."""
+    g = Graph()
+    vocab, h, f = g.dim("vocab", base_size=16), g.dim("h", width=1), g.dim("f", base_size=3)
+    a = g.linear(g.linear(g.input("tokens", vocab), h, "W_in"), (f, vocab), "W_a")
+    g.loss(g.linear(g.expand(a, (f, vocab, f), "copies", new=(2,)), g.dim("classes", base_size=8), "W_c"),
+           CROSS_ENTROPY)
+    X = g.stream(a, "stream", depth=Mono.of(depth=1))
+    out = g.residual(X, g.linear(X, (f, vocab), "W_b"), "res", scale=Mono.of(depth="-1/2"), free_axes=("depth",))
+    g.loss(g.linear(out, g.dim("labels", base_size=8), "W_s"), CROSS_ENTROPY)
+    return g
+
+
+def stream_deviation_refused() -> Fired:
+    """Whether `named_stream`'s derivation is refused with its stream's init deviation's O(1) row among the conflicting
+    rows."""
+    try:
+        derive_for(named_stream(), ADAM)
+    except DerivationError as error:
+        return "stream stream's init deviation is O(1)" in str(error)
+    return False
+
+
+# per audited graph: its tensor read, its copy axis, its base sizes, its width dim and its base blocks
+AUDITED = {detached_probe: ("R", "n", PROBE_BASE, "d", {}),
+           named_stream: ("res", "f", {"vocab": 16, "h": 32, "f": 3, "classes": 8, "labels": 8}, "h", {"stream": 2})}
+
+
+@cache
+def readings(build: Callable[[], Graph]) -> dict[str, float]:
+    """``build``'s derived width exponents of its `AUDITED` tensor: its forward scale (``rms``), change and its
+    deviation at init and trained."""
+    name, axis, *_ = AUDITED[build]
+    g = build()
+    d = derive_for(g, ADAM)
+    init = solve.evaluate(g, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
+    found = {"rms": d.forward[name], "change": d.delta[name], "init spread": init.deviation[(name, axis)],
+             "trained spread": d.deviation[(name, axis)]}
+    return {key: float(value.get("width")) for key, value in found.items()}
+
+
+def uncapped_reading(build: Callable[[], Graph]) -> float:
+    """The trained deviation of ``build``'s `AUDITED` tensor the copy pass reads uncapped at its derived scales."""
+    name, axis, *_ = AUDITED[build]
+    g = build()
+    d = derive_for(g, ADAM)
+    return float(_uncapped(solve.evaluate, g, d.scales, d.assumptions, d.evaluated_factors).deviation[(name, axis)]
+                 .get("width"))
+
+
+@cache
+def slopes(build: Callable[[], Graph]) -> dict[str, Mean]:
+    """Executed width slopes over `SETS` seed sets at `WIDTHS` of ``build``'s `AUDITED` tensor y (its last layer)
+    under its derived rules (`GraphModel`, `param_groups`, `EngineOptimizer`): its RMS and its spread along the copy
+    axis (the one before last) at init, one Adam step's change and that change's spread."""
+    name, _, base, wide, blocks = AUDITED[build]
+    g = build()
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    found = {key: [] for key in ("rms", "change", "init spread", "trained spread")}
+    for k in range(SETS):
+        sizes = {key: [] for key in found}
+        for width in WIDTHS:
+            torch.manual_seed(1000 * k + width)
+            model = GraphModel(g, d, rules, Shape(base, AxisRatios({"width": width / base[wide]}), blocks))
+            tokens, read = (torch.randint(0, base["vocab"], (16, 8)) for _ in range(2))
+            optimizer = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+            with torch.no_grad():
+                before = model(read, record=True)[1][name][-1]
+            logits, _ = model(tokens)
+            mean_loss(g, logits, None, 16, model.shape.ratios).backward()
+            optimizer.step()
+            with torch.no_grad():
+                after = model(read, record=True)[1][name][-1]
+            for key, y in (("rms", before), ("change", after - before)):
+                sizes[key].append(y.square().mean().sqrt().item())
+            for key, y in (("init spread", before), ("trained spread", after - before)):
+                sizes[key].append(_spread(y.transpose(-1, -2)))
+        for key, values in sizes.items():
+            found[key].append(log_slope(WIDTHS, values))
+    return {key: Mean.of(values) for key, values in found.items()}
+
+
 def _read_out(g: Graph, t, n, vocab) -> None:
     pre = g.act(g.linear(g.norm(t, "xf", gain=False), (n,), "W_pre"), "sigmoid", name="pre")
     g.loss(g.linear(g.norm(g.mix(pre, t, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
@@ -220,6 +346,23 @@ def derived(case: Case):
     if case.scale == INIT:
         d = solve.evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
     return d.deviation[(case.probe, flow.axis)]
+
+
+def _uncapped(check, *args):
+    """``check(*args)`` with no copy deviation capped at its tensor's trained scale (`copies.capped` the identity)."""
+    with mock.patch.object(copies, "capped", lambda op, terms, cap, ctx, part: terms):
+        return check(*args)
+
+
+def gate_reading_misses() -> Fired:
+    """Whether `GATE`'s gate, evaluated at init without the cap at its derivation's scales, reads another deviation than
+    its exact one: the CLT sum of the per-copy keys' draws (the change rule's aligned sum reads width^1/2, which the
+    cap at the gate's own scale hides)."""
+    graph = GATE.graph()
+    (flow,) = copies.flows(graph)
+    d = derive_for(graph, ADAM)
+    init = _uncapped(solve.evaluate, graph, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
+    return init.deviation[(GATE.probe, flow.axis)] != Mono.of(width=GATE.expected)
 
 
 def _spread(y: torch.Tensor) -> float:
@@ -381,10 +524,11 @@ def lookup_update_missed() -> Fired:
 
 def centered_readout_reading() -> Mono:
     """The trained part the copy pass reads for `CENTERED`'s readout r at its derivation's scales, assumptions and the
-    copied trunk's change, but r's built share of the whole change stated as width^-1/2: below the derived one (0, the
-    trunk's update is built through r^T too), so a reading at the whole change's share differs, while the centered
-    change (the per-copy biases' updates, built through r^T whole) must not depend on it. The biases' and r's own
-    changes are not passed: r is shared and the copies exact at init, so no init part meets them."""
+    copied trunk's and r's changes (r's sets its trained scale, the deviation's cap), but r's built share of the whole
+    change stated as width^-1/2: below the derived one (0, the trunk's update is built through r^T too), so a reading at
+    the whole change's share differs, while the centered change (the per-copy biases' updates, built through r^T whole)
+    must not depend on it. The biases' change is not passed: r is shared and the copies exact at init, so no init part
+    meets it."""
     g = CENTERED.graph()
     d = derive_for(g, ADAM)
     (flow,) = copies.flows(g)
@@ -394,7 +538,7 @@ def centered_readout_reading() -> Mono:
     copied = g.tensors["r"].producer.inputs[0].producer.inputs[0]           # the trunk's copies, before the biases
     parts, _ = _parts(g, d.scales, {name: d.scales[name].mu for name in flow.per_copy},
                       fwd={g.tensors[name]: scale for name, scale in d.forward.items()},
-                      change={copied: d.delta[copied.name]}, assumptions=share)
+                      change={copied: d.delta[copied.name], g.tensors["r"]: d.delta["r"]}, assumptions=share)
     return parts[g.tensors["r"]][1]
 
 

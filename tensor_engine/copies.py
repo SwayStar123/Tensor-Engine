@@ -24,9 +24,9 @@ COPY_DEVIATION = Stated(
     "deviation rule where one holds, else its change rule (over-stating), and a trained part: every change read by the "
     "change rule, its coherence tracked as outside copies (per-copy draws and init parts met by changes included), a "
     "shared update on a non-linear op bounded by its action on the whole output (over-stating); a non-linear op's init "
-    "part met by its operands' changes keeps its init reading (second order). No deviation is capped at its tensor's "
-    "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
-    "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
+    "part met by its operands' changes keeps its init reading (second order). Each part is capped at its tensor's "
+    "trained scale (over the copies, rms(x_b - x_bar) <= rms(x_b)). Centered gradients use each primitive's Jacobian "
+    "rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
     "density at each kink.")
 
 
@@ -482,12 +482,23 @@ def deviation_row(axis: str) -> str:
     return DEVIATION_ROW + axis
 
 
-def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, flow: Flow) -> tuple:
+def capped(op: Op, terms: list, cap, ctx, part: str) -> list:
+    """``terms`` of ``part`` of op's output deviation, their max at most ``cap``, the output's trained scale
+    (`ctx.saturate_max`). Sound per part: the init part is the deviation of the output less its parameters' updates'
+    action, the trained part that of its change, each at most the trained scale (over the copies, rms(c_b - c_bar) <=
+    rms(c_b)), and so at most an upper bound of it. Readers get upper-bound variables above the capped terms
+    (`solve._deviation_var`), never the minimum itself."""
+    return ctx.saturate_max(op, terms, cap, part, f"{op.output.name}'s deviation at most its trained scale")
+
+
+def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, flow: Flow, cap: Mono) -> tuple:
     """The (init, trained) parts of op's output deviation along the flow's axis (None: none), from the operands' parts
-    and changes by channel (`trained_terms`)."""
+    and changes by channel (`trained_terms`), each `capped` at its trained scale ``cap``."""
     inits, trains = [part[0] for part in parts], [part[1] for part in parts]
-    init = None if op.output.name in flow.exact else mono_max(init_terms(op, xs, inits, p, ctx, flow))
-    return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow))
+    init = None if op.output.name in flow.exact else mono_max(capped(op, init_terms(op, xs, inits, p, ctx, flow), cap,
+                                                                     ctx, "init"))
+    return init, mono_max(capped(op, trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow), cap, ctx,
+                                 "trained"))
 
 
 def total(parts: tuple):
@@ -533,7 +544,7 @@ def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: di
             channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
             found = deviation_of(op, [trained[t] for t in operands], [parts.get(t, (None, None)) for t in operands],
                                  channels, scales.get(op.param.name) if op.param else None,
-                                 updates.get(op.param.name) if op.param else None, ctx, flow)
+                                 updates.get(op.param.name) if op.param else None, ctx, flow, trained[out])
         joined = [found, *(previous[r] for r in starts.get(out.name, ()) if r in previous)]
         parts[out] = tuple(mono_max(part[k] for part in joined if part[k] is not None) for k in range(2))
     return parts

@@ -7,7 +7,7 @@ open TensorEngine.Solver
 
 /-- The previous-solve fixed point (`frozen_reads.greatest`). Axes w: [seq, width]; reads t: [read res]; uninterpreted constants κ: []. -/
 def fixedPoint : FixedPoint where
-  names := ["F[embed]", "sigma[embed]", "Dshared[embed]", "mu[embed]", "F[ln]", "sigma[ln]", "M[ln:shared]", "Dshared[ln]", "mu[ln]", "F[W_q]", "sigma[W_q]", "Dshared[W_q]", "mu[W_q]", "Dlocal[W_q]", "Ashared[W_q]", "F[W_k]", "sigma[W_k]", "Dshared[W_k]", "mu[W_k]", "Dlocal[W_k]", "Ashared[W_k]", "F[W_v]", "sigma[W_v]", "Dshared[W_v]", "mu[W_v]", "Dlocal[W_v]", "Ashared[W_v]", "F[scores]", "alpha[scores]", "Dshared[scores]", "Dlocal[scores]", "Ashared[scores]", "F[probs]", "Dshared[probs]", "Dlocal[probs]", "Ashared[probs]", "F[attn]", "Dshared[attn]", "Dlocal[attn]", "Ashared[attn]", "F[merge]", "Dshared[merge]", "Dlocal[merge]", "Ashared[merge]", "F[attn_scale]", "alpha[attn_scale]", "Dshared[attn_scale]", "Dlocal[attn_scale]", "Ashared[attn_scale]", "F[W_o]", "sigma[W_o]", "Dshared[W_o]", "mu[W_o]", "Dlocal[W_o]", "Ashared[W_o]", "F[res]", "Dshared[res]", "Dlocal[res]", "Ashared[res]", "F[ln_f]", "sigma[ln_f]", "M[ln_f:shared]", "M[ln_f:local]", "M[ln_f:shared:1]", "Dshared[ln_f]", "mu[ln_f]", "Dlocal[ln_f]", "Ashared[ln_f]", "F[unembed]", "sigma[unembed]", "Dshared[unembed]", "mu[unembed]", "Dlocal[unembed]", "Ashared[unembed]"]
+  names := ["F[embed]", "sigma[embed]", "Dshared[embed]", "mu[embed]", "F[ln]", "sigma[ln]", "M[ln:shared]", "Dshared[ln]", "mu[ln]", "F[W_q]", "sigma[W_q]", "Dshared[W_q]", "mu[W_q]", "Dlocal[W_q]", "Ashared[W_q]", "F[W_k]", "sigma[W_k]", "Dshared[W_k]", "mu[W_k]", "Dlocal[W_k]", "Ashared[W_k]", "F[W_v]", "sigma[W_v]", "Dshared[W_v]", "mu[W_v]", "Dlocal[W_v]", "Ashared[W_v]", "F[scores]", "alpha[scores]", "Dshared[scores]", "Dlocal[scores]", "Ashared[scores]", "F[probs]", "Dshared[probs]", "Dlocal[probs]", "Ashared[probs]", "F[attn]", "Dshared[attn]", "Dlocal[attn]", "Ashared[attn]", "F[merge]", "Dshared[merge]", "Dlocal[merge]", "Ashared[merge]", "F[attn_scale]", "alpha[attn_scale]", "Dshared[attn_scale]", "Dlocal[attn_scale]", "Ashared[attn_scale]", "F[W_o]", "sigma[W_o]", "Dshared[W_o]", "mu[W_o]", "Dlocal[W_o]", "Ashared[W_o]", "F[res]", "Dshared[res]", "Dlocal[res]", "Ashared[res]", "F[ln_f]", "sigma[ln_f]", "M[ln_f:shared]", "M[ln_f:local]", "M[ln_f:shared~rerun]", "Dshared[ln_f]", "mu[ln_f]", "Dlocal[ln_f]", "Ashared[ln_f]", "F[unembed]", "sigma[unembed]", "Dshared[unembed]", "mu[unembed]", "Dlocal[unembed]", "Ashared[unembed]"]
   rows := [⟨[(0, (-1)), (1, 1)], [], [], []⟩,
     ⟨[(0, 1)], [], [], []⟩,
     ⟨[(2, (-1)), (3, 1)], [], [], []⟩,
@@ -153,7 +153,7 @@ def fixedPoint : FixedPoint where
   minima := [
     ⟨61, [⟨[(56, (-1)), (60, (-1)), (61, 1)], [], [(0, (-1))], []⟩, ⟨[(60, (-1)), (61, 1)], [], [], []⟩], true⟩,  -- M[ln_f:shared]
     ⟨62, [⟨[(57, (-1)), (60, (-1)), (62, 1)], [], [(0, (-1))], []⟩, ⟨[(60, (-1)), (62, 1)], [], [], []⟩], true⟩,  -- M[ln_f:local]
-    ⟨63, [⟨[(58, (-1)), (60, (-1)), (63, 1)], [], [(0, (-1))], []⟩, ⟨[(60, (-1)), (63, 1)], [], [], []⟩], true⟩  -- M[ln_f:shared:1]
+    ⟨63, [⟨[(58, (-1)), (60, (-1)), (63, 1)], [], [(0, (-1))], []⟩, ⟨[(60, (-1)), (63, 1)], [], [], []⟩], true⟩  -- M[ln_f:shared~rerun]
   ]
   bounds := [0, 2, 4, 7, 9, 11, 13, 14, 15, 17, 19, 20, 21, 23, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 51, 53, 54, 55, 56, 57, 58, 59, 64, 66, 67, 68, 70, 72, 73]
   solvedRows := [(⟨[(0, (-1)), (1, 1)], [], [], []⟩, some 0),

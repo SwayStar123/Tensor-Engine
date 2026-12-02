@@ -776,6 +776,11 @@ class _LPContext(_Channels):
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
+        # how many minimums each name base has had, shared with every `_scratch` run of the build (so no two exact
+        # minimums are ever named alike), and this context's own name space (a scratch's: its minimums leave the main
+        # build's names as they are, whichever build runs it)
+        self.names: Counter = Counter()
+        self.namespace = ""
         self.terms: dict[Var, list] = {}       # each upper-bound variable's terms (`_bound_var`)
         self.frozen_terms: set[Var] = set()    # those whose term rows are `Frozen`
         self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
@@ -859,22 +864,42 @@ class _LPContext(_Channels):
         return exact, held, known
 
     @_formal_choice
-    def saturate(self, op: Op, x, cap):
-        """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
-        nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
-        minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
-        form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
-        add a case split per stream tensor."""
+    def saturate(self, op: Op, x, cap, why: str | None = None):
+        """min(x, cap), which is not linear: x where every feasible point has x <= cap (`_below`), else the exact
+        minimum (`minimum`, its case split named ``why``). The negative reads in x take the previous solve's scales
+        where they have no exact affine form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each
+        saturation of a stream's norm would add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
-        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False)):
-            result = x
-        else:
+        if not self._below(x, cap):
             self.frozen = frozen or self.used_known
-            result = self.minimum(op, x, cap)
+            x = self.minimum(op, x, cap, why)
         self.frozen, self.used_known = frozen, used or self.used_known
-        return result
+        return x
+
+    def _below(self, x, cap) -> bool:
+        """Whether every feasible point has x <= cap: their difference is a nonnegative sum of upper-bound variables,
+        each <= 1, plus a constant <= 1 on every ray (`nonpositive`)."""
+        return _proof(self._known_reads(Affine(ONE) + x - cap, hold=False))
+
+    def saturate_max(self, op: Op, terms: list, cap, name: str, why: str) -> list:
+        """max(terms) at most ``cap`` (`saturate`), with one case split at most: two or more terms not proved below it
+        are bounded by one variable R[name] (no upper bound of its own: it may exceed 1), which is saturated."""
+        used, frozen, self.used_known = self.used_known, self.frozen, False
+        read = [self._known_reads(t, hold=False) if isinstance(t, Affine) else t for t in terms]
+        loose = [t for t in read if not self._below(t, cap)]
+        self.frozen = frozen or self.used_known
+        if len(loose) > 1:
+            raw = Affine.var(Var("R", name))
+            self.terms[Var("R", name)] = loose
+            if self.frozen:
+                self.frozen_terms.add(Var("R", name))
+            for term in loose:
+                self.le(term - raw, ONE, f"term of R[{name}]")
+            read = [t for t in read if t not in loose] + [raw]
+        self.frozen, self.used_known = frozen, used or self.used_known
+        return [self.saturate(op, t, cap, why) for t in read]
 
     @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
@@ -903,19 +928,20 @@ class _LPContext(_Channels):
         # Structural diagnostics belong to the concrete derivation, not each intermediate LP build.
         return None
 
-    def minimum(self, op: Op, left, right):
-        """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction)
-        that it attains one of them. Shared between the main build and its exact-scale terms (`build`)."""
+    def minimum(self, op: Op, left, right, why: str | None = None):
+        """min(left, right) exactly: an auxiliary variable below both, and the case split (a stability disjunction,
+        ``why``: a saturated change by default) that it attains one of them. Shared between the main build and its
+        exact-scale terms (`build`)."""
         pieces = frozenset(Affine(piece) if is_mono(piece) else piece for piece in (left, right))
         key = (op.output.name, self.channel, pieces)
         if key not in self.minimums:
-            name = f"{op.output.name}:{self.channel.value}"
-            count = sum(1 for other in self.minimums if other[:2] == key[:2])   # distinct pieces, distinct variable
+            name = f"{op.output.name}:{self.channel.value}{self.namespace}"
+            count, self.names[name] = self.names[name], self.names[name] + 1     # distinct pieces, distinct variable
             minimum = Var("M", f"{name}:{count}" if count else name)
             variable = Affine.var(minimum)
             self.minimums[key] = variable
             self.pieces[minimum] = (variable - left, variable - right)
-            why = f"saturated change of {op.output.name}"
+            why = why or f"saturated change of {op.output.name}"
             self.le(variable - left, ONE, why, rows=self.minimum_rows)
             self.le(variable - right, ONE, why, rows=self.minimum_rows)
             self.disjunctions.append(Desideratum("stability", (left - variable, right - variable), why))
@@ -1057,11 +1083,12 @@ BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", "Vi", "Vt", *(k + c for k 
 
 
 def _bound(v: Var) -> bool:
-    """Whether an LP variable is an upper-bound variable, not a parameter's exponent, a multiplier or an exact minimum
-    (`_LPContext.minimum`, which has no upper bound of its own)."""
+    """Whether an LP variable is an upper-bound variable, not a parameter's exponent, a multiplier, an exact minimum
+    (`_LPContext.minimum`) or the max a saturation caps (`_LPContext.saturate_max`), which have no upper bound of their
+    own."""
     if v.kind in BOUND_KINDS:
         return True
-    if v.kind in ("sigma", "mu", "alpha", "M"):
+    if v.kind in ("sigma", "mu", "alpha", "M", "R"):
         return False
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
@@ -1576,9 +1603,10 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
-    reads a change's value. The exact minimums its first (untagged, `bound_types.typed_run`) run adds join the LP with their
-    rows and case splits (`_LPContext.minimum`); its other rows are dropped. ``exact``: the exact forward scales of
-    the inputs, for the desiderata."""
+    reads a change's value. Its runs (`bound_types.typed_run`'s) share their exact minimums, which join the LP with
+    their rows and case splits but those of a tagged piece (`_keep_minimums`), and a term reading one of those is
+    dropped (`_kept`); its other rows are dropped. ``exact``: the exact forward scales of the inputs, for the
+    desiderata."""
     name = op.param.name if op.param else None
     if _in_stream(op):
         return {}
@@ -1587,6 +1615,9 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
 
     def run() -> dict:
         scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs} if exact is not None else {})
+        if runs:        # every run's minimums in one place: equal pieces, one variable
+            scratch.minimums, scratch.pieces = runs[0].minimums, runs[0].pieces
+            scratch.minimum_rows, scratch.disjunctions = runs[0].minimum_rows, runs[0].disjunctions
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
@@ -1594,7 +1625,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
-    return terms
+    return _kept(terms, ctx)
 
 
 def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
@@ -1604,20 +1635,39 @@ def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
     scratch = _LPContext(ctx.assumptions, ctx.known)
     scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
     scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
+    scratch.names, scratch.namespace = ctx.names, "~rerun"
     scratch.feeds = ctx.rows               # `RowLog.keep`
     return scratch
 
 
 def _keep_minimums(ctx: _LPContext, scratch: _LPContext) -> None:
-    """The exact minimums a re-run (`_scratch`) added join the LP with their rows and case splits (`minimum`)."""
-    ctx.minimums.update(scratch.minimums)
-    ctx.pieces.update(scratch.pieces)
+    """The exact minimums a re-run (`_scratch`) added join the LP with their rows and case splits (`minimum`), but those
+    of an upper-only tagged piece (`bound_types.typed_run`'s bookkeeping, no LP quantity)."""
+    tagged: set[Var] = set()
+    while more := {v for v, pieces in scratch.pieces.items() if v not in tagged
+                   and any(marked(piece) or _reads(piece, tagged) for piece in pieces)}:
+        tagged |= more
+    ctx.minimums.update({key: v for key, v in scratch.minimums.items() if not _reads(v, tagged)})
+    ctx.pieces.update({v: pieces for v, pieces in scratch.pieces.items() if v not in tagged})
     was_frozen, ctx.frozen = ctx.frozen, False
     for expr, why in scratch.minimum_rows:        # through `le`, as the main build's own rows
-        ctx.le(expr, ONE, why)
+        if not _reads(expr, tagged):
+            ctx.le(expr, ONE, why)
     ctx.frozen = was_frozen
-    ctx.disjunctions.extend(scratch.disjunctions)
+    ctx.disjunctions.extend(d for d in scratch.disjunctions if not any(_reads(x, tagged) for x in d.alternatives))
     ctx.known_reads.update(scratch.known_reads)
+
+
+def _reads(expr: Affine, variables: set[Var]) -> bool:
+    return any(c and v in variables for v, c in expr.coeffs)
+
+
+def _kept(terms: dict[str, list], ctx: _LPContext) -> dict[str, list]:
+    """``terms`` but those reading an exact minimum the LP does not hold (`_keep_minimums`): each kept term's minimums
+    are rows of the build."""
+    return {c: [t for t in found if not (isinstance(t, Affine) and any(c and v.kind == "M" and v not in ctx.pieces
+                                                                       for v, c in t.coeffs))]
+            for c, found in terms.items()}
 
 
 def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContext, exact: dict) -> dict[str, list]:
@@ -1904,7 +1954,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
-                scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.divisors, scratch.minimums, scratch.names = ctx.divisors, ctx.minimums, ctx.names
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
@@ -2084,6 +2134,19 @@ def _binding_reads(ctx: _LPContext) -> list[Var]:
                    for expr, owner, row in reading)]
 
 
+def _own_minimums(build: Build, main: Build) -> tuple[Desideratum, ...]:
+    """The rows and case splits (`_LPContext.minimum`) of the exact minimums ``build`` holds and ``main`` does not (a
+    desiderata build's re-runs at exact scales, `_attained_change`, `_carry`), as desiderata a solve on ``main``'s rows
+    adds."""
+    found = []
+    for v, pieces in build.pieces.items():
+        if v not in main.pieces:
+            why = f"exact minimum {v} of the desiderata build"
+            found += [Desideratum("stability", (piece,), why) for piece in pieces]
+            found.append(Desideratum("stability", tuple(-piece for piece in pieces), why))
+    return tuple(found)
+
+
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
                  pieces: dict[Var, tuple], held: frozenset[Var] = frozenset()) -> tuple[Desideratum, ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
@@ -2173,8 +2236,9 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
     stream op's terms, registered at the first stream op visited where the stream can deviate (`Flow.streams`);
-    None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row, no min with the
-    trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
+    None for copies exact at init that nothing makes deviate. Each part is capped at the output's trained scale
+    (`copies.capped`: one exact minimum per part where not proved below it), so each variable's O(1) row holds whatever
+    an over-stated term reads."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
@@ -2190,6 +2254,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
     trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
                                          ctx, flow)
+    init_terms, trained_terms = (copies.capped(op, terms, trained[out], ctx, f"{out.name}@{axis}:{part}")
+                                 for terms, part in ((init_terms, "init"), (trained_terms, "trained")))
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False
@@ -5660,7 +5726,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
-    final: list[Build] = []      # the desiderata build, made on first use
+    final: list = []      # the desiderata build and its own minimums (`_own_minimums`), made on first use
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         along = {axis} if isinstance(axis, str) else set(axis)
@@ -5669,6 +5735,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def desiderata_build() -> Build:
         if not final:
             final.append(_built(graph, assumptions, known, zero, grown, True, structure))
+            extra = _own_minimums(final[0], built)
+            variables[:] = sorted({*variables, *(v for d in extra for x in d.alternatives for v, _ in x.coeffs)},
+                                  key=lambda v: (v.kind, v.owner))
+            final.append(extra)
         return final[0]
 
     def desiderata() -> tuple[Desideratum, ...]:
@@ -5676,8 +5746,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     def enforced() -> tuple[Desideratum, ...]:
         """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
-        rows and stability): what a desiderata solve asks."""
-        return desiderata_build().desiderata + desiderata_build().splits
+        rows and stability), and the exact minimums only the desiderata build holds (`_own_minimums`): what a
+        desiderata solve asks."""
+        return desiderata_build().desiderata + desiderata_build().splits + final[1]
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
@@ -6684,8 +6755,11 @@ class _EvalContext(_Channels):
     def sound(self, x: Mono) -> Mono:          # evaluation reads exact scales
         return x
 
-    def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
+    def saturate(self, op: Op, x: Mono, cap: Mono, why: str | None = None) -> Mono:
         return x.min(cap)
+
+    def saturate_max(self, op: Op, terms: list, cap: Mono, name: str, why: str) -> list:
+        return [t.min(cap) for t in terms]
 
     def factor(self, op: Op) -> Mono:
         fixed = op.factor

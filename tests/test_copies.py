@@ -780,10 +780,11 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
 
 def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
     """Each copy's gate (k . RMSNorm(R)) / sqrt(d) sums independent draws of its own normalised key against the shared
-    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly (the change rule's aligned
-    reading made it sqrt(d), an infeasible deviation). The executed init slope conforms to 0 and is told apart from
-    the old reading's 1/2."""
+    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly, before the cap at the
+    gate's scale too (the change rule's aligned reading makes it sqrt(d)). The executed init slope conforms to 0 and is
+    told apart from that reading's 1/2."""
     assert audit.derived(audit.GATE) == ONE
+    assert not audit.gate_reading_misses()
     measured = audit.executed_slopes(audit.PerCopyKeyGate, audit.INIT)
     assert measured.conforms(0.0)
     assert measured.rejects(0.5, at=0.0)
@@ -877,3 +878,31 @@ def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
     assert not audit.deviation_misses(audit.CENTERED)
     assert not audit.centered_readout_understated()
+
+
+def test_a_detached_probe_of_deviating_copies_keeps_its_own_init():
+    """A linear probe R (width -> fixed) through a stop-gradient reads copies whose trained part is Theta(1): nothing is
+    built through R^T, so its init is the CLT one, as without copies. The copy pass reads R's action on the centered
+    change as built through R^T, width^1/2 above R's trained scale: the cap at that scale keeps the deviation from
+    bounding R's init (uncapped: n^-1). Under the derived rules R's output and its copies' spread conform at init and
+    after one Adam step; the spread is told apart from the uncapped reading."""
+    assert not audit.probe_constrained_by_copies()
+    assert not audit.deviation_above_scale(audit.detached_probe())
+    derived, measured = audit.readings(audit.detached_probe), audit.slopes(audit.detached_probe)
+    for key, slope in measured.items():
+        assert slope.conforms(derived[key]), (key, slope, derived[key])
+    uncapped = audit.uncapped_reading(audit.detached_probe)
+    assert measured["trained spread"].rejects(uncapped, at=derived["trained spread"])
+
+
+def test_a_stream_on_a_copy_axis_s_name_derives_with_its_deviation_capped():
+    """A stream whose fixed axis is also a copy axis's name (fuzz ops seed 120, shrunk) deviates fully along it.
+    Uncapped, W_b's per-copy init part bounds the stream's init deviation above the stream's own scale and the
+    derivation is refused (master: "... conflicting rows: ... stream stream's init deviation is O(1); term of
+    Vi[W_b@f]; ..."). Capped, it derives; the stream's executed RMS, change and spread along f conform at init and
+    after one Adam step."""
+    assert not audit.stream_deviation_refused()
+    assert not audit.deviation_above_scale(audit.named_stream())
+    derived, measured = audit.readings(audit.named_stream), audit.slopes(audit.named_stream)
+    for key, slope in measured.items():
+        assert slope.conforms(derived[key]), (key, slope, derived[key])

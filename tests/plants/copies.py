@@ -75,6 +75,16 @@ def _executed(build, probe: str, seam: str) -> Plant:
                  lambda: audit.deviation_misses(case), slow=True)
 
 
+def _uncapped_in(context: type, check, *args):
+    """``check(*args)`` with the copy deviations uncapped (`copies.capped` the identity) in ``context``'s pass only (the
+    LP's `solve._LPContext` or the evaluation's `solve._EvalContext`): the two caps disagreeing."""
+    real = copies.capped
+
+    def capped(op, terms, cap, ctx, part):
+        return terms if isinstance(ctx, context) else real(op, terms, cap, ctx, part)
+    return _without(copies, "capped", capped, check, *args)
+
+
 def _whole_share(check, *args):
     """``check(*args)`` with a centered change read at the whole change's built share (the assumptions' own)."""
     real = copies.trained_terms
@@ -129,10 +139,11 @@ PLANTS = {
         # the init-only pass reading live updates
         Plant(lambda: _without(solve, "at_init", lambda scales: scales, audit.deviation_misses, _ZERO_MAP),
               lambda: audit.deviation_misses(_ZERO_MAP), slow=True),
-        # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2, infeasible
-        Plant(lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.deviation_misses, audit.GATE),
-              lambda: audit.deviation_misses(audit.GATE), slow=True),
     ),
+    # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2 before the cap
+    "tests.copy_deviation_audit:gate_reading_misses": Plant(
+        lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.gate_reading_misses),
+        audit.gate_reading_misses, slow=True),
     "tests.copy_deviation_audit:lp_misses_deviation": (
         Plant(lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation,
                                audit.gained_mix()),
@@ -151,6 +162,18 @@ PLANTS = {
         Plant(lambda: _without(copies, "deviating_streams", _upstream_only, audit.mixing_drops_stream_deviation,
                                audit.cross_fed_streams(), "A", "M"),
               lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M"), slow=True)),
+    # the LP's deviation of the probe uncapped: its over-stated row bounds R's init (n^-1 for the CLT n^-1/2)
+    "tests.copy_deviation_audit:probe_constrained_by_copies": Plant(
+        lambda: _uncapped_in(solve._LPContext, audit.probe_constrained_by_copies), audit.probe_constrained_by_copies,
+        slow=True),
+    # the evaluation's uncapped: the probe's trained deviation width^1/2 above its scale
+    "tests.copy_deviation_audit:deviation_above_scale": Plant(
+        lambda: _uncapped_in(solve._EvalContext, audit.deviation_above_scale, audit.detached_probe()),
+        lambda: audit.deviation_above_scale(audit.detached_probe()), slow=True),
+    # the LP's deviations uncapped: the stream's init deviation row bounds it above the stream's scale
+    "tests.copy_deviation_audit:stream_deviation_refused": Plant(
+        lambda: _uncapped_in(solve._LPContext, audit.stream_deviation_refused), audit.stream_deviation_refused,
+        slow=True),
     "tests.copy_deviation_audit:centered_readout_understated": Plant(
         lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
