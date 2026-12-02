@@ -422,6 +422,9 @@ PLANTS = {
                                                                 rising=True)) for factor in (3.0, 1.0))),
         Plant(*(lambda seeds=seeds: spread_attention(Replayed(_transformer().derivation, 0.7), seeds=seeds)
                 for seeds in (1, 2)), raises=ValueError)),
+    "tensor_engine.primitives.norm:Norm._refuse_dominated_shift": Plant(
+        lambda: derive_for(centred_shift.shifted(0.0, "tanh"), ADAM),
+        lambda: derive_for(centred_shift.shifted(0.0, "tanh", decay=False), ADAM), raises=DerivationError),
     "tensor_engine.validate:layer_norm_uncorrelated": (
         Plant(lambda: layer_norm_uncorrelated(centred_shift._shipped("tanh")),
               lambda: layer_norm_uncorrelated(centred_shift._shipped("offset"))),
