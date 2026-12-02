@@ -2290,3 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O10, fixed-memory batch and duration rules (2026-12-01).** A fixed filter's readout reads its filtered first
+  moment's side at the executed filter's exact sums. Noise side: the Newton-Schulz quintic (and sphere-normalised
+  steps) derive by invariant descent under stated isotropic innovations. Mean side: the drift-only lr ~ B/D. The
+  fixed-memory scaling violations are gone; executed on the shipped optimizer with planted faults (findings
+  2026-12-01).

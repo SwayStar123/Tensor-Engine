@@ -497,6 +497,7 @@ class SignOrthogonal(Orthogonal):
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
+    invariant_descent = None        # not proved positive along its state
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
 

@@ -42,6 +42,32 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+## 2026-12-01 — Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / |S1|; the mean side is a finite-range reading
+
+A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B. `sde._filtered_side` decides
+its side exactly at the stated corners (Muon's Nesterov filter at 0.95: S1 = 20, S2 = 12.16, lift 5.74, so
+mean-dominated above A/sigma = 0.174). Master compared per step and refused both sides for Muon.
+- **Noise side.** A step that is a function of R alone, equivariant under an irreducible orthogonal group and positive
+  along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian innovations
+  (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided exactly on its
+  coefficients (b^2 < 4ac). Isotropy is stated: a non-Kronecker covariance makes its alignment negative (2026-10-31).
+- **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
+  the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading: a filter-lifted mean at one
+  point, a filter without DC gain and a stated centred response it contradicts are refused.
+- **Executed** (`tests/test_fixed_memory_optimum.py`; shipped optimizer, momentum 0.5, three seed sets). Noise side:
+  the optimal-lr slope follows the rule, planted exponents flagged. Mean side at A/sigma = 300: the outcome converges
+  along doubling step counts (differences 0.020, 0.009, 0.003), a planted 1/160 does not; at A/sigma = 30 the
+  differences grow (the K^1/2 above). chi through the shipped maps matches the Marchenko-Pastur quadrature.
+- **Not confirmed.** The mean side's optimal-lr slope is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 / 512 / 2048 base
+  steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015): the optimum arrives where the mean vanishes, a cusp outside the
+  premise. Drift efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
+- **Golden.** Of 2254 underived lines 1126 derive, 1059 are refused at one point (`noise_dominated`'s A/sigma = 1/2
+  is above momentum 0.95's threshold), 68 keep a second moment of their own (AdamH on a sphere, NorMuon, AdaMuon), 1
+  is off the family; all 572 violating lines derive; 1058 stated-centred lines and 2 weak-force lines (exact polar,
+  `Dual` rows) lose their rule to the same threshold.
+- **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
+  quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

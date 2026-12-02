@@ -3,8 +3,9 @@
 The execution-side knowledge of `calculus.Orthogonal`, in one place, per `Orthogonaliser`: the shipped Newton-Schulz
 quintic (`orthogonalise`) or the exact polar factor (`polar`); what each does to singular values
 (`OrthogonaliserRules.singular_value_map`; the quintic's `newton_schulz_polynomial` is also the Tensor Programs limit's,
-`tp.updates`), whether it is monotone (`OrthogonaliserRules.monotonicity`), and its correlation map (`correlation_map`, read
-by `step_correlation`).
+`tp.updates`), whether it is monotone (`OrthogonaliserRules.monotonicity`) or positive along its own state
+(`OrthogonaliserRules.invariant_descent`, which `sde.schedule` reads where it is not monotone), and its correlation map
+(`correlation_map`, read by `step_correlation`).
 
 Monotonicity, <O(A) - O(B), A - B>_F >= 0, makes the mean response of O under any noise positive semidefinite.
 The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient). The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
@@ -34,7 +35,7 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated
+from .assumptions import Choice, InvariantDescent, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .damped import consumed
 from .grades import Expression, Formed, Polynomial
@@ -156,6 +157,40 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     violation=_rank_cut_violation)
 
 
+def odd_step_positive(coefficients) -> bool:
+    """Whether s -> a s + b s^3 + c s^5 is positive for every s > 0, decided exactly on ``coefficients`` (a, b, c) read
+    as rationals: q(u) = a + b u + c u^2 > 0 for every u > 0."""
+    a, b, c = map(Fraction, coefficients)
+    if a < 0 or c < 0 or not (a or b or c):
+        return False
+    return b >= 0 or (c > 0 and b * b < 4 * a * c)
+
+
+def _spectral_descent(name: str, positive: str) -> InvariantDescent:
+    """An orthogonaliser's `InvariantDescent`: U p(t) V^T, t = S / (||R||_F + eps), with ``positive`` saying why p > 0."""
+    return InvariantDescent(Stated(
+        name,
+        "The step U p(t) V^T, t = S / (||R||_F + eps) (R = U S V^T), is a function of its filtered state R alone, "
+        "equivariant under O(m) x O(n) (R -> P R Q^T), which acts absolutely irreducibly on m x n matrices; "
+        f"{positive}, so <T(R), R> = sum_i p(t_i) s_i > 0 for R != 0, and every row has <T(R)_i, R_i> = "
+        "sum_k U_ik^2 p(t_k) s_k >= 0 (T(R) R^T = U p(t) S U^T), positive for almost every R. Its response to a "
+        "mean is linear only while the mean's singular values stay inside the filtered noise's spectrum: per entry, "
+        "A_f / sigma_f below sqrt(r) (m n)^-1/4 for a rank-r mean, which is the entrywise threshold 1 "
+        "(`filtered first-moment dominance`) only for a full-rank flat mean; above it those directions step at "
+        "their mean (assumed below it: the mean's rank and the shape are not read). The executed float rounding "
+        "is not covered."), rows=True)
+
+
+QUINTIC_DESCENT = _spectral_descent(
+    "newton-schulz quintic descends along its state",
+    f"p, {NEWTON_SCHULZ_STEPS} steps of s -> a s + b s^3 + c s^5 at the stored (a, b, c) = {NEWTON_SCHULZ}, is positive "
+    "on (0, inf): q(u) = a + b u + c u^2 > 0 for u > 0, decided exactly on the coefficients as rationals "
+    "(`odd_step_positive`), so each step maps (0, inf) into itself") if odd_step_positive(NEWTON_SCHULZ) else None
+POLAR_DESCENT = _spectral_descent(
+    "exact polar factor descends along its state",
+    "p = 1 on the singular values above its relative rank cut (`polar`, at least the largest) and 0 below")
+
+
 def orthogonal_saturated_branch() -> Stated:
     """The quintic's saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
     delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
@@ -260,6 +295,7 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
+    invariant_descent: InvariantDescent | None = None   # None: its map is not proved positive along its state
 
 
 class Orthogonaliser(Choice):
@@ -285,12 +321,13 @@ RULES = {
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
-        flat_spectrum=True),
+        flat_spectrum=True, invariant_descent=QUINTIC_DESCENT),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
-        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True,
+        invariant_descent=POLAR_DESCENT),
 }
 
 
@@ -321,10 +358,9 @@ def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
     return SpectrumStatus(bool(np.all(in_band[measure > 0])), float(np.sum(measure[in_band])), effective)
 
 
-def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
-                               points: int = 4001) -> float:
-    """c1, the linear (first-chaos) fraction of orthogonalisation's correlation map for a Gaussian
-    (rows x cols) matrix, by quadrature over the Marchenko-Pastur law (see module docstring)."""
+def _spectral_moments(rows: int, cols: int, orthogonaliser: Orthogonaliser, points: int) -> tuple[float, float]:
+    """(E<O(A), A / |A|_F>, E|O(A)|_F^2) for a Gaussian (rows x cols) matrix A: m E p(s) s and m E p(s)^2 over the
+    Marchenko-Pastur law of the singular values s of A / |A|_F, by quadrature."""
     m, n = min(rows, cols), max(rows, cols)
     q = m / n
     lo, hi = (1 - math.sqrt(q)) ** 2, (1 + math.sqrt(q)) ** 2
@@ -335,7 +371,15 @@ def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonali
     weight /= np.trapezoid(weight, t)
     s = np.sqrt(lam / m)                                 # singular values of A / |A|_F (|A|_F^2 ~ m n)
     p = orthogonaliser.rules.singular_value_map(s)
-    return float(m * np.trapezoid(weight * p * s, t) ** 2 / np.trapezoid(weight * p * p, t))
+    return float(m * np.trapezoid(weight * p * s, t)), float(m * np.trapezoid(weight * p * p, t))
+
+
+def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
+                               points: int = 4001) -> float:
+    """c1, the linear (first-chaos) fraction of orthogonalisation's correlation map for a Gaussian
+    (rows x cols) matrix, by quadrature over the Marchenko-Pastur law (see module docstring)."""
+    aligned, power = _spectral_moments(rows, cols, orthogonaliser, points)
+    return aligned * aligned / power
 
 
 def correlation_map(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ

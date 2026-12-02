@@ -143,7 +143,10 @@ SDE = {
     "tensor_engine.sde:TrainingScale.__post_init__": guards(lambda kw: TrainingScale(**kw), ({},), [
         ({"stationary_response": "bogus"},), ({"axis_ranges": (("batch", 0, 1),)},), ({"duration_exponent": 0.5},),
         ({"mean_noise_ratio": 0},), ({"rho3": -1.0, "innovations": None},), ({"eps_bias": -1.0, "innovations": None},),
-        ({"rho3": 1.0},)]),
+        ({"rho3": 1.0},), ({"noise_asserted": True, "mean_noise_ratio": 0.5},)]),
+    "tensor_engine.sde:TrainingScale.noise_dominated": guards(
+        lambda ratio: TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=ratio), (0.5,),
+        [(1,), (2.0,)]),
     "tensor_engine.sde:parameter_exposures": (
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
