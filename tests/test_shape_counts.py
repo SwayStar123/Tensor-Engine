@@ -512,7 +512,7 @@ def _rms_reads(op, scales):
 
 @pytest.mark.parametrize("reader", ["reshape", "expand", "concat"])
 @pytest.mark.parametrize("n", [4, 16])
-def test_shape_rules_refuse_whole_tensor_rms_after_keymask(reader, n):
+def test_shape_rules_read_masked_logits_over_visible_entries_or_refuse(reader, n):
     width = Mono.of(width=1)
     graph = Graph(seq=width)
     d = graph.dim("d", base_size=1)
@@ -543,11 +543,16 @@ def test_shape_rules_refuse_whole_tensor_rms_after_keymask(reader, n):
     assert after.square().mean().isinf()
     change = after - before
     assert change.isnan().equal(hidden)
-    if reader == "concat":
+    if reader == "concat":      # joined along keys: read over the visible entries, as measured
         assert (~hidden).sum().item() == n + n**2
-        assert change[~hidden].square().mean().sqrt().item() == pytest.approx(n**-0.5)
         registered = dispatch()
         assert all("concat" in registered[direction] for direction in ("forward", "delta", "backward"))
+        for value, call in zip((after, change), _rms_reads(output.producer, scales)):
+            with claims_used() as used:
+                read = max(e.value({"width": n}) for e in call())
+            assert {claim.name for claim in used} == {"concat_forward"}
+            assert value[~hidden].square().mean().sqrt().item() == pytest.approx(n**-0.5) == pytest.approx(read)
+        return
     for call in _rms_reads(output.producer, scales):
         with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
             call()

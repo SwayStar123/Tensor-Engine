@@ -513,7 +513,10 @@ class RuleSet:
     finite_rms_inputs: bool = False
 
     def rms_refusal(self, op) -> str | None:
-        if self.finite_rms_inputs and any(t.may_be_nonfinite for t in op.inputs):
+        from ..primitives import of
+        from ..primitives.base import may_be_nan
+        visible = of(op).reads_visible_entries(op)
+        if self.finite_rms_inputs and any(may_be_nan(t) if visible else t.may_be_nonfinite for t in op.inputs):
             return f"{op.kind} {op.output.name}: input may be nonfinite, so it has no finite whole-tensor RMS reading"
         return None
 

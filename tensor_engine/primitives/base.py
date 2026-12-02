@@ -929,6 +929,11 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reads_visible_entries(self, op: Op) -> bool:
+        """Whether its RMS rules read masked logits over their visible entries (-inf entries left out, as `validate`
+        measures them), so a NaN-free masked input has a finite reading."""
+        return False
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -2199,6 +2204,11 @@ def visible_keys(t) -> KeyRestriction | None:
 def may_be_nonfinite(t: Tensor) -> bool:
     shown, may_nan = _key_state(t)
     return may_nan or (shown is not None and shown.hidden == MASKED)
+
+
+def may_be_nan(t: Tensor) -> bool:
+    """Whether ``t`` may hold NaN (non-finite entries other than masked logits' -inf)."""
+    return _key_state(t)[1]
 
 
 def _key_state(t) -> tuple[KeyRestriction | None, bool]:

@@ -1777,9 +1777,21 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_compressed_block_refuses_scale_rules_for_masked_concat(traced, optimizer):
-    with pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
-        derive_for(traced.graph, optimizer)
+def test_the_compressed_block_derives_without_issues(traced, optimizer):
+    """No issue; only the norms on the low-rank latents (init n^-1/2) carry an eps crossover: their fixed eps outgrows
+    the moment. The masked scores concatenated along keys are read over their visible entries."""
+    d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
+    assert d.issues == []
+    assert d.eps_crossovers() == {("blocks.0.attn.kv_norm.weight", "width"), ("blocks.0.attn.c_norm.weight", "width")}
+    assert {SPREAD_POOLING, AUXILIARY_SELECTOR_OBJECTIVE} <= set(d.stated)
+    attend, = (op.output.name for op in d.graph.ops if op.kind == "attend")
+    _assert_selection_upper_bound(d, attend)
+    assert RESELECTION_VALUE_SCALE in d.stated
+    r = parameterize(d, optimizer)
+    assert set(r) == {traced.engine_name(n) for n, _ in CompressedLM(32).named_parameters()}
+    # the sink, the positional bias and the norms' gains are vector parameters: a width-independent lr under Adam
+    for name in ("blocks.0.attn.sink", "blocks.0.attn.ape"):
+        assert r[name].init_std is None and r[name].lr.get("width") == 0
 
 
 def _scaled_window_attention(scaled: bool):

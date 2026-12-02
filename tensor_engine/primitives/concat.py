@@ -19,7 +19,7 @@ from ..rulelang import G, NOTHING, Absent, Each, Flag, If, Item, MaxOf, Under, V
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
+                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_counts, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -219,15 +219,16 @@ class Concat(Gather, Primitive):
             plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
             if not plain or hidden == MASKED and None not in plain:
                 parts = restricted + [KeyRestriction(pairs, MASKED) for pairs in plain]
-                geometry = concat_layout(op)
-                joins_keys = (geometry is not None and len(geometry[0][0]) == 3 + len(op.output.dims)
-                              and geometry[1] == 2)
-                return union_restrictions(parts, hidden, same_rows=joins_keys)
+                return union_restrictions(parts, hidden, same_rows=joins_keys(op))
             if hidden == ZERO:
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
                                             f"{along}")
+
+    def reads_visible_entries(self, op):
+        # joined along keys, a masked part's share is its visible keys' (`concat_counts`)
+        return joins_keys(op)
 
     def rescaling(self, op):
         parts = range(len(op.inputs))
@@ -551,6 +552,9 @@ def _concat_counts(op) -> ConcatCounts:
         if any(isinstance(axis, Dim) for axis in axes):
             raise DerivationError(f"{label}: position concat joins a recorded feature axis")
         parts = tuple(map(scale, axes))
+        if joins_keys(op):      # rows alike: a masked part's entries read are its visible keys per row
+            parts = tuple(part if (shown := visible_counts(x, MASKED)) is None else shown.keys
+                          for part, x in zip(parts, op.inputs))
     else:
         # Broadcast puts every part on the same rows, so only the original counts need a correction.
         parts = tuple(sum(map(scale, t.dims), ONE) for t in op.inputs)
@@ -561,6 +565,12 @@ def _concat_counts(op) -> ConcatCounts:
     whole = leading(list(parts), label)
     return ConcatCounts(parts, whole, tuple(whole - part + 2 * r for part, r in zip(parts, copies)),
                         not broadcast and all(part == whole for part in parts))
+
+
+def joins_keys(op) -> bool:
+    """Whether a positions concat joins its pairwise parts' keys (axis 2 of (batch, queries, keys, *dims))."""
+    geometry = concat_layout(op) if op.attrs["along"] == "positions" else None
+    return geometry is not None and len(geometry[0][0]) == 3 + len(op.output.dims) and geometry[1] == 2
 
 
 def _joined_axis(op, rank: int) -> int:
