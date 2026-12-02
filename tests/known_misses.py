@@ -59,7 +59,7 @@ _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 _LOSS_COUPLING = ("the loss gradient's W x coupled to the input, dropped (`LOSS_GRADIENT_INDEPENDENCE`): SGD's hand "
                   "closed form with it meets the measurement (asserted by the test)")
-_LOSS_COUPLING_UNDIAGNOSED = ("undiagnosed: low where SGD's is, the coupling `LOSS_GRADIENT_INDEPENDENCE` drops a "
+_LOSS_COUPLING_UNDIAGNOSED = ("undiagnosed: low like SGD's; the coupling `LOSS_GRADIENT_INDEPENDENCE` drops is a "
                               "candidate, its size for this step not derived")
 
 MISSES: tuple[Miss, ...] = (

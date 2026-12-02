@@ -744,7 +744,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return (with_profile(mixed, np.repeat(g.profile.reshape(copies, rows).mean(axis=1), fan_in)),)
 
         def gradient(g):
-            sc.independent_of_loss(op.inputs[0])
             uses = sc.uses(op, x)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             if g.profile is not None:

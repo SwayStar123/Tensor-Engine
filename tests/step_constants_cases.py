@@ -2305,22 +2305,31 @@ def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol
 
 
 def test_loss_gradient_independence_is_stated_where_the_prediction_follows_the_data():
-    """`LOSS_GRADIENT_INDEPENDENCE` is stated where a trained parameter's gradient reads an input that depends on the
-    data, as the prediction does: a live two-class cross-entropy readout (its first row's mean gradient given W is
-    v E[sigma'(v^T x)] / 2 with v = W_1 - W_2, by Stein's lemma) and a live squared error's; not under a zero-initialised
-    readout, whose loss gradient (uniform p - onehot, -2 t) is independent of every input."""
+    """`LOSS_GRADIENT_INDEPENDENCE` is stated where a trained parameter's gradient law drops the loss gradient's
+    population part while the prediction depends on the data: a live two-class cross-entropy's (for Gaussian x the
+    readout's first row has mean gradient v E[sigma'(v^T x)] given W, v = W_1 - W_2) and a live squared error's. Not
+    where only a lerp weight trains, whose law models that part (`population_gradient`), nor under a zero-initialised
+    readout, whose loss gradient (uniform p - onehot, -2 t) is independent of the data. Optimizer-independent: SGD."""
     from tensor_engine.step_constants import LOSS_GRADIENT_INDEPENDENCE
 
-    def readout(objective, zero):
+    def model(objective, zero, lerp_only=False):
         g = Graph()
-        h = g.act(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("hidden", width=1), "W_h"), "relu")
+        hidden = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), hidden, "W_h")
+        if objective is CROSS_ENTROPY:        # a lerp's population gradient reads a softmax
+            h = g.lerp(h, g.act(g.linear(h, hidden, "W_b"), "relu"), "mix", "w")
         g.loss(g.linear(h, g.dim("out"), "W", zero_init=zero), objective)
+        if lerp_only:
+            g.freeze("W_h", "W_b", "W")
         return g
 
-    for objective, features, data in ((CROSS_ENTROPY, 2, None), (MSE, 10, SQUARED_ERROR_TARGETS)):
-        for zero in (False, True):
-            sc = predict(readout(objective, zero), SGD, {"in": 16, "hidden": 16, "out": features}, {}, 8, 1, data=data)
-            assert (LOSS_GRADIENT_INDEPENDENCE in sc.stated) is not zero, (objective.law, zero)
+    for objective, features, data, zero, lerp_only, stated in (
+            (CROSS_ENTROPY, 2, None, False, False, True), (CROSS_ENTROPY, 2, None, False, True, False),
+            (CROSS_ENTROPY, 2, None, True, False, False), (MSE, 10, SQUARED_ERROR_TARGETS, False, False, True),
+            (MSE, 10, SQUARED_ERROR_TARGETS, True, False, False)):
+        sc = predict(model(objective, zero, lerp_only), SGD, {"in": 16, "hidden": 16, "out": features}, {}, 8, 1,
+                     data=data)
+        assert (LOSS_GRADIENT_INDEPENDENCE in sc.stated) is stated, (objective.law, zero, lerp_only)
 
 
 def test_adamuon_refuses_several_uses():

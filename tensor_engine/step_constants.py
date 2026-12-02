@@ -30,8 +30,7 @@ step (`muon_rank_cap`).
 
 Assumptions (each says where a mismatch with a measurement could come from): (1) coordinates of forward tensors and of
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward
-signal at a use is independent of its forward input (gradient independence; where both follow the data,
-`LOSS_GRADIENT_INDEPENDENCE`); (3) the K uses of a weight have the correlation
+signal at a use is independent of its forward input (gradient independence: `LOSS_GRADIENT_INDEPENDENCE`); (3) the K uses of a weight have the correlation
 structure the rules compute (`use_kernels.Uses`: inputs S, signals Gamma, Jacobian Gram M, within and across sequences; independent
 beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS the forward pass predicts; (5) a step without a
 closed form over its law's entries (Muon's singular values, a row, column or factored normalisation, a post-step moment,
@@ -880,17 +879,10 @@ class StepContext:
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
-    prediction_varies: bool = False                     # the loss input depends on the data at init (`facts`)
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
-
-    def independent_of_loss(self, x) -> None:
-        """A parameter's gradient reads its input ``x`` independent of the loss gradient: `LOSS_GRADIENT_INDEPENDENCE`
-        where both depend on the data."""
-        if self.prediction_varies and not self.facts.independent(x, measurable.DATA):
-            self.state(LOSS_GRADIENT_INDEPENDENCE)
 
     def reads(self, to, g: Stat) -> bool:
         """Whether a trained parameter's gradient reads ``g``, a nonzero gradient formed for the tensor ``to``."""
@@ -1001,12 +993,12 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 LOSS_GRADIENT_INDEPENDENCE = Stated(
     "loss-gradient independence",
-    "a parameter's gradient Sum_u delta_u x_u is read with its backward signal delta independent of its input x "
-    "(assumption (2)); where the prediction depends on the data at init and x does too (`measurable.Facts`), the "
-    "loss gradient (p - onehot, 2 (y - t)) follows the prediction, so E[delta x^T | W] != 0: a population part the "
-    "reading drops. On a linear squared-error readout of B uses and fan-in n_in, SGD's gain is "
-    "1 + (B + 1) y^2 / (n_in (y^2 + tau^2)) times the reading (findings 2026-12-02); elsewhere its size is not derived "
-    "(todo O34)")
+    "a parameter's gradient Sum_u delta_u x_u is read with delta independent of x and of mean zero given the weights "
+    "(assumption (2)); where the prediction depends on the data at init, so does delta (p - onehot, 2 (y - t); targets "
+    "independent of the inputs, `DataLaw`), and E[delta x^T | W] may be nonzero: a population part dropped unless the "
+    "law models it (`GradientLaw.mean`). On a linear squared-error readout of B uses and fan-in n_in, SGD's gain is "
+    "1 + (B + 1) y^2 / (n_in (y^2 + tau^2)) times the reading (findings 2026-12-02); elsewhere its size is not "
+    "derived (todo O34)")
 
 
 GRADIENT_ENSEMBLE = Stated(
@@ -1828,7 +1820,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     sc.loss_seed = objective_at_shape(model.graph, instances[logits][0].output, classes,
                                       sc.loss_rows // sc.batch, sc.batch)
     rows = sc.loss_rows / sc.loss_seed
-    sc.prediction_varies = not sc.facts.independent(instances[logits][0].output, measurable.DATA)
+    # the loss gradient (p - onehot, 2 (y - t)) follows the prediction where it depends on the data at init
+    prediction_varies = not sc.facts.independent(instances[logits][0].output, measurable.DATA)
     if sc.law == "mse":
         sc.state(data.mse_targets())
         raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
@@ -1887,6 +1880,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            if prediction_varies and not (law.mean or law.mean_sd):
+                sc.state(LOSS_GRADIENT_INDEPENDENCE)
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")

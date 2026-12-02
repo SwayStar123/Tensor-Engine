@@ -344,9 +344,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
     9.82). Decide the definition, then whether `function_space`'s own term counts tr(M S Gamma S) twice with
     `shared_factor`.
-  - **O34 Loss-gradient independence (2026-12-02).** A parameter's gradient reads the loss gradient independent of
-    its input, while both follow the data where the prediction does (`LOSS_GRADIENT_INDEPENDENCE`; release models with
-    a live readout state it). It is sized only for SGD on a linear squared-error readout: (B + 1) y² / (n_in (y² + τ²))
+  - **O34 Loss-gradient independence (2026-12-02).** A parameter's gradient law reads the loss gradient independent of
+    its input and centred, while it follows the prediction wherever that depends on the data
+    (`LOSS_GRADIENT_INDEPENDENCE`; a first step on a model with a live readout states it). It is sized only for SGD on a linear squared-error readout: (B + 1) y² / (n_in (y² + τ²))
     of the gain (listed miss 0.49 at 16 inputs, 32 uses; findings 2026-12-02 'The linear squared error's 10x
     first-step gap was the measurement's'). Derive the coupled law E[delta x^T | W] (a squared error's W, a
     cross-entropy's softmax Jacobian times W) for every transform, or bound it. `Stat.coupled` carries an energy only
