@@ -730,6 +730,7 @@ ASSUMPTION_DISPOSITIONS = {
     "normalized residual stream VJP cap": "conditional modelling assumption — the stream VJP needs an entrywise cap on the complement of the interpolation step and a lower bound on the mix divisor",
     "normalized residual branch VJP cap": "conditional modelling assumption — the branch VJP needs an entrywise cap on the interpolation step and a lower bound on the mix divisor",
     "normalized residual step gradient weighted product": "conditional modelling assumption — the difference of the inputs and the projected cotangent can concentrate or lose their product noise",
+    "normalized residual finite change": "conditional modelling assumption — each weighted finite mix change is bounded through the endpoint divisors",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "damped normalisation floor": "conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude (docs/research/gain_cotangent_nondegeneracy.md)",

@@ -160,9 +160,12 @@ theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (
     exact EQ_le_const _ _ N (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω)
       (heps N) (hpos N hN ω)).2.1))
 
-/-- An RMS norm without a gain, from claims.RMS_NORM_OUTPUT with g = 1: ms ≤ 1. -/
+/-- Group mean square is at most one for RMS normalization with unit fixed gain, nonnegative epsilon and a
+    positive divisor. A zero group at zero effective epsilon can be singular at init or in training. A nonzero
+    group at zero epsilon attains one. -/
 theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hrms : op.normKind = "rms") {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hrms : op.normKind = "rms")
+    (_hnoGain : op.paramName = none) (_hunit : op.normUnitFixedGain = true) {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
     (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hpos : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (X N ω) + eps N) :
@@ -204,10 +207,14 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
         mul_le_mul_of_nonneg_right (h1.trans h2) hP.le
     _ = 1 / c1 * gv N ^ 2 := by field_simp
 
-/-- Additive L2 norm with a positive divisor, from claims.L2_NORM_OUTPUT with g = 1. -/
+/-- Group mean square is at most the reciprocal of its executed count for additive L2 normalization with unit
+    fixed gain, nonnegative epsilon and a positive divisor. The executed count has the declared order. A zero
+    group at zero effective epsilon can be singular at init or in training. A nonzero group at zero epsilon
+    attains the reciprocal count. -/
 theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2")
-    (_hadditive : op.normClamp = false) {o : Exp} (ho : op.over = some o)
+    (_hadditive : op.normClamp = false) (_hnoGain : op.paramName = none) (_hunit : op.normUnitFixedGain = true)
+    {o : Exp} (ho : op.over = some o)
     {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hn : SizeTheta A r n o)

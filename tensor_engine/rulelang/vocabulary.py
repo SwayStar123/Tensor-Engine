@@ -9,7 +9,7 @@ from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
-from ..graph import as_dims, total_size
+from ..graph import Reduction, as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
 from ..errors import DerivationError
 
@@ -20,6 +20,16 @@ def _param_part(part: str):
             raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
         return getattr(env.p, part)
     return read
+
+
+def _over_size(env):
+    op = env.op
+    over = op.attrs["over"]
+    if isinstance(over, Reduction) and over.axes is not None and op.attrs["norm_kind"] == "l2":
+        from ..primitives.norm import _l2_layout_error
+        if why := _l2_layout_error(op.inputs[0], over):
+            raise DerivationError(f"norm {op.output.name}: {why}")
+    return total_size(as_dims(over))
 
 
 def _routed_output(env):
@@ -187,7 +197,7 @@ VARS: dict[str, Callable] = {
     "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
-    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
+    "over_size": _over_size,
     "targets_size": lambda env: total_size(env.op.attrs["targets"]),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,

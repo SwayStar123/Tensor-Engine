@@ -1296,12 +1296,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
-        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
-         'coherent depth sum (the stated depth-coherence policy); '
+        ("upper_only: the normalized residual finite change premise bounds the step's product through the mix "
+         'divisor; summed over depth under the stated coherence policy; '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x1'):
-        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
-         'coherent depth sum (the stated depth-coherence policy); '
+        ("upper_only: the normalized residual finite change premise bounds the step's product through the mix "
+         'divisor; summed over depth under the stated coherence policy; '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '

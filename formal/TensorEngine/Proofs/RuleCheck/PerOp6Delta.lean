@@ -18,7 +18,8 @@ variable {A : Finset String} {r : String → ℝ}
     own update times (branch - stream): ms ≤ K (qs + kk qa D qb + kk qmu D (qx + qy)). In the grown-map channel with
     both changes present the rule reads the response through the near-identity grown maps (`Gen.residualGrownResponse`),
     whose terms have the same scales; as in `delta_residual_sound`, the forced response's depth exponent comes from
-    the claim's stated term and is not verified here. -/
+    the claim's stated term. For the executed mix, `hid` needs the normalized residual finite change premise
+    and the depth coherence reading. -/
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)

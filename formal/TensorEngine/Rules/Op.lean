@@ -60,6 +60,7 @@ structure OpInfo where
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
   normClamp : Bool := false          -- attrs.get("clamp", false)
+  normUnitFixedGain : Bool := false  -- attrs.get("constant_gain", 1) == 1
   zeroGain : Bool := false           -- norm: attrs.get("constant_gain", 1) == 0
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]

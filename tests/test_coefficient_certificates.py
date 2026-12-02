@@ -136,6 +136,91 @@ def test_coefficient_norm_refuses_uncovered_executed_constants(gain, eps, expect
         assert isinstance(reading, cc.Unavailable) and reason in reading.reason
 
 
+@pytest.mark.parametrize("eps", [1e-12, 1.0])
+def test_norm_gain_update_reads_the_executed_epsilon_through_a_residual(eps):
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph, SGD
+    from tensor_engine.exponents import ONE
+    from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=4)
+    x = graph.input("x", width, encoding="dense")
+    stream = graph.stream(x, "stream", depth=ONE)
+    norm = graph.norm(stream, "gain", eps=eps)
+    res = graph.residual(stream, norm, "res", scale=ONE)
+    graph.loss(res)
+    rule = Rule("gain", "check", ONE, ONE, ONE, None, role=None, stock=None, status=Status.STEPPED)
+    cfg = cc.Config(graph, SimpleNamespace(factors={}), {"gain": rule})
+    model = GraphModel(graph, None, cfg.rules, Shape({"width": 4}, {"width": 1}, {"stream": 1})).double()
+    eta = cc.POINT["eta"]
+    row = torch.ones(1, 1, 4, dtype=torch.float64)
+    (before,), _ = model(None, inputs={"x": row})
+    weight = model.params[model.key("gain", 0)]
+    (gradient,) = torch.autograd.grad(before, weight, torch.ones_like(before))
+    with torch.no_grad():
+        weight.sub_(float(eta) * gradient)
+    (after,), _ = model(None, inputs={"x": row})
+    actual = (after - before).square().mean().item()
+    assert actual == pytest.approx(float(eta / (1 + eps)) ** 2)
+
+    unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+    forward = cc._forward(norm.producer, [unit], cfg)
+    assert isinstance(cc._forward(res.producer, [unit, forward], cfg), cc.Reading)
+    fwd = {stream.name: unit, norm.name: forward}
+    cotangent = cc._backward(res.producer, 1, unit, fwd, cfg)
+    assert isinstance(cotangent, cc.Reading)
+    target = cc.Target("mu[gain]", 1, [])
+    cc._update_coefficient(norm.producer, cfg, fwd, {norm.name: cotangent}, SGD, target)
+    if eps == 1.0:
+        assert isinstance(forward, cc.Unavailable)
+        assert not target.certified and not target.entries and "certificate's eps_norm" in target.reason
+        assert actual < cc.value((cfg.lr("gain") * cc._norm_ratio(unit)).sq().e, cc.POINT) / 3
+    else:
+        assert target.certified and "norm_gain_independence" in target.assumptions
+        (entry,) = target.entries
+        assert actual == pytest.approx(cc.value(entry.expr, cc.POINT))
+
+
+def test_coefficient_norm_refuses_a_gaussian_times_a_random_gain():
+    from tensor_engine import Graph, torch_ops
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("width", width=1), encoding="dense")
+    graph.init_laws["gain"] = "normal"
+    op = graph.norm(x, "gain").producer
+    gen = torch.Generator().manual_seed(13)
+    row, gain = torch.randn(2, 16384, generator=gen, dtype=torch.float64)
+    out = torch_ops.norm(row, (-1,), gain)
+    assert out.abs().mean().item() / out.square().mean().sqrt().item() < 0.72 < math.sqrt(2 / math.pi)
+
+    unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+    for reading in (cc._forward(op, [unit], None), cc._norm_backward(op, unit, {x.name: unit}, None),
+                    cc._norm_input_reading(op, unit, None)):
+        assert isinstance(reading, cc.Unavailable) and "known nonzero uniform init" in reading.reason
+
+
+def test_coefficient_norm_refuses_groupwise_moments_read_as_one_feature_statistic():
+    from tensor_engine import Graph, torch_ops
+    from tensor_engine.graph import Reduction
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", width, encoding="dense")
+    over = Reduction.of(graph, (width,), "norm", groups=2)
+    op = graph.norm(x, "norm", gain=False, over=over).producer
+    row = torch.tensor([0., 0., 2. ** 0.5, 2. ** 0.5], dtype=torch.float64)
+    out = torch_ops.norm(row, (-1,), split=over.split(row.dim()))
+    unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+    assert row.square().mean().item() == pytest.approx(1)
+    assert out.square().mean().item() < cc.value(cc._norm_ratio(unit).e, cc.POINT)
+    for reading in (cc._forward(op, [unit], None), cc._norm_backward(op, unit, {x.name: unit}, None),
+                    cc._norm_input_reading(op, unit, None)):
+        assert isinstance(reading, cc.Unavailable) and "whole trailing feature statistic" in reading.reason
+
+
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
     from tensor_engine import UnitInit, derive_for
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity
@@ -521,7 +606,7 @@ def test_sgd_norm_gain_coefficient():
         fwd = cc.forward_readings(cfg)
         bwd = cc.backward_readings(cfg, fwd)
         op = cc._op_of(d.graph, p)
-        x_hat = cc._norm_input_reading(fwd[op.inputs[0].name])
+        x_hat = cc._norm_input_reading(op, fwd[op.inputs[0].name], cfg)
         expected = cfg.lr(p).sq() * cfg.mult(p).sq().sq() * bwd[op.output.name].ms * x_hat.ms.sq()
         assert t.entries[0].expr == expected.e
 

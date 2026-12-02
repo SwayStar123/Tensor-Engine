@@ -10,8 +10,8 @@ from __future__ import annotations
 import weakref
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STREAM_VJP,
-                          NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,
+from ..assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_CHANGE, NORMALIZED_RESIDUAL_ENERGY,
+                          NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STREAM_VJP,
                           NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -20,8 +20,9 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
-                        Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf,
+                        Need, Ref, Require, Str, Sub, Sum, SumGains, Term, Under, Var, broadcast_pick, claim, present_,
+                        str_eq)
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    Base, BaseValue, Dependence, DepthShare, InitRows, KeepsStreamMoment, OwnGains,
@@ -170,13 +171,12 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
         # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
-        # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
-        # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
-        # through them (`GROWN_RESPONSE`).
-        delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
-                  Cat(Change(0),
-                      If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
-                      Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
+        # normalised residual reads the three finite mix changes through its divisor (`NORMALIZED_RESIDUAL_CHANGE`).
+        # A stream change acted on by grown maps compounds through them (`GROWN_RESPONSE`).
+        delta=Under((NORMALIZED_RESIDUAL_CHANGE,), Let("over_depth", SumGains(DEPTH, Str("depth_how")),
+                    Cat(Change(0),
+                        If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
+                        Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))), when=NORMALIZED),
         backward=(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_STREAM_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
@@ -502,6 +502,9 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
                                               f"{tuple(branch)} is not laid out as its stream "
                                               f"{op.inputs[0].name} {tuple(stream)}")
         if _normalized(op):
+            if w.ndim > len(stream) or any(s not in (1, d) for s, d in zip(reversed(w.shape), reversed(stream))):
+                raise UnsupportedMeasurementError(f"residual {op.output.name}: step shape {tuple(w.shape)} "
+                                                  f"broadcasts the stream shape {tuple(stream)}")
             if any(t.dtype != ctx.dtype for t in (*xs, w)):
                 raise UnsupportedMeasurementError(f"residual {op.output.name}: normalisation requires {ctx.dtype} "
                                                   "operands")

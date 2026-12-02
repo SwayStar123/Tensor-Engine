@@ -272,11 +272,13 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    count of the sum they are statements about, if they are. ``when`` limits the premise to the indicated case.
+    Lean reads ``e``: its model states no assumptions."""
     stated: tuple
     e: Expr
     over: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
+    when: Cond | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("over", "when")
 
 
 @dataclass(frozen=True, eq=False)

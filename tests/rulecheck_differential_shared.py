@@ -681,6 +681,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "norm_clamp": "1" if at.get("clamp") else "0",
+         "norm_unit_fixed_gain": "1" if op.kind == "norm" and at.get("constant_gain", 1.0) == 1 else "0",
          "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)

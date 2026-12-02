@@ -284,7 +284,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
     self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
     solution). Lean bounds the RMS floor forward and backward per group. Open: rule links, row-law transport,
-    other norm floors, input change, and the gain gradient.
+    other norm floors, the floor-branch input-change link, and the gain gradient.
     Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
     its base depth, its norms' crossovers along depth underived (unit base reading).
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer

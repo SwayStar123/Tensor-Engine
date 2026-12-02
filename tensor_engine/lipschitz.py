@@ -36,14 +36,18 @@ import math
 import sys
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
+from .errors import UnsupportedMeasurementError
 from .norm_ball import applies_ball
 from .exponents import Mono, is_mono
 from .graph import DENSE
 from .param_geometry import LOOKUP_ENCODINGS
+
+if TYPE_CHECKING:
+    import torch
 
 NORMS = ("rms", "max", "l1", "keys_l1")
 UNIT = Mono()
@@ -559,6 +563,7 @@ class Certificate:
     folded: Mapping[str, Measured] = field(default_factory=dict)
     unfolded: str = ""
     ranges: Mapping[str, Bound] = field(default_factory=dict)
+    dtype: torch.dtype = field(kw_only=True)
 
     @property
     def premises(self) -> dict[str, str]:
@@ -668,7 +673,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
               if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None and not nonpositive_read(op)}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
-                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges, dtype=ctx.dtype)
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
@@ -775,16 +780,22 @@ def _operands(model, inputs: Mapping, names: set[str]) -> dict:
 
 def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
     """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
-    `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+    `GraphModel.forward` takes them) at the certified dtype, over its layers."""
     from .primitives import of
     wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
-    smallest = dict.fromkeys(wanted, math.inf)
+    if not wanted:
+        return {}
+    ctx = model.ctx
+    if ctx.dtype != certificate.dtype:
+        raise UnsupportedMeasurementError(f"floor measurements require the certified dtype {certificate.dtype}, "
+                                          f"but the model executes in {ctx.dtype}")
+    smallest = {}
     for (op, layer), xs in _operands(model, inputs, {s[len(FLOOR):] for s in wanted}).items():
         w = None if op.param is None else model.used_parameter(op, layer).detach()
-        rms = of(op).normalised_rms(op, xs, w, model.ctx).min().item()
+        rms = of(op).normalised_rms(op, xs, w, ctx).min().item()
         key = FLOOR + op.output.name
-        smallest[key] = min(smallest[key], rms if math.isfinite(rms) else 0.0)
-    return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}
+        smallest[key] = min(smallest.get(key, math.inf), rms if math.isfinite(rms) else 0.0)
+    return {name: 1 / smallest[name] if smallest.get(name, 0) > 0 else math.inf for name in wanted}
 
 
 def spread_operands(certificate: Certificate, model, inputs: Mapping) -> dict:

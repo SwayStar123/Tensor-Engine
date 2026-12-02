@@ -1327,6 +1327,93 @@ def test_normalized_residual_step_gradient_can_concentrate_on_the_cotangent():
     assert gradients[1] > 1.9 * gradients[0]
 
 
+def test_graph_normalized_residual_refuses_the_step_broadcasting_both_inputs():
+    import torch
+
+    from tensor_engine import Graph, torch_ops
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    n = 8
+    graph = Graph()
+    features = graph.dim("features", base_size=n)
+    x = graph.input("x", features, encoding="dense")
+    b = graph.input("b", features, encoding="dense")
+    graph.loss(graph.residual(graph.stream(x, "stream", depth=ONE), b, "res", normalized="step"))
+    graph.freeze("step")
+    model = GraphModel(graph, None, {}, Shape({"features": n}, {}, {"stream": 1})).double()
+    stream = torch.ones(1, 1, 1, dtype=torch.float64, requires_grad=True)
+    branch = stream.detach().clone().requires_grad_()
+    sign = stream.new_tensor([1.] * (n // 2) + [-1.] * (n // 2))
+    step = 0.5 - 0.25 * sign
+    with torch.no_grad():
+        model.params[model.key("step", 0)].copy_(step)
+    y = torch_ops.normalized_residual(stream, branch, step)
+    dx, db = torch.autograd.grad(y, (stream, branch), sign.reshape_as(y))
+    expected = n / (4 * (1 + torch_ops.NORMALIZED_EPS) ** 0.5)
+    assert dx.item() == pytest.approx(expected) and db.item() == pytest.approx(-expected)
+    model(None, inputs={"x": stream.expand_as(y), "b": branch.expand_as(y)})
+    with pytest.raises(UnsupportedMeasurementError, match="step shape.*broadcasts the stream"):
+        model(None, inputs={"x": stream, "b": branch})
+
+
+def test_normalized_residual_finite_step_change_reads_the_weighted_product():
+    import torch
+
+    from tensor_engine import Graph, rules, torch_ops
+    from tensor_engine.assumptions import NORMALIZED_RESIDUAL_CHANGE
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.exponents import mono_max
+    from tensor_engine.solve import _EvalContext
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", width, encoding="dense")
+    b = graph.input("b", width, encoding="dense")
+    stream = graph.stream(x, "stream", depth=ONE)
+    op = graph.residual(stream, b, "res", normalized="step").producer
+    ctx = _EvalContext(graph, Assumptions(), {})
+    scales = rules.ParamScales(ONE, Mono.of(width=-1) / 2)
+    with regimes_read(None) as readings:
+        exponent = mono_max(rules.delta(op, [ONE, ONE], [None, None], scales, ctx))
+    assert (None, NORMALIZED_RESIDUAL_CHANGE) in readings
+    with regimes_read(None) as idle:
+        assert not rules.delta(op, [ONE, ONE], [None, None], rules.ParamScales(ONE, None), ctx)
+    assert not idle
+
+    def rms(t):
+        return t.square().mean().sqrt().item()
+
+    gaps = []
+    for n in (64, 256):
+        x = torch.ones(n, dtype=torch.float64)
+        change = torch.zeros_like(x)
+        change[0] = 1
+        b = x + n ** 0.5 * change
+        step = torch.full_like(x, 0.5)
+        before = torch_ops.normalized_residual(x, b, step)
+        after = torch_ops.normalized_residual(x, b, step + change)
+        read = n ** float(exponent.get("width")) * max(rms(x), rms(b))
+        assert read == pytest.approx(rms(change) * max(rms(x), rms(b)))
+        d0 = (rms(torch_ops.interpolated(x, b, step)) ** 2 + torch_ops.NORMALIZED_EPS) ** 0.5
+        d1 = (rms(torch_ops.interpolated(x, b, step + change)) ** 2 + torch_ops.NORMALIZED_EPS) ** 0.5
+        actual = rms(after - before)
+        assert 2 * read < actual <= rms(change * (b - x)) / (d0 * d1) ** 0.5
+        gaps.append(actual / read)
+    assert gaps[1] > 1.9 * gaps[0]
+
+
+def test_normalized_residual_finite_change_premise_survives_evaluation():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import NORMALIZED_RESIDUAL_CHANGE
+    from tensor_engine.solve import evaluate
+
+    d = derive_for(_stream_graph(normalized=True), ADAM)
+    for reading in (d, evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)):
+        assert reading.params["step"].mu is not None and reading.delta["res"] is not None
+        assert NORMALIZED_RESIDUAL_CHANGE in reading.stated
+
+
 @pytest.mark.parametrize("kind", ["rms", "l2"])
 def test_an_eps_free_norm_reads_input_change_through_a_detached_path(kind):
     import torch

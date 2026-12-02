@@ -947,16 +947,33 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
-def _unsupported_norm(op: Op) -> str | None:
+def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavailable | None:
     """Why a norm has no reading under the certificate's RMS operation and constants."""
+    from ..lipschitz import feature_axes, trailing
+    from ..primitives.base import unknown_value
+
+    def refuse(reason):
+        return Unavailable(f"{op.output.name}: {reason} (no reading)")
+
     kind = op.attrs["norm_kind"]
     if kind != "rms":
-        return {"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}")
+        return refuse({"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}"))
     if op.attrs.get("constant_gain", 1.0) != 1.0:
-        return "a non-unit constant gain"
+        return refuse("a non-unit constant gain")
     if op.attrs.get("default_eps") or op.attrs["eps"] != POINT["eps_norm"]:
-        return "an epsilon other than the certificate's eps_norm"
-    return None if op.attrs["over"].axes is None else f"a norm over executed axes {op.attrs['over']}"
+        return refuse("an epsilon other than the certificate's eps_norm")
+    if op.param is not None:
+        rule = cfg.rules.get(op.param.name) if cfg is not None else None
+        if (unknown_value(op) is not None or op.param.zero_init or "parameter_map" in op.attrs
+                or (cfg is not None and (rule is None or rule.init_std is None))):
+            return refuse("the learned gain does not have a known nonzero uniform init")
+    x, over = op.inputs[0], op.attrs["over"]
+    if (over.axes is not None or over.groups != 1 or over.extents != x.dims or "channel_axis" in op.attrs
+            or feature_axes(x) != trailing(x)):
+        return refuse(f"a norm over {over}, outside the whole trailing feature statistic")
+    if growing and not all(d.size.axes for d in over.extents):
+        return refuse("a norm over fixed dims, whose moments do not concentrate under this reading")
+    return None
 
 
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
@@ -1019,9 +1036,8 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
                            "gelu of any centred Gaussian)")
     if k == "norm":
         x = xs[0]
-        unsupported = _unsupported_norm(op)
-        if unsupported is not None:
-            return Unavailable(f"{op.output.name}: {unsupported} (no reading)")
+        if unsupported := _unsupported_norm(op, cfg):
+            return unsupported
         if not any(d.size.axes for d in op.attrs["over"].extents):
             return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
@@ -1092,8 +1108,6 @@ def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
     map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
     output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
     over = op.attrs["over"].extents
-    if any(d.size.axes for d in over):
-        return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
     if x.law != "gaussian":
         return Unavailable(f"{op.output.name}: norm over fixed dims of a {x.law} input: the bound needs a Gaussian "
                            "coordinate (fixed_norm_output_lower)")
@@ -1298,11 +1312,8 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     and ms_hi(u) / (ms(x) + eps) in the limit. The per-draw upper bound from `rms_norm_backward` would need
     those moment enclosures on the executed statistic group."""
     x = fwd[op.inputs[0].name]
-    unsupported = _unsupported_norm(op)
-    if unsupported is not None:
-        return Unavailable(f"backward through {op.output.name}: {unsupported} (no reading)")
-    if not all(d.size.axes for d in op.attrs["over"].extents):
-        return Unavailable(f"backward through {op.output.name}: norm over fixed dims (the radial term is not negligible)")
+    if unsupported := _unsupported_norm(op, cfg, growing=True):
+        return Unavailable(f"backward through {unsupported.reason}")
     if isinstance(x, Unavailable):
         return Unavailable(f"backward through {op.output.name}: input: {x.reason}")
     if g.law != "gaussian" or g.ms_hi is None:
@@ -1497,9 +1508,11 @@ def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
     return Unavailable(f"no first-step coefficient for transform {transform!r} of parameter {param.name}")
 
 
-def _norm_input_reading(x):
+def _norm_input_reading(op: Op, x, cfg: Config):
     """The reading of x_hat, the normalised input of a norm op (what its gain multiplies): ms = ms(x) / (ms(x) +
     eps_norm) (`rms_norm_output`), a centred Gaussian coordinate if x is."""
+    if unsupported := _unsupported_norm(op, cfg, growing=True):
+        return unsupported
     if isinstance(x, Unavailable):
         return x
     m = _norm_ratio(x)
@@ -1559,7 +1572,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     elif op.kind == "bias":
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
     elif op.kind == "norm":
-        x = _norm_input_reading(fwd[op.inputs[0].name])
+        x = _norm_input_reading(op, fwd[op.inputs[0].name], cfg)
         fan_in, fan_out = C(1), cfg.size(op.output.dims)
     else:
         t.reason = f"no update coefficient for op kind {op.kind!r}"
@@ -1796,7 +1809,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
         return
     pre = fwd[src.output.name]
-    x = None if src.kind == "bias" else _norm_input_reading(fwd[src.inputs[0].name])
+    x = None if src.kind == "bias" else _norm_input_reading(src, fwd[src.inputs[0].name], cfg)
     if isinstance(pre, Unavailable) or isinstance(x, Unavailable):
         t.reason = f"source {src.output.name}: " + (pre if isinstance(pre, Unavailable) else x).reason
         return

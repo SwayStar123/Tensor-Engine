@@ -154,12 +154,12 @@ class Count:
 @dataclass(frozen=True)
 class Reduction:
     """The entries a norm's statistic sums over: one extent per reduced axis (a feature `Dim` or a `Count`) and the
-    executed tensor's axes holding them (None: the trailing feature dims, the extents). ``groups``: the entries of the
-    one feature dim fall in that many contiguous groups, one statistic each (GroupNorm); a fixed count, so the
-    statistic's size scales as the whole reduction's."""
+    executed axes and rank (None: the trailing feature dims). ``groups``: the entries of the one feature dim fall
+    in that many contiguous groups, one statistic each. The group count is fixed."""
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
+    rank: int | None = None
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
@@ -190,7 +190,7 @@ class Reduction:
         if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
             raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
                              "axes")
-        return Reduction(tuple(extents), tuple(axes), groups)
+        return Reduction(tuple(extents), tuple(axes), groups, rank)
 
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""

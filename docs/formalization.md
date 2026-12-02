@@ -183,7 +183,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
-- [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
+- [x] normalized residual (nGPT): output RMS at most 1 at positive mix divisors. Unit-order attainment needs retained mix energy.
 - [x] lerp, offset, concat, expand (HDiT ops)
 - [x] concat as the exact size-weighted mean square, ms(cat) = Σ size_i ms_i / Σ size_i: per part scale_i +
   (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, the concat rule set for forward and

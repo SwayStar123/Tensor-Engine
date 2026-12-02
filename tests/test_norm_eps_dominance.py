@@ -200,6 +200,35 @@ def test_a_norm_certificate_checks_the_dtype_of_its_executed_statistic():
     assert torch.equal(out, row.float())
 
 
+def test_norm_floor_measurement_requires_the_certified_execution_dtype():
+    from types import SimpleNamespace
+
+    from tensor_engine.errors import FirstStepRefused
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    y = graph.norm(x, "y", gain=False, eps=1e-12)
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).double()
+    row = torch.tensor([[[2. ** -13, -2. ** -13]]], dtype=torch.float64)
+    certificate = lipschitz.certify(model, 1, dtype=torch.float16)
+    same_dtype = lipschitz.certify(model, 1)
+    floor = lipschitz.FLOOR + y.name
+    assert lipschitz.measured_floors(same_dtype, model, {"x": row})[floor] == 2 ** 13
+    with pytest.raises(UnsupportedMeasurementError, match="floor measurements require.*torch.float16"):
+        lipschitz.measured_floors(certificate, model, {"x": row})
+
+    model.half()
+    row = row.half()
+    (out,), _ = model(None, inputs={"x": row})
+    assert row.square().mean().item() == 0 and not out.isfinite().any()
+    floors = lipschitz.measured_floors(certificate, model, {"x": row})
+    assert floors[floor] == math.inf
+    assert certificate.input_lipschitz(y.name)[x.name].evaluate(floors) == math.inf
+    with pytest.raises(FirstStepRefused, match="epsilon vanishes in torch.float16"):
+        of(y.producer).first_step(y.producer, [SimpleNamespace(rms=2. ** -13)], None, SimpleNamespace(ctx=model.ctx))
+
+
 def test_eps_free_layer_norm_certificate_reads_the_centred_floor():
     graph = Graph()
     x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
@@ -278,6 +307,26 @@ def test_norm_gain_gradient_premise_reaches_a_scale_invariant_consumer():
         assert not reads_scale(gained.producer, reading, defaultdict(list, {gained: [consumer]}))
         assert reading.params[gained.name].grad is not None
         assert NORM_GAIN_GRADIENT_PRODUCT in reading.stated
+
+
+def test_pretrained_norm_gain_forward_states_the_grown_product_at_its_read():
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.solve import _EvalContext
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", width, encoding="dense")
+    gained = graph.norm(x, "gained")
+    graph.freeze("gained", pretrained=True)
+    ctx = _EvalContext(graph, rules.Assumptions(), {})
+    grown = Mono.of(width=Fraction(-1, 2))
+    with regimes_read(None) as active:
+        terms = rules.forward(gained.producer, [ONE], rules.ParamScales(ONE, None, grown), ctx)
+    assert not gained.producer.param.trainable and grown in terms
+    assert (None, NORM_GAIN_UPDATE) in active
+    with regimes_read(None) as fresh:
+        assert grown not in rules.forward(gained.producer, [ONE], rules.ParamScales(ONE, None), ctx)
+    assert (None, NORM_GAIN_UPDATE) not in fresh
 
 
 def test_first_step_report_states_the_norm_gain_gradient_product():

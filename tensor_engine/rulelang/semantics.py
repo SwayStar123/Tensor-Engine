@@ -429,8 +429,10 @@ def _eval_Under(node, env) -> list:
     if node.over is not None:
         with unrecorded():
             count = _one(evaluate(node.over, env), "summed count")
-    read_under(*node.stated, over=count)
-    return evaluate(node.e, env)
+    terms = evaluate(node.e, env)
+    if terms and (node.when is None or holds(node.when, env)):
+        read_under(*node.stated, over=count)
+    return terms
 
 
 def _update_gains_args(node, env) -> tuple:

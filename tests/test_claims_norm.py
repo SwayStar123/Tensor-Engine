@@ -109,6 +109,29 @@ def test_claim_exponent_equals_l2_shift():
         assert _l2_shift(op) == Mono()
 
 
+@pytest.mark.parametrize("kind", ["rms", "l2"])
+def test_no_parameter_norm_requires_unit_fixed_gain_for_the_bare_execution_link(kind):
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.rulecheck_differential_shared import _op_fields
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=2)
+    x = graph.input("x", width, encoding="dense")
+    unit = graph.norm(x, "unit", gain=False, kind=kind, eps=0)
+    scaled = graph.norm(x, "scaled", gain=False, kind=kind, eps=0, constant_gain=2)
+    graph.loss(unit)
+    graph.loss(scaled)
+    model = GraphModel(graph, None, {}, Shape({"width": 2}, {"width": 1}, {})).double()
+    row = torch.ones(1, 1, 2, dtype=torch.float64)
+    (bare, doubled), _ = model(None, inputs={"x": row})
+    torch.testing.assert_close(bare, torch_ops.norm(row, (-1,), eps=0, kind=kind))
+    torch.testing.assert_close(doubled, 2 * bare)
+    assert doubled.square().mean() > bare.square().mean()
+    assert _op_fields(unit.producer, A)["norm_unit_fixed_gain"] == "1"
+    assert _op_fields(scaled.producer, A)["norm_unit_fixed_gain"] == "0"
+    assert rules.forward(unit.producer, [X], None, _Ctx()) == rules.forward(scaled.producer, [X], None, _Ctx())
+
+
 def test_claim_exponent_equals_rule_backward_norm():
     """rules.backward: rms: g + gain - x; l2: g + gain - size/2 - x."""
     for op in _norm_ops("rms"):

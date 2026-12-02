@@ -101,6 +101,61 @@ def test_inconsistent_reductions_are_rejected():
         graph.norm(x, "clamped", gain=False, kind="rms", clamp=True)
 
 
+def test_l2_counts_the_executed_axis_not_a_different_declared_extent():
+    from tensor_engine import lipschitz, rules, torch_ops
+    from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=8)
+    x = graph.input("x", width, encoding="dense")
+    wrong = Reduction.of(graph, (width,), "wrong", executed=((1,), 3))
+    right = Reduction.of(graph, (width,), "right", executed=((2,), 3))
+    row = torch.ones(1, 1, 8, dtype=torch.float64)
+    out = torch_ops.norm(row, wrong.axes, kind="l2", eps=0)
+    assert out.square().mean().item() == 1
+    with pytest.raises(ValueError, match="axis 1 does not hold the declared extent width"):
+        graph.norm(x, "wrong", gain=False, kind="l2", eps=0, over=wrong)
+
+    y = graph.norm(x, "right", gain=False, kind="l2", eps=0, over=right)
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"width": 8}, {"width": 1}, {})).double()
+    assert rules.forward(y.producer, [Mono()], None, _EvalContext(graph, Assumptions(), {})) == [width.size / -2]
+    cap = lipschitz.certify(model, 1).outputs[y.name].size
+    (actual,), _ = model(None, inputs={"x": row})
+    assert actual.square().mean().sqrt().item() == pytest.approx(cap.evaluate({}))
+    assert out.square().mean().sqrt().item() > cap.evaluate({})
+
+    y.producer.attrs["over"] = wrong
+    with pytest.raises(DerivationError, match="axis 1 does not hold the declared extent width"):
+        rules.forward(y.producer, [Mono()], None, _EvalContext(graph, Assumptions(), {}))
+    refused = lipschitz.certify(model, 1).outputs[y.name].size
+    assert not refused.bounded and any("axis 1" in reason for reason in refused.reasons)
+    with pytest.raises(UnsupportedMeasurementError, match="axis 1 does not hold the declared extent width"):
+        model(None, inputs={"x": row})
+
+
+def test_l2_group_split_checks_the_executed_feature_extent():
+    from tensor_engine import lipschitz, torch_ops
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=4)
+    x = graph.input("x", width, encoding="dense")
+    over = Reduction.of(graph, (width,), "norm", executed=((2,), 3), groups=2)
+    y = graph.norm(x, "norm", gain=False, kind="l2", eps=0, over=over)
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"width": 4}, {"width": 2}, {})).double()
+    cap = lipschitz.certify(model, 1).outputs[y.name].size.evaluate({})
+    row = torch.ones(1, 1, 2, dtype=torch.float64)
+    actual = torch_ops.norm(row, over.axes, kind="l2", eps=0, split=over.split(row.dim()))
+    assert cap < actual.square().mean().sqrt().item() == 1
+    with pytest.raises(UnsupportedMeasurementError, match="axis 2 has extent 2, expected 8 in 2 groups"):
+        model(None, inputs={"x": row})
+    full = row.repeat(1, 1, 4)
+    (out,), _ = model(None, inputs={"x": full})
+    assert out.square().mean().sqrt().item() == pytest.approx(cap)
+
+
 def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     """Two position axes with exact counts (3 and 5): prediction reads the reduced axis's count and execution agrees;
     a count taken from the other axis is wrong."""
@@ -167,6 +222,7 @@ def test_l2_executed_axes_follow_the_execution_layout():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", graph.seq, Count(Mono(), 5), feature)
+    x.layout = ("batch", 5, feature, graph.seq)
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)

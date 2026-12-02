@@ -2101,6 +2101,17 @@ NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT = Stated(
     "multiple of those read scales, before copy reduction. The residual factor multiplies the product separately.",
     consequence=("gain_param_gradient",))
 
+NORMALIZED_RESIDUAL_CHANGE = Stated(
+    "normalized residual finite change",
+    "For a normalized residual, let c0 = factor*step0 and D be the groupwise geometric mean of the positive "
+    "finite executed mix divisors. For each change read, the whole-tensor RMS of (1 - c0)*dstream/D, c0*dbranch/D and "
+    "factor*dstep*(branch1 - stream1)/D is bounded by a scale-independent multiple of, respectively, "
+    "RMS(dstream), |factor| times the read step scale times RMS(dbranch), and |factor| times RMS(dstep) "
+    "times max of the read stream and branch RMS. These are the three terms of the finite mix difference; "
+    "the normalised difference is bounded groupwise by the mix difference divided by D. The premise can "
+    "fail through a small divisor or shared concentration, including on the first step.",
+    consequence=("equicorrelated_sum",))
+
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "

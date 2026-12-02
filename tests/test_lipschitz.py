@@ -72,9 +72,10 @@ def test_exp_bounds_fold_evaluate_and_overflow():
     assert L.const(2.0, Mono.of(width=1)).exp().kind == "exp" and not L.unbounded("why").exp().bounded
     assert L.const(708.0).exp().value == math.exp(708.0) and L.const(710.0).exp().kind == "unbounded"
     assert (a.exp() * 2).evaluate({"a": 800.0}) == math.inf
-    (why,) = L.Certificate({}, {}, {}).explain(a.exp() * 2, {"a": 800.0})
+    certificate = L.Certificate({}, {}, {}, dtype=torch.float64)
+    (why,) = certificate.explain(a.exp() * 2, {"a": 800.0})
     assert why.startswith("e^800 overflows float range")
-    assert L.Certificate({}, {}, {}).explain(a.exp(), {"a": 1.0}) == []
+    assert certificate.explain(a.exp(), {"a": 1.0}) == []
 
 
 def test_deep_bounds_evaluate_without_recursion():
