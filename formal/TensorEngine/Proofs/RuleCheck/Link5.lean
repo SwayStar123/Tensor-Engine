@@ -118,7 +118,7 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
     rw [he]
     exact (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (DX c N ω)).2.1 (kf N))
 
-/-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
+/-- From claims.ACT_LIPSCHITZ and ACT_IDENTITY_CHANGE: the activation's change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
     (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨
       op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨

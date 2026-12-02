@@ -23,7 +23,7 @@ end Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-/-- An activation claims.ACT_LIPSCHITZ covers: ms(f(x + d) - f(x)) ≤ (7/4)² ms d for every x and d, one uniform
+/-- From claims.ACT_LIPSCHITZ and ACT_IDENTITY_CHANGE: ms(f(x + d) - f(x)) ≤ (7/4)² ms d for every x and d, one uniform
     bound at least every `k_lipschitz_<fn>`. -/
 theorem act_change_le (f : String)
     (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨
@@ -34,7 +34,7 @@ theorem act_change_le (f : String)
   have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n d →
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n d :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -⟩ := act_lipschitz_identity_holds n x d
+  obtain ⟨h1, h2, h3, h4, h5, -, h7, h8, h9, h10, h11, h12, h13, -⟩ := act_lipschitz_identity_holds n x d
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp only [actFn, actOp, Option.getD_some]
   · exact key (by norm_num) (by norm_num) h1
@@ -42,7 +42,7 @@ theorem act_change_le (f : String)
   · exact key (by norm_num) (by norm_num) h3
   · exact key (by norm_num) (by norm_num) h4
   · exact key (by norm_num) (by norm_num) h5
-  · exact key (by norm_num) (by norm_num) h6
+  · exact key (c := 1) (by norm_num) (by norm_num) (le_of_eq (act_identity_change_identity_holds n x d))
   · exact key (by norm_num) (by norm_num) h7
   · exact key (by norm_num) (by norm_num) h8
   · exact key (by norm_num) (by norm_num) h9

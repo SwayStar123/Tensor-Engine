@@ -22,6 +22,40 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
 
+ACT_IDENTITY_CHANGE = Claim(
+    name="act_identity_change",
+    bounds=Bounds.EXACT,
+    used_by="rules.delta and Act.netsor (identity)",
+    statement=("Identity (`torch_ops.act(x, 'identity')`) preserves each input change exactly in real arithmetic. "
+               "Its whole-tensor mean square equals that of the input change for every base and change, with "
+               "coefficient 1 at init and in training. A nonzero change is a nonzero witness."),
+    terms=((("dx", F(1)),),),
+    constants=(("lipschitz_identity", F(1)),),
+    lean_identity="""
+∀ (n : ℕ) (x d : Fin n → ℝ),
+  Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) = {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_IDENTITY_BACKWARD = Claim(
+    name="act_identity_backward",
+    bounds=Bounds.EXACT,
+    used_by="rules.backward (identity)",
+    statement=("The VJP of the executed identity is the incoming cotangent itself. Its whole-tensor mean square "
+               "equals that of the incoming cotangent at init and in training, for every input and cotangent. "
+               "A nonzero cotangent is a nonzero witness."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (dy : Fin n → ℝ), Ops.meanSquare n (fun i => id (dy i)) = Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
     bounds=Bounds.EXACT,
@@ -98,9 +132,9 @@ ACT_BOUNDED_FORWARD = Claim(
                "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
                "for tanh, silu and gelu; for a large "
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
-               "requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has "
-               "unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input "
-               "see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower)."),
+               "requirement). The pointwise upper bounds give the same whole-tensor upper bounds for any input. "
+               "The displayed lower coefficients use an entrywise radius R. The lower claims in act_lower.py "
+               "give separate bounds under Gaussian or symmetric input laws."),
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
@@ -568,7 +602,7 @@ ACT_BACKWARD = Claim(
     name="act_backward",
     bounds=Bounds.UPPER,
     terms_kind="bound",
-    used_by="rules.backward (act: gradient scale = the output gradient's)",
+    used_by="rules.backward (act: the input gradient's scale is bounded by the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
                "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
                "torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at "
@@ -578,7 +612,8 @@ ACT_BACKWARD = Claim(
                "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
                "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
                "Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an "
-               "upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input)."),
+               "upper bound. A slope floor |phi'| >= s > 0 on entries carrying a fixed fraction theta > 0 of "
+               "the incoming gradient's squared energy gives a lower bound s^2 theta ms(dy)."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""
@@ -661,8 +696,9 @@ ACT_LIPSCHITZ = Claim(
                "which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's "
                "output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 "
                "ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is "
-               "smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a "
-               "non-vanishing fraction of the entries."),
+               "smaller). The delta rule's [dx] is an upper bound. A secant floor |act(x + d) - act(x)| >= s |d| "
+               "on entries carrying a fixed fraction theta > 0 of the change's squared energy gives a lower "
+               "bound s^2 theta ms(d) when s > 0."),
     terms=((("dx", F(1)),),),
     constants=ACT_LIPSCHITZ_CONSTANTS,
     lean_identity="""
@@ -1366,7 +1402,8 @@ EXPAND_FORWARD = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
+    ACT_GELU_EXACT, ACT_IDENTITY_CHANGE, ACT_IDENTITY_BACKWARD,
+    ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
     ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
     ACT_EXP_NONPOSITIVE_FORWARD, ACT_EXP_NONPOSITIVE_CHANGE, ACT_EXP_NONPOSITIVE_BACKWARD,

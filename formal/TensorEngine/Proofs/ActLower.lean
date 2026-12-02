@@ -149,7 +149,7 @@ theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backw
 
 theorem act_bounded_decay_change_lower_identity_holds : act_bounded_decay_change_lower_identity :=
   ⟨fun _ _ h1 h2 h3 h4 => ActLower.boundedDecay_change_ge ⟨h1, h2⟩ ⟨h3, h4⟩,
-    fun _ x d S θ hS hθ => ActLower.boundedDecay_change_ms x d S θ hS hθ⟩
+    fun _ x d S hS => ActLower.boundedDecay_change_energy x d S hS⟩
 
 theorem act_bounded_decay_change_lower_scaling_holds : act_bounded_decay_change_lower_scaling := by
   intro N δ θ _ n x d S hS hθ h

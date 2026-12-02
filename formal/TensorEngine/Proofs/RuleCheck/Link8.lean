@@ -209,7 +209,7 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   | "sqrt" => some Ops.sqrtVjp
   | _ => none
 
-/-- A covered activation's executed backward map, from claims.ACT_BACKWARD and ACT_SOFTPLUS_BACKWARD:
+/-- A covered activation's executed backward map, from claims.ACT_BACKWARD, ACT_IDENTITY_BACKWARD and ACT_SOFTPLUS_BACKWARD:
     ms(VJP) ≤ (7/4)² ms dy, one uniform bound at least every `k_backward_<fn>` and softplus' 1, 1/2 (checked per
     arm). exp and sqrt (`hu`) are bounded only on their input's range: `bwdHyp_act_exp_of_claim`,
     `bwdHyp_act_sqrt_of_claim`. -/
@@ -220,7 +220,7 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n dy →
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h15, -⟩ := act_backward_identity_holds n dy x
+  obtain ⟨h1, h2, h3, h4, h5, -, h7, h8, h9, h10, h11, h12, h15, -⟩ := act_backward_identity_holds n dy x
   obtain ⟨h13, h14⟩ := act_softplus_backward_identity_holds.2.2 n dy x
   unfold actVjp at hf
   split at hf <;> cases hf
@@ -229,7 +229,8 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   · exact key (by norm_num) (by norm_num) h3
   · exact key (by norm_num) (by norm_num) h4
   · exact key (by norm_num) (by norm_num) h5
-  · exact key (by norm_num) (by norm_num) h6
+  · apply key (c := 1) (by norm_num) (by norm_num)
+    simpa only [one_pow, one_mul] using (act_identity_backward_identity_holds n dy).le
   · exact key (by norm_num) (by norm_num) h7
   · exact key (by norm_num) (by norm_num) h8
   · exact key (by norm_num) (by norm_num) h9
@@ -242,7 +243,7 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   · exact absurd rfl hu.1
   · exact absurd rfl hu.2
 
-/-- An activation claims.ACT_BACKWARD or ACT_SOFTPLUS_BACKWARD covers (`actVjp op.fn = some v`, not exp or sqrt):
+/-- An activation claims.ACT_BACKWARD, ACT_IDENTITY_BACKWARD or ACT_SOFTPLUS_BACKWARD covers:
     the input gradient is its executed backward map at the input. -/
 theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act") {v : ℝ → ℝ → ℝ} (hf : actVjp op.fn = some v)
     (hu : op.fn ≠ "exp" ∧ op.fn ≠ "sqrt") {a : Assumptions} {xs : List Exp} {p : Option ParamScales}

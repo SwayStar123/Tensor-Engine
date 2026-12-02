@@ -1,14 +1,15 @@
-"""Executed negative controls of the readings `measurable` and `route.spreads` discharge (the assumption-removal bar):
-for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
-(`GraphModel`), on which the engine still states it."""
+"""Executed controls where a stated premise fails in the shipped ops."""
 import math
 
 import pytest
 import torch
 from scipy import integrate
 
-from tensor_engine import ADAM, measurable
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine import ADAM, Graph, measurable, torch_ops
+from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT,
+                                       VANISHING_Z_DOT)
+from tensor_engine.claims import ACT_RELU6_LOWER, ACT_TANH_LOWER, positivity
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
@@ -58,6 +59,54 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
         u, y = rec["shift"][0], rec["act"][0]
         assert y.pow(2).mean() < u.pow(2).mean() / 4, (fn, n, y.pow(2).mean().item(), u.pow(2).mean().item())
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
+
+
+def test_relu_backward_control_cotangent_lives_on_the_inactive_half():
+    x = torch.randn(1024, generator=torch.Generator().manual_seed(0), dtype=torch.float64, requires_grad=True)
+    a, b = torch_ops.act(x, "relu"), torch_ops.act(-x, "relu")
+    incoming, passed = torch.autograd.grad((a * b).sum(), (a, x))
+    assert (x > 0).any() and incoming.square().mean() > 0
+    torch.testing.assert_close(incoming, b, atol=0, rtol=0)
+    assert torch.count_nonzero(incoming[x > 0]) == 0
+    assert torch.count_nonzero(passed) == 0
+
+    g = Graph()
+    z = g.input("x", g.dim("d", width=1), encoding="dense")
+    a = g.act(z, "relu", "a")
+    b = g.act(g.scale(z, ONE, "neg", base_factor=-1.0), "relu", "b")
+    g.loss(g.linear(g.mul(a, b), g.dim("out"), "W_out"))
+    assert ACT_GRADIENT_INDEPENDENCE in derive_for(g, ADAM).stated
+
+
+@pytest.mark.parametrize("fn, claim, cap", [
+    ("tanh", ACT_TANH_LOWER, 2), ("relu6", ACT_RELU6_LOWER, 36),
+])
+def test_forward_lower_control_symmetric_spikes(fn, claim, cap):
+    for width in (128, 512):
+        x = torch.zeros(width, dtype=torch.float64)
+        x[0], x[1] = math.sqrt(width / 2), -math.sqrt(width / 2)
+        assert x.square().mean().item() == pytest.approx(1)
+        assert x.pow(4).mean().item() == pytest.approx(width / 2)
+        assert torch.equal(x.sort().values, (-x).sort().values)
+        lower = claim.value("min_coef" if fn == "tanh" else "lower_coef")
+        assert 0 < torch_ops.act(x, fn).square().mean() <= cap / width < float(lower)
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    g.loss(g.linear(g.act(x, fn, "act"), g.dim("out"), "W_out"))
+    assert GAUSSIAN_ACT_INPUT in derive_for(g, ADAM).stated
+
+
+def test_activation_law_premises_match_the_lower_rows():
+    expected = {
+        ACT_GRADIENT_INDEPENDENCE: {("backward", fn) for fn in (
+            "relu", "silu", "gelu", "tanh", "sigmoid", "exp (subgaussian)", "exp (nonpositive)")},
+        GAUSSIAN_ACT_INPUT: {("forward", fn) for fn in ("tanh", "relu6", "sin")},
+    }
+    for premise, rows in expected.items():
+        selected = {key for key, reading in positivity.READINGS.items() if reading is premise}
+        assert {(key[1], key[4].split(":")[0]) for key in selected} == rows
+        assert {positivity.attains(*key)[1] for key in selected} == set(premise.consequence)
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:

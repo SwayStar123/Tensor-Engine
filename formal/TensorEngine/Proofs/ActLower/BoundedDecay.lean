@@ -141,16 +141,11 @@ lemma boundedDecay_change_ge {a b : ℝ} (ha : a ∈ Set.Icc (-2 : ℝ) 2) (hb :
     rw [abs_of_nonneg (by linarith : 0 ≤ a - b), abs_of_nonpos (by linarith)]
     linarith
 
-/-- **Mean square**: on a set S of entries with x, x + d ∈ [−2, 2] carrying θ of Σ d², the change's mean square is at
-    least (5 e⁻⁵ / 11)² θ ms(d). -/
-theorem boundedDecay_change_ms {n : ℕ} (x d : Fin n → ℝ) (S : Finset (Fin n)) (θ : ℝ)
-    (hS : ∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2)
-    (hθ : θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2) :
-    25 * Real.exp (-10) / 121 * θ * meanSquare n d
-      ≤ meanSquare n (fun i => boundedDecay (x i + d i) - boundedDecay (x i)) := by
-  rw [meanSquare_eq, meanSquare_eq, ← mul_div_assoc]
-  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
-  have hc : (0 : ℝ) ≤ 25 * Real.exp (-10) / 121 := by positivity
+/-- The real gate's total change energy bounds (5 e⁻⁵ / 11)² times the energy on the in-range entries. -/
+theorem boundedDecay_change_energy {n : ℕ} (x d : Fin n → ℝ) (S : Finset (Fin n))
+    (hS : ∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) :
+    25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2
+      ≤ ∑ i, (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 := by
   have e10 : 25 * Real.exp (-10) / 121 = (5 * Real.exp (-5) / 11) ^ 2 := by
     rw [show (-10 : ℝ) = -5 + -5 by norm_num, Real.exp_add]
     ring
@@ -161,13 +156,21 @@ theorem boundedDecay_change_ms {n : ℕ} (x d : Fin n → ℝ) (S : Finset (Fin 
     rw [add_sub_cancel_left] at h
     rw [e10, ← sq_abs (d i), ← sq_abs (boundedDecay (x i + d i) - boundedDecay (x i)), ← mul_pow]
     exact pow_le_pow_left₀ (by positivity) h 2
-  calc 25 * Real.exp (-10) / 121 * θ * ∑ i, d i ^ 2
-      = 25 * Real.exp (-10) / 121 * (θ * ∑ i, d i ^ 2) := by ring
-    _ ≤ 25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2 := mul_le_mul_of_nonneg_left hθ hc
-    _ = ∑ i ∈ S, 25 * Real.exp (-10) / 121 * d i ^ 2 := by rw [Finset.mul_sum]
+  calc 25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2
+      = ∑ i ∈ S, 25 * Real.exp (-10) / 121 * d i ^ 2 := by rw [Finset.mul_sum]
     _ ≤ ∑ i ∈ S, (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 := Finset.sum_le_sum hpt
     _ ≤ ∑ i, (boundedDecay (x i + d i) - boundedDecay (x i)) ^ 2 :=
         Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ S) fun _ _ _ => sq_nonneg _
+
+/-- A partial change with a positive in-range energy share retains that share up to a width-independent constant. -/
+theorem boundedDecay_change_ms {n : ℕ} (x d : Fin n → ℝ) (S : Finset (Fin n)) (θ : ℝ)
+    (hS : ∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2)
+    (hθ : θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2) :
+    25 * Real.exp (-10) / 121 * θ * meanSquare n d
+      ≤ meanSquare n (fun i => boundedDecay (x i + d i) - boundedDecay (x i)) := by
+  rw [meanSquare_eq, meanSquare_eq, ← mul_div_assoc, mul_assoc]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  exact (mul_le_mul_of_nonneg_left hθ (by positivity)).trans (boundedDecay_change_energy x d S hS)
 
 /-- **Any law in L²**: 25 e⁻¹⁰ / 121 · (1 − E X²/4) ≤ E φ'(X)². -/
 theorem boundedDecayVjp_sq_lower_moments {Ω : Type*} {mΩ : MeasurableSpace Ω} {μ : Measure Ω}

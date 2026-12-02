@@ -7,6 +7,10 @@ import TensorEngine.Proofs.Elementwise
 namespace TensorEngine
 
 #print axioms act_gelu_exact_identity_holds
+#print axioms act_identity_change_identity_holds
+#print axioms act_identity_change_scaling_holds
+#print axioms act_identity_backward_identity_holds
+#print axioms act_identity_backward_scaling_holds
 #print axioms act_relu_forward_identity_holds
 #print axioms act_relu_forward_scaling_holds
 #print axioms act_bounded_forward_identity_holds

@@ -29,6 +29,20 @@ theorem act_bounded_forward_scaling_holds : act_bounded_forward_scaling := by
 /-- Exact GELU (`Ops.gelu` = x Φ(x)): `Proofs/Gelu/*.lean`. -/
 theorem act_gelu_exact_identity_holds : act_gelu_exact_identity := Gelu.exact
 
+theorem act_identity_change_identity_holds : act_identity_change_identity := by
+  intro n x d
+  simp only [id_eq, add_sub_cancel_left, one_pow, one_mul]
+
+theorem act_identity_change_scaling_holds : act_identity_change_scaling := by
+  intro N δ _
+  rw [one_mul]
+
+theorem act_identity_backward_identity_holds : act_identity_backward_identity := fun _ _ => rfl
+
+theorem act_identity_backward_scaling_holds : act_identity_backward_scaling := by
+  intro N γ _
+  rw [one_mul]
+
 theorem act_sigmoid_forward_scaling_holds : act_sigmoid_forward_scaling := by
   intro N hN
   simp

@@ -14,6 +14,8 @@ BRIDGES = {
     'act_exp_subgaussian_change': 'conditional',
     'act_exp_subgaussian_forward': 'conditional',
     'act_hardsigmoid_forward': 'conditional',
+    'act_identity_backward': 'rule',
+    'act_identity_change': 'rule',
     'act_leaky_relu_forward': 'rule',
     'act_lipschitz': 'rule',
     'act_relu_forward': 'rule',

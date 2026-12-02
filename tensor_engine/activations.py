@@ -399,6 +399,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
+                           lipschitz_claim="ACT_IDENTITY_CHANGE", backward_claim="ACT_IDENTITY_BACKWARD",
                            magnitude=(0.0, 1.0, None), taylor=(F(0), F(1), *[F(0)] * 6)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),

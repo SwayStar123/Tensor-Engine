@@ -142,18 +142,20 @@ def test_lean_forward_links_cover_each_forward_route(claim, fns):
     assert _covered(links, claim, set(_forward_routes()) - {None}, fns) == _expect_covered(f"forward:{claim}", fns)
 
 
-DELTA_LINKS = [("theorem act_change_le ", "ACT_LIPSCHITZ"), ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
-               ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
-               ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")]
+UNIFORM_CHANGE_CLAIMS = ("ACT_LIPSCHITZ", "ACT_IDENTITY_CHANGE")
+DELTA_LINKS = [("theorem act_change_le ", UNIFORM_CHANGE_CLAIMS),
+               ("theorem deltaHyp_act_of_claim ", UNIFORM_CHANGE_CLAIMS),
+               ("theorem act_softplus_change_le ", ("ACT_SOFTPLUS_LIPSCHITZ",)),
+               ("theorem deltaHyp_act_softplus_of_claim ", ("ACT_SOFTPLUS_LIPSCHITZ",))]
 
 
-@pytest.mark.parametrize("anchor, claim", DELTA_LINKS)
-def test_lean_delta_links_are_the_routed_set(anchor, claim):
-    """A delta link (`act_change_le` / `deltaHyp_act_of_claim`, and their softplus forms) admits exactly the
-    activations the act rule routes to its claim."""
+@pytest.mark.parametrize("anchor, claims", DELTA_LINKS)
+def test_lean_delta_links_are_the_routed_set(anchor, claims):
+    """A delta link admits exactly the activations the act rule routes to the claims it uses."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean" if "change" in anchor
                         else "TensorEngine/Proofs/RuleCheck/Link5.lean")
-    assert _hf(text, anchor) == _expect_covered(f"delta:{anchor.split()[1]}", _routed("delta", claim))
+    routed = [fn for claim in claims for fn in _routed("delta", claim)]
+    assert _hf(text, anchor) == _expect_covered(f"delta:{anchor.split()[1]}", routed)
 
 
 @pytest.mark.parametrize("claim, fns", [(c, f) for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
@@ -190,9 +192,8 @@ RELU_CLAIMS_LINKS = [("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "th
 
 @pytest.mark.parametrize("path, anchor", RELU_CLAIMS_LINKS)
 def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
-    """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
-    ACT_LIPSCHITZ with phi(0) = 0."""
-    routed = [fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero]
+    """`ReluClaims` covers the activations with a uniform change bound and phi(0) = 0."""
+    routed = [fn for claim in UNIFORM_CHANGE_CLAIMS for fn in _routed("delta", claim) if ACTIVATIONS[fn].zero_at_zero]
     assert _hf(_lean_source(path), anchor) == _expect_covered(f"relu_claims:{anchor.split()[1]}", routed)
 
 

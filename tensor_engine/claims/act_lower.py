@@ -292,25 +292,22 @@ ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
     bounds=Bounds.LOWER,
     terms_kind="lower",
     used_by="ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given "
-             "`attained gate change`: a fixed fraction theta of ms(dx) on entries with x, x + dx in [-2, 2])",
-    statement=("The executed decay gate (`Ops.boundedDecay` = min(exp(-5 sigmoid x), 1 - 2^-24)) moves by at least "
-               "c |a - b|, c = 5 e^-5 / 11, between any a, b in [-2, 2]: there it is below its cap (exp(-5 sigmoid) "
-               "<= 9/14) and its slope 5 exp(-5 sigmoid) sigmoid (1 - sigmoid) is at least c (the floor of "
-               "`act_bounded_decay_backward_lower`), so exp(-5 sigmoid x) + c x is antitone there (mean value "
-               "theorem). Hence for every x, d and set S of entries with x_i, x_i + d_i in [-2, 2] carrying "
-               "sum_S d_i^2 >= theta sum_i d_i^2: ms(gate(x + d) - gate(x)) >= c^2 theta ms(d) (the matching upper "
-               "bound is `act_lipschitz`). "
-               "Deterministic, no input law. Exponent reading: with ms(d) = N^(2 delta), the change's mean square "
-               "is >= c^2 theta N^(2 delta): the rule's [dx] attained with constant c^2 theta."),
+             "`attained gate change` for each witnessed partial change)",
+    statement=("The real-valued gate (`Ops.boundedDecay` = min(exp(-5 sigmoid x), 1 - 2^-24)) moves by at least "
+               "c |a - b|, c = 5 e^-5 / 11, between endpoints in [-2, 2]. There the gate is below its cap and "
+               "the magnitude of its slope is at least c. For finite tensors, the total output change energy "
+               "is at least c^2 times the input change energy on any set S of entries with both endpoints in "
+               "that interval. If S carries a fixed positive fraction theta of a nonzero partial change's "
+               "energy along the ray, ms(change) >= c^2 theta ms(d), which attains the [dx] exponent. Changes "
+               "can miss the interval at init or in training, and floating-point rounding can erase a change."),
     terms=ACT_LIPSCHITZ.terms,
     lean_identity="""
 (∀ a b : ℝ, -2 ≤ a → a ≤ 2 → -2 ≤ b → b ≤ 2 →
     5 * Real.exp (-5) / 11 * |a - b| ≤ |Ops.boundedDecay a - Ops.boundedDecay b|) ∧
-  ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)) (θ : ℝ),
+  ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
     (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) →
-    θ * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
-    25 * Real.exp (-10) / 121 * θ * Ops.meanSquare n d
-      ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+    25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2
+      ≤ ∑ i, (Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i)) ^ 2
 """,
     lean_scaling="""
 ∀ (N δ θ : ℝ), 0 < N → ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),

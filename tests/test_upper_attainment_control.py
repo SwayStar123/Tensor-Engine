@@ -2,11 +2,13 @@
 (`Graph.freeze`) that puts every pre-activation where the activation's derivative vanishes (relu6 below 0, the decay
 gate on its cap) kills the gradient reaching the layer upstream, far below the exponent a two-sided reading would
 predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
+import math
+
 import numpy as np
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import ATTAINED_GATE_GRADIENT
+from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
@@ -14,6 +16,7 @@ from tests.slope_null import SETS, Mean, log_slope
 WIDTHS = (64, 256, 1024)
 SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
 CAP_SHIFT = -25.0       # tanh(.) - 25 lies in [-26, -24], where the decay gate sits on its cap (x <= -19): phi' = 0
+GATE_SECANT_FLOOR = 5 * math.exp(-5) / 11
 
 
 def relu6_net() -> Graph:
@@ -78,3 +81,70 @@ def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
     measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
     assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
     assert all(grad_rms(g, d, w, CAP_SHIFT)["W"] == 0.0 for w in WIDTHS)
+
+
+def _gate_change(x, dx):
+    return torch_ops.act(x + dx, "bounded_decay") - torch_ops.act(x, "bounded_decay")
+
+
+def _in_range_energy_share(x, dx):
+    in_range = (x.abs() <= 2) & ((x + dx).abs() <= 2)
+    return dx[in_range].square().sum() / dx.square().sum()
+
+
+def test_gate_change_mixed_in_range_and_capped_entries():
+    x = torch.tensor([-1.0, 0.0, 1.0, -40.0], dtype=torch.float64)
+    dx = torch.tensor([0.5, 0.5, -0.5, 0.5], dtype=x.dtype)
+    theta = _in_range_energy_share(x, dx)
+    dy = _gate_change(x, dx)
+    assert theta == 0.75 and dy[-1] == 0
+    assert dy.square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * dx.square().mean()
+    assert ATTAINED_GATE_CHANGE in derive_for(capped_gate_net(), ADAM).stated
+
+
+def test_gate_change_total_energy_cannot_witness_a_capped_channel():
+    x = torch.tensor([-40.0, 0.0], dtype=torch.float64)
+    shared = torch.tensor([1.0, 0.0], dtype=x.dtype)
+    prop = torch.tensor([0.0, 1.0], dtype=x.dtype)
+    total = shared + prop
+    theta = _in_range_energy_share(x, total)
+    assert theta == 0.5
+    assert _gate_change(x, total).square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * total.square().mean()
+    assert _in_range_energy_share(x, shared) == 0 and torch.count_nonzero(_gate_change(x, shared)) == 0
+    assert _in_range_energy_share(x, prop) == 1 and _gate_change(x, prop).square().sum() > 0
+
+
+def test_gate_change_gaussian_input_does_not_ensure_in_range_change_energy():
+    x = torch.randn(1024, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    dx = torch_ops.act(-x - 2, "relu")
+    assert dx.square().sum() > 0
+    assert _in_range_energy_share(x, dx) == 0
+
+
+def test_gate_change_float32_can_erase_an_in_range_change():
+    x = torch.zeros(1, dtype=torch.float32)
+    dx = torch.full_like(x, 2.0 ** -40)
+    assert _in_range_energy_share(x, dx) == 1
+    assert _gate_change(x, dx).square().mean() == 0 < GATE_SECANT_FLOOR ** 2 * dx.square().mean()
+
+
+def test_identity_change_and_backward_are_exact_on_nonzero_witnesses():
+    x = torch.full((2,), -3.0, requires_grad=True)
+    dx = dy = torch.ones_like(x)
+    for fn, witness in (("identity", dx), ("relu", torch.zeros_like(dx))):
+        y = torch_ops.act(x, fn)
+        change = torch_ops.act(x + dx, fn) - y
+        (passed,) = torch.autograd.grad(y, x, dy)
+        assert torch.equal(change, witness)
+        assert torch.equal(passed, witness)
+    table = attains_table()
+    assert table["act", "delta", "act_identity_change", 0, "identity: dx0"] == ("exact", "")
+    assert table["act", "backward", "act_identity_backward", 0, "identity: in0: g"] == ("exact", "")
+
+
+def test_endpoint_slopes_do_not_witness_the_abs_secant():
+    x = torch.tensor([-1.0, 1.0], requires_grad=True)
+    y = torch_ops.act(x, "abs")
+    (slopes,) = torch.autograd.grad(y.sum(), x)
+    assert torch.equal(slopes.abs(), torch.ones_like(slopes))
+    assert x[1] - x[0] == 2 and y[1] - y[0] == 0

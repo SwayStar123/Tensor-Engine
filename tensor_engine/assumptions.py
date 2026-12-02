@@ -1306,9 +1306,8 @@ def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
         "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
         f"requirement) but no derived range below. Its rules cite {', '.join(claims)}: the forward is Theta(1) "
-        "from the mean square alone, and so is the gradient's ratio to the output's, per entry in expectation, "
-        "each entry of the output gradient independent of the input's (as act_backward_lower reads; exact only "
-        "where no product with a function of the same entry or softmax-like normalisation reaches the gradient); "
+        "from the mean square alone, and so is the gradient's ratio to the output's, per entry in expectation "
+        "under activation gradient independence; "
         "the change is bounded above by the input's (exp is 1-Lipschitz there), its lower bound not derived "
         "(entries can sink toward -inf).",
         consequence=claims)
@@ -1342,10 +1341,8 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "
         "hold whatever the mean) and at lambda = 4 and -4 for the input and the changed input (change), taken to "
         "persist through training; the change's entry kurtosis E d^4 / (E d^2)^2 <= k^2 (Cauchy-Schwarz, so no "
-        "decorrelation of the change from the input is needed); each entry of the output gradient independent of the "
-        "input's entry (gradient, as act_backward_lower reads), exactly: downstream nonlinearities make it "
-        "approximate, and it fails where the output reaches its own gradient through a product with a function of the "
-        "same entry or a division by a sum of the output over a fixed count (a softmax-like normalisation). Typical "
+        "decorrelation of the change from the input is needed). The backward lower bound also reads activation "
+        "gradient independence. Typical "
         "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
         consequence=cited)
 
@@ -2028,11 +2025,31 @@ SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
-    "put the output below the bound (relu's, silu's and gelu's backward bounds pair phi'(z) with phi'(-z) alike: "
-    "the gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
-    "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
+    "put the output below the bound. Discharged where each input entry's sign flips alone under a "
+    "law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
-    consequence=("act_hardsigmoid_forward",))
+    consequence=("act_silu_lower", "act_gelu_lower", "act_gelu_tanh_lower", "act_hardswish_lower",
+                 "act_hardsigmoid_forward"))
+
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "where the backward lower bound is read, at init or in training, each incoming gradient entry is independent "
+    "of its pre-activation and has finite second moment, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]. "
+    "For ReLU, SiLU and GELU the lower reading uses a centred Gaussian "
+    "pre-activation, with positive variance for ReLU so P(x > 0) = 1/2. For tanh and sigmoid it uses a uniform "
+    "bound on E[x^2] along the ray. Exp uses the input law from its regime premise. "
+    "A cotangent supported on ReLU's inactive entries violates independence "
+    "even for a standard Gaussian input.",
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
+                 "act_exp_nonpositive_backward"))
+
+GAUSSIAN_ACT_INPUT = Stated(
+    "Gaussian activation input",
+    "at init, the pre-activation of tanh, ReLU6 or sin is a centred Gaussian N(0, v) per entry in expectation, "
+    "with v uniformly bounded along the ray. The Gaussian fourth moment 3 v^2 supplies the tanh and ReLU6 "
+    "lower bounds, and the Gaussian cosine moment supplies sin's. For v <= 1 the respective bounds on output "
+    "mean square are v/4, 23 v/48 and v/4. Symmetric inputs concentrating their energy in spikes can violate them.",
+    consequence=("act_tanh_lower", "act_relu6_lower", "act_sin_lower"))
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2052,10 +2069,11 @@ ATTAINED_MEMORY_SUM = Stated(
 
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
-    "a decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times "
-    "5, claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
-    "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11, so "
-    "ms(change) >= (5 e^-5 / 11)^2 theta ms(dx) for that fraction theta (claims.act_bounded_decay_change_lower)",
+    "for every nonzero partial input change dx the solver uses as a lower witness, including each change channel, "
+    "a fixed positive fraction theta of its squared energy lies on entries with both of that partial change's "
+    "endpoints x and x + dx in [-2, 2], uniformly along the ray. The real-valued gate then satisfies "
+    "ms(change) >= (5 e^-5 / 11)^2 theta ms(dx) (claims.act_bounded_decay_change_lower). A partial change confined "
+    "to capped entries fails this premise, and floating-point rounding can erase small changes.",
     consequence=("act_bounded_decay_change_lower",))
 
 ATTAINED_GATE_GRADIENT = Stated(
