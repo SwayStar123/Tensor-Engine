@@ -23,8 +23,10 @@ from tensor_engine.validate import _classes, _inputs, _ratios, _unrefused, at_me
 from tests.slope_null import Mean, log_slope
 
 BATCH, SEQ, RATIOS = 2, 16, (1, 2, 4)
+TOKENS = BATCH * SEQ    # one seed's tokens: the rows a measured gradient's mean square averages
 SEEDS = 128             # the router row's standard error is about 0.05 at 16 seeds
-DRAWS = 400_000         # logit rows per size: the law's slope to a quadrature SE below 0.005
+LAW_SE = 0.005
+DRAWS = 400_000         # logit rows per size: the law's slope to a quadrature SE below `LAW_SE`
 ROUTER, ROUTED, MEMBERS = "W_router", "routed", "members"
 
 
@@ -46,13 +48,11 @@ def _energies(scores, k: int, normalize: bool, eps: float, sigma: float, members
 
 
 @cache
-def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0,
-        tokens: int = BATCH * SEQ) -> dict[str, Mean]:
+def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
     """The law's slopes along ``axis`` for `route.moe_block`'s router (`ROUTER`) and members' weights (`MEMBERS`), on
-    `measured`'s estimator: the mean over groups of ``tokens`` quadrature rows (one seed's tokens) of the slope of
-    1/2 log of the group's `_energies` mean over the ratios, at the predicted logit RMS times ``init``; the standard
-    error is the groups' spread (valid for the ratios' shared draws). Many thousand ``tokens`` give the slope of
-    log E, the Jensen term's limit."""
+    `measured`'s estimator: the mean over groups of `TOKENS` quadrature rows of the slope of 1/2 log of the group's
+    `_energies` mean over the ratios, at the predicted logit RMS times ``init``; the standard error is the groups'
+    spread."""
     d, rules, shapes = _built(router, normalize, axis)
     route, logits = d.graph.tensors[ROUTED].producer, d.graph.tensors[ROUTER]
     score = route.inputs[0].producer
@@ -67,7 +67,7 @@ def law(router: str, normalize: bool = True, axis: str = "experts", init: float 
         sigma = init * math.sqrt(np.mean(np.square(model.predicted_rms(SEQ, batch=BATCH)[ROUTER])))
         energy = _energies(scores, model.ctx.size(route.attrs["top_dim"]), route.attrs["normalize"],
                            route.attrs["eps"], sigma, model.ctx.size(logits.dims[-1]))
-        slopes = slopes + w * 0.5 * np.log(energy.reshape(2, -1, tokens).mean(-1))
+        slopes = slopes + w * 0.5 * np.log(energy.reshape(2, -1, TOKENS).mean(-1))
     return {name: Mean.of(per_group) for name, per_group in zip((ROUTER, MEMBERS), slopes)}
 
 

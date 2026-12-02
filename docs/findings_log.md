@@ -30,7 +30,7 @@ The law's quadrature se is 0.001 per router row. The measured rows are the rerun
 - The replica's rows (sqrt-softplus, N = 4 .. 16 at k = 2) are reproduced only at a measured logit RMS: the law gives
   -0.601 / -0.590 at logit RMS 0.62 / 0.56 (`--router sqrt_softplus --init 0.62` / `0.56`: the `moe_block`'s predicted
   RMS is 1, so `--init` is the RMS) against #519's -0.589 / -0.607 (se 0.010), but 0.62 / 0.56 are the replica's
-  measured init logit RMS at width 64. At the `moe_block`'s RMS 1 the law gives -0.669, about 8 SE from #519's rows.
+  measured init logit RMS at width 64. At the `moe_block`'s RMS 1 the law gives -0.669, 6-8 SE from #519's rows.
   The engine predicts no init RMS on the replica (`UserModule.predicted_rms` refuses: its mHC mix reads stream entries
   that share `embed.weight` as uncorrelated), so the law's logit scale is not derived there, and the replica was not
   rerun here: whether this is the cause is open until that scale is.
@@ -39,9 +39,9 @@ The law's quadrature se is 0.001 per router row. The measured rows are the rerun
 - The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the
   unnormalised softmax's -0.99 against the rules' -3/2, measured -0.96.
 - 16 seeds leave the router row's standard error at about 0.05; 128 are used.
-- Open: the unnormalised softmax's members sit 0.026-0.028 above the law (W_gate and W_down 3 SE, W_up within);
-  granularity (k / N fixed: router -0.764 ± 0.016 for -0.819, a miss of 3 SE, members' W_down -0.959 ± 0.007 for
-  -0.997); correlated positions; the members' cotangent's dependence on N; past step one. Not yet an engine rule (todo
+- Open: the unnormalised softmax's members sit 0.026-0.028 above the law (W_gate and W_down outside their bands, W_up, with the
+  largest SE, inside); granularity (k / N fixed: router -0.764 ± 0.016 for -0.819, 3.4 SE, members' W_down
+  -0.959 ± 0.007 for -0.997, 5 SE); correlated positions; the members' cotangent's dependence on N; past step one. Not yet an engine rule (todo
   O1).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract

@@ -697,8 +697,8 @@ before they are relied on.
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 - **The routed gradients' order statistic** (2026-12-02): a candidate cause of #519's router eps rows, reproduced
-  only at the replica's measured logit RMS (the engine predicts none there); the unnormalised softmax's members and
-  granularity (3 SE each).
+  only at the replica's measured logit RMS (the engine predicts none there); the unnormalised softmax's members (3 SE)
+  and granularity (router 3 SE, members' W_down 5 SE).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 

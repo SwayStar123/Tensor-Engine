@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from experiments.route_selection_gradient import MEMBERS, RATIOS, ROUTER, _built, law, law_misses, measured
+from experiments.route_selection_gradient import LAW_SE, MEMBERS, RATIOS, ROUTER, _built, law, law_misses, measured
 from tensor_engine.validate import engine_slope
 
 NORMALISED = ("sqrt_softplus", "exp", "sigmoid")
@@ -20,10 +20,11 @@ def _exponent(router: str, name: str) -> float:
 @pytest.mark.parametrize("router", NORMALISED)
 def test_the_law_is_the_rules_exponent_at_vanishing_logits(router):
     """As the logits vanish the selected members are any k of N: the law's slopes are the derivation's exponents (the
-    route's exposure k / N alone), within the law's band and the change of the law over a further tenfold fall of the
-    logits (which bounds the remaining distance to the limit, the law being continuous in them)."""
+    route's exposure k / N alone), within the law's band (its quadrature error within `LAW_SE`) and its change over
+    a further tenfold fall of the logits, its remaining dependence on them."""
     found, larger = law(router, True, "experts", SCALE / 10), law(router, True, "experts", SCALE)
     for row, name in ((ROUTER, ROUTER), (MEMBERS, "W_gate")):
+        assert found[row].se <= LAW_SE
         remaining = abs(larger[row].value - found[row].value)
         assert abs(found[row].value - _exponent(router, name)) <= found[row].band + remaining
 
