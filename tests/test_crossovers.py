@@ -4,6 +4,7 @@ moves and how (`Derivation.crossover_reach`)."""
 import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import mpmath as mp
 import numpy as np
@@ -16,10 +17,10 @@ from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
-                                     BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
+from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_PERSISTS, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES,
+                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import ONE, freed, is_mono, mono_max, mono_min
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -373,7 +374,8 @@ def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, hop
     expected = derive_for(head(), ADAM).crossover_reach("width")
     why = _planted_raise(monkeypatch, kind)
     hops, real, grown = [], solve._hop_rates, ("delta", "head")
-    hopped = {"grown": lambda *args: (real(*args)[0], {grown}), "flat": real, "none": lambda *args: None}[hop]
+    hopped = {"grown": lambda *args: solve._Hops(real(*args).rates, {grown}), "flat": real,
+              "none": lambda *args: None}[hop]
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: hops.append(args) or hopped(*args))
     d = derive_for(head(), ADAM)
     c = next(iter(d.crossovers["delta", "head"]))
@@ -448,7 +450,7 @@ def test_hops_of_a_raise_lifting_a_gain_one_cycle_read_its_rise_per_hop():
     c, probe = _mhc_raise(d)
     along = provenance.along_ray(d, {"width": 1})
     base, _ = solve._probed_rows(along, None)
-    rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
+    rows, grew, why = solve._hop_rates(along, solve._fixed_point(along), probe)
     assert {("delta", "res"), ("delta", "collapse")} <= grew
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
     cycle = Reach(c, LOWERS, Fraction(1), cycle=True)
@@ -506,6 +508,127 @@ def test_a_failing_hop_names_its_cause(monkeypatch):
     reached = derive_for(head(), ADAM).crossover_reach("width")
     assert reached and all(r.direction == MIXED and r.why == "its raised probe's hops fail (a test failure)"
                            for rs in reached.values() for r in rs)
+
+
+T = Mono.of(t=1)
+
+
+def _divergent_and_capped(x, y):
+    """The review's map: x grows for good, y grows until a cap far beyond the trail (`solve.PROBE_HOPS`)."""
+    return x + T, mono_min([y + T, T * 100])
+
+
+def _affine(x, y):
+    return x + T, y
+
+
+def _type_tested(x, y):
+    """A hop telling a monomial from an envelope on a growing scale: refused on a free axis (`exponents.is_mono`)."""
+    return x + T if is_mono(y) else x, y + T
+
+
+def _stub_hop(step, certified=True):
+    """A `solve._hop` whose state is the stream changes x, y, mapped by ``step``, and whose rows are those changes."""
+    def hop(along, state, like, checking=True):
+        x, y = step(state[0]["s"]["x"], state[0]["s"]["y"])
+        ctx = SimpleNamespace(deviation_parts={}, certified_map=certified and bool(freed()))
+        return {"s": {"x": x, "y": y}}, {}, ctx, {("delta", "x"): x, ("delta", "y"): y}
+    return hop
+
+
+def _stub_hops(monkeypatch, step, certified=True):
+    """`solve._hop_rates` from x = y = t^0 hopped by `_stub_hop` (the certificate's run included)."""
+    monkeypatch.setattr(solve, "_hop", _stub_hop(step, certified))
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): ONE,
+                                                                                   ("delta", "y"): ONE})
+    return solve._hop_rates(None, start, ({}, -PROBE))
+
+
+def test_hops_growing_only_until_a_cap_beyond_the_trail_are_refuted(monkeypatch):
+    """The trail's 32 hops show x and y both rising by 1 a hop; the certificate's period run from "last + k periods"
+    gives y = min(y + k + 1, t^100), not y + k + 1: the growth does not persist, so no row is read as a cycle's (x's
+    growth alone does not make the state's orbit affine)."""
+    hopped = _stub_hops(monkeypatch, _divergent_and_capped)
+    assert ("delta", "y") not in hopped[1] and not hopped[1]
+    assert hopped.rates is None and hopped.why.startswith("a period of hops does not advance the state by its growth")
+
+
+def test_hops_of_an_affine_map_are_certified_with_their_rate_per_hop(monkeypatch):
+    """x grows by t a hop for good: certified (no `CYCLE_PERSISTS`), x read at its base slope plus 1, y settled. A
+    period-2 orbit (z alternating t^0, t) rising x by z each hop reads 1/2 a hop."""
+    assert _stub_hops(monkeypatch, _affine) == solve._Hops({("delta", "x"): 1, ("delta", "y"): 0}, {("delta", "x")})
+
+    def alternating(x, z):
+        return x + z, T - z
+    assert _stub_hops(monkeypatch, alternating) == solve._Hops({("delta", "x"): HALF, ("delta", "y"): 0},
+                                                               {("delta", "x")})
+
+
+def test_a_row_not_one_monomial_in_the_periods_refutes_the_hops(monkeypatch):
+    """The state grows affinely but a row reads max(x, t^100): it stops rising once past the cap's crossing."""
+    real = _stub_hop(_affine)
+
+    def capped_row(*args, **kwargs):
+        streams, deviations, ctx, rows = real(*args, **kwargs)
+        return streams, deviations, ctx, {**rows, ("delta", "x"): mono_max([rows["delta", "x"], T * 100])}
+    monkeypatch.setattr(solve, "_hop", capped_row)
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): T * 100,
+                                                                                   ("delta", "y"): ONE})
+    hopped = solve._hop_rates(None, start, ({}, -PROBE))
+    assert hopped.rates is None and hopped.why.startswith("row ('delta', 'x') is not one monomial")
+
+
+@pytest.mark.parametrize("step, certified, cause", [
+    (_type_tested, True, "the hop's map is not extractable at a read: a type test of"),
+    (_affine, False, "the hop is not the engine's propagation: its map is not certified")])
+def test_hops_whose_map_is_not_extractable_keep_the_trail_s_reading_sampled(monkeypatch, step, certified, cause):
+    """Neither certified nor refuted: the trail's rows' reading (`solve._periodic_rates`), its cause kept for
+    `CYCLE_PERSISTS`."""
+    hopped = _stub_hops(monkeypatch, step, certified)
+    rates = {("delta", "x"): 1, ("delta", "y"): 1 if step is _type_tested else 0}
+    assert hopped.rates == rates and hopped.grown == {key for key, rate in rates.items() if rate}
+    assert hopped.why.startswith(cause)
+
+
+def _hopped_head(monkeypatch, step):
+    """The head's width reach, each raised probe derived to diverge (`_planted_raise`) and hopped from x = y = t^0 by
+    ``step`` (`_stub_hop`), x added to the head's change and y to W1's."""
+    _planted_raise(monkeypatch, solve.DIVERGES)
+    real, real_hop, stub, base = solve._fixed_point, solve._hop, _stub_hop(step), {}
+
+    def fixed_point(along):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(solve, "_hop", real_hop)
+            _, deviations, ctx, rows = real(along)
+        base.update(rows)
+        return {"s": {"x": ONE, "y": ONE}}, deviations, ctx, rows
+
+    def hop(along, state, like, checking=True):
+        streams, deviations, ctx, rows = stub(along, state, like, checking)
+        return streams, deviations, ctx, {**base, ("delta", "head"): base["delta", "head"] + rows["delta", "x"],
+                                          ("delta", "W1"): base["delta", "W1"] + rows["delta", "y"]}
+    monkeypatch.setattr(solve, "_fixed_point", fixed_point)
+    monkeypatch.setattr(solve, "_hop", hop)
+    d = derive_for(head(), ADAM)
+    return d, d.crossover_reach("width")
+
+
+@pytest.mark.parametrize("step", [_divergent_and_capped, _affine, _type_tested])
+def test_the_reach_reads_hops_certified_sampled_or_refuted(monkeypatch, step):
+    """Refuted hops give no reading, naming why; certified ones mark the growing rows' reach a cycle's on
+    `CYCLE_RATE`; ones whose map is not extractable do too, sampled, on `CYCLE_PERSISTS` as well."""
+    d, reached = _hopped_head(monkeypatch, step)
+    reaches = [r for rs in reached.values() for r in rs]
+    if step is _divergent_and_capped:
+        assert reaches and all(r.direction == MIXED and "its hops' growth does not persist: a period of hops does "
+                               "not advance the state" in r.why for r in reaches)
+        assert CYCLE_RATE not in d.stated and not any(r.cycle for r in reaches)
+        return
+    sampled = step is _type_tested
+    assert {key for key, rs in reached.items() if any(r.cycle for r in rs)} == (
+        {("delta", "head"), ("delta", "W1")} if sampled else {("delta", "head")})
+    assert all(r.sampled == sampled for r in reaches if r.cycle)
+    assert CYCLE_RATE in d.stated and (CYCLE_PERSISTS in d.stated) == sampled
 
 
 def test_periodic_rates_read_growth_per_period():

@@ -1202,6 +1202,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else [])
                       + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
+                      + ([crossover.CYCLE_PERSISTS.name] if any(r.sampled for r in reached) else [])
                       + ([crossover.PATH_MIX.name] if mixed else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],

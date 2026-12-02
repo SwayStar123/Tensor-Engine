@@ -712,7 +712,7 @@ CROSSOVER = {
         [(-1,)]),
     "tensor_engine.crossover:Reach.__post_init__": guards(lambda kw: _reach(**kw), ({},), [
         ({"coefficient": None},), ({"coefficient": None, "why": "w", "cycle": True},),
-        ({"coefficient": None, "why": "w", "tied": True},)]),
+        ({"coefficient": None, "why": "w", "tied": True},), ({"sampled": True},)]),
     "tensor_engine.crossover:Reach.law": guards(lambda tied: _reach(tied=tied).law(), (False,), [(True,)]),
     "tensor_engine.crossover:coverage_max_ratio": guards(
         lambda draws, covered: crossover.coverage_max_ratio(coverage_crossover(draws, covered), 0.1), (8, 2), [(2, 8)],
