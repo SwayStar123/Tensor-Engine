@@ -2515,6 +2515,26 @@ def _own_worker(rows, args: tuple) -> None:
             raise
 
 
+class Undecoded(RuntimeError):
+    """An own row's worker message that does not unpickle here."""
+
+
+def _decoded(message: bytes, name: str) -> tuple:
+    try:
+        return ForkingPickler.loads(message)
+    except Exception as error:
+        raise Undecoded(f"own row {name}: its worker's message does not unpickle here") from error
+
+
+def _oom_kills() -> int | None:
+    """The kernel's out-of-memory kills so far (/proc/vmstat's oom_kill counts each, a cgroup's included, before its
+    SIGKILL is sent); None where it does not say."""
+    if not os.path.exists("/proc/vmstat"):
+        return None
+    with open("/proc/vmstat") as vmstat:
+        return next((int(line.split()[1]) for line in vmstat if line.startswith("oom_kill ")), None)
+
+
 _FORKING = Lock()       # torch's thread count is held at one across one `_own_rows`' forks
 
 
@@ -2523,9 +2543,12 @@ def _own_rows(names: list[str], *args) -> dict:
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
     recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks
-    (a worker never resizes an inherited pool). A row whose worker the kernel kills (SIGKILL: out of memory) is left to
-    be read here, with a warning; the first row in order that fails otherwise raises, the rows after it unread (a
-    message that does not unpickle raises at once)."""
+    (a worker never resizes an inherited pool) and the engine's locks free (`fork_locks`); assumed: no other thread is
+    inside torch, HiGHS or an import at the fork (a worker would wait there for good, and nothing times out). A row
+    whose worker the kernel kills for memory (SIGKILL, with more out-of-memory kills counted since the workers started
+    than already read so, `_oom_kills`) is left to be read here, with a warning; the first row in order that fails
+    otherwise raises (a message that does not unpickle, or any other SIGKILL, fails its row), the rows after it
+    unread."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
@@ -2534,6 +2557,7 @@ def _own_rows(names: list[str], *args) -> dict:
         return {}
     context, order = multiprocessing.get_context("fork"), {name: k for k, name in enumerate(names)}
     workers, todo, found, lost, failed = {}, names[::-1], {}, [], {}     # workers: its pipe -> [process, its row]
+    oom = _oom_kills()
 
     def fail(pipe, error: BaseException) -> None:
         """Row ``workers[pipe]``'s failure; the workers holding later rows are stopped (a serial run reads none)."""
@@ -2551,18 +2575,24 @@ def _own_rows(names: list[str], *args) -> dict:
         worker.join()
         if name is None:        # it had sent every result
             return
-        if worker.exitcode == -signal.SIGKILL:
+        if worker.exitcode == -signal.SIGKILL and oom is not None and _oom_kills() - oom > len(lost):
             lost.append(name)
             workers[pipe][1] = None
+        elif worker.exitcode == -signal.SIGKILL:
+            fail(pipe, RuntimeError(f"own row {name}: its worker was killed (SIGKILL) with no out-of-memory kill "
+                                    "counted for it (/proc/vmstat oom_kill)" if oom is not None else
+                                    f"own row {name}: its worker was killed (SIGKILL), and no out-of-memory kill count "
+                                    "says why (/proc/vmstat has no oom_kill)"))
         else:
             fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
 
     def received(pipe, message: bytes) -> None:
         name = workers[pipe][1]
         try:
-            kind, value = ForkingPickler.loads(message)
-        except Exception as error:
-            raise RuntimeError(f"own row {name}: its worker's message does not unpickle here") from error
+            kind, value = _decoded(message, name)
+        except Undecoded as error:      # failed in row order, as a row raising
+            fail(pipe, error)
+            return
         if kind == "error":
             value.add_note(f"own row {name}, read in a forked worker")
             fail(pipe, value)

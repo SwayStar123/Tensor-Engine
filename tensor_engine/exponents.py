@@ -13,10 +13,10 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
-from threading import Lock
 from typing import Iterable, Mapping, Union
 
 from . import certified
+from .fork_locks import fork_held
 from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
@@ -897,7 +897,7 @@ _EMPTY_CONES_HELD = 0           # the sets held
 _EMPTY_CONES_CAP = 1 << 16
 # the clears so far: a certificate is published only in the generation its ids were looked up in (a clear reuses ids)
 _EMPTY_CONES_GENERATION = 0
-_EMPTY_CONES_LOCK = Lock()      # a clear, a lookup and a publication are each atomic
+_EMPTY_CONES_LOCK = fork_held()     # a clear, a lookup and a publication are each atomic
 
 
 # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
