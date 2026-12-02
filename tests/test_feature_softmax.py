@@ -27,8 +27,6 @@ from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
 from tests.softmax_change_audit import SETTINGS, joint_router
 
 from .slope_checks import slope_check
@@ -566,7 +564,6 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
 
 
-JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
 JOINT_RAY_SEEDS = 24
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
@@ -590,11 +587,11 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
+def test_the_joint_routers_weights_conform_at_their_derived_offsets(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
     (0), each row with its derived offset attached (the forward's sharpness, the change's factor under the logits' own
-    step), must pass, or a listed miss xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail
-    once it is no longer stated (O29)."""
+    step), must pass: on the ray Muon's change (-0.61, a listed miss under `JOINT_RAY_READING` alone) meets its
+    derived factor. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -602,11 +599,7 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
     assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
     assert all(c.expected is not None and c.expected.derived for c in (forward, change)), rows
     assert gate([forward], SMALL_SIZES) == ([], []), forward
-    failing, unresolved = gate([change], SMALL_SIZES)
-    assert unresolved == []
-    if (optimizer.name, axis) in JOINT_RAY_MISSES:
-        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
-    assert failing == []
+    assert gate([change], SMALL_SIZES) == ([], []), change
 
 
 @pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
