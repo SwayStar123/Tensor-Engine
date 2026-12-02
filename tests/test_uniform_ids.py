@@ -51,8 +51,9 @@ def _groups(law: list) -> list:
     return [(count, q) for q, count in Counter(q for q in law if q).items()]
 
 
-LAWS = [[Fraction(1, 3)] * 3, [Fraction(1, 2)] * 2, [Fraction(1, 4)] * 4, [Fraction(1, 2), Fraction(1, 4), Fraction(1, 4)],
-        [Fraction(1, 8), Fraction(3, 8), Fraction(1, 8), Fraction(3, 8)], [Fraction(1, 6), Fraction(1, 2), 0, Fraction(1, 3)]]
+F = Fraction
+LAWS = [[F(1, 3)] * 3, [F(1, 2)] * 2, [F(1, 4)] * 4, [F(1, 2), F(1, 4), F(1, 4)], [F(1, 8), F(3, 8), F(1, 8), F(3, 8)],
+        [F(1, 6), F(1, 2), 0, F(1, 3)]]
 
 
 @pytest.mark.parametrize("law", LAWS)
@@ -105,12 +106,18 @@ def test_a_law_is_read_as_the_rationals_its_floats_are():
     assert collision_p_value(ids, 8, law) == collision_p_value(ids, 4)
 
 
-def test_beyond_the_work_budget_the_p_value_is_cantelli_s_bound(monkeypatch):
+def test_beyond_the_work_budget_the_p_value_is_cantelli_s_bound_and_undecided_above_the_level(monkeypatch):
+    """Cantelli's bound has least 0: above the level the shipped model's ids are undecided, unmeasured, not a pass."""
     ids = np.array([0, 0, 0, 1, 1, 2])
-    exact = collision_p_value(ids, 3)
+    exact, reading = collision_p_value(ids, 3), uniform_ids(_shipped())
+    assert reading.confirmed and reading.notes["embed"].endswith("(exact tail)")
     monkeypatch.setattr(validate, "COLLISION_WORK", 0)
     bound = collision_p_value(ids, 3)
     assert bound.method == "Cantelli bound" and bound == float(_cantelli(6, 4, [(3, Fraction(1, 3))])) > exact
+    assert bound.least == 0 and exact.least <= exact <= math.nextafter(exact.least, 1), "an exact tail's is itself"
+    assert dict(uniform_ids(_shipped()).unmeasured) == {"embed": (
+        "undecided: p in [0, 1] (Cantelli bound) about the level 0.05, the exact tail past COLLISION_WORK = 0 word "
+        "products")}
 
 
 def test_a_large_sample_is_bounded_not_refused():
@@ -128,6 +135,15 @@ def test_collision_null_rejects_invalid_ids(ids, size):
     with pytest.raises(ValueError, match="integers in a nonempty vocabulary"):
         collision_p_value(ids, size)
     assert collision_p_value([0, 1], 3) == 1
+
+
+@pytest.mark.parametrize("ids,law", [([0, 1], [0.5, 0.5]), ([0, 1], [0.5, np.nan, 0.5]), ([0, 1], [0.5, -0.5, 1.0]),
+                                     ([0, 1], [0.0, 1.0, 0.0]), ([], [0.0, 0.0, 0.0])])
+def test_collision_null_rejects_invalid_laws(ids, law):
+    """A law of another length, not finite, negative, zero on an id seen, or nowhere positive."""
+    with pytest.raises(ValueError, match="positive on every id seen"):
+        collision_p_value(ids, 3, law)
+    assert collision_p_value([0, 1], 3, [0.5, 0.25, 0.25]) == 1
 
 
 @pytest.mark.parametrize("size", [2 ** 62, 2 ** 64, 10 ** 30, 10 ** 400])
