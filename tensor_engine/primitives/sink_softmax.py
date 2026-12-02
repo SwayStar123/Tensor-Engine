@@ -41,7 +41,8 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
                    visible_keys, weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
+from .softmax import (MASKS, Mask, RowLaw, causal_shown, readable, row_visibility, softmax_forward, softmax_pairs,
+                      softmax_sums)
 from .attend import mean_cosine
 
 
@@ -90,6 +91,9 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def read_shown(self, op):
+        return causal_shown(op)
+
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 

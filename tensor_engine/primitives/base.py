@@ -1052,6 +1052,11 @@ class Primitive:
     # a pairwise contraction: its backward sums over the pairs read
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
+    def read_shown(self, op: Op) -> "PairCounts | None":
+        """The pairs ``op``'s own reading shows of the contractions behind its inputs, where it narrows them (a causal
+        mask's, `softmax.causal_shown`); None: every pair (`read_pairs`)."""
+        return None
+
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
         an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
@@ -2470,9 +2475,10 @@ def whole_pairs(op) -> bool:
         return [c for x in ([t.producer.inputs[i] for i in norm[1]] if norm and norm[1] else [t])
                 for c in pairwise_contractions(x)]
     contractions = (op,) if of(op).contracts_pairs else dict.fromkeys(c for x in op.inputs for c in behind(x))
-    own = [(c.attrs.get("positions_match"), own_counts(c)) for c in contractions]
-    return bool(own) and all(match and op.attrs.get("keys") == p.keys and op.attrs.get("queries") == p.queries
-                             for match, p in own)
+    own = [(c, own_counts(c)) for c in contractions]
+    return bool(own) and all(
+        c.attrs.get("positions_match") and (c.attrs.get("keys"), c.attrs.get("queries")) == p[:2]
+        and (op.attrs.get("keys"), op.attrs.get("queries")) == p[:2] for c, p in own)
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2504,14 +2510,15 @@ def read_by(op) -> None:
         return
     for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
         if not stopped:
-            read_pairs(x)
+            read_pairs(x, of(op).read_shown(op))
 
 
-def read_pairs(t) -> None:
+def read_pairs(t, reader: PairCounts | None = None) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
-    (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
+    (the largest counts; through key masks and the ``reader``'s own narrowing their pairs, capped by the contraction's
+    own, else all of them)."""
     for op, shown in _reached(t):
-        shown = _capped(shown, own_counts(op), op)
+        shown = _capped(shown if reader is None else _tighter(shown, reader, op), own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
         if not is_mono(current.keys) or not is_mono(current.queries):

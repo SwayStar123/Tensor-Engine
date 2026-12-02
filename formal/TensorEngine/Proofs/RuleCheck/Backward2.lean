@@ -49,11 +49,12 @@ theorem upper_aligned (hr : ∀ a, 0 ≤ r a) {qa qb n qm qy : ℝ → ℝ} {b c
     exact max_le (by linarith [hmy x]) (by linarith [hc x])
 
 /-- The aligned branch's condition gives a non-negative count exponent and a common part `y - eff / 2` at most `y`. -/
-theorem aligned_facts {c eff : Exp} (y : Exp) (hb : (one.le c && eff.le one && one.le eff) = true) :
+theorem aligned_facts {c eff : Exp} {z : Bool} (y : Exp)
+    (hb : (one.le c && (eff.le one && (one.le eff && z))) = true) :
     (∀ x, 0 ≤ get c x) ∧ ∀ x, get (y.add (smul (-1 / 2) eff)) x ≤ get y x := by
   simp only [Bool.and_eq_true, le_true_iff] at hb
-  exact ⟨fun x => by simpa using hb.1.1 x, fun x => by
-    have := le_antisymm (hb.1.2 x) (hb.2 x)
+  exact ⟨fun x => by simpa using hb.1 x, fun x => by
+    have := le_antisymm (hb.2.1 x) (hb.2.2.1 x)
     simp [this]⟩
 
 /-- A conditional of pure values, run. -/
@@ -61,28 +62,13 @@ theorem run_ite_pure {α : Type} (c : Prop) [Decidable c] (x y : α) (s : Effect
     StateT.run (if c then pure x else pure y : RuleM α) s = pure ((if c then x else y), s) := by
   split_ifs <;> rfl
 
-/-- The read-aligned test (count at least one, K_eff one) as `backward` evaluates it. -/
-theorem condA (c1 c3 c4 : Bool) :
-    (if c1 = true then (if c3 = true then pure c4 else pure false) else pure false : RuleM Bool)
-      = pure (c1 && c3 && c4) := by
-  cases c1 <;> cases c3 <;> cases c4 <;> rfl
+/-- A test of the K_eff bound, as the rule evaluates it: no effect, a conjunction. -/
+theorem condK (c3 c4 : Bool) : (if c3 = true then pure c4 else pure false : RuleM Bool) = pure (c3 && c4) := by
+  cases c3 <;> cases c4 <;> rfl
 
-/-- `condA` with the middle test bound, as the training arm evaluates it. -/
-theorem condA' (c1 c3 c4 : Bool) :
-    (if c1 = true then (do
-      let l ← (if c3 = true then pure c4 else pure false : RuleM Bool)
-      if l = true then pure true else pure false) else pure false : RuleM Bool) = pure (c1 && c3 && c4) := by
-  cases c1 <;> cases c3 <;> cases c4 <;> rfl
-
-/-- The whole-tensor test after the read-aligned one. -/
-theorem condW (a c2 w : Bool) :
-    (if a = true then (if c2 = true then pure w else pure false) else pure false : RuleM Bool)
-      = pure (a && c2 && w) := by
-  cases a <;> cases c2 <;> cases w <;> rfl
-
-/-- A conditional on a Boolean is its conjunction. -/
-theorem ite_and_false (a b : Bool) : (if a = true then b else false) = (a && b) := by
-  cases a <;> rfl
+/-- A bound Boolean tested again is itself. -/
+theorem condT (b : Bool) : (if b = true then pure true else pure false : RuleM Bool) = pure b := by
+  cases b <;> rfl
 
 /-- One backward output of a sum read aligned (`s`) or as two terms, as `backward` folds it with `Exp.max`. -/
 theorem upper_backward_out (hr : ∀ a, 0 ≤ r a) (s : Bool) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp}
@@ -131,14 +117,12 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
   · simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
       Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
       CONTRACT_BACKWARD_QUERIES_ALIGNED, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condA, condA', condW, ite_and_false, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, condT, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (one.le kc && effK.le one && one.le effK && op.outputSize.le one && op.wholePairs) hbk hnk hmb' hy
-      ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring)))
-      fun hs => aligned_facts _ (Bool.and_elim_left (Bool.and_elim_left hs))
-    obtain ⟨eb, e2, u2⟩ := upper_backward_out hr (one.le qc && effQ.le one && one.le effQ && op.outputSize.le one && op.wholePairs) hbk hnq hma' hx
-      ⟨nbk, nma, nx⟩ K (fun N hN => (hidb N hN).trans (le_of_eq (by ring)))
-      fun hs => aligned_facts _ (Bool.and_elim_left (Bool.and_elim_left hs))
+    obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (one.le kc && (effK.le one && (one.le effK && (op.outputSize.le one && op.wholePairs)))) hbk hnk hmb' hy
+      ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring))) (aligned_facts _)
+    obtain ⟨eb, e2, u2⟩ := upper_backward_out hr (one.le qc && (effQ.le one && (one.le effQ && (op.outputSize.le one && op.wholePairs)))) hbk hnq hma' hx
+      ⟨nbk, nma, nx⟩ K (fun N hN => (hidb N hN).trans (le_of_eq (by ring))) (aligned_facts _)
     exact ⟨ea, eb, congrArg₂ (fun a b => [a, b]) e1 e2, u1, u2⟩
 
 /-- `backward` of the attention average: claims.ATTEND_BACKWARD_PROBS to the weights (dp_qk = Σ_c g_qc v_kc over
@@ -167,18 +151,16 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   have hbp : Upper A r qg (one.add g) := upper_mono hr hg fun _ => le_of_eq (by simp)
   have hbw : Upper A r qw (one.add w) := upper_mono hr hw fun _ => le_of_eq (by simp)
   obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0
-  obtain ⟨ep, e1', u1⟩ := upper_backward_out hr (one.le (op.outputSize.sub ps) && e1.le one && one.le e1 && ps.le one) hbp hD
-    hvm' hv ⟨ng, nvm, nv⟩ K (fun N hN => (hidp N hN).trans (le_of_eq (by ring)))
-      fun hs => aligned_facts _ (Bool.and_elim_left hs)
+  obtain ⟨ep, e1', u1⟩ := upper_backward_out hr (one.le (op.outputSize.sub ps) && (e1.le one && (one.le e1 && ps.le one))) hbp hD
+    hvm' hv ⟨ng, nvm, nv⟩ K (fun N hN => (hidp N hN).trans (le_of_eq (by ring))) (aligned_facts _)
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
   · simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED,
       Gen.attendSummed, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condA, condA', condW, ite_and_false, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, condT, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (one.le qc && e2.le one && one.le e2 && ps.le one && op.wholePairs) hbw hT hgm' hg
-      ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring)))
-      fun hs => aligned_facts _ (Bool.and_elim_left (Bool.and_elim_left hs))
+    obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (one.le qc && (e2.le one && (one.le e2 && (ps.le one && op.wholePairs)))) hbw hT hgm' hg
+      ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring))) (aligned_facts _)
     exact ⟨ep, ev, congrArg₂ (fun a b => [a, b]) e1' e2', u1, u2⟩
 
 /-- `backward` of `expand` (K = N^copies copies): claims.BROADCAST_BACKWARD_SUM, the gradient sums over the copies,

@@ -456,17 +456,17 @@ def trained_common(size: Expr, init) -> Expr:
 
 def aligned_reading(aligned: Expr, two_term: Expr, size: Expr, how, slices: Expr, positions: bool,
                     trained: bool = False) -> Expr:
-    """``aligned`` (the one-term `_ALIGNED` claim) where the sum is read aligned (`common_part(size, how)` zero, with
-    ``trained`` `trained_common`) over a ``size`` shrinking along no axis, the ``slices`` the operands share do not
-    grow, and a sum over ``positions`` has them all (`whole_pairs`): the whole-tensor Cauchy-Schwarz bound is the
-    reading. Read aligned without that, ``two_term`` gives the same exponent resting on `NO_LOCAL_CONCENTRATION`."""
+    """``aligned`` (the one-term `_ALIGNED` claim) where K_eff is one (`common_part(size, how)` zero, with ``trained``
+    `trained_common`), ``size`` shrinks along no axis, the ``slices`` the operands share do not grow, and a sum over
+    ``positions`` has them all (`whole_pairs`): the whole-tensor Cauchy-Schwarz bound is the reading. Else
+    ``two_term``, resting on `NO_LOCAL_CONCENTRATION` wherever K_eff is one: its aligned term wins on some ray."""
     def one(coherence) -> Cond:
         effective = EffectiveCount(size, coherence)
         return And(Le(effective, ONE_), Le(ONE_, effective))
-    aligned_read = And(Le(ONE_, size), Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how)))
-                       if trained else one(how))
+    aligned_read = Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how))) if trained else one(how)
     whole = And(Le(slices, ONE_), Flag("whole_pairs")) if positions else Le(slices, ONE_)
-    return If(And(aligned_read, whole), aligned, If(aligned_read, Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
+    return If(And(And(Le(ONE_, size), aligned_read), whole), aligned,
+              If(aligned_read, Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
 
 
 def aligned_gain(size: Expr, how) -> Expr:

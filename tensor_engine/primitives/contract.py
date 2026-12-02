@@ -122,8 +122,8 @@ class Contract(Primitive):
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
         (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
         (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`; ``positions_match`` records
-        whether they are the operands' executed position counts, `base.whole_pairs`); ``key_count``: the key
-        positions' finite count expression when it is not the queries'.
+        whether they are the operands' derived position counts, `counts.position_scale`, `base.whole_pairs`);
+        ``key_count``: the key positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
@@ -132,7 +132,7 @@ class Contract(Primitive):
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
         keys, queries = graph.seq if keys is None else keys, graph.seq if queries is None else queries
-        executed = (position_scale(graph, b, key_count, building=True), position_scale(graph, a, building=True))
+        executed = (position_scale(graph, b, building=True), position_scale(graph, a, building=True))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=keys, queries=queries,
                          positions_match=None not in executed and executed == (keys, queries),

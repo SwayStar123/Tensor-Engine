@@ -960,9 +960,10 @@ VALUES_GRADIENT_INDEPENDENCE = Stated(
 
 NO_LOCAL_CONCENTRATION = Stated(
     "no local concentration",
-    "an attention backward sum read aligned over fewer positions than its axis holds (a mask's or a read's count), or "
-    "over slices its operands share that grow (heads), reads every visible window's and every slice's mean squares at "
-    "the tensors' own: no operand's energy concentrates in one window or one slice. Cauchy-Schwarz over the whole "
+    "an attention backward sum with K_eff one over fewer positions than its axis holds (a window, a read's count, or a "
+    "causal mask over more keys than queries), over a count not shrinking along every axis, or over slices its "
+    "operands share that grow (heads), reads every visible window's and every slice's mean squares at the tensors' "
+    "own: no operand's energy concentrates in one window or one slice. Cauchy-Schwarz over the whole "
     "tensors allows (positions / count)^1/2 or slices^1/2 more, attained by tensors concentrated in one window or "
     "head (executed: tests/test_claims_attention.py). A count declared below the positions its operand executes, with "
     "no mask, is outside it: that reading is low by their ratio for any tensors",
