@@ -12,8 +12,10 @@ import textwrap
 import threading
 import time
 import warnings
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
@@ -31,10 +33,11 @@ class Unrebuilt(Exception):
         super().__init__(a)
 
 
-def _rows(monkeypatch, serial: list, workers: int = 2) -> None:
-    """``_own_row`` logging one claim per row; read in a worker, a row named for it is killed (as the kernel's
-    out-of-memory victim; or killed just after it), segfaults, exits, raises (after ``late`` seconds), sleeps, or
-    returns what does not pickle or not unpickle; read here, it joins ``serial``."""
+@contextmanager
+def reading(serial: list, workers: int = 2) -> Iterator[None]:
+    """``workers`` forked workers and an ``_own_row`` logging one claim per row; read in a worker, a row named for it
+    is killed (as the kernel's out-of-memory victim; or killed just after it), segfaults, exits, raises (after
+    ``late`` seconds), sleeps, or returns what does not pickle or not unpickle; read here, it joins ``serial``."""
     parent = os.getpid()
 
     def row(name, *args):
@@ -60,22 +63,36 @@ def _rows(monkeypatch, serial: list, workers: int = 2) -> None:
             serial.append(name)
         log_claim_reads([SimpleNamespace(name=f"claim of {name}")], None)
         return name.upper()
-    monkeypatch.setattr(validate, "_own_row", row)
-    monkeypatch.setattr(validate, "_forks_fitting", lambda: workers)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(workers)), raising=False)
+    with (mock.patch.object(validate, "_own_row", row), mock.patch.object(validate, "_forks_fitting", lambda: workers),
+          mock.patch.object(os, "sched_getaffinity", lambda pid: set(range(workers)), create=True)):
+        yield
 
 
-def test_a_killed_worker_loses_only_its_row_and_logs_replay_in_row_order(monkeypatch):
+@contextmanager
+def failing_fork(at: int) -> Iterator[list]:
+    """The ``at``-th worker's fork fails (out of memory); yields the processes started or tried."""
+    start, started = multiprocessing.context.ForkProcess.start, []
+
+    def failing(process):
+        started.append(process)
+        if len(started) == at:
+            raise OSError(12, "planted: cannot allocate memory")
+        return start(process)
+    with mock.patch.object(multiprocessing.context.ForkProcess, "start", failing):
+        yield started
+
+
+def test_a_killed_worker_loses_only_its_row_and_logs_replay_in_row_order():
     """Two workers: one is killed holding "killed", the other reads every other row; only "killed" is read here, and
     the rows' claim logs, replayed or read, come in row order."""
     serial, names = [], ["a", "killed", "b", "c"]
-    _rows(monkeypatch, serial)
-    with pytest.warns(RuntimeWarning, match=r"\['killed'\]") if FORKS else nullcontext():
-        ahead = validate._own_rows(names)
+    with reading(serial):
+        with pytest.warns(RuntimeWarning, match=r"\['killed'\]") if FORKS else nullcontext():
+            ahead = validate._own_rows(names)
+        with claims_used() as log:
+            read = [validate._own_at(name, ahead) for name in names]
     assert sorted(ahead) == (["a", "b", "c"] if FORKS else [])
     assert all(logs.claims for _, logs in ahead.values())
-    with claims_used() as log:
-        read = [validate._own_at(name, ahead) for name in names]
     assert read == ["A", "KILLED", "B", "C"]
     assert serial == (["killed"] if FORKS else names)
     assert [claim.name for claim in log] == [f"claim of {name}" for name in names]
@@ -86,7 +103,6 @@ def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(
     """The first worker to start is killed before its first read: the row sent to it (unread, or refused by its closed
     pipe) is left to be read here; every other row comes from the other worker."""
     worker = validate._own_worker
-    _rows(monkeypatch, [])
 
     def first_dies(rows, args):
         try:
@@ -95,7 +111,7 @@ def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(
             return worker(rows, args)
         os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.setattr(validate, "_own_worker", first_dies)
-    with pytest.warns(RuntimeWarning, match="killed") as warned:
+    with reading([]), pytest.warns(RuntimeWarning, match="killed") as warned:
         ahead = validate._own_rows(["a", "b", "c", "d"])
     missing = sorted({"a", "b", "c", "d"} - set(ahead))
     killed = [str(w.message) for w in warned if w.category is RuntimeWarning]
@@ -110,20 +126,18 @@ def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(
     (["a", "segfaults"], RuntimeError, f"own row segfaults: its worker ended with exit code {-signal.SIGSEGV}"),
     (["a", "unpicklable"], pickle.PicklingError, "unpicklable"),
     (["a", "unrebuilt"], RuntimeError, "own row unrebuilt: its worker's message does not unpickle here")])
-def test_a_row_failing_in_its_worker_raises_with_its_row(monkeypatch, names, raised, match):
-    _rows(monkeypatch, [])
-    with pytest.raises((raised, AttributeError) if raised is pickle.PicklingError else raised) as error:
+def test_a_row_failing_in_its_worker_raises_with_its_row(names, raised, match):
+    with reading([]), pytest.raises((raised, AttributeError) if raised is pickle.PicklingError else raised) as error:
         validate._own_rows(names)
     assert match in str(error.value) + "".join(getattr(error.value, "__notes__", ()))
 
 
 @forking
-def test_a_failure_stops_the_workers_holding_later_rows_at_once(monkeypatch):
+def test_a_failure_stops_the_workers_holding_later_rows_at_once():
     """Four workers, the first row raising, the three later ones sleeping a minute: it raises within seconds and no
     worker outlives it."""
-    _rows(monkeypatch, [], workers=4)
     start = time.monotonic()
-    with pytest.raises(ValueError, match="raises"):
+    with reading([], workers=4), pytest.raises(ValueError, match="raises"):
         validate._own_rows(["raises late 0.5", "sleeps 1", "sleeps 2", "sleeps 3"])
     assert time.monotonic() - start < 15
     assert not multiprocessing.active_children()
@@ -140,18 +154,16 @@ def _slow_reads(monkeypatch) -> None:
 def test_a_worker_stopped_by_a_failure_read_in_the_same_batch_is_not_read(monkeypatch):
     """While "a"'s result is unpickled, both later rows fail: the first in order raises; the other worker, stopped by
     it, has its queued error left unread."""
-    _rows(monkeypatch, [], workers=3)
     _slow_reads(monkeypatch)
-    with pytest.raises(ValueError, match="raises late 0.3") as error:
+    with reading([], workers=3), pytest.raises(ValueError, match="raises late 0.3") as error:
         validate._own_rows(["a", "raises late 0.3", "raises too late 0.3"])
     assert error.value.__notes__ == ["own row raises late 0.3, read in a forked worker"]
 
 
 @forking
 def test_a_worker_killed_after_its_last_result_loses_nothing(monkeypatch):
-    _rows(monkeypatch, [])
     _slow_reads(monkeypatch)
-    with warnings.catch_warnings(record=True) as warned:
+    with reading([]), warnings.catch_warnings(record=True) as warned:
         warnings.simplefilter("always")
         ahead = validate._own_rows(["a", "dies after"])
     assert sorted(ahead) == ["a", "dies after"]
@@ -159,17 +171,8 @@ def test_a_worker_killed_after_its_last_result_loses_nothing(monkeypatch):
 
 
 @forking
-def test_a_fork_failing_partway_raises_its_error_and_leaves_no_worker(monkeypatch):
-    _rows(monkeypatch, [], workers=3)
-    start, started = multiprocessing.context.ForkProcess.start, []
-
-    def failing_second(process):
-        started.append(process)
-        if len(started) == 2:
-            raise OSError(12, "planted: cannot allocate memory")
-        return start(process)
-    monkeypatch.setattr(multiprocessing.context.ForkProcess, "start", failing_second)
-    with pytest.raises(OSError, match="planted"):
+def test_a_fork_failing_partway_raises_its_error_and_leaves_no_worker():
+    with reading([], workers=3), failing_fork(2) as started, pytest.raises(OSError, match="planted"):
         validate._own_rows(["a", "b", "c"])
     assert not multiprocessing.active_children() and started[0].exitcode is not None
 

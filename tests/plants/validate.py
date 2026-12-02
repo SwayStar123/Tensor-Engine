@@ -34,6 +34,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
+from tests.test_own_rows import FORKS, failing_fork, reading
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -306,6 +307,20 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
+def _read_ahead(*names: str, fork_fails: int = 0):
+    """`_own_rows` over ``names`` in two workers (`tests.test_own_rows.reading`), fork ``fork_fails`` failing."""
+    with reading([]), failing_fork(fork_fails) if fork_fails else nullcontext():
+        return validate._own_rows(list(names))
+
+
+OWN_ROWS = {"tensor_engine.validate:_own_rows": (
+                Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
+                Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
+                      raises=OSError)),
+            "tensor_engine.validate:_own_rows.<locals>.received": Plant(
+                lambda: _read_ahead("a", "unrebuilt"), lambda: _read_ahead("a", "b"), raises=RuntimeError)}
+
+
 PLANTS = {
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
@@ -434,11 +449,11 @@ PLANTS = {
         Plant(lambda: _follows_one(replace(NOTED, stated=()), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
               lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
-}
+} | (OWN_ROWS if FORKS else {})
 
 NOT_CHECKS = {
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
     "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
-}
+} | ({} if FORKS else dict.fromkeys(OWN_ROWS, "without fork no row is read ahead: nothing is re-raised or unpickled"))
