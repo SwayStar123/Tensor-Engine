@@ -10,17 +10,18 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine import ADAM, Graph, derive_for, rules, validate
+from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, validate
 from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED, LAYER_NORM_UNCORRELATED_BEYOND_SAMPLE
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES
 from tests import bands
 
-BASE = {"din": 8, "d": 64, "e": 4, "one": 8}
+BASE = {"din": 8, "d": 64, "e": 4, "k": 4, "one": 8}
 RATIOS = (1, 2, 4, 8, 16)
 SEEDS = 8
 # the rows whose reading the shift decides: the norm's change and the gradients through its divisor
@@ -236,9 +237,13 @@ def test_a_broadcast_summands_own_gradient_is_zero_in_the_derivation_and_at_roun
     graph = _broadcast_graph()
     d = derive_for(graph, ADAM)
     assert d.grad["common"] is None and d.grad["spread"] is not None
-    _, _, data, _ = validate.measure(graph, ADAM, "width", (1,), BASE, {}, seeds=3)
-    own, spread = (float(data[1][("grad", name)].mean()) for name in ("common", "spread"))
-    assert spread > 0 and own <= 100 * torch.finfo(torch.float32).eps * spread
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, {"width": 1}, {})).double()
+    inputs = {"x": torch.randn(2, 4, 8).double(), "c": torch.randn(2, 4, 4).double()}
+    (out,), recorded = model(None, record=True, retain_grad=True, inputs=inputs)
+    out.sum().backward()
+    own, spread = (recorded[name][0].grad.abs().max().item() for name in ("common", "spread"))
+    assert spread > 0 and own <= 100 * torch.finfo(torch.float64).eps * BASE["d"] * spread
 
 
 @pytest.mark.slow
