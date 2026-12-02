@@ -25,8 +25,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
+from ..along import Along, fixed_dims
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
+                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
@@ -647,14 +648,23 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
         gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return gain, xs[0][1]
+        return Moments(gain, xs[0][1], self._forward_along(op, xs[0].along))
+
+    def _forward_along(self, op, x):
+        """The output's along from the input's ``x``: one statistic per position divides every entry alike, keeping the
+        correlation along fixed axes it reduces over; LayerNorm's centring removes the mean (of independent entries:
+        they stay so; a correlation about a nonzero mean is not derived); fixed axes it does not reduce over get
+        statistics of their own, which change a correlation across them."""
+        layer = op.attrs["norm_kind"] == "layer"
+        if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
+            return None
+        return Along(0.0) if layer and x.mean else x
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
         refuse_unknown_gain(op)
@@ -677,17 +687,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
                                        if parameter_map is not None else (init_gain, 1.0))
         mapped_gain = abs(mapped_gain)
-        # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
-        # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
-        # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
-        # correlation across them
-        reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
-        whole = op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
-        kept = x.along is not None and (whole or x.along.cov is None)
-        if not kept or (kind == "layer" and x.along.mean and x.along.cov is not None):
-            along = None
-        else:
-            along = Along(0.0) if kind == "layer" and x.along.mean else x.along
+        whole = _whole(op)
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
@@ -745,12 +745,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
+                        uses=x.uses, positions=x.positions, along=self._forward_along(op, x.along))
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along)
+                        row=dims if settled else None, structured=True)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
@@ -1199,3 +1199,9 @@ def _feature_group(op) -> str | None:
     if not all(isinstance(extent, Dim) for extent in over.extents):
         return None
     return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None
+
+
+def _whole(op) -> bool:
+    """Whether one statistic covers all of the input's fixed axes (one group over them)."""
+    reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
+    return op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced

@@ -1,4 +1,11 @@
 # Done
+- **Init moments along fixed axes (O20, 2026-12-02).** `Primitive.predict` returns `Moments` with the entries' second
+  moments along fixed axes (`along.Along`), derived once for init predictions and first steps (16 primitives' forward
+  along moved out of `first_step`). A read of copied or mixed streams is carried where its rule derives it
+  (`Primitive.carries_along`: explicit covariance, or independent zero-mean weights), refused otherwise. The unit
+  gauge derives the mHC stacks (`multi_stream`, the hyper-residual stack): predicted init moments within the inits'
+  sampling band of the executed model at every tensor, the covariance dropped fails at the reads
+  (`tests/test_init_along.py`). DeepSeek-V4.1: 8 of 12 refusals gone, the rest named (todo O20, O26).
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

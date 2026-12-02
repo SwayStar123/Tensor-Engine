@@ -10,6 +10,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..along import structured
 from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
@@ -21,7 +22,8 @@ from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
+                   Moments, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes,
+                   rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -600,7 +602,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):
-        return xs[0]
+        if "position_index" in op.attrs:
+            return xs[0][0], xs[0][1]
+        # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
+        # composed: a covariance is not derived)
+        return Moments(*xs[0], None if structured(xs[0].along) else xs[0].along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
@@ -611,7 +617,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
         from dataclasses import replace
 
-        from ..along import INDEPENDENT, structured
+        from ..along import INDEPENDENT
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -630,13 +636,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
+            # g . x = g_out . y keeps the radial share; a regroup or selection of i.i.d. Gaussian entries keeps them
+            # so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:

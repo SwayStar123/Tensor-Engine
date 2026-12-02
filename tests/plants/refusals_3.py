@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, GatedStatistic, Moments, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -314,7 +314,8 @@ NORM = {
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
-        lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
+        lambda groups: (lambda op: primitives.of(op).predict(op, [Moments(1.0, 0.0)], context()))(
+            _normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [

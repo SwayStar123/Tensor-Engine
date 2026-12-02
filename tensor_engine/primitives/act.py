@@ -25,8 +25,8 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue, Dependence,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
-                   same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
+                   Moments, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes,
+                   rescaled, same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -487,14 +487,21 @@ class Act(BaseValue, Primitive):
         return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
-        from ..constants import act_corr, act_rms
-        x, rho = xs[0]
-        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
+        from ..constants import act_corr, act_corr_map, act_moment, act_rms
+        fn, (r, rho) = executed(op), xs[0]
+        along = xs[0].along
+        if along is not None:
+            # the output's entries along fixed axes: the activation's Mehler map of their correlation, about its mean
+            # (an odd activation of a centred Gaussian has mean zero exactly)
+            ms = 0.0 if ACTIVATIONS[op.attrs["fn"]].odd else act_moment(fn, 2, r)
+            mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
+            along = _forward_along(along, _input_correlation(along), act_corr_map(fn, r), mean)
+        return Moments(act_rms(fn, r), act_corr(fn, r, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
+                                 act_kurtosis)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
@@ -520,8 +527,6 @@ class Act(BaseValue, Primitive):
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
         # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
         # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
         # per-use factors
@@ -535,7 +540,7 @@ class Act(BaseValue, Primitive):
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
+                        structured=True, atom=atom,
                         row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):

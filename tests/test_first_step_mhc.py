@@ -16,10 +16,10 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
-from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.base import Moments, UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import Stat, StepContext, step_constants
+from tensor_engine.step_constants import Stat, StepContext, init_moments, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -181,17 +181,17 @@ def test_a_step_that_is_not_entrywise_refuses_copied_inputs():
 def test_hyper_residual_rms_keeps_the_cross_term_of_nonzero_means():
     """Constant streams and writes add coherently: RMS(2 + 3 * 5) = 17, including the means' cross term."""
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
-    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
+    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name], state=lambda assumption: None,
                           numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
     xs = [Stat(rms, rho=1.0, along=Along(1.0)) for rms in (2.0, 1 / BASE["n"], 3.0, 5.0)]
     primitive = PRIMITIVES["hyper_residual"]
-    rule = primitive.first_step(op, xs, None, StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
+    predicted = init_moments(op, xs, ctx)
     values = [torch.full((1, 1, *(BASE[d.name] for d in tensor.dims)), stat.rms, dtype=torch.float64)
               for tensor, stat in zip(op.inputs, xs)]
     actual = primitive.run(op, values, None, ctx)
-    assert rule.rms == pytest.approx(float(actual.square().mean().sqrt()), rel=1e-12)
-    assert rule.rms == pytest.approx(17.0, rel=1e-12)
-    assert rule.along.mean * rule.rms == pytest.approx(float(actual.mean()), rel=1e-12)
+    assert predicted[0] == pytest.approx(float(actual.square().mean().sqrt()), rel=1e-12)
+    assert predicted[0] == pytest.approx(17.0, rel=1e-12)
+    assert predicted.along.mean * predicted[0] == pytest.approx(float(actual.mean()), rel=1e-12)
 
 
 def test_executed_law_reads_the_executed_sinkhorn():
@@ -250,18 +250,17 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)      # agreement and the offset mutant's miss
     assert _predicted_read(graph) == pytest.approx(measured, rel=rel)
     offset = type(PRIMITIVES["offset"])
-    rule = offset.first_step
+    rule = offset.predict
 
-    def halved(self, op, xs, y, sc):
-        out = rule(self, op, xs, y, sc)
-        return dataclasses.replace(out, along=dataclasses.replace(out.along, mean=out.along.mean / 2))
-    monkeypatch.setattr(offset, "first_step", halved)
+    def halved(self, op, xs, ctx):
+        out = rule(self, op, xs, ctx)
+        return Moments(*out, dataclasses.replace(out.along, mean=out.along.mean / 2))
+    monkeypatch.setattr(offset, "predict", halved)
     assert _predicted_read(graph) != pytest.approx(measured, rel=rel)
     monkeypatch.undo()
     gain = type(PRIMITIVES["gain"])
-    gain_rule = gain.first_step
-    monkeypatch.setattr(gain, "first_step", lambda self, op, xs, y, sc: dataclasses.replace(
-        gain_rule(self, op, xs, y, sc), structured=False))
+    gain_rule = gain.predict
+    monkeypatch.setattr(gain, "predict", lambda self, op, xs, ctx: tuple(gain_rule(self, op, xs, ctx)))
     with pytest.raises(FirstStepRefused, match="read.*correlated operands"):
         _predicted_read(graph)
 
@@ -355,7 +354,7 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
     assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(mean), rel=bands.mean_rel(measured, mean) / 2)
     op = graph.tensors["B"].producer
     with pytest.raises(UnsupportedFirstStepError, match="sinkhorn.*mean not derived"):
-        PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)
+        PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, SimpleNamespace(ctx=None))
 
 
 def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():

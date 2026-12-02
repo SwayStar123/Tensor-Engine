@@ -26,7 +26,7 @@ from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendErr
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
-from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.base import Moments, UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
 from tensor_engine.primitives.mix import Mix, mix
 from tensor_engine.primitives.reshape import Reshape
@@ -919,8 +919,8 @@ SCALE_PLANTS = {
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
                                               0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.predict": guards(
-        lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
-        [(True,)], FirstStepRefused),
+        lambda table: SCALE.predict(_scale_op(table), [Moments(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)),
+        (False,), [(True,)], FirstStepRefused),
 }
 
 

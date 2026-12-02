@@ -64,6 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, measurable, provenance, rules
+from ..along import Along, flipped, of_inputs
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -85,7 +86,18 @@ if TYPE_CHECKING:
     from ..provenance import Parity
     from ..solve import Derivation
 
-Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+class Moments(tuple):
+    """(RMS, cross-position correlation rho) of a tensor at init (`constants.py`), with ``along``: its entries' second
+    moments over its fixed-size feature axes (`along.Along`; None: not derived)."""
+
+    def __new__(cls, rms: float, rho: float, along: Along | None = Along()):
+        self = super().__new__(cls, (rms, rho))
+        self.along = along
+        return self
+
+    def scaled(self, factor: float) -> "Moments":
+        """These moments of ``factor`` times the tensor."""
+        return Moments(abs(factor) * self[0], self[1], flipped(self.along, factor))
 
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
@@ -1332,10 +1344,23 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
-        consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
-        records its scores' RMS and mask for the attend that averages with its probabilities."""
+        """The output's `Moments` at init from the inputs'; a bare (RMS, rho) where the rule derives no along
+        (`moments`). An op may leave what a consumer needs beyond the consumer's inputs' moments in ``ctx.notes``
+        (keyed by its output tensor; one prediction pass), e.g. softmax records its scores' RMS and mask for the
+        attend that averages with its probabilities."""
         raise NotImplementedError(self.kind)
+
+    def moments(self, op: Op, xs: list[Moments], ctx) -> Moments:
+        """`predict`'s output with its along: the rule's own, else `along.of_inputs`'."""
+        y = self.predict(op, xs, ctx)
+        return y if isinstance(y, Moments) else Moments(*y, of_inputs([x.along for x in xs]))
+
+    def carries_along(self, op: Op, xs: list[Moments], operand: int) -> bool:
+        """Whether `predict` reads input ``operand``'s entries along the fixed axis it sums from their derived second
+        moments (`Moments.along`), so entries repeating a source along it (`provenance.Correlated.along`) leave the
+        init moment a rule.
+        Top: it reads them as uncorrelated; `GraphModel.predicted_rms` refuses the record."""
+        return False
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit

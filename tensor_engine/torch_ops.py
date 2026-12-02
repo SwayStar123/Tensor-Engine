@@ -426,6 +426,7 @@ class Context:
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     moments: Mapping | None = None                # each tensor's moments so far in a prediction pass (its state)
+    stated: dict = field(default_factory=dict)    # the assumptions the rules of one prediction pass applied (`state`)
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
@@ -436,6 +437,10 @@ class Context:
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
+
+    def state(self, assumption) -> None:
+        """Record an assumption a prediction rule applied (`GraphModel.init_stated`)."""
+        self.stated[assumption] = None
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

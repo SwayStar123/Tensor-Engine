@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..along import flipped
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
@@ -13,7 +14,7 @@ from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
-                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
+                   Moments, OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
                    multiplied_ceiling, passes, rescaled,
                    same_axes)
 from .offset import _constant, table_rows
@@ -211,21 +212,17 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
+        f = ctx.factor(op)
+        return Moments(xs[0][0] * f, xs[0][1], flipped(xs[0].along, f))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        from dataclasses import replace
-
         from ..step_constants import StepRule, scaled
         f = sc.ctx.factor(op)
-        along = xs[0].along
-        if f < 0 and along is not None and along.mean:
-            along = replace(along, mean=-along.mean)
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
+                        structured=True)
 
     limit_masked = True
 

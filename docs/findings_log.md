@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Init moments along fixed axes: the mHC reads derive; DeepSeek's unit gauge stops at two other dependences
+
+`predict` now carries the entries' second moments along fixed axes (`along.Along`), so a weighted sum over streams reads
+E[y_t y_t'] = Σ_oo' E[w_ot w_o't'] E[x_o x_o'] (`mix.stream_moments`, stated `stream second moments`) where the old
+orthogonal reading gave √n w x: over n copies and near-constant gates the read is √n times that. On `multi_stream` (2 blocks)
+and the hyper-residual stack (2 layers) every tensor's predicted mean square is within the sampling band of 192
+executed inits, under the μP gauge and under unit scaling's op constants; with the covariance along the streams
+dropped the same check fails at the reads (`tests/test_init_along.py`). Independent zero-mean weights (a fresh map's
+outputs: the indexer's head sum) carry any values: E y² = Σ_o E w_o² E x_o² needs no covariance.
+
+DeepSeek-V4.1 (reduced replica): 8 of 12 refusals are gone (6 stream reads, 2 indexer sums; MoE branches need the
+routed sum's zero mean: `route`, grouped uses). The 4 left are not moments along an axis: two top-k keymasks whose
+selector reads the scores' keys, two attends over the shared K = V head. Derivations and simulations of the stated laws
+(numpy, not shipped ops; 40k and 400k draws): the selected scores keep every moment exactly where the queries are a
+fresh normed draw the selector does not read and the keys are normed (E[s² | selected] 0.99999 ± 0.0008; unnormed keys
+with a norm-reading selector: 2.630 against 2.527 ± 0.003); the attend's E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j'
+z_j z_j' under i.i.d. uniform keys, 7 / 17 / 34 % above `attend_out` at 8 / 16 / 32 keys, and no function of (RMS, ρ)
+for correlated keys. Its build off the base stays refused first at the kv / c norms' crossover locations (todo O26).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

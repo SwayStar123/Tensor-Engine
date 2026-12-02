@@ -63,8 +63,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..index_maps import position_wise
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from ..along import INDEPENDENT, centred
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Moments, Primitive,
+                   Sums, backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import ForwardSum, forward_accumulation
 
 SPREAD_ROUTING = Stated(
@@ -715,7 +716,9 @@ class Route(Primitive):
         # unnormalised ~ the scores' RMS
         eps = op.attrs["eps"]
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
-        return executed_scale(op, ctx) * weights * v, rho
+        y = executed_scale(op, ctx) * weights * v, rho
+        # independent zero-mean values, weighed independently of them, stay so
+        return Moments(*y, INDEPENDENT) if centred(xs[1].along) else y
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

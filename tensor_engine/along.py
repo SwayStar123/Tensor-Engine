@@ -4,7 +4,7 @@ Sinkhorn matrix, a gate's shared mean."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import numpy as np
@@ -43,10 +43,26 @@ class Along:
 INDEPENDENT = Along(0.0)        # independent zero-mean entries
 
 
+def centred(along: Along | None) -> bool:
+    """Whether the entries are derived independent and zero-mean along the fixed axes."""
+    return along is not None and along.cov is None and along.mean == 0
+
+
 def structured(along: Along | None) -> bool:
     """Whether entries along the fixed axes may be correlated beyond a shared mean (an explicit or underived
     covariance)."""
     return along is None or along.cov is not None
+
+
+def of_inputs(alongs) -> Along | None:
+    """The along of a tensor computed by a rule that derives none from its inputs' ``alongs``: independent entries
+    (their mean not derived) where every input has independent entries, else not derived."""
+    return None if any(structured(a) for a in alongs) else Along()
+
+
+def flipped(along: Along | None, factor: float) -> Along | None:
+    """The along of ``factor`` times a tensor of ``along``: a negative factor flips the mean."""
+    return replace(along, mean=-along.mean) if factor < 0 and along is not None and along.mean else along
 
 
 def fixed_dims(dims) -> tuple:

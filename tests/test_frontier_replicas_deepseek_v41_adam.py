@@ -10,16 +10,72 @@ import torch
 from tensor_engine import ADAM, DerivationError, Exposure, Mono, TrainingScale, derive_for, export_rules
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
+from tensor_engine.primitives.mix import STREAM_MOMENTS
+from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.models import deepseek
+from experiments.models.frontier import loaded_buffers
+from tests import bands
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, registry, rules, traced
 
 
 shared.define_tests(globals())
+
+
+INITS, SEQUENCES = 48, 8
+FIXED = 1e-6        # a normalised tensor's mean square is one number at every init: its norm's eps (1.2e-7) over it
+
+
+@shared.reading("deepseek_v41", "adam")
+def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_attends(replica_tier):
+    """Init moments along fixed axes (todo O20): the reads of the mHC streams and the indexers' head sums are carried
+    (`Primitive.carries_along`). What stays refused: each top-k keymask (its selector reads the scores' keys) and each
+    attend (its values are the scores' keys). With those read as their rules read them, every other op predicts, and
+    upstream of them the predictions meet the executed inits within their sampling band."""
+    d, r = rules("deepseek_v41", "adam", replica_tier)
+    t = traced("deepseek_v41", replica_tier)
+    rep = registry(replica_tier)["deepseek_v41"]
+    graph = t.graph
+    model = t._engine_model(dict(t.bases), r, d)
+    refused = dict(model.unpredicted)
+    assert set(refused) == {op.output.name for op in graph.ops
+                            if op.kind == "attend" or op.kind == "keymask" and op.attrs["mode"] == "topk"}
+    with pytest.raises(DerivationError, match="keymask reads .* as independent at init"):
+        model.predicted_rms(rep.seq)
+    vars(model)["unpredicted"] = {}
+    predicted = model.predicted_rms(rep.seq)
+    assert {s.name for s in model.init_stated} == {STREAM_MOMENTS.name, SINKHORN_QUADRATURE.name}
+    downstream = set(refused)
+    for op in graph.ops:
+        if any(x.name in downstream for x in op.inputs):
+            downstream.add(op.output.name)
+    reads = {op.output.name for op in graph.ops if op.kind == "mix"}
+    assert reads - downstream
+    buffers = loaded_buffers(t, rep.build(**rep.defaults))
+    executed = {}
+    for seed in range(INITS):
+        torch.manual_seed(seed)
+        engine = t._engine_model(dict(t.bases), r, d)
+        for (name, _), storage in engine._fixed_buffer_names.items():
+            setattr(engine, storage, buffers[name][0].double())
+        with torch.no_grad():
+            _, recorded = engine(torch.randint(0, 256, (SEQUENCES, rep.seq)), record=True)
+        for name, layers in recorded.items():
+            if name not in downstream:
+                visible = layers[0][torch.isfinite(layers[0])]
+                executed.setdefault(name, []).append(visible.pow(2).mean().item())
+    assert reads - downstream <= executed.keys()
+    for name, draws in executed.items():
+        ms = predicted[name][0] ** 2
+        if ms == 0:
+            assert not any(draws), name
+        else:
+            band = bands.mean_rel(draws, ms, tests=len(executed))
+            assert abs(sum(draws) / len(draws) / ms - 1) <= band + FIXED, (name, sum(draws) / len(draws) / ms, band)
 
 
 def _llama():

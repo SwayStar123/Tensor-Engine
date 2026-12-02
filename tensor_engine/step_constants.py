@@ -65,7 +65,7 @@ from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
                           SpectralProbe, Stated)
 from . import init_law, measurable
-from .along import INDEPENDENT, Along, structured
+from .along import INDEPENDENT, Along, flipped, of_inputs, structured
 from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -846,10 +846,9 @@ class StepRule:
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
-    # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
-    # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
+    # its output's `Stat.along` is its `predict`'s and the rule derives its backward's along and radial; otherwise an
+    # output or input gradient is independent along its fixed axes where all it computes from is, and not derived else
     structured: bool = False
-    along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
@@ -1800,13 +1799,22 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes)
 
 
+def init_moments(op, xs: Sequence[Stat], ctx) -> "Moments":
+    """``op``'s init moments (`Primitive.moments`) from its inputs' statistics."""
+    from .primitives import of
+    from .primitives.base import Moments
+    return of(op).moments(op, [Moments(x.rms, x.rho, x.along) for x in xs], ctx)
+
+
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
+    from .primitives.base import Moments
     ctx = sc.ctx
-    y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
-    y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+    y = init_moments(op, xs, ctx)
+    y1 = of(op).predict(op, [Moments(x.rms, x.rho if x.rho_across is None else x.rho_across, x.along) for x in xs],
+                        ctx1)
     rule = of(op).first_step(op, xs, y, sc)
     if factor != 1.0:
         if op.output in ctx.notes:
@@ -1818,13 +1826,11 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
-        y = (abs(factor) * y[0], y[1])
+        y = y.scaled(factor)
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    along = rule.along if rule.structured else _undeclared(xs)
-    if factor < 0 and along is not None and along.mean:
-        along = replace(along, mean=-along.mean)
+    along = y.along if rule.structured else flipped(of_inputs([x.along for x in xs]), factor)
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
@@ -1920,12 +1926,6 @@ def _mse_stat(ms: float, rows: float, logits: Stat, gaussian_target_rms: float, 
     kurt = (logits.kurt * follow ** 2 + 6 * follow * noise + 3 * noise ** 2) / energy ** 2
     return Stat(math.sqrt(ms), mean_offdiagonal(kernel.within), None, kurt, float(np.asarray(kernel.across).mean()),
                 kernel, positions=t, loss_kernel=kernel)
-
-
-def _undeclared(xs: Sequence[Stat]) -> Along | None:
-    """The along of a tensor computed by a rule that derives none from ``xs``: independent entries (their mean not
-    derived) where every one of ``xs`` has independent entries, else not derived."""
-    return None if any(structured(x.along) for x in xs) else Along()
 
 
 def _law_entries(op, law: GradientLaw, entrywise: bool) -> None:

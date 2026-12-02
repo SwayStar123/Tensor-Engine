@@ -16,9 +16,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Dependence, DepthShare, OwnGains, Primitive,
-                   Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes, rescaled,
-                   stream_depth_sums, same_axes)
+from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Dependence, DepthShare, Moments, OwnGains,
+                   Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
+                   rescaled, stream_depth_sums, same_axes)
 from .base import ForwardSum, forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -378,9 +378,25 @@ class HyperResidual(Primitive):
         return hyper_update(*xs, factor=ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
+        """The mixed stream plus the independent write, each from second moments (`mix.stream_moments`); with an
+        operand of underived mean, the stream as it enters (a mixing of unit sums over copies) plus the write, by
+        power."""
+        from ..along import sum_rms, summed
+        from .mix import STREAM_MOMENTS, streamed_moments
+        stream, mixing, write, branch = xs
+        for x, t in zip(xs, op.inputs):
+            if x.along is None:
+                raise DerivationError(f"hyper_residual {op.output.name}: operand {t.name}'s second moments along the "
+                                      "streams are not derived")
+        if any(x.along.mean is None for x in xs):
+            return mix(stream, (ctx.factor(op) * write[0] * branch[0], write[1] * branch[1]))
+        ctx.state(STREAM_MOMENTS)
+        n = ctx.size(op.inputs[0].dims[0])
+        mixed = streamed_moments(mixing, stream, n, n, 1.0)
+        written = streamed_moments(write, branch, 1, n, ctx.factor(op))
+        parts = [(mixed.along, mixed[0]), (written.along, written[0])]
+        rho = mix(mixed, written)[1]
+        return Moments(sum_rms(parts), rho, summed(parts, n))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step_reads_along(self, op, xs):
@@ -390,7 +406,7 @@ class HyperResidual(Primitive):
         """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
         (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
         targets), independent (the branch reads the stream through fresh weights), added."""
-        from ..along import sum_rms, summand_cosines, summed
+        from ..along import summand_cosines
         from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
@@ -414,8 +430,7 @@ class HyperResidual(Primitive):
             d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
             return d_stream, d_mixing, d_write, d_branch
         # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
-        return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
+        return StepRule(backward, kurt=sum_kurtosis(mixed, written), uses=mix_uses(sc, parts), structured=True,
                         **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------

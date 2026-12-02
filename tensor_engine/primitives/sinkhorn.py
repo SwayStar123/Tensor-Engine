@@ -11,6 +11,7 @@ import numpy as np
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law
+from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
@@ -19,7 +20,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
 from ..index_maps import position_wise
-from .base import Dependence, ForwardSum, MixingBound, Primitive, same_axes
+from .base import Dependence, ForwardSum, MixingBound, Moments, Primitive, same_axes
 
 ROWS = Var("rows_size")
 
@@ -293,33 +294,22 @@ class Sinkhorn(Primitive):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
-        from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
         from ..step_constants import UNPROJECTED, StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
-        if fixed_dims(op.output.dims) != op.output.dims[-2:]:
-            raise UnsupportedFirstStepError(self.kind, op, "fixed-size dims besides its (rows, cols): the matrices' "
-                                            "joint moments along them are not composed")
-        if z.along is None or z.along.cov is not None or z.along.mean is None:
-            raise UnsupportedFirstStepError(self.kind, op, "logits correlated along its (rows, cols), or their "
-                                            "correlation or mean not derived: the quadrature reads i.i.d. entries of "
-                                            "a derived fluctuation")
+        if reason := self._unread(op, z, sc.ctx):
+            raise UnsupportedFirstStepError(self.kind, op, reason)
         n = sc.ctx.size(op.attrs["rows"])
-        if SAMPLES * n ** 8 > QUADRATURE_COST:
-            raise UnsupportedFirstStepError(self.kind, op, f"{n} x {n} matrices: the quadrature's Jacobian moments "
-                                            f"cost SAMPLES n^8 > {QUADRATURE_COST} operations")
         sc.state(SINKHORN_QUADRATURE)
         mean = z.along.mean
-        sigma = z.rms * math.sqrt(1.0 - mean ** 2)
-        law = executed_law(n, op.attrs["iters"], sc.ctx.numeric(op, "eps"), sigma)
+        law = self._law(op, z.rms, mean, sc.ctx)
         uz = sc.uses_of(z)
         vz = [fluctuation(m, mean) for m in (uz.within, uz.across_matrix)]
         within, across = (_by_value(law.output_correlation, v) for v in vz)
         np.fill_diagonal(within, 1.0)
         kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
         spread = None if uz.spread_within is None else kept * uz.spread_within
-        rms = math.sqrt(law.ms)
 
         def backward(g):
             if g.along is None:
@@ -330,7 +320,7 @@ class Sinkhorn(Primitive):
                 # exact column sums: J^T annihilates a cotangent constant along the rows; at uniform logits (the law's
                 # are all 0 at sigma 0) J = D / n, D double-centring (softmax and each normalisation at 1 / n centre
                 # their axis), so also one constant along the columns
-                centred = _centred(cotangent, n, columns=sigma <= 0)
+                centred = _centred(cotangent, n, columns=law.sigma <= 0)
                 if centred is None:     # exactly annihilated
                     return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
                 cotangent, scale = centred
@@ -350,9 +340,8 @@ class Sinkhorn(Primitive):
                             kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
                             rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
                             score_rows=None, along=Along(0.0, covariance / ms), **UNPROJECTED),)
-        return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
+        return StepRule(backward, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
-                        along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
                         atom=None, row_atom=None)   # positive entries: no atom at 0
 
     def noncancelling(self, op):
@@ -374,7 +363,35 @@ class Sinkhorn(Primitive):
         return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
 
     def predict(self, op, xs, ctx):
-        return 1.0 / ctx.size(op.attrs["rows"]), 1.0
+        """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`) where it reads them
+        (`_unread`); else 1 / n and rho 1."""
+        z = xs[0]
+        if self._unread(op, z, ctx):
+            return 1.0 / ctx.size(op.attrs["rows"]), 1.0
+        ctx.state(SINKHORN_QUADRATURE)
+        law = self._law(op, z[0], z.along.mean, ctx)
+        rho = float(_by_value(law.output_correlation, fluctuation(z[1], z.along.mean)))
+        return Moments(math.sqrt(law.ms), rho, Along(law.mean / math.sqrt(law.ms),
+                                                     law.second / law.ms - law.mean ** 2 / law.ms))
+
+    def _unread(self, op, z, ctx) -> str | None:
+        """Why the quadrature does not read these logits (a `Moments` or `Stat`); None: it does."""
+        if fixed_dims(op.output.dims) != op.output.dims[-2:]:
+            return ("fixed-size dims besides its (rows, cols): the matrices' joint moments along them are not "
+                    "composed")
+        if z.along is None or z.along.cov is not None or z.along.mean is None:
+            return ("logits correlated along its (rows, cols), or their correlation or mean not derived: the "
+                    "quadrature reads i.i.d. entries of a derived fluctuation")
+        n = ctx.size(op.attrs["rows"])
+        if SAMPLES * n ** 8 > QUADRATURE_COST:
+            return (f"{n} x {n} matrices: the quadrature's Jacobian moments cost SAMPLES n^8 > {QUADRATURE_COST} "
+                    "operations")
+        return None
+
+    def _law(self, op, rms, mean, ctx) -> "ExecutedLaw":
+        """The executed law at logits of RMS ``rms`` and mean ratio ``mean`` (cached: `executed_law`)."""
+        return executed_law(ctx.size(op.attrs["rows"]), op.attrs["iters"], ctx.numeric(op, "eps"),
+                            rms * math.sqrt(1.0 - mean ** 2))
 
     def limit(self, op, model, xs, layer, name):
         # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
@@ -417,7 +434,7 @@ class ExecutedLaw:
     def __init__(self, n: int, iters: int, eps: float, sigma: float):
         from ..gaussian_quadrature import scrambled_normals
         from ..torch_ops import sinkhorn
-        self.size = n * n
+        self.size, self.sigma = n * n, sigma
         self._map = lambda z: sinkhorn(z, iters, eps)
         normal = scrambled_normals(2 * self.size, SAMPLES, 0) * sigma
         self._z, self._w = (normal[:, k * self.size:(k + 1) * self.size].reshape(SAMPLES, n, n) for k in (0, 1))

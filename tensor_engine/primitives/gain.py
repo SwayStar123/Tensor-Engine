@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..along import flipped
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, unit_start, use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
+                   Moments, Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -176,7 +178,10 @@ class Gain(BaseValue, Primitive):
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
+        value = init_value(op, ctx)
+        y = xs[0][0] * abs(value), xs[0][1]
+        # one known init value for every entry: second moments along fixed axes per unit mean square are x's
+        return y if unknown_value(op) else Moments(*y, flipped(xs[0].along, value))
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
@@ -197,9 +202,8 @@ class Gain(BaseValue, Primitive):
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+                        structured=True)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

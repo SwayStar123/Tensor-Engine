@@ -260,11 +260,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
-  - **O20 Init moments along fixed axes.** The unit gauge refuses DeepSeek (`tests/known_misses.py`, 'unit gauge
-    refusals'): `predict` carries (RMS, ρ), not second moments along a fixed axis. A read of exact copies is
-    y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
-    `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
-    nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
+  - **O20 Init moments beyond second moments along an axis.** Done: `predict` carries `along.Along` (mHC stacks
+    derive under the unit gauge; DeepSeek-V4.1's mHC reads and indexer sums derive). DeepSeek's unit gauge stays
+    refused (`tests/known_misses.py`, 'unit gauge refusals') at:
+    (a) top-k `keymask`, its selector reading the scores' keys. E[s^m | selected] = E s^m exactly where one score
+    operand is a fresh rotation-invariant draw, normed over the contracted axis, that the selector does not read, and
+    the other is normed (its direction is uniform given the rest). Missing deciders: an isotropy carry through norms
+    and RoPE's orthogonal map (`overlap`), the draw absent from the selector's atoms. The selected scores' joint law
+    is not the i.i.d. row law (selected keys' mean cosine 0.089 against 0.003).
+    (b) `attend` over a shared K = V head. Under i.i.d. uniform keys E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j' z_j
+    z_j' (1-D Gauss–Jacobi over the projection law); `attend_out` (Gaussian scores, independent values) is 7 / 17 /
+    34 % below it at 8 / 16 / 32 keys. Not derived: the selected keys' Gram (+9 % at top-4), keys correlated across
+    positions (no function of (RMS, ρ)), the key map's finite fan-in (~0.13 d / fan-in). Numbers: simulations of the
+    stated laws, not shipped ops.
+    (c) Still read without their moments along the axis: a mix of independent entries whose weights and values both
+    have nonzero derived means (orthogonal, at init and the first step), a `hyper_residual` of operands of underived
+    mean (its copy reading), a Sinkhorn of logits its quadrature does not read (1 / n).
+    (d) The op constants' assumptions (`GraphModel.init_stated`) do not reach `SetupPlan.stated`.
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
@@ -293,7 +305,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
     HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
     lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived and its
-    width targets refuse; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
+    width targets refuse. A floored norm's premised lower side (rows above eps: m / (m + eps) >= 1/2) holds for any
+    input, so `Norm.base_value` could give an input with no upper side (g, at most, lower g sqrt(1/2)): the three
+    kv norms then get a premised location (the release path confirms none; other graphs' goldens move); c_norm
+    needs a lower side through `pool` (anti-correlated pooled positions cancel). Rigorous mHC lower bounds exist
+    (gate mean by point symmetry and Jensen, E|y|² >= mu² |Σ_k X_k|²; consensus through a Sinkhorn column-sum
+    floor) but give no premise-free location: Cauchy-Schwarz needs the sublayer outputs' fourth moments; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
     1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
     1 + 2 / n), which retires `upstream floored rows above eps`.
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a

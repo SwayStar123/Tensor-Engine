@@ -27,6 +27,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_score_rows
 from tensor_engine.relative import started_matrices
@@ -2336,7 +2337,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
-    assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
+    assert Norm().predict(op, [Moments(2.0, 0.0)], context)[0] == 3.0
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
@@ -2352,7 +2353,7 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
                               numel=lambda dims: 8)
-    assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
+    assert Norm().predict(output.producer, [Moments(1.0, 0.0)], context)[0] == 6.0
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -2386,7 +2387,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
-    predicted = PRIMITIVES["norm"].predict(output.producer, [(1e-5, 0.0)], model.ctx)[0]
+    predicted = PRIMITIVES["norm"].predict(output.producer, [Moments(1e-5, 0.0)], model.ctx)[0]
     reference = F.rms_norm(x, (4,), eps=torch.finfo(torch.float64).eps).square().mean().sqrt()
     assert model.ctx.dtype == torch.float64
     assert predicted == pytest.approx(reference.item())
