@@ -2427,8 +2427,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
-        if (unit := unit_reach(first if quantity == "forward" else changes, key, m, axis, step)
-                if quantity in ("forward", "delta") else None) is not None:
+        if (unit := unit_reach(derived, key, m, axis, step) if quantity in ("forward", "delta") else None) is not None:
             bound = unit if bound is None else _merged(key, bound, unit, axis)
         if bound is not None and bound.side == UNDETERMINED:
             checks.append(undetermined(f"its derived exponent's side is undetermined: {bound.why}"))
