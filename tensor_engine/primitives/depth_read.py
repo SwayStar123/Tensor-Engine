@@ -263,16 +263,22 @@ class DepthRead(BaseValue, Primitive):
     def base_value(self, op, bases, graph):
         """At a zero query the mean of its n sources (claims.DEPTHMIX_UNIFORM_WEIGHTS): (S + p) / n, S the stack's
         state, p the partial sum, with E |S + p|^2 >= E |S|^2 where p is centred given the stack (`centred_write`), so
-        at least the state's over n. n <= the base build's blocks + 1 entries (`Graph.base_depths`) plus the partial,
-        at every layer; at r times the base depth the n of a read is at most r times that bound, so the bound scaled
-        by r^-1 stays one there. A random query's weights are only within a constant of 1/n: not derived."""
+        at least the state's over n. At every layer n <= 1 + k B entries plus the partial, B the base build's blocks
+        (`Graph.base_depths`), k the pushes per block; at r >= 1 times the base depth a read's n is at most r times
+        that, so the bound scaled by r^-1 stays one there. A random query's weights are only within a constant of 1/n:
+        not derived."""
+        from . import of
         state = bases[0]
         if (graph is None or not _zero_query(op) or state is None
                 or state.side not in (EXACT, AT_LEAST)
                 or _partial(op) and centred_write(op.inputs[1], op.inputs[0]) is None):
             return None
-        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
-        return None if blocks is None else Base(state.value / (blocks + len(op.inputs)), AT_LEAST)
+        start = stack_start(op.inputs[0])
+        blocks = graph.base_depths.get(start.output.name)
+        if blocks is None:
+            return None
+        pushes = sum(of(o).stream_role == "update" and graph.stream_of(o.output) is start.output for o in graph.ops)
+        return Base(state.value / (1 + pushes * blocks + len(op.inputs) - 1), AT_LEAST)
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
