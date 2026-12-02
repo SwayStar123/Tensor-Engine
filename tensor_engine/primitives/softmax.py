@@ -14,7 +14,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
@@ -107,10 +107,10 @@ class Softmax(Primitive):
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          **count_attrs(key_count))
 
-    def read_shown(self, op):
-        return causal_shown(op)
-
     # ----- theory --------------------------------------------------------------------------------------------------
+    def narrows(self, op, own):
+        return causal_narrows(op, own)
+
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 
@@ -335,21 +335,15 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
     return None
 
 
-def causal_shown(op) -> PairCounts | None:
-    """The pairs a causal mask leaves ``op``'s rows over contractions it reads: query q sees the keys k <= q, a typical
-    query min(queries, keys) of them (where the two grow differently, the queries: an upper bound, stated by the mask).
-    None where the keys do not outgrow the queries: the mask keeps them in exponent."""
-    keys, queries = op.attrs["keys"], op.attrs["queries"]
-    if op.attrs["mask"] != "causal" or keys.le(queries):
-        return None
-    least = mono_min([keys, queries])
-    return PairCounts(least, queries) if is_mono(least) else PairCounts(queries, queries, (True, False))
+def causal_narrows(op, own: PairCounts) -> bool:
+    """Whether a causal mask hides pairs of a contraction of ``own`` counts: query q sees the keys k <= q, a typical
+    query min(queries, keys) of them, fewer than its keys where they outgrow the queries."""
+    return op.attrs["mask"] == "causal" and not own.keys.le(own.queries)
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
-    exponent where the keys do not outgrow the queries, else `causal_shown` narrows what its readers record). A
-    restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     return pairs_of(graph, x, keys, queries, MASKED)

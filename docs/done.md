@@ -4,10 +4,10 @@
   executed backward ops, no hypothesis on the operands (Lean; credited `rule`). The rule reads them
   (`rulelang.aligned_reading`) only where K_eff is one, the count shrinks along no axis, the shared slices (heads) do
   not grow and, for a sum over positions, the pairs are the operands' extents derived from their layouts
-  (`counts.position_scale`, never a declared count) and no mask, read or causal mask over more keys than queries
-  (`softmax.causal_shown`) narrowed them (`base.whole_pairs`); elsewhere the two-term claims give the same exponent,
-  stating `no local concentration` wherever K_eff is one. A causal softmax whose keys outgrow its queries now records
-  its narrowing on the contraction (its counts follow).
+  (`counts.position_scale`, never a declared count) and no reader narrowed them: a key mask, a declared count other
+  than the contraction's own, or a causal mask over more keys than queries (`base.record_read`'s sticky `narrowed`;
+  `base.whole_pairs`). Elsewhere the rule reads the two-term claim, as before, and states `no local concentration`
+  wherever K_eff is one. Credit only: no exponent moves.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

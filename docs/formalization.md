@@ -215,8 +215,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
   A sum read aligned reads `contract_backward_{keys,queries}_aligned`: Cauchy–Schwarz over whole tensors (ms(da) ≤
   factor² S Tk² ms(dS) ms(b)), no hypothesis on dS or the operand, where the slices S do not grow and the Tk keys are
-  the derived ones, unnarrowed by a mask, read or rectangular causal mask (`whole_pairs`); elsewhere, where K_eff
-  is one, `no local concentration` is stated
+  the derived ones, unnarrowed by a key mask, a mismatched declared count or a rectangular causal mask
+  (`whole_pairs`); elsewhere the two-term claim is read, stating `no local concentration` where K_eff is one
 - [x] softmax backward: `Ops.causalSoftmaxBackRow` is the VJP and (symmetric Jacobian) the JVP; rows sum to 0;
   at constant scores dS = (dP − mean dP)/(q+1), Σ dS² ≤ Σ dP²/K² (`softmax_derivative`). Round 3, any scores:
   Σ dS² = Σ P_k²(v_k − D)² exactly, ≤ ¼ Σ v²; worst-case gain Θ(p_max(1 − p_max)) (upper bound and attaining v);

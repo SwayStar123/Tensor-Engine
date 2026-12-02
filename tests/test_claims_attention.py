@@ -475,17 +475,15 @@ def _two_reads(second: str) -> Graph:
 
 
 def test_whole_pairs_holds_where_no_mask_or_read_narrowed_the_pairs():
-    """A plain, a causal and a fixed-source cross attention show every pair; a key window, or a contraction read only
-    through masks, does not; a contraction also read in full is whole, an attend over a masked read is not."""
+    """A plain, a causal and a fixed-source cross attention show every pair; a key window, a contraction read through
+    masks, or one a masked reader narrowed and another reads in full (the record is sticky), does not."""
     from tensor_engine.model_zoo.models import attention_block
     _assert_whole(attention_block(), True)
     _assert_whole(_block(), True)
     _assert_whole(_block(window=2), False)
-    ops = {op.output.name: op for op in _two_reads("mask").ops if op.kind in ("contract", "attend")}
-    assert not any(whole_pairs(op) for op in ops.values())
-    ops = {op.output.name: op for op in _two_reads("plain").ops if op.kind in ("contract", "attend")}
-    assert {name: whole_pairs(op) for name, op in ops.items()} == {
-        "scores": True, "attn_narrow": False, "attn_other": True}
+    for second in ("mask", "plain"):
+        ops = [op for op in _two_reads(second).ops if op.kind in ("contract", "attend")]
+        assert not any(whole_pairs(op) for op in ops), second
     assert not whole_pairs(next(op for op in _block().ops if op.kind == "linear"))
 
 
@@ -672,8 +670,10 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
     assert not _reads(scores.producer, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS
 
 
-def _rectangular_causal(mask: str) -> Graph:
-    """Two fixed query positions (recorded in the queries' layout) over the sequence's keys, softmax ``mask``."""
+def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False) -> Graph:
+    """Two fixed query positions (recorded in the queries' layout) over the sequence's keys, softmax ``mask`` (its
+    counts declared as the contraction's unless ``counts`` is False, which leaves them at the graph's sequence);
+    ``extra_reader``: a second, unmasked softmax and attend of the same scores."""
     g = Graph(seq=Mono.of(seq=1))
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
@@ -681,28 +681,59 @@ def _rectangular_causal(mask: str) -> Graph:
     x.layout = ("batch", ("input", "query", 1), *x.dims)
     given = dict(queries=ONE)
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", **given)
-    probs = g.softmax(scores, "probs", mask=mask, **given)
-    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", **given), classes, "W_out"),
-           CROSS_ENTROPY)
+    values = g.linear(memory, head, "W_v")
+    out = g.attend(g.softmax(scores, "probs", mask=mask, **(given if counts else {})), values, "attended", **given)
+    if extra_reader:
+        out = g.add(out, g.attend(g.softmax(scores, "all_probs", mask="none", **given), values, "all_attended",
+                                  **given), "total")
+    g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
-def test_a_causal_mask_over_more_keys_than_queries_breaks_the_one_term_reading_of_the_values_gradient():
-    """Negative control of `ATTEND_BACKWARD_VALUES_ALIGNED` with 2 queries over N keys through the shipped causal
-    softmax and attend at zero logits and unit incoming gradients: query q sees only the keys k <= q, so the
-    probabilities have whole-tensor RMS sqrt(3 / 4N) (the softmax rule reads N^-1) and the value gradient sum_q g p_qk
-    has RMS sqrt(5 / 2N): the reading N^-1 * count (2) * rms(g) (1) is short by sqrt(5N / 8), slope 1/2; the
-    whole-tensor bound ms(dv) <= S Tq^2 ms(p) ms(g) = 3 / N holds. The engine records the mask's narrowing on the
-    contraction behind the logits: the flag is false for it and for the attend, which read no aligned position-sum
-    claim; with no mask they
-    are whole."""
+def _sequence_attention(softmax_keys: Mono | None = None) -> Graph:
+    """Self-attention over the sequence whose softmax declares ``softmax_keys`` keys per query (default: the
+    sequence's)."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.input("tokens", width, encoding="dense")
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    probs = g.softmax(scores, "probs", mask="none", **({} if softmax_keys is None else {"keys": softmax_keys}))
+    g.loss(g.linear(g.attend(probs, g.linear(x, head, "W_v"), "attended"), classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+# the aligned claims of the sums over positions
+POSITION_SUMS = ALIGNED_CLAIMS - {ATTEND_BACKWARD_PROBS_ALIGNED.name}
+
+
+def _position_sums_read(graph: Graph) -> set:
+    """The aligned position-sum claims the backward of every contract and attend of ``graph`` reads (training)."""
+    return set().union(*(_reads(op, rules.Assumptions(), [X_A, X_B])[1] for op in graph.ops
+                         if op.kind in ("contract", "attend"))) & POSITION_SUMS
+
+
+def _assert_credit_withheld(graph: Graph) -> None:
+    """Neither the contraction nor any attend is whole and no aligned position-sum claim is read."""
+    assert not any(whole_pairs(op) for op in graph.ops if op.kind in ("contract", "attend"))
+    assert not _position_sums_read(graph)
+
+
+def _assert_credit_given(graph: Graph) -> None:
+    """The positive control: the contraction and every attend are whole and the position-sum claims are read."""
+    assert all(whole_pairs(op) for op in graph.ops if op.kind in ("contract", "attend"))
+    assert _position_sums_read(graph) == POSITION_SUMS
+
+
+def _assert_causal_shortfall() -> None:
+    """2 queries over N keys through the shipped causal softmax and attend at zero logits, unit incoming gradients: the
+    probabilities' whole-tensor RMS sqrt(3 / 4N), the value gradient's sqrt(5 / 2N), against the reading
+    N^-1 * count (2) * rms(g) (1): short by sqrt(5N / 8), slope 1/2; the whole-tensor bound 3 / N holds."""
     import torch
     from tensor_engine.primitives.attend import attend
     from tensor_engine.primitives.softmax import softmax
     sizes, ratios = [32, 128, 512, 2048], []
     for N in sizes:
-        scores = torch.zeros(1, 2, N, dtype=torch.float64)
-        probs = softmax(scores, "causal")
+        probs = softmax(torch.zeros(1, 2, N, dtype=torch.float64), "causal")
         v = torch.zeros(1, N, 1, dtype=torch.float64, requires_grad=True)
         out = attend(probs, v)
         (dv,) = torch.autograd.grad(out, v, torch.ones_like(out), retain_graph=True)
@@ -712,17 +743,65 @@ def test_a_causal_mask_over_more_keys_than_queries_breaks_the_one_term_reading_o
         assert ratios[-1] == pytest.approx((5 * N / 8) ** 0.5, rel=1e-12)
         assert _rms(dv) ** 2 <= 4 * _rms(probs) ** 2 * (1 + 1e-12) and _rms(dv) ** 2 == pytest.approx(5 / (2 * N))
     assert _slope(sizes, ratios) == pytest.approx(0.5, abs=1e-3)       # sqrt(5N / 8) is exactly N^1/2 times a constant
-    causal, plain = _rectangular_causal("causal"), _rectangular_causal("none")
-    contract, attend_op = _op(causal, "contract"), _op(causal, "attend")
-    assert contract.own_pairs[:2] == (Mono.of(seq=1), ONE)                         # its own counts, before the mask
-    assert (contract.attrs["keys"], contract.attrs["queries"]) == (ONE, ONE)       # the mask's narrowing, recorded
-    assert (whole_pairs(contract), whole_pairs(attend_op)) == (False, False)
-    assert (whole_pairs(_op(plain, "contract")), whole_pairs(_op(plain, "attend"))) == (True, True)
-    a = rules.Assumptions()
-    assert not (_reads(contract, a, [X_A, X_B])[1] | _reads(attend_op, a, [X_A, X_B])[1]) & (
-        ALIGNED_CLAIMS - {ATTEND_BACKWARD_PROBS_ALIGNED.name})
-    plain_read = _reads(_op(plain, "contract"), a, [X_A, X_B])[1] | _reads(_op(plain, "attend"), a, [X_A, X_B])[1]
-    assert ALIGNED_CLAIMS <= plain_read
+
+
+def test_a_causal_mask_over_more_keys_than_queries_breaks_the_one_term_reading_of_the_values_gradient():
+    """Negative control of `ATTEND_BACKWARD_VALUES_ALIGNED` (executed numbers: `_assert_causal_shortfall`). The engine
+    marks the contraction behind the logits narrowed (`base.record_read`: its own counts keep more keys than queries,
+    which a causal mask hides), its counts untouched: the flag is false for it and the attend, which read no aligned
+    position-sum claim; with no mask they are whole."""
+    _assert_causal_shortfall()
+    graph = _rectangular()
+    contract = _op(graph, "contract")
+    assert contract.attrs["narrowed"] and (contract.attrs["keys"], contract.attrs["queries"]) == (Mono.of(seq=1), ONE)
+    _assert_credit_withheld(graph)
+    _assert_credit_given(_rectangular("none"))
+
+
+def test_a_causal_softmax_with_default_counts_is_not_whole():
+    """Negative control (hole a): the softmax's counts left at the sequence's, so the mask's counts compared with its
+    own pass; the contraction's own counts (many keys, 2 queries) are what the mask hides pairs of (the executed
+    numbers of `_assert_causal_shortfall`), and the softmax's declared queries differ from them too."""
+    _assert_causal_shortfall()
+    graph = _rectangular(counts=False)
+    assert _op(graph, "softmax").attrs["queries"] == Mono.of(seq=1) and _op(graph, "contract").attrs["narrowed"]
+    _assert_credit_withheld(graph)
+
+
+def test_a_second_unmasked_reader_does_not_restore_a_causally_narrowed_contraction():
+    """Negative control (hole b): a second softmax and attend with no mask and matching counts read the same scores;
+    the contraction a causal reader narrowed stays narrowed (the union of the reads' counts is the contraction's own),
+    so neither it nor any attend is whole (executed numbers: `_assert_causal_shortfall`). The unmasked reader alone
+    leaves everything whole."""
+    _assert_causal_shortfall()
+    _assert_credit_withheld(_rectangular(extra_reader=True))
+    _assert_credit_given(_rectangular("none"))
+
+
+def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term_reading():
+    """Negative control (hole c): a softmax declaring seq^2 keys over a contraction of seq keys (its forward reads
+    seq^-2), unmasked. Executed (shipped softmax and attend, T queries over T keys, zero logits, unit gradients):
+    rms(p) = 1/T, dv_k = sum_q p_qk = 1 so rms(dv) = 1, against the reading count (T) * T^-2 * 1 = 1/T: short by T,
+    exactly, slope 1; the whole-tensor bound T^2 ms(p) = 1 is attained. The engine marks the contraction narrowed: its
+    reader's declared keys are not its own. The same graph with the declared keys equal stays whole."""
+    import torch
+    from tensor_engine.primitives.attend import attend
+    from tensor_engine.primitives.softmax import softmax
+    sizes, ratios = [16, 64, 256, 1024], []
+    for T in sizes:
+        probs = softmax(torch.zeros(1, T, T, dtype=torch.float64), "none")
+        v = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
+        out = attend(probs, v)
+        (dv,) = torch.autograd.grad(out, v, torch.ones_like(out))
+        assert _rms(probs) == pytest.approx(1 / T, rel=1e-12) and _rms(dv) == pytest.approx(1, rel=1e-12)
+        ratios.append(_rms(dv) / (T * T ** -2))
+        assert ratios[-1] == pytest.approx(T, rel=1e-12)
+        assert _rms(dv) ** 2 == pytest.approx(T ** 2 * _rms(probs) ** 2, rel=1e-12)
+    assert _slope(sizes, ratios) == pytest.approx(1, rel=1e-12)
+    graph = _sequence_attention(Mono.of(seq=2))
+    assert _op(graph, "contract").attrs["narrowed"]
+    _assert_credit_withheld(graph)
+    _assert_credit_given(_sequence_attention())
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():
