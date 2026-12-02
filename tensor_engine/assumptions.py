@@ -1951,11 +1951,11 @@ FAR_SIDE_CONTINUATION = Stated(
     "past a floored divisor's crossover its branch is the one its moment moved into, and the coefficients are that "
     "branch's own maximal solve (the branch declared, every other input the same), checked self-consistent there (its "
     "moment's init order keeps to the branch, and on the eps-dominated one its trained order too; on the eps-free one "
-    "a change only adds to the moment). Its base constants are assumed to be the near side's coefficients at the "
-    "crossover, the O(1) of the transition taken as 1; a later crossing in a chain is placed with it at 1, so its "
-    "location is assumed likewise. Nothing applies the far side's coefficients (`require_branch` refuses them past the "
-    "crossover). Another consistent solution may exist (the near branch with its moment held on its side by "
-    "rescaling other weights); it is not read.")
+    "a change is read as adding to the moment, as the crossover's reading does, `solve._eps_crossovers`). Its base "
+    "constants are assumed to be the near side's coefficients at the crossover, the O(1) of the transition taken as "
+    "1; a later crossing in a chain is placed with it at 1, so its location is assumed likewise. Nothing applies the "
+    "far side's coefficients (`require_branch` refuses them past the crossover). Another consistent solution may "
+    "exist (the near branch with its moment held on its side by rescaling other weights); it is not read.")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

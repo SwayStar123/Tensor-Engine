@@ -246,10 +246,10 @@ def _base_entry() -> PastCrossover:
     return PastCrossover(("lr",), "norm", "width", "past", 100.0, EPS_FREE, (("width", Fraction(-2)),))
 
 
-def test_a_far_regimes_crossover_on_an_axis_the_base_does_not_reach_gates_every_field():
-    """Past B's crossover a far regime recording a crossover along heads that neither the base's entries nor a chain
-    from the base along heads reaches: every field of that key is undetermined past the regime's start, naming it; one
-    the base records gates nothing."""
+def test_a_far_regimes_crossover_on_an_axis_the_base_does_not_record_gates_every_field():
+    """Past B's crossover a far regime recording a crossover along heads that the base's entries for the key do not
+    hold: every field of that key is undetermined past the regime's start, naming it; one the base records gates
+    nothing."""
     d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
     lr = {"k": {"lr": Mono()}}
     elsewhere = PastCrossover(("lr",), "n9", "heads", "past", 5.0, EPS_FREE, (("heads", Fraction(-1)),))
@@ -258,6 +258,45 @@ def test_a_far_regimes_crossover_on_an_axis_the_base_does_not_reach_gates_every_
     assert p.at == pytest.approx(100) and p.why.endswith("n9 along heads (past)")
     known = (_base_entry(), elsewhere)
     assert _continued(d, {"k": known}, lr, lambda far: (lr, {"k": (elsewhere,)}))["k"] == ()
+
+
+def test_a_crossing_the_base_records_only_for_another_key_still_gates_this_one():
+    """X crossing along heads is recorded in K2's base entries only: past B's crossover K1's far entries hold it, so
+    K1's fields are undetermined from there; K2's, whose base entries hold it, are not (the gate is per key)."""
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    x = PastCrossover(("lr",), "X", "heads", "past", 5.0, EPS_FREE, (("heads", Fraction(-1)),))
+    lr = {"K1": {"lr": Mono()}, "K2": {"lr": Mono()}}
+    found = _continued(d, {"K1": (_base_entry(),), "K2": (_base_entry(), x)}, lr,
+                       lambda far: (lr, {"K1": (x,), "K2": (x,)}))
+    (p,) = found["K1"]
+    assert p.fields == ("lr",) and p.at == pytest.approx(100) and p.why.endswith("X along heads (past)")
+    assert found["K2"] == ()
+
+
+def _two_axis_graph() -> Graph:
+    """x -> W_in -> heads^-1 width^-1 (1e-2) -> gainless RMS norm n1 -> RMS norm n2 -> W_out: n1 ends on both axes."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1, heads=-1), "s1", base_factor=1e-2)
+    g.loss(g.linear(g.norm(g.norm(h, "n1", eps=P402_EPS, gain=False), "n2", eps=P402_EPS), d_out, "W_out"),
+           CROSS_ENTROPY)
+    return g
+
+
+def test_past_a_crossover_on_one_axis_the_other_axis_is_not_derived():
+    """Each axis's far regime holds n2's crossing along the other axis, which the base's entries do not (n1's onset
+    back is its recorded crossing reversed): a build past n1's end on either axis has every field undetermined."""
+    rules = parameterize(derive_for(_two_axis_graph(), ADAM), ADAM)
+    for rule in rules.values():
+        gates = {p.axis: p for p in rule.past_crossover if p.tensor == "n1"}
+        assert gates.keys() == {"width", "heads"}
+        for axis, other in (("width", "heads"), ("heads", "width")):
+            assert gates[axis].at == pytest.approx(10) and set(gates[axis].fields) == set(COMPARED)
+            assert gates[axis].why == ("past it the far side crosses where the base records no crossover: n2 along "
+                                       f"{other} (past)")
+        require_branch(rule, {"width": 8, "heads": 1}, COMPARED, frozenset({"n1"}))     # n2's gates rest on n1's rows
+        with pytest.raises(DerivationError, match="n2 along heads"):
+            require_branch(rule, {"width": 16, "heads": 1}, COMPARED, frozenset({"n1"}))
 
 
 def test_a_far_side_that_renders_no_coefficients_leaves_the_base_entries_undetermined():

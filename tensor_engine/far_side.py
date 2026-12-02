@@ -28,7 +28,8 @@ class Regime:
     """The regime starting where the divisors ``flipped`` (output name, the branch they move into) change branch, at
     ratio ``at`` to the base build along the chain's axis (None: not located; a located one rests on the floored rows
     ``premise`` names being above eps, `assumptions.floor_rows_above_eps`), derived with those branches declared;
-    ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: the divisors crossing there."""
+    ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: the divisors there whose
+    moments meet eps at a finite ratio (what a stop at this regime gates, its own crossings being unknown)."""
     flipped: tuple[tuple[str, str], ...]
     at: float | None
     premise: tuple[str, ...]
@@ -41,8 +42,10 @@ class Regime:
 class Chain:
     """The regimes beyond the base one along ``axis`` on ``side`` (`SIDES`), in order; ``why``: why the next one,
     through the crossovers of ``pending``, is not derived (None: no divisor crosses past the last), from ``at`` (ratio
-    to the base build: their location, or the last regime's start where none is derived); ``ahead``: every divisor
-    crossing past the last regime (a moment zero, or an eps of 0, crosses at no ratio)."""
+    to the base build: their location, or the last regime's start where none is derived); ``ahead``: the last regime's
+    divisors a stop gates: those crossing where the stop is their unknown order or a late location, and every one
+    meeting eps at a finite ratio where the next regime is not derived (its own crossings unknown). A moment zero, or
+    an eps of 0, meets eps at no ratio and is never in it."""
     axis: str
     side: str
     regimes: tuple[Regime, ...]
@@ -50,11 +53,6 @@ class Chain:
     why: str | None = None
     at: float | None = None
     ahead: tuple[str, ...] = ()
-
-    @property
-    def reached(self) -> frozenset[str]:
-        """The divisors this chain flips or stops at."""
-        return frozenset(name for r in self.regimes for name, _ in r.flipped) | set(self.ahead)
 
 
 def chain(d: Derivation, axis: str, side: str) -> Chain:
@@ -76,8 +74,8 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         for name, (_, q, *_) in readings.items():
             terms.setdefault(name, [(Fraction(q), Fraction(1))] if q is not None and 0 < q < math.inf else None)
         # a moment zero at the base build (eps over it infinite), or an eps of 0, meets its eps at no ratio
-        crossing = {name: reading for name, reading in readings.items()
-                    if _ends(current, name, reading[0], step) and (reading[1] is None or 0 < reading[1] < math.inf)}
+        finite = tuple(sorted(name for name, (_, q, *_) in readings.items() if q is None or 0 < q < math.inf))
+        crossing = {name: readings[name] for name in finite if _ends(current, name, readings[name][0], step)}
         if not crossing:
             return Chain(axis, side, tuple(regimes))
         ahead = tuple(sorted(crossing))
@@ -102,19 +100,19 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         if ruleless:
             return Chain(axis, side, tuple(regimes), tuple(flipping),
                          f"{', '.join(ruleless)}: its rules read no floor-bound branch, so no far side is derived", at,
-                         ahead)
+                         finite)
         flips = tuple((name, EPS_FREE if floor_bound(ops[name]) else EPS_DOMINATED) for name in flipping)
         declared = {**declared, **dict(flips)}
         if frozenset(declared.items()) in seen:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle", at, ahead)
+            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle", at, finite)
         seen.add(frozenset(declared.items()))
         far = _derived(d, declared)
         why = far if isinstance(far, str) else inconsistency(far, sorted(declared), axis, side)
         if why is not None:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), why, at, ahead)
+            return Chain(axis, side, tuple(regimes), tuple(flipping), why, at, finite)
         premise = tuple(dict.fromkeys(premise + tuple(s for name in flipping for s in crossing[name][3])))
         orders = {name: _orders(current, ops[name]) for name in flipping}
-        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far, ahead))
+        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far, finite))
         for name, (order, *_) in readings.items():     # each moment moves at its order up to the new start
             if terms[name] is not None and early is not None and start is not None:
                 terms[name] += [(Fraction(early), -order), (Fraction(start), order)]
