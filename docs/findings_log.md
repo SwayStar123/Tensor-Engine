@@ -42,6 +42,24 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+## 2026-12-02 — DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output
+
+- **Pool (`Pool.base_value`, claims.POOLED_BASE_LOWER).** Values and logits fresh Gaussian maps of one input:
+  E out^2 >= (s_v / s_z) (E (rho N - log n)_+)^2 / n at the logits' RMS rho (Cauchy-Schwarz on the logit row's
+  projection, Gibbs' S >= z_k - log n, Jensen). No data premise: it holds for zero-mean blocks (alternating h, -h;
+  rank-one zero-sum rows), executed through the shipped op. Weak (n = 2: 0.10 of the values' RMS against 0.6-1.0
+  executed), but a location moves only as a power of it. Logits of another input break it (output 0 executed): refused.
+- **A stream started from another's output.** STREAM_MEAN_RETENTION's block lemma passes on E S <= n (n - 1)
+  E||mean||^2, so exact copies are only its base case: the output of a stream whose every update keeps a premised share
+  holds it (`stream.spread_bounded`; executed ratio within n (n - 1) at the first stream's end). #531's `chained`
+  negative control asserted the opposite and is now a positive test.
+- **Measured runs.** A location resting on a premise the runs do not read (a Sinkhorn's logit range) is read as
+  underived, as without the premise (held over where the divisor stayed on its branch); it was unknown, a regression
+  #531 introduced for `enc.0.attn.body.kv_norm`.
+- **Effect.** c_norm, kv_global_norm and dec.0 kv_norm are located at ~15,690x the base width (kv_global and dec at
+  c_norm's end, `_inside`), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32.
+  The release harness confirms none, so `build` still refuses a width target there.
+
 ## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
 
 Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which the executed Sinkhorn leaves inexact.

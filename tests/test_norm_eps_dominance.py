@@ -18,7 +18,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
+from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
@@ -2507,6 +2507,24 @@ def test_mean_retention_withholds_a_scalar_stream():
     from tensor_engine.primitives.sinkhorn import mean_retention
     assert mean_retention(1, 1e-6, 20, 0.1) is None
 
+
+@pytest.mark.parametrize("on_branch", [True, False])
+def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as_underived(on_branch):
+    """Measured runs read no Sinkhorn logit range: ln_f's location (premised on it) is read as underived, as without
+    the premise, so ln_f's rows on its branch at every run hold it outside the measured sizes; off it, unknown. A floor
+    premise the runs refute keeps the location premised and unknown (`test_the_upstream_premise_is_read_against_...`)."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import Executed, _evidenced
+    d = _premised_mhc(logit_scale=0.05)
+
+    def onset(found):
+        (c,) = [c for c in found.crossovers[("forward", "ln_f")] if c.claim == FLOORED_DIVISOR and c.tensor == "ln_f"]
+        return c
+    assert onset(d).premised and onset(d).crossover is not None
+    read = onset(_evidenced(d, Executed((), None, True, on_branch=frozenset({"ln_f"} if on_branch else ()))))
+    assert not read.premised and read.under == tuple(s for s in onset(d).under if s.check not in PREMISE_CHECKS)
+    held = 0.0 if read.holds == "above" else math.inf
+    assert read.crossover == (held if on_branch else None)
 
 
 def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):

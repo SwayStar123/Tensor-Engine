@@ -46,8 +46,8 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK,
-                          SMALL_POLAR_RETRACTION,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, PREMISE_CHECKS,
+                          SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -1969,13 +1969,22 @@ def _floored(graph) -> frozenset[str]:
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
-    """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its every premised
-    source is a floored divisor whose rows stayed above eps (the runs read no other premise); an underived one whose
+    """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its every premise is a
+    floored divisor's rows the runs kept above eps; one resting on a premise the runs do not read (a Sinkhorn's logit
+    range) is read as underived, as without it, and one refuted (rows below eps) stays premised; an underived one whose
     divisor stayed on its branch at every run is read as outside the measured sizes."""
-    refuted = {op.output.name for op, sources in premised_locations(d).items()
-               if not {o.output.name for o in sources} <= executed.above_eps}
-    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
-                  for key, cs in d.crossovers.items()}
+    premised = _premised(d)
+    refuted = {op.output.name for op, found in premised.items()
+               if any(p.check == FLOOR_ROWS_CHECK and p.source not in executed.above_eps for p in found)}
+    unread = {op.output.name for op, found in premised.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
+
+    def read(c):
+        if not c.premised or c.tensor not in refuted | unread:
+            return c
+        if c.tensor in refuted:
+            return replace(c, crossover=None)
+        return replace(c, crossover=None, under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+    crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
     return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
 

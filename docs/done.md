@@ -2298,3 +2298,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
 - **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
   block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).
+- **O26a, DeepSeek-V4.1's norms located (2026-12-02).** The compressor pool's lower base (claims.POOLED_BASE_LOWER), a
+  premised mHC stream started from another's output (`stream.spread_bounded`), and measured runs reading a location
+  on an unread Sinkhorn premise as underived: no rule refuses at width x8 / x16 / x32 once its premises are confirmed.
