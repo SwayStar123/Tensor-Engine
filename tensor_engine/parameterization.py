@@ -579,7 +579,7 @@ def solve_reads(gauge: Gauge) -> tuple[str, ...]:
     """``gauge``'s `reads_solve` where it is a probed gauge (`PROBED_GAUGES`) rendering by its class's own
     `multiplier`; else (any other gauge, a subclass, an instance's override) every coefficient a gauge renders."""
     kind = type(gauge)
-    own = vars(kind)["multiplier"] if kind in PROBED_GAUGES else None
+    own = kind.__dict__.get("multiplier") if kind in PROBED_GAUGES else None
     bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
     return kind.reads_solve if own is not None and bound is own else GAUGED
 
