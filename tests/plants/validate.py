@@ -3,6 +3,8 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+import multiprocessing
+import os
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -34,6 +36,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
+from tests.test_own_rows import Unrebuilt
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -306,6 +309,35 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
+def _own_rows(row: str, does: str):
+    """`_own_rows` over rows a, b, c in two forked workers, row ``row`` raising (``does`` "raises") or returning what
+    does not unpickle here ("unrebuilt"), or the second fork failing ("unforked"); with "reads" every row returns its
+    name."""
+    def own_row(name, *args):
+        if name == row and does == "raises":
+            raise ValueError(f"planted: row {name} raises")
+        return Unrebuilt(1, 2) if name == row and does == "unrebuilt" else name
+    start, started = multiprocessing.context.ForkProcess.start, []
+
+    def start_one(process):
+        started.append(process)
+        if does == "unforked" and len(started) == 2:
+            raise OSError(12, "planted: cannot allocate memory")
+        return start(process)
+    with (mock.patch.object(validate, "_own_row", own_row), mock.patch.object(validate, "_forks_fitting", lambda: 2),
+          mock.patch.object(os, "sched_getaffinity", lambda pid: {0, 1}, create=True),
+          mock.patch.object(multiprocessing.context.ForkProcess, "start", start_one)):
+        return validate._own_rows(["a", "b", "c"])
+
+
+OWN_ROWS = {"tensor_engine.validate:_own_rows": (
+                Plant(lambda: _own_rows("b", "raises"), lambda: _own_rows("b", "reads"), raises=ValueError),
+                Plant(lambda: _own_rows("b", "unforked"), lambda: _own_rows("b", "reads"), raises=OSError)),
+            "tensor_engine.validate:_own_rows.<locals>.received": Plant(
+                lambda: _own_rows("b", "unrebuilt"), lambda: _own_rows("b", "reads"), raises=RuntimeError)}
+FORKS = "fork" in multiprocessing.get_all_start_methods()
+
+
 PLANTS = {
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
@@ -434,11 +466,11 @@ PLANTS = {
         Plant(lambda: _follows_one(replace(NOTED, stated=()), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
               lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
-}
+} | (OWN_ROWS if FORKS else {})
 
 NOT_CHECKS = {
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
     "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
-}
+} | ({} if FORKS else dict.fromkeys(OWN_ROWS, "without fork no row is read ahead: nothing is re-raised or unpickled"))
