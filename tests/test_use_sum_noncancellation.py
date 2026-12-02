@@ -1,5 +1,6 @@
-"""Exact sign-flip calibration in both tails, alignment, cancellation (refutation) in both layouts, data pooling and
-explicit refusals of `validate.use_sum_noncancellation`."""
+"""Exact rational brackets of the sign-flip tails against the full orbit (both tails, ties, scaled floats, block
+subgroups), the exact level of the shipped p-value, its level at the operating point, alignment, cancellation
+(refutation) in both layouts, data pooling and explicit refusals of `validate.use_sum_noncancellation`."""
 import itertools
 import math
 from fractions import Fraction
@@ -18,9 +19,8 @@ from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.param_geometry import sequence_uses
 from tensor_engine.solve import _grows_per_example, _use_counts
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _exact_coherence_tails, _TooLarge, _unit_axes,
-                                    _unit_cotangents, coherence_p_values, use_sum_noncancellation)
-from tests.null_level import level_excess
+from tensor_engine.validate import (ERROR_RATE, SIGN_BLOCKS, ShippedModel, UserModule, _sign_flip_brackets,
+                                    _unit_axes, _unit_cotangents, coherence_p_values, use_sum_noncancellation)
 
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
@@ -40,18 +40,6 @@ def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
     return out
 
 
-def _sign_orbit(grams):
-    for flat in itertools.product((-1, 1), repeat=sum(len(g) for g in grams)):
-        at, transformed, energy = 0, [], Fraction(0)
-        for g in grams:
-            signs = flat[at:at + len(g)]
-            at += len(g)
-            transformed.append(g * np.outer(signs, signs))
-            energy += sum(Fraction(float(g[i, j])) * signs[i] * signs[j]
-                          for i in range(len(g)) for j in range(len(g)))
-        yield transformed, energy
-
-
 def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert USE_SUM_NONCANCELLATION.rung is Rung.CHECKABLE
     assert use_sum_noncancellation.checks == (USE_SUM_NONCANCELLATION.name,)
@@ -64,103 +52,111 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert {USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE} <= set(d.stated)
 
 
-VECTORS = [[], [[[2]]], [[[0], [0]]], [[[1]] * 8], [[[1], [0.5], [2], [-1]]],
-           [[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]]
+def _orbit(grams, blocks: int) -> list[Fraction]:
+    """sum_b s_b' G_b s_b in exact rationals for every s of the flips of contiguous blocks of ceil(units / ``blocks``)
+    units per example; the identity's first."""
+    per = []
+    for g in grams:
+        size, exact = max(math.ceil(len(g) / blocks), 1), [[Fraction(float(x)) for x in row] for row in g]
+        per.append([sum(exact[i][j] * signs[i // size] * signs[j // size] for i in range(len(g)) for j in range(len(g)))
+                    for signs in itertools.product((1, -1), repeat=math.ceil(len(g) / size))])
+    return [sum(values) for values in itertools.product(*per)]
 
 
-@pytest.mark.parametrize("vectors", VECTORS)
-def test_exact_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
+def _tails(values: list[Fraction]) -> tuple[Fraction, Fraction]:
+    return (Fraction(sum(v >= values[0] for v in values), len(values)),
+            Fraction(sum(v <= values[0] for v in values), len(values)))
+
+
+def _vectors(rng, kind: str, units: int) -> np.ndarray:
+    """Integer vectors rich in ties, floats scaled by 2**+-40, or floats each scaled by up to 2**+-500."""
+    if kind == "integer":
+        return rng.integers(-2, 3, (units, 2)).astype(float)
+    if kind == "scaled":
+        return rng.standard_normal((units, 2)) * 2.0 ** int(rng.integers(-40, 40))
+    return rng.standard_normal((units, 2)) * 2.0 ** rng.integers(-500, 500, (units, 1)).astype(float)
+
+
+@pytest.mark.parametrize("blocks", [SIGN_BLOCKS, 2, 3])
+@pytest.mark.parametrize("kind", ["integer", "scaled", "wild"])
+def test_the_brackets_enclose_the_subgroup_tails_of_the_full_orbit(blocks, kind, monkeypatch):
+    """Up to 3 examples of up to 5 units, 12 in all: both brackets contain the exact tails over the block subgroup,
+    computed in Fraction over every flip, unrefined and refined at the tails themselves and at the error rate."""
+    monkeypatch.setattr(validate, "SIGN_BLOCKS", blocks)
+    rng = np.random.default_rng(blocks)
+    for _ in range(25):
+        grams = [v @ v.T for v in (_vectors(rng, kind, int(rng.integers(1, 6))) for _ in range(rng.integers(1, 4)))]
+        if sum(map(len, grams)) > 12:
+            continue
+        exact = _tails(_orbit(grams, blocks))
+        for level in (None, ERROR_RATE, *map(float, exact)):
+            for (lo, hi), tail in zip(_sign_flip_brackets(grams, level), exact):
+                assert lo <= tail <= hi
+
+
+@pytest.mark.parametrize("blocks", [SIGN_BLOCKS, 2])
+@pytest.mark.parametrize("vectors", [[[[1, 2], [3, -1], [-2, 1], [1, 1]], [[1], [-2], [3], [0.5]]],
+                                     [[[1.5, 0.1], [-0.3, 2.0], [0.7, -1.1]], [[0.2], [1.3], [-0.9]], [[1.0], [2.0]]]])
+def test_the_shipped_p_values_have_exact_level_over_the_full_sign_orbit(vectors, blocks, monkeypatch):
+    """The data's every sign flip (the null's law: invariant under all of them): P(p <= a) <= a, exactly, at every
+    attained a, for both tails, though the test reads only a subgroup when ``blocks`` is 2; halving p breaks it."""
+    monkeypatch.setattr(validate, "SIGN_BLOCKS", blocks)
     grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
-    orbit = list(_sign_orbit(grams))
-    values = [value for _, value in orbit]
-    tails = [_exact_coherence_tails(transformed) for transformed, _ in orbit]
-    for tail, (compare, p_values) in enumerate(((lambda a, b: a >= b, [t[0] for t in tails]),
-                                                (lambda a, b: a <= b, [t[1] for t in tails]))):
-        expected = [Fraction(sum(compare(other, value) for other in values), len(values)) for value in values]
-        assert p_values == expected
-        for alpha in {*expected, Fraction(str(ERROR_RATE)), Fraction(1, 2)}:
-            assert Fraction(sum(p <= alpha for p in p_values), len(orbit)) <= alpha
-        wrong = [p / 2 for p in p_values]
+    orbit = [[g * np.outer(s, s) for g, s in zip(grams, np.split(np.array(flat), np.cumsum(list(map(len, grams)))))]
+             for flat in itertools.product((-1, 1), repeat=sum(map(len, grams)))]
+    found = [coherence_p_values(transformed) for transformed in orbit]
+    for tail in range(2):
+        p_values = [pair[tail] for pair in found]
+        for alpha in {*p_values, ERROR_RATE, 0.5}:
+            assert Fraction(sum(p <= alpha for p in p_values), len(orbit)) <= Fraction(alpha)
         alpha = min(p_values) / 2
-        assert Fraction(sum(p <= alpha for p in wrong), len(orbit)) > alpha
+        assert Fraction(sum(p / 2 <= alpha for p in p_values), len(orbit)) > Fraction(alpha)
 
 
-def _tails(vectors, lower=False):
-    grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
-    values = [value for _, value in _sign_orbit(grams)]
-    law = {v: Fraction(values.count(v), len(values)) for v in set(values)}
-    return [(sum(m for w, m in law.items() if (w <= v if lower else w >= v)), m) for v, m in law.items()]
-
-
-@pytest.mark.parametrize("lower", [False, True])
-@pytest.mark.parametrize("vectors,draws", [([[[1], [0.5], [2], [-1]]], 9), ([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]], 9),
-                                           ([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]], 40)])
-def test_the_drawn_p_value_has_exact_level(vectors, draws, lower):
-    assert level_excess(_tails(vectors, lower), draws) <= 0
-
-
-def test_the_uncorrected_drawn_p_value_breaks_the_level():
-    assert level_excess(_tails([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]), 9, corrected=False) > 0
-
-
-def test_beyond_the_exact_budget_the_drawn_p_values_match_the_exact_tails(monkeypatch):
-    vectors = [[[1, 2], [3, -1], [-2, 1], [1, 1]], [[1], [-2], [3], [2]]]
-    grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
-    orbit = list(_sign_orbit(grams))
-    values = [value for _, value in orbit]
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
-    draws = 20000
-    for transformed, value in orbit[:: len(orbit) // 8]:
-        exact = (sum(other >= value for other in values) / len(values), sum(other <= value for other in values) / len(values))
-        with pytest.raises(_TooLarge):
-            _exact_coherence_tails(transformed)
-        for drawn, q in zip(coherence_p_values(transformed, draws), exact):
-            assert abs(drawn - q) <= 4 * math.sqrt(q * (1 - q) / draws) + 1 / draws
-
-
-@pytest.mark.slow
-def test_the_drawn_sign_flip_null_fires_at_the_level_at_the_operating_point():
-    """12 examples of 16 units, past the exact budget (seed-0 draws of 999): the false confirmation (aligned tail) and
-    false refutation (cancelling tail) rates under the null are each within three binomial sds of the level (or below
-    it: a randomisation test is conservative)."""
+def test_the_sign_flip_null_fires_at_the_level_at_the_operating_point():
+    """12 examples of 16 units under the null, refined at the level: the false confirmation (aligned tail) and false
+    refutation (cancelling tail) rates are each within three binomial sds of the level, the exact level of the full
+    sign-flip test there (no ties: its orbit has 2**180 values) up to a bracket still straddling it at the finest
+    bins, which only lowers the rate."""
     rng = np.random.default_rng(1)
-    found = [coherence_p_values(_grams(rng), draws=999) for _ in range(TRIALS)]
-    assert {p.method for pair in found for p in pair} == {"seed-0 draw of 999"}
-    fired = np.sum(np.array(found) <= ERROR_RATE, axis=0)
-    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(ERROR_RATE / 2 <= rate <= ERROR_RATE + 3 * sd for rate in fired / TRIALS), fired
+    found = [coherence_p_values(_grams(rng), ERROR_RATE) for _ in range(TRIALS)]
+    assert {p.method for pair in found for p in pair} <= {"bound on the sign-flip tail over every unit sign",
+                                                          "exact sign-flip tail over every unit sign"}
+    rates = np.sum(np.array(found) <= ERROR_RATE, axis=0) / TRIALS
+    assert all(abs(rate - ERROR_RATE) <= 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS) for rate in rates), rates
 
 
-def test_a_shared_part_a_fraction_of_one_units_is_detected_by_the_drawn_path():
+def test_a_shared_part_a_fraction_of_one_units_is_detected():
     p = coherence_p_values(_grams(np.random.default_rng(2), shared=0.5))[0]
-    assert p < ERROR_RATE / 100 and p.method == f"seed-0 draw of {validate.NULL_DRAWS}"
+    assert p < ERROR_RATE / 100 and p.method == "bound on the sign-flip tail over every unit sign"
 
 
-def test_aligned_units_have_the_exact_extreme_tail_and_reject():
-    upper, lower = _exact_coherence_tails([np.ones((8, 8))])
-    assert upper == Fraction(1, 128) < Fraction(str(ERROR_RATE)) and lower == 1
-    assert coherence_p_values([np.ones((8, 8))]) == (float(upper), 1.0)
+def test_aligned_units_have_the_exact_extreme_tail_over_their_group():
+    """8 aligned units: 1 / 2**7; 40 in blocks of 3 (14 blocks): 1 / 2**13, the block subgroup's."""
+    assert coherence_p_values([np.ones((8, 8))]) == (1 / 128, 1.0)
+    upper, lower = coherence_p_values([np.ones((40, 40))])
+    assert (upper, lower) == (2.0 ** -13, 1.0) and upper.method == "exact sign-flip tail over a block subgroup"
     assert coherence_p_values([np.eye(8)]) == (1.0, 1.0)
 
 
 @pytest.mark.parametrize("off_diagonal", [1.0, np.nextafter(0.0, 1.0), 2.0 ** -500])
 def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
     g = np.array([[2.0 ** 54, off_diagonal], [off_diagonal, 2.0 ** 54]])
-    assert _exact_coherence_tails([g]) == (Fraction(1, 2), 1)
+    assert _sign_flip_brackets([g], None) == ((Fraction(1, 2), Fraction(1, 2)), (Fraction(1), Fraction(1)))
 
 
-def test_the_exact_budget_is_charged_in_total():
-    with pytest.raises(_TooLarge):      # tied energies: the convolution terms add up across examples
-        _exact_coherence_tails([np.ones((2, 2))] * 4000)
-    with pytest.raises(_TooLarge):
-        _exact_coherence_tails([np.ones((40, 40))])
-
-
-def test_drawn_aligned_units_reject_at_any_scale():
+def test_aligned_units_reject_at_any_scale():
     aligned = [np.ones((40, 40)) * c for c in (0.5, 1.0, 2.0, 1.5, 0.75, 1.25)]
     for scale in (1e-300, 1.0, 1e300):
-        assert coherence_p_values([g * scale for g in aligned], 999)[0] == 1 / 1000
-    assert min(coherence_p_values([np.eye(40)] * 6, 999)) > ERROR_RATE
+        assert coherence_p_values([g * scale for g in aligned], ERROR_RATE)[0] < ERROR_RATE / 100
+    assert min(coherence_p_values([np.eye(40)] * 6, ERROR_RATE)) > ERROR_RATE
+
+
+def test_past_the_law_budget_the_upper_end_still_bounds_the_tail():
+    """4000 examples of two aligned units: the pooled law's counts take 4000 bits, so the bins stay coarse; each
+    bracket still holds the exact tails 2**-4000 and 1."""
+    (upper, lower) = _sign_flip_brackets([np.ones((2, 2))] * 4000, ERROR_RATE)
+    assert upper[0] <= Fraction(1, 2 ** 4000) <= upper[1] and lower[0] <= 1 == lower[1]
 
 
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
@@ -186,14 +182,16 @@ def _shipped(act: str, declared=True) -> ShippedModel:
                         data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
-def test_a_realistic_size_is_measured_by_draws_not_refused():
-    """12 examples of 16 units: far past `EXACT_NULL_STATES`, drawn."""
+def test_a_realistic_size_is_measured_and_its_methods_noted():
+    """12 examples of 16 units: every unit its own block; a confirmation notes both p-values' methods."""
     relu = use_sum_noncancellation(_shipped("relu"))
-    assert relu.confirmed and not relu.unmeasured and set(relu.margins) == {"W_in", "W_out"}
+    assert relu.confirmed and not relu.unmeasured and set(relu.margins) == set(relu.notes) == {"W_in", "W_out"}
+    assert all(note.startswith("aligned p ") and note.count("sign-flip tail over every unit sign") == 2
+               for note in relu.notes.values())
     tanh = use_sum_noncancellation(_shipped("tanh"))
     assert not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
     assert all(margin == (1.0,) for margin in tanh.margins.values()), "odd output: nothing shown through tanh"
-    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") and "(seed-0 draw of " in p
+    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") and "sign-flip tail over every unit" in p
                for p in tanh.partial.values())
 
 
@@ -278,13 +276,12 @@ def test_a_module_returning_its_logits_reads_its_declared_objective():
 
 
 def test_seeds_repeating_the_examples_pool_them_once():
-    """A fixed example at every seed: seeds 1 and 2 add no independent examples, so three seeds read as one."""
-    once, thrice = (use_sum_noncancellation(_module("independent", fixed=True, seq=2), seeds=n) for n in (1, 3))
-    assert set(thrice.partial) == PARAMS and dict(once.partial) == dict(thrice.partial)
-    assert all(p.startswith("alignment not shown on 1 examples of 1 seeds") for p in thrice.partial.values())
-    fresh = use_sum_noncancellation(_module("independent", seq=2), seeds=3)
-    assert set(fresh.partial) == PARAMS
-    assert all(p.startswith("alignment not shown on 3 examples of 3 seeds") for p in fresh.partial.values())
+    """A fixed example of 8 aligned positions at every seed: seeds 1 and 2 add no independent examples, so three seeds
+    read as one (p 2**-7); fresh examples at three seeds pool three (p 2**-21)."""
+    once, thrice = (use_sum_noncancellation(_module("repeated", fixed=True), seeds=n) for n in (1, 3))
+    assert once.confirmed and thrice.confirmed and once.margins == thrice.margins and once.notes == thrice.notes
+    fresh = use_sum_noncancellation(_module("repeated"), seeds=3)
+    assert all(fresh.margins[name][0] == 2 ** 14 * once.margins[name][0] for name in PARAMS)
 
 
 def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradient():
@@ -316,7 +313,7 @@ def test_a_projected_use_counted_once_per_example_states_no_growing_sum():
 
 
 @pytest.mark.parametrize("layout", ["BTF", "TBF"])
-def test_a_module_at_a_realistic_size_reads_through_draws(layout):
+def test_a_module_at_a_realistic_size_is_read(layout):
     found = use_sum_noncancellation(_module("repeated", layout, batch=8))
     assert found.confirmed and not found.unmeasured
     assert not use_sum_noncancellation(_module("alternating", layout, batch=8)).confirmed

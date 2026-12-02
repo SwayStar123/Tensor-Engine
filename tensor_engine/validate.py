@@ -4771,7 +4771,8 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
 COLLISION_WORK = 10 ** 9    # word products of an exact collision tail (about 5 s), beyond which its Cantelli bound
 SIGN_BLOCKS = 16            # sign-flip blocks per example at most: 2**15 sign vectors enumerated each
-SIGN_BINS = (2 ** 8, 2 ** 15)   # bins over the pooled range of the sign-flip null: the first, the finest
+SIGN_BINS = 2 ** 8            # first bins over the pooled range of the sign-flip null, doubled while undecided
+SIGN_LAW_BITS = 2 ** 24       # the pooled law's packed bits up to which bins double (about 4 s at the finest)
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
@@ -4822,18 +4823,19 @@ def _collision_work(n: int, below: int, groups: list[tuple[int, Fraction]]) -> i
     """An upper bound on the 64-bit word products `_collision_tail` takes, counted until past `COLLISION_WORK`."""
     longest = min(n, _longest(below))
     entries = [min(below, math.comb(m, 2) + 1) for m in range(n + 1)]      # a row's size, at most
-    denominator = math.lcm(*(q.denominator for _, q in groups)).bit_length()
+    denominator = math.lcm(*(q.denominator for _, q in groups))
     work = 0
-    for j, (ids, _) in enumerate(groups):
+    for j, (ids, q) in enumerate(groups):
         bits = ids.bit_length()
         for balls in range(1, n + 1):
             work += (sum(entries[balls - longest if balls > longest else 0:balls])
                      * (1 + (bits + balls) // 64) * (1 + balls * bits // 64))
             if work > COLLISION_WORK:
                 return work
-        states = 1 if j == 0 else (n + 1) * below
+        states, held = (1, 0) if j == 0 else ((n + 1) * below, n * (denominator.bit_length() + 1))
+        scale = held + n * (1 + (denominator // q.denominator * q.numerator).bit_length())
         work += (states * (below if j == len(groups) - 1 else sum(entries))
-                 * (1 + n * (denominator + bits + 1) // 64) ** 2)
+                 * (1 + scale // 64) * (1 + n * bits // 64))
     return work
 
 
@@ -5215,7 +5217,7 @@ def _sign_flip_brackets(grams: Sequence, level: float | None) -> tuple[tuple[Fra
     under flips): its p-value, the share of its orbit at or beyond the data (ties counted), satisfies P(p <= a) <= a.
     Each example's values over its subgroup are exact (`_quadratic_values`), rounded to bins of a power of two with a
     bounded error (`_binned`); their pooled law is an exact convolution (`_pooled_law`). The bins double while a
-    bracket straddles ``level``, up to `SIGN_BINS`."""
+    bracket straddles ``level``, up to `SIGN_LAW_BITS`."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
@@ -5224,7 +5226,10 @@ def _sign_flip_brackets(grams: Sequence, level: float | None) -> tuple[tuple[Fra
     if not total:                   # every value ties the observed one
         return (Fraction(1), Fraction(1)), (Fraction(1), Fraction(1))
     observed = sum(int(w.sum()) for w in interactions)
-    fine = total.bit_length() - SIGN_BINS[-1].bit_length() - max(len(w) ** 2 for w in interactions).bit_length()
+    width = (sum(len(w) - 1 for w in interactions) + 8) // 8       # bytes of a count of the pooled law
+    room = (SIGN_LAW_BITS // (8 * width) - len(interactions) - 1) // 4          # its rows < 4 bins + examples + 1
+    finest = 1 << max(room, 1).bit_length() - 1
+    fine = total.bit_length() - finest.bit_length() - max(len(w) ** 2 for w in interactions).bit_length()
     values = []
     for w in interactions:
         q = np.vectorize(lambda x: x >> fine if fine >= 0 else x << -fine, otypes=[object])(w)
@@ -5235,7 +5240,7 @@ def _sign_flip_brackets(grams: Sequence, level: float | None) -> tuple[tuple[Fra
             assert ((abs(s) == 1).all() and (s[:, 0] == 1).all() and not codes[0]
                     and len(set(codes.tolist())) == len(s) == 2 ** (len(s.T) - 1)), "a half's sign group, identity first"
         values.append((_quadratic_values(q.astype(np.float64), *halves).astype(np.int64), rest))
-    bins = SIGN_BINS[0]
+    bins = min(SIGN_BINS, finest)
     while True:
         coarse = total.bit_length() - bins.bit_length()
         binned = [_binned(z, rest, coarse - fine) for z, rest in values]
@@ -5244,7 +5249,7 @@ def _sign_flip_brackets(grams: Sequence, level: float | None) -> tuple[tuple[Fra
         law = _pooled_law([y for y, _ in binned])
         upper = _at_least(law, math.ceil(at + error)), _at_least(law, math.ceil(at - error))
         lower = 1 - _at_least(law, math.floor(at - error) + 1), 1 - _at_least(law, math.floor(at + error) + 1)
-        if bins >= SIGN_BINS[1] or level is None or not any(lo <= level <= hi and lo < hi for lo, hi in (upper, lower)):
+        if bins >= finest or level is None or not any(lo <= level <= hi and lo < hi for lo, hi in (upper, lower)):
             return upper, lower
         bins *= 2
 
@@ -5254,9 +5259,10 @@ def coherence_p_values(grams: Sequence, level: float | None = None) -> tuple[PVa
     per-example Gram matrices ``grams`` under sign flips of their units, the randomisation null of independent
     sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower it. Each is
     the upper end of its exact bracket (`_sign_flip_brackets`, refined at ``level``), rounded up: valid either way."""
+    brackets = _sign_flip_brackets(grams, level)
     group = "a block subgroup" if any(len(g) > SIGN_BLOCKS for g in grams) else "every unit sign"
     return tuple(_p_value(hi, f"{'exact' if lo == hi else 'bound on the'} sign-flip tail over {group}")
-                 for lo, hi in _sign_flip_brackets(grams, level))
+                 for lo, hi in brackets)
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,

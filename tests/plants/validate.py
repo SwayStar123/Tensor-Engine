@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -26,10 +27,8 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
-                                    ShippedModel, _TooLarge, _checks, _contradicted, _exact_coherence_tails,
-                                    _exact_collision_tail, _zero_inputs, bounded_radial_share, coherence_p_values,
-                                    collision_p_value,
-                                    conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
+                                    ShippedModel, _checks, _contradicted, _sign_flip_brackets, _zero_inputs,
+                                    bounded_radial_share, collision_p_value, conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
@@ -52,10 +51,15 @@ def _stale(measured: float) -> list:
     return stale([expect([replace(AT, measured=measured)], [BELOW], "width")], [BELOW], MODULE_SIZES)
 
 
-def _random_grams(examples: int, units: int) -> list:
-    """Gram matrices of ``units`` generic vectors per example: no two sign patterns tie."""
-    rng = np.random.default_rng(0)
-    return [g @ g.T for g in rng.standard_normal((examples, units, 5))]
+TIED = [np.full((3, 3), 0.01)]      # three equal units of a non-dyadic float: the orbit's values tie
+
+
+def _brackets_with(name: str, replacement) -> Callable[[], tuple]:
+    """`_sign_flip_brackets` of `TIED` with validate's ``name`` replaced."""
+    def run() -> tuple:
+        with mock.patch.object(validate, name, replacement):
+            return _sign_flip_brackets(TIED, None)
+    return run
 
 
 def _mlp_fired(checks) -> bool:
@@ -400,16 +404,16 @@ PLANTS = {
           for edit in (gradient._columns_equal, lambda model: None))),
     "tensor_engine.validate:collision_p_value": guards(
         collision_p_value, ([0, 1], 3), [([0], 0), ([-1], 3), ([3], 3), ([0.5], 3), ([np.nan], 3)]),
-    "tensor_engine.validate:coherence_p_values": guards(
-        coherence_p_values, ([np.ones((1, 1))],), [([np.ones(3)],), ([np.ones((2, 3))],), ([np.array([[np.nan]])],),
-                                                   ([np.array([[np.inf]])],)]),
-    "tensor_engine.validate:_exact_collision_tail": guards(
-        _exact_collision_tail, (np.array([0, 1]), 3), [(np.zeros(2 ** 20, dtype=int), 2), (np.arange(200) % 66, 100)],
-        raises=_TooLarge),
-    "tensor_engine.validate:_exact_coherence_tails": guards(
-        _exact_coherence_tails, ([np.ones((2, 2))],), [([np.ones((40, 40))],), ([np.ones((2, 2))] * 4000,),
-                                                       (_random_grams(1, 17),), (_random_grams(2, 18),)],
-        raises=_TooLarge),
+    "tensor_engine.validate:_sign_flip_brackets": (
+        *guards(_sign_flip_brackets, ([np.ones((1, 1))], None),
+                [([np.ones(3)], None), ([np.ones((2, 3))], None), ([np.array([[np.nan]])], None),
+                 ([np.array([[np.inf]])], None)]),
+        # a mis-binning: the rounding error dropped, the bracket no longer holds the identity's value
+        Plant(_brackets_with("_binned", lambda z, rest, shift: ((z + (1 << (shift - 1))) >> shift, Fraction(0))),
+              lambda: _sign_flip_brackets(TIED, None), raises=AssertionError),
+        # a non-group: the identity enumerated 2**(n - 1) times
+        Plant(_brackets_with("_signs", lambda n: np.ones((2 ** (n - 1), n))), lambda: _sign_flip_brackets(TIED, None),
+              raises=AssertionError)),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),

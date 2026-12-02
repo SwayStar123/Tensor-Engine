@@ -1,10 +1,10 @@
 """`validate.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision tails are exact against
-enumeration, drawn beyond the budget (false-fire rate at the level at the operating point), a Zipf law refutes exactly
-the lookups reading it, on the shipped model and on a user's module, and ids not declared data are unmeasured."""
+enumeration (uniform and grouped laws), Cantelli's bound beyond the work budget, the level exact at the operating
+point, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids not
+declared data are unmeasured."""
 import itertools
 import math
 from collections import Counter
-from contextlib import nullcontext
 from fractions import Fraction
 
 import numpy as np
@@ -16,10 +16,9 @@ from tensor_engine import ADAM, derive, derive_for, parameterize, validate
 from tensor_engine.assumptions import SPREAD_IDS, UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _exact_collision_tail, _TooLarge,
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _cantelli, _collision_tail, _p_value,
                                     collision_p_value, uniform_ids)
 from tests.derivation_grid import BASE
-from tests.null_level import level_excess
 
 TRIALS = 1000
 VOCAB = 64
@@ -35,78 +34,92 @@ def test_the_assumption_is_checked_by_this_function():
     assert uniform_ids.checks == (UNIFORM_IDS.name, SPREAD_IDS.name)
 
 
-def _enumerated(n: int, size: int) -> tuple[list, list, Counter]:
-    """Every id vector of ``n`` ids over ``size``, its collision count, and the law of the counts."""
-    outcomes = list(itertools.product(range(size), repeat=n))
-    counts = [sum(a == b for a, b in itertools.combinations(ids, 2)) for ids in outcomes]
-    return outcomes, counts, Counter(counts)
+def _enumerated(n: int, law: list) -> Counter:
+    """The exact law of the collision count of ``n`` ids i.i.d. by ``law`` (probabilities per id), every vector."""
+    found = Counter()
+    for ids in itertools.product(range(len(law)), repeat=n):
+        found[sum(a == b for a, b in itertools.combinations(ids, 2))] += math.prod(law[i] for i in ids)
+    return found
+
+
+def _tail(law: Counter, c: int) -> Fraction:
+    return sum(m for value, m in law.items() if value >= c)
+
+
+def _groups(law: list) -> list:
+    return [(count, q) for q, count in Counter(q for q in law if q).items()]
+
+
+LAWS = [[Fraction(1, 3)] * 3, [Fraction(1, 2)] * 2, [Fraction(1, 4)] * 4, [Fraction(1, 2), Fraction(1, 4), Fraction(1, 4)],
+        [Fraction(1, 8), Fraction(3, 8), Fraction(1, 8), Fraction(3, 8)], [Fraction(1, 6), Fraction(1, 2), 0, Fraction(1, 3)]]
+
+
+@pytest.mark.parametrize("law", LAWS)
+@pytest.mark.parametrize("n", [2, 4, 5])
+def test_exact_collision_tails_and_cantelli_against_enumeration(law, n):
+    """Every threshold: the grouped-law tail equals the enumerated one, the enumerated mean and variance are Cantelli's,
+    and its bound is at least the tail."""
+    found, groups = _enumerated(n, law), _groups(law)
+    s2, s3 = (sum(q ** k for q in law) for k in (2, 3))
+    mean = sum(c * m for c, m in found.items())
+    assert mean == math.comb(n, 2) * s2
+    assert sum((c - mean) ** 2 * m for c, m in found.items()) == (
+        math.comb(n, 2) * (s2 - s2 ** 2) + 6 * math.comb(n, 3) * (s3 - s2 ** 2))
+    for c in range(1, math.comb(n, 2) + 1):
+        assert _collision_tail(n, c, groups) == _tail(found, c) <= _cantelli(n, c, groups)
 
 
 @pytest.mark.parametrize("n,size", [(0, 1), (1, 3), (4, 2), (6, 3), (7, 2)])
-def test_exact_collision_tails_and_calibration_against_enumerated_uniform_ids(n, size):
-    outcomes, counts, law = _enumerated(n, size)
-    tails = {c: Fraction(sum(ways for value, ways in law.items() if value >= c), len(outcomes)) for c in law}
-    p_values = [_exact_collision_tail(np.array(ids, dtype=int), size) for ids in outcomes]
-    assert p_values == [tails[c] for c in counts]
-    for alpha in {*tails.values(), Fraction(str(ERROR_RATE)), Fraction(1, 2)}:
-        assert Fraction(sum(p <= alpha for p in p_values), len(outcomes)) <= alpha
-    wrong = [p / 2 for p in p_values]
-    alpha = min(p_values) / 2
-    assert Fraction(sum(p <= alpha for p in wrong), len(outcomes)) > alpha
+def test_public_p_values_are_the_tails_rounded_up_and_have_exact_level(n, size):
+    """Every id vector: the public p-value is its exact tail rounded up, and P(p <= a) <= a at every attained a."""
+    outcomes = list(itertools.product(range(size), repeat=n))
+    counts = [sum(a == b for a, b in itertools.combinations(ids, 2)) for ids in outcomes]
+    found = _enumerated(n, [Fraction(1, size)] * size)
     public = [collision_p_value(ids, size) for ids in outcomes]
-    assert all(q >= p and q == pytest.approx(float(p), rel=1e-12) for q, p in zip(public, p_values))
+    assert all(p.method == "exact tail" and float(_tail(found, c)) <= p <= np.nextafter(float(_tail(found, c)), 2)
+               for p, c in zip(public, counts))
+    for alpha in {*public, ERROR_RATE, 0.5}:
+        assert Fraction(sum(p <= alpha for p in public), len(outcomes)) <= Fraction(alpha)
 
 
 def test_all_equal_ids_have_the_exact_extreme_tail_and_reject():
-    ids = np.zeros(48, dtype=int)
-    p = _exact_collision_tail(ids, VOCAB)
-    assert p == Fraction(1, VOCAB ** 47) < Fraction(str(ERROR_RATE))
+    p = collision_p_value(np.zeros(48, dtype=int), VOCAB)
+    assert p == float(Fraction(1, VOCAB ** 47)) < ERROR_RATE and p.method == "exact tail"
+    law = np.array([0.5, 0.25, 0.25])
+    assert collision_p_value(np.zeros(5, dtype=int), 3, law) == 0.5 ** 5 + 2 * 0.25 ** 5
 
 
 def test_collision_count_pools_every_axis_and_is_invariant_to_id_labels():
     ids = np.array([[0, 1], [0, 2]])
-    expected = Fraction(29, 32)
-    assert _exact_collision_tail(ids, 4) == expected
-    assert _exact_collision_tail(3 - ids.T, 4) == expected
+    expected = float(Fraction(29, 32))
+    assert collision_p_value(ids, 4) == collision_p_value(3 - ids.T, 4) == expected
     rows = np.array([[0, 1, 2], [0, 1, 2]])
     assert collision_p_value(rows, 8) < 1 == collision_p_value(rows[0], 8)
 
 
-def _tails(n, size):
-    outcomes, _, law = _enumerated(n, size)
-    return [(Fraction(sum(w for v, w in law.items() if v >= c), len(outcomes)), Fraction(law[c], len(outcomes)))
-            for c in law]
+def test_a_law_is_read_as_the_rationals_its_floats_are():
+    """A law uniform over 4 of 8 rows is the uniform law over 4 ids; its zero rows hold no id."""
+    ids = np.array([0, 1, 1, 2, 3, 3, 3])
+    law = np.array([0.25] * 4 + [0.0] * 4)
+    assert collision_p_value(ids, 8, law) == collision_p_value(ids, 4)
 
 
-@pytest.mark.parametrize("n,size,draws", [(4, 2, 9), (6, 3, 9), (6, 3, 40), (7, 2, 25)])
-def test_the_rule_one_plus_k_over_one_plus_n_has_exact_level_under_the_binomial_law_of_k(n, size, draws):
-    assert level_excess(_tails(n, size), draws) <= 0
+def test_beyond_the_work_budget_the_p_value_is_cantelli_s_bound(monkeypatch):
+    ids = np.array([0, 0, 0, 1, 1, 2])
+    exact = collision_p_value(ids, 3)
+    monkeypatch.setattr(validate, "COLLISION_WORK", 0)
+    bound = collision_p_value(ids, 3)
+    assert bound.method == "Cantelli bound" and bound == float(_cantelli(6, 4, [(3, Fraction(1, 3))])) > exact
 
 
-def test_the_uncorrected_rule_breaks_the_level():
-    assert level_excess(_tails(6, 3), 9, corrected=False) > 0
-
-
-@pytest.mark.parametrize("n,size", [(6, 3), (7, 2)])
-def test_beyond_the_exact_budget_the_drawn_p_value_matches_the_exact_tail(n, size, monkeypatch):
-    outcomes, counts, law = _enumerated(n, size)
-    draws = 20000
-    monkeypatch.setattr(validate, "EXACT_NULL_WORK", 0)
-    for count in sorted(law)[:-1]:
-        ids = np.array(outcomes[counts.index(count)])
-        q = float(Fraction(sum(w for v, w in law.items() if v >= count), len(outcomes)))
-        with pytest.raises(_TooLarge) if count else nullcontext():
-            _exact_collision_tail(ids, size)
-        p = collision_p_value(ids, size, draws=draws)
-        assert abs(p - q) <= 4 * math.sqrt(q * (1 - q) / draws) + 1 / draws
-
-
-def test_a_large_sample_is_drawn_not_refused(monkeypatch):
+def test_a_large_sample_is_bounded_not_refused():
+    """100000 ids over 50000: far past the work budget, Cantelli's bound still rejects a Zipf law, not uniform ids."""
     big = 50_000
     law = np.arange(1, big + 1) ** -1.1
     skewed = np.random.default_rng(1).choice(big, 100_000, p=law / law.sum())
     uniform = np.random.default_rng(1).integers(0, big, 100_000)
-    assert collision_p_value(skewed, big, draws=999) == 1 / 1000 and collision_p_value(uniform, big, draws=999) > ERROR_RATE
+    low, high = collision_p_value(skewed, big), collision_p_value(uniform, big)
+    assert low.method == high.method == "Cantelli bound" and low < ERROR_RATE / 100 and high > ERROR_RATE
 
 
 @pytest.mark.parametrize("ids,size", [([0], 0), ([-1], 3), ([3], 3), ([0.5], 3), ([np.nan], 3)])
@@ -116,39 +129,24 @@ def test_collision_null_rejects_invalid_ids(ids, size):
     assert collision_p_value([0, 1], 3) == 1
 
 
-def test_a_huge_vocabulary_is_exact_and_an_infinite_one_refused():
-    p = collision_p_value([0, 0], 10 ** 400)
-    assert p.method == "exact tail" and p == float(np.finfo(float).tiny)
+@pytest.mark.parametrize("size", [2 ** 62, 2 ** 64, 10 ** 30, 10 ** 400])
+def test_a_huge_vocabulary_is_exact_and_an_infinite_one_refused(size):
+    """1001 ids with one collision: P(C >= 1) = 1 - prod_i (1 - i / size), exactly, whatever the size's bits."""
+    p = collision_p_value([0, *range(1000)], size)
+    tail = 1 - Fraction(math.prod(size - i for i in range(1001)), size ** 1001)
+    assert p.method == "exact tail" and p == _p_value(tail, "") >= tail
     with pytest.raises(ValueError, match="nonempty vocabulary"):
         collision_p_value([0], math.inf)
 
 
-def test_a_p_value_names_its_method(monkeypatch):
-    assert collision_p_value([0, 1, 1], 4).method == "exact tail"
-    monkeypatch.setattr(validate, "EXACT_NULL_WORK", 0)
-    assert collision_p_value([0, 1, 1], 4, draws=99).method == "seed-0 draw of 99"
-    assert collision_p_value([0, 1, 1], 4, law=np.full(4, 0.25)).method == f"seed-0 draw of {validate.NULL_DRAWS}"
-
-
-def test_the_collision_test_fires_on_uniform_ids_at_the_level():
-    """Independent uniform draws at the operating point (48 ids over 64, exact tails): the false-fire rate is within
-    three binomial sds of the level (or below it: the count is discrete), and the detector is live."""
+def test_the_collision_test_fires_on_uniform_ids_at_its_exact_level():
+    """Independent uniform draws at the operating point (48 ids over 64): the false-fire rate is within three binomial
+    sds of the test's exact level, the tail at the least count whose tail is at most the level."""
+    groups = [(VOCAB, Fraction(1, VOCAB))]
+    level = next(t for c in itertools.count(1) if (t := _collision_tail(48, c, groups)) <= Fraction(ERROR_RATE))
     rng = np.random.default_rng(1)
     fired = sum(collision_p_value(rng.integers(0, VOCAB, 48), VOCAB) <= ERROR_RATE for _ in range(TRIALS))
-    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
-
-
-def test_the_drawn_collision_test_fires_at_the_level_and_is_live(monkeypatch):
-    """The same operating point read by the drawn path (budget 0, 999 draws, seed 0): the false-fire rate over the
-    trials is within three binomial sds of the level."""
-    monkeypatch.setattr(validate, "EXACT_NULL_WORK", 0)
-    rng = np.random.default_rng(1)
-    fired = sum(collision_p_value(rng.integers(0, VOCAB, 48), VOCAB, draws=999) <= ERROR_RATE for _ in range(TRIALS))
-    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
-    skewed = np.random.default_rng(2).choice(VOCAB, 48, p=_zipf_law(VOCAB))
-    assert collision_p_value(skewed, VOCAB, draws=999) < ERROR_RATE / 10
+    assert abs(fired / TRIALS - level) <= 3 * math.sqrt(level * (1 - level) / TRIALS)
 
 
 def test_the_collision_test_fires_on_skewed_ids():
