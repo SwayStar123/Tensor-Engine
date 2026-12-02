@@ -85,7 +85,7 @@ def exposure_units(d: Derivation) -> dict[str, Mono | Undetermined]:
 
 def _at_exposure(scale: TrainingScale, exposure: Exposure, batch_sum: bool) -> tuple[TrainingScale, Mono, Mono]:
     """``scale`` with its stated mean gradient and displacement read at the parameter's own batch B E and tokens D E,
-    then under a batch-sum objective (`_summed`: the global B, never B E), and those two."""
+    then times the global B under a batch sum (`_summed`); also B E and D E."""
     moved = {name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
              for name, value in (("mean_gradient", scale.mean_gradient), ("displacement", scale.displacement))}
     at = replace(scale, **moved)
@@ -93,7 +93,7 @@ def _at_exposure(scale: TrainingScale, exposure: Exposure, batch_sum: bool) -> t
 
 
 def step_root_moment(scale: TrainingScale, exposure: Exposure, unit: Mono | Undetermined,
-                     batch_sum: bool = False) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
+                     batch_sum: bool) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The step gradient's root second moment along batch and duration in the rule's units (`schedule`'s at
     ``exposure`` and ``batch_sum``, moved by ``unit``, `exposure_units`), what it rests on, and why it is not
     determined."""

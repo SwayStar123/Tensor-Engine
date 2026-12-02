@@ -92,8 +92,8 @@ def test_the_step_gradient_precision_and_compounding_read_is_in_the_rules_units(
     """`step_root_moment` (read by `precision.range` and `compounding` on top of r.grad): sqrt(v) per selected token
     ~ (B E)^-1/2 becomes the dense B^-1/2 in the rule's units, stating the conversion."""
     weak = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
-    exposed, read, error = step_root_moment(weak, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE))
-    dense, plain, _ = step_root_moment(weak, Exposure(), Mono())
+    exposed, read, error = step_root_moment(weak, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE), False)
+    dense, plain, _ = step_root_moment(weak, Exposure(), Mono(), False)
     assert error is None and exposed == dense == Mono.of(batch="-1/2")
     assert EXPOSURE_UNITS in read and EXPOSURE_UNITS not in plain
 
@@ -104,8 +104,8 @@ def test_the_step_moment_reads_the_mean_at_the_parameters_tokens_as_the_schedule
     across experts (no range) and come out experts^-1/2 off."""
     mean = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=100)
-    exposed, _, error = step_root_moment(mean, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE))
-    dense, _, _ = step_root_moment(mean, Exposure(), Mono())
+    exposed, _, error = step_root_moment(mean, EXPERT_EXPOSURE, exposure_unit(EXPERT_EXPOSURE), False)
+    dense, _, _ = step_root_moment(mean, Exposure(), Mono(), False)
     assert error is None and exposed == dense == Mono.of(tokens="-1/2")
     assert schedule(Elementwise(), mean, exposure=EXPERT_EXPOSURE).eps == schedule(Elementwise(), mean).eps
 

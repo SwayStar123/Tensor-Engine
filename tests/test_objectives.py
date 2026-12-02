@@ -1,7 +1,6 @@
 """The loss boundary's objective (`objectives.Objective`, `Graph.loss`): its law and its reductions over features,
 positions and batch are derived from a traced objective's ops or declared, bound by every reader, never defaulted."""
 from fractions import Fraction
-from unittest import mock
 
 import numpy as np
 import pytest
@@ -9,10 +8,9 @@ import torch
 from torch import nn
 
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph, Mono, Objective, derive_for,
-                           format_table, parameterize, trace, validate)
+                           format_table, parameterize, sde, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
-from tensor_engine import sde
 from tensor_engine.sde import TrainingScale, parameter_schedules, parameter_training
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -179,16 +177,17 @@ def test_a_batch_sum_scales_every_step_by_the_global_b_exposed_or_not():
     assert _summed_like_the_dense(shifts), shifts
 
 
-def test_a_batch_sum_read_before_the_exposure_is_caught():
-    """Planted fault: the global B applied before the exposure's substitution reads B E on the mean alone; the
-    regression above fails on it."""
+def test_a_batch_sum_read_before_the_exposure_is_caught(monkeypatch):
+    """Planted fault: the global B applied before the exposure's substitution reads B E on the mean alone, so an
+    expert's matched schedule leaves its family and is refused; the regression above fails on it, dense ones unmoved."""
     def before(scale, exposure, batch_sum):
         return original(sde._summed(scale) if batch_sum else scale, exposure, False)
     original, clean = sde._at_exposure, _summed_moe_shifts()
-    with mock.patch.object(sde, "_at_exposure", before):
-        shifts = _summed_moe_shifts()
+    monkeypatch.setattr(sde, "_at_exposure", before)
+    shifts = _summed_moe_shifts()
     assert not _summed_like_the_dense(shifts)
-    assert all(shifts[key] == shift for key, shift in clean.items() if not shift[0])    # dense parameters unmoved
+    assert all("no iso-horizon family" in shift[1].reason for shift in shifts.values() if shift[0]), shifts
+    assert all(shifts[key] == shift for key, shift in clean.items() if not shift[0])
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():

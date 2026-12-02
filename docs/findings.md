@@ -465,8 +465,8 @@ before they are relied on.
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
     its exact reference constant in numeric certificates; the schedule's gradient-unit exponents are returned in the
-    rule's units, where an expert on its matched family moves like a dense parameter, and refused where its trained
-    gradient sums the selected terms coherently. Open: late-run sqrt(v) of experts falls faster than N^-1/2, likely an
+    rule's units, where an expert on its matched family moves like a dense parameter (under a batch sum too, by the
+    global B), and refused where its trained gradient sums the selected terms coherently. Open: late-run sqrt(v) of experts falls faster than N^-1/2, likely an
     N-dependent trajectory (findings_log 2026-11-30); DeepSeek-V4.1's router eps reads about 0.1 below the experts'
     -1/2 along experts, inside the release band (findings_log 2026-12-02). A metric-weighted B_noise for Adam is an
     unproved extension.
@@ -706,6 +706,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A batch sum's global B was read at an expert's exposed batch](findings_log.md#2026-12-02--a-batch-sums-global-b-was-read-at-an-experts-exposed-batch)
 - [DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)](findings_log.md#2026-12-02--deepseek-v41s-router-eps-slopes-sit-below-the-experts--12-open)
 - [A routed parameter's schedule double-counted its exposure in gradient units](findings_log.md#2026-11-30--a-routed-parameters-schedule-double-counted-its-exposure-in-gradient-units)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)

@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — A batch sum's global B was read at an expert's exposed batch
+
+Under a batch-sum objective every gradient is the global B times the mean loss's. `sde._summed` added that B before
+`_at_exposure` re-read the mean at the parameter's batch B E, so the mean side got B E and the noise B: the dominant
+moment moved and an expert's matched schedule was refused ("no iso-horizon family"). The B now applies after the
+exposure (`_at_exposure`, shared by `schedule` and `step_root_moment`): an expert moves under a batch sum as a dense
+parameter does (SGD lr B^-1, Adam eps B). Mean-loss objectives and dense parameters are unchanged.
+
 ## 2026-12-02 — DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)
 
 The experts-axis release rerun at #519's code clears the 16 routed eps / damped misses with no new failure (each
@@ -11,8 +19,7 @@ router rows read -0.589 (dec) and -0.607 (enc) against -1/2 (se 0.010), and the 
 (se 0.014). They pass only through the unchanged `SMALL_SIZES` band; at zero allowance all three fail.
 - The MoE toy's router step-1 slope agrees: -0.536 [-0.583, -0.490]; its experts' read -0.52.
 - The exposure law is not the cause: it moves experts and routers alike, and the experts' rows match.
-- Open finite-range discrepancy in the router's gradient along experts; no known_misses entry (the rows pass). The
-  router's width slope is owned by lead cbc162bd.
+- Open finite-range discrepancy in the router's gradient along experts; no known_misses entry (the rows pass).
 
 ## 2026-11-30 — A routed parameter's schedule double-counted its exposure in gradient units
 
