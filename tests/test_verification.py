@@ -233,6 +233,18 @@ def test_a_forward_read_neither_decided_nor_stated_is_unresolved():
     assert ("undetermined", ("embed",)) in {(f.kind, f.params) for f in lint(dropped.source, ADAM, derivation=dropped)}
 
 
+def test_a_per_use_read_outside_a_forward_rule_is_withheld():
+    """The uses whose forward reads credit the claim withhold it read in any other rule's direction."""
+    d = derive_for(M.mlp(2), ADAM)
+    with per_use_reads() as uses:
+        parameterize(d, ADAM)
+    forward = {(name, use) for name, use in uses if isinstance(use, tuple) and use[1] == "forward"}
+    assert forward and not verification.per_use_withheld(d, forward)[0]
+    for direction in ("delta", "backward", "param_activation"):
+        moved = {(name, (op, direction)) for name, (op, _) in forward}
+        assert verification.per_use_withheld(d, moved)[0] == {name for name, _ in forward}
+
+
 def test_a_per_use_claim_read_while_rendering_without_its_reads_is_withheld():
     """A rendering read of a per-use claim credits only with its per-use reads (`parameterize` passes them)."""
     d = derive_for(M.mlp(2), ADAM)

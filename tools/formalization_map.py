@@ -1266,7 +1266,7 @@ def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
         return CONDITIONAL
     if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
         return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
-    return PER_USE if found else bridge     # only its per-use premises: credited per derivation
+    return PER_USE if claim.per_use else bridge     # only its per-use premises: credited per derivation
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
