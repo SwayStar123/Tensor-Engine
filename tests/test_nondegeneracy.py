@@ -1,13 +1,13 @@
 """Nondegeneracy: structural onset ("Theta(1) from step k"), exact-saddle rejection, and witness paths (preferred
 LP duals) that verify as exact dual certificates."""
+import dataclasses
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rules,
-                           solve)
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
@@ -728,8 +728,9 @@ def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
 
 def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
     """A flow tensor no equivariant op derives deviates fully: the rows of its trained deviation Vt are its own changes,
-    definitions (`solve._deviation_var`); a derived tensor's cite its deviation runs' terms. A Vt row reading another
-    tensor's change, or its own parameter's update, no rule term, is uncited."""
+    definitions (`solve._deviation_var`, source "own"); a derived tensor's rows cite its deviation runs' terms. Planted:
+    a derived row whose attribution is lost is uncited, and the same own-change term from a rule run (source "term")
+    is no definition."""
     g = Graph()
     one, n = g.dim("one", base_size=1), g.dim("n", width=1)
     x = g.input("x", one, encoding="dense")
@@ -739,15 +740,15 @@ def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
     _, sets = nd.witnesses(lambda: derive_for(g, ADAM))
     rows = [r for s in sets for r in s.rows if r.channel == "Vt"]
     full = {f"{t}@{flow.axis}" for t in flow.tensors - flow.derived}
-    assert full and full < {r.owner for r in rows}
-    assert all(nd.row_status(r) == ("definition", [r.why]) if r.owner in full else r.cls != "definition" and r.cited
-               for r in rows)
-    bounded = min(full)
-    for kind, tensor in (("Dshared", "x"), ("mu", bounded.rpartition("@")[0])):
-        term = Affine.var(Var(kind, tensor))
-        cls, channel, owner, _ = nd._classify(solve.RowSource("term", Var("Vt", bounded)), term, None)
-        planted = nd.RowInfo(0, f"term of Vt[{owner}]", cls, channel, owner, None, None, False, str(term))
-        assert nd.row_status(planted) == ("uncited", []), term
+    own = [r for r in rows if r.owner in full]
+    derived = [r for r in rows if r.owner not in full]
+    assert own and derived
+    assert all(nd.row_status(r) == ("definition", [r.why]) for r in own)
+    assert all(r.cls != "definition" and r.cited and nd.row_status(r)[0] != "uncited" for r in derived)
+    assert all(nd.row_status(dataclasses.replace(r, cites=()))[0] == "uncited" for r in derived)
+    for r in own:
+        change = Affine.var(Var("Dshared", r.owner.rpartition("@")[0]))
+        assert nd._classify(solve.RowSource("term", Var("Vt", r.owner)), change, None)[0] != "definition"
 
 
 def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():

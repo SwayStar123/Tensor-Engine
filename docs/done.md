@@ -2290,8 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-\n
 - **Fully deviating tensors' Vt rows are definitions (2026-12-02).** #509 binds a flow tensor no equivariant op derives to
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
-  (`test_every_witness_row_reads_an_attains_role`). They are now definitions, like T and V; a Vt row reading another
-  tensor's change or its parameter's update stays uncited (planted in `test_nondegeneracy`).
+  (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
+  read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).

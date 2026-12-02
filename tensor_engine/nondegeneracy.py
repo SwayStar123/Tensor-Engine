@@ -157,16 +157,13 @@ def _vars(term: Affine) -> list[Var]:
 def _classify(source: solve.RowSource | None, term: Affine | None,
               op: Op | None) -> tuple[str, str | None, str | None, str | None]:
     """(class, channel, owner, structural assumption) of a row, from what it bounds and its term's variables."""
-    if source is not None and source.kind == "term":
+    if source is not None and source.kind in ("term", "own"):
         channel, owner = source.var.kind, source.var.owner
         if channel.startswith("A"):                  # an attained change (`solve._attained_change`): as its change's
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        # a trained scale, a deviation, a fully deviating tensor's trained deviation (its own changes,
-        # `solve._deviation_var`): the max of its own parts
-        if channel in ("T", "V") or (channel == "Vt" and kinds <= _CHANGE_KINDS
-                                     and {v.owner for v in _vars(term)} == {owner.rpartition("@")[0]}):
+        if channel in ("T", "V") or source.kind == "own":     # the max of its own parts (a trained scale, a deviation)
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
@@ -302,8 +299,8 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, 
     for r, (expr, why) in enumerate(call.rows):
         op, phase, source = sources[r]
         term = None
-        if source is not None and source.kind in ("term", "stream"):
-            if source.kind == "term":
+        if source is not None and source.kind in ("term", "own", "stream"):
+            if source.kind != "stream":
                 op = producers.get(source.var.owner, op)
             term = expr + Affine.var(source.var)
         cls, channel, owner, assumption = _classify(source, term, op)
