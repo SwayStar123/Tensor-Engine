@@ -195,15 +195,15 @@ def _unsettled_raise(monkeypatch):
     """Report every raised probe's sweep (`solve._probed_rows`) as not settling, as a gain-1 cycle's does."""
     probed = solve._probed_rows
 
-    def unsettled(along, probe, sweeps=None):
-        rows, settled = probed(along, probe, sweeps)
+    def unsettled(along, probe):
+        rows, settled = probed(along, probe)
         return rows, settled and (probe is None or probe[1] > 0)
 
     monkeypatch.setattr(solve, "_probed_rows", unsettled)
 
 
 def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
-    """A raised sweep that does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically leaves the
+    """A raised sweep that does not settle (derived to diverge) and whose hops do not grow periodically leaves the
     logits' change without a coefficient; coord's row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
@@ -230,8 +230,8 @@ def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_co
 def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(monkeypatch, failure):
     probed = solve._probed_rows
 
-    def failing_whole_gap(along, probe, sweeps=None):
-        rows, settled = probed(along, probe, sweeps)
+    def failing_whole_gap(along, probe):
+        rows, settled = probed(along, probe)
         if probe is None or probe[1] != 1:
             return rows, settled
         if failure == "fails":
@@ -242,7 +242,7 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
     derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     why = ("its whole-gap probe's sweep fails (a test failure)" if failure == "fails"
-           else f"its whole-gap probe's sweep does not settle within {solve.PROBE_SWEEPS} sweeps")
+           else "its whole-gap probe's sweep does not settle")
     found = derivation.crossover_reach("width")[key]
     assert found and all((r.direction, r.why) == (crossover.MIXED, why) for r in found)
     assert why in _slope_criteria("mup", derivation, key, 1.0)["undetermined"]

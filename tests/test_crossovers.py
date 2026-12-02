@@ -19,6 +19,7 @@ from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
                                      BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import mono_max
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -346,7 +347,7 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
 
 
 def test_a_raise_that_does_not_settle_gives_the_sign_only():
-    """A raised claim whose sweep does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically: the
+    """A raised claim whose sweep does not settle (derived to diverge) and whose hops do not grow periodically: the
     row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
     no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
@@ -395,7 +396,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
     along = provenance.along_ray(d, {"width": 1})
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
-    assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
+    assert solve._probed_rows(along, probe)[1] is False
     base, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
     assert {("delta", "res"), ("delta", "collapse")} <= grew
@@ -423,37 +424,40 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     assert CYCLE_RATE not in d.stated
 
 
-def _run_copy_deviations(derive, **options):
-    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
-    context."""
+def _run_copy_deviations(derive, wrap=None):
+    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations`, with `copies.deviation_pass` replaced by
+    ``wrap`` of it if given) on a fresh context; the context."""
     along = provenance.along_ray(derive(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
     ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
-    copies.deviations(graph, flow, fwd, change, scales, updates, ctx, **options)
+    with pytest.MonkeyPatch.context() as patch:
+        if wrap:
+            patch.setattr(copies, "deviation_pass", wrap(copies.deviation_pass))
+        copies.deviations(graph, flow, fwd, change, scales, updates, ctx)
     return ctx
 
 
-def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
-    """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
-    context is unsettled, naming the sweeps; with three it settles."""
-    short = _run_copy_deviations(_shared_stream, sweeps=2)
-    assert short.settled is False
-    assert any("copy deviations along n did not reach a fixed point within 2 sweeps" in i for i in short.issues)
-    enough = _run_copy_deviations(_shared_stream, sweeps=3)
-    assert enough.settled is True
-    assert not any("did not reach a fixed point" in i for i in enough.issues)
+def _growing(real):
+    """``real`` with each trained part also at least its last sweep's plus n: no finite fixed point."""
+    def grown(graph, flow, fwd, change, scales, updates, ctx, previous):
+        parts = real(graph, flow, fwd, change, scales, updates, ctx, previous)
+        return {t: (init, mono_max([v for v in (trained, previous[t][1] + Mono.of(width=1) if t in previous
+                                                and previous[t][1] is not None else None) if v is not None]))
+                for t, (init, trained) in parts.items()}
+    return grown
 
 
-def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
-    """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
-    run out at 2 and unsettle the context (they were once cut off there silently)."""
-    assert _run_copy_deviations(_shared_stream).settled is True
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = _run_copy_deviations(_stream)
+def test_copy_deviations_the_exact_solve_refuses_unsettle_the_mhc_stream_s_context():
+    """A deviation growing by n a sweep on the mHC stream: past the plain sweeps the solve cannot extract the map (res'
+    change rule reads a swept deviation), so the context is unsettled with that refusal as the reason, no sweep going
+    on."""
+    ctx = _run_copy_deviations(_stream, _growing)
     assert ctx.settled is False
-    assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
+    (reason,) = [i for i in ctx.issues if i.startswith("copy deviations along n")]
+    assert reason.startswith("copy deviations along n are refused: the sweep's map is not extractable at the delta "
+                             "rule of res: a read of ")
 
 
 def test_a_failing_hop_names_its_cause(monkeypatch):

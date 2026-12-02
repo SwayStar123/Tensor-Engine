@@ -99,9 +99,9 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
-def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
-    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
-    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
+def test_a_free_pass_outgrowing_the_size_bound_is_solved_exactly(monkeypatch):
+    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) outgrows it,
+    which a `free` block's scales are not held to: solved exactly at the plain sweeps' limit, not left approaching."""
     sizes = {True: 0, False: 0}
     normal = exponents.normal
 
@@ -113,7 +113,28 @@ def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exact
     monkeypatch.setattr(exponents, "normal", spied)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
     assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
+    assert sizes[False] <= 12 < sizes[True]
+
+
+def _five_pieces(x):
+    """max(4 + x/8, 18/5 + x/4, 13/5 + x/2, 1 + 7x/8) in width exponents: with the kept x, five pieces over the states
+    (each leads somewhere), fixed points 32/7, 24/5, 26/5 and 8; the sweeps approach 8 by 7/8 a sweep."""
+    x = n() if x is None else x
+    return mono_max([n(width=4) + x / 8, n(width="18/5") + x / 4, n(width="13/5") + x / 2, n(width=1) + x * Fraction(7, 8)])
+
+
+def test_a_map_of_more_pieces_than_the_deleted_free_pass_budget_is_solved_exactly(monkeypatch):
+    """Under a 1-monomial cap `_five_pieces`' states fit (one axis: monomials) and its map has five pieces, more than
+    the four a `free` block held on master (four times the cap; master refused the solve, "a reduced scale of 2
+    monomials (more than 1)": the map read off the pass was held to the cap itself). Solved at 8, which the plain
+    sweeps only approach. A seam: no real graph past the old budget is known (DeepSeek-V4's free passes hold at most 22
+    monomials under the cap of 32)."""
+    iterate = n()
+    for _ in range(200):
+        iterate = mono_max([iterate, _five_pieces(iterate)])
+    assert iterate.strictly_below(n(width=8)) and Fraction(8) - iterate.get("width") < Fraction(1, 2 ** 30)
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 1)
+    assert _swept(_five_pieces, monkeypatch) == (True, n(width=8))
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
@@ -445,7 +466,6 @@ def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
         state = _bumped(*state)
     assert state[0].get("width") > 4
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -464,7 +484,6 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
                                                                                                "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -497,14 +516,88 @@ def test_inside_bounded_a_solve_that_bounded_nothing_must_be_a_fixed_point(monke
         _swept_channels(lambda x, y: (mono_max([n(width=1), n(width=1) + x / 2]), n()), monkeypatch)
 
 
-def test_a_free_pass_s_solve_takes_its_budget():
-    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.free_budget`,
-    where `solve._least_fixed_point` solves a free pass's map."""
+def test_a_free_pass_s_solve_forms_scales_of_any_size():
+    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.uncapped` (where
+    `solve._least_fixed_point` solves a free pass's map) or `exponents.free`."""
     pairs = [mono_min([n(**{f"a{i}": -1}), n(**{f"b{i}": -1})]) for i in range(17)]
     with pytest.raises(ScaleTooComplex):
         mono_max(pairs)
-    with exponents.free_budget():
+    with exponents.uncapped():
         assert sum(map(len, exponents._groups(mono_max(pairs)))) == 34
+    with exponents.free(["a0"]):
+        assert sum(map(len, exponents._groups(mono_max(pairs)))) == 34
+    with pytest.raises(ScaleTooComplex):
+        mono_max(pairs)
+
+
+def _counted(sweep):
+    """``sweep`` and the list of its calls' ``checking`` flags."""
+    calls = []
+
+    def counted(state, checking):
+        calls.append(checking)
+        return sweep(state, checking)
+    return counted, calls
+
+
+def _flip(state, checking):
+    """x -> 1 - x in width exponents: from 0 the plain iterates are 1, 0, 1, 0, ... for ever."""
+    x = state["s"]["c"]
+    return SweepContext(unsettled=[], issues=[], certified_map=True), {"s": {"c": n(width=1) - x}}
+
+
+def test_an_oscillating_sweep_is_refused_as_not_monotone_in_finite_time():
+    """The plain iterates of `_flip` never settle; `solve.least_swept` stops them after `solve.SOLVE_AFTER` sweeps, the
+    iterate there (0) is below its sweep (1), so the solve's monotonicity check is what refuses: the reason names it,
+    the state returned is that iterate and the sweeps run are those and the solve's one free pass."""
+    sweep, calls = _counted(_flip)
+    results, state, why = solve.least_swept(sweep, {"s": {"c": Mono()}})
+    assert state == results[-1] == {"s": {"c": Mono()}}
+    assert why.startswith("are refused: no exact least fixed point: ") and "is not monotone" in why
+    assert calls == [True] * solve.SOLVE_AFTER + [False]
+
+
+def test_a_sweep_whose_live_leaves_oscillate_is_refused_in_finite_time():
+    """A leaf b that appears and disappears every sweep (a: constant): a leaf no earlier state had resets the sweep
+    count once (b, at the first sweep), so the plain sweeps stop after `solve.SOLVE_AFTER` + 1 sweeps, under the bound
+    `solve.SOLVE_AFTER` times (leaves + 1); the solve then refuses a map that changes which channels carry a change."""
+    def oscillating(state, checking):
+        return SweepContext(unsettled=[], issues=[], certified_map=True), {
+            "a": n(width=1), "b": None if state["b"] is not None else n(width=1)}
+
+    sweep, calls = _counted(oscillating)
+    results, state, why = solve.least_swept(sweep, {"a": n(width=1), "b": None})
+    leaves = 2
+    assert calls.count(True) == solve.SOLVE_AFTER + 1 <= solve.SOLVE_AFTER * (leaves + 1)
+    assert calls == [True] * (solve.SOLVE_AFTER + 1) + [False]
+    assert why.startswith("are refused: no exact least fixed point: the swept map changes which channels carry a "
+                          "change")
+    assert state == results[-1] and state["b"] is not None
+
+
+def test_a_sweep_outgrowing_the_scale_cap_raises_first_and_goes_to_the_solve_after_a_valued_state():
+    """`solve.least_swept`: a sweep raising `ScaleTooComplex` at its first call raises it; one raising after a state
+    with a value goes to the solve (as the last counted sweep does), whose refusal then names the cap."""
+    def outgrown(after):
+        calls = []
+
+        def sweep(state, checking):
+            calls.append(checking)
+            if len(calls) > after:
+                raise ScaleTooComplex("planted: a reduced scale of 99 monomials")
+            return SweepContext(unsettled=[], issues=[], certified_map=True), {"s": {"c": n(width=len(calls))}}
+        return sweep, calls
+
+    sweep, calls = outgrown(0)
+    with pytest.raises(ScaleTooComplex, match="planted"):
+        solve.least_swept(sweep, {"s": {"c": Mono()}})
+    assert calls == [True]
+    sweep, calls = outgrown(1)
+    results, state, why = solve.least_swept(sweep, {"s": {"c": Mono()}})
+    assert state == {"s": {"c": n(width=1)}} and results[-1] == state
+    assert why.startswith("are refused: no exact least fixed point: ")
+    assert why.count("(a sweep outgrew the scale cap: planted") == 1
+    assert calls == [True, True, False]
 
 
 def test_a_solved_state_that_is_not_a_sweep_fixed_point_raises(monkeypatch):

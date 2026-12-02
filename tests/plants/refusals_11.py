@@ -24,7 +24,7 @@ from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
-from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
+from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max, mono_min
 from tensor_engine.graph import Graph
 from tensor_engine.latent import LATENT_QUADRATURE
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
@@ -47,6 +47,7 @@ from tests.test_batch_duration import ranged
 from tests.plants.refusals_2 import stack_ops
 from tests.plants.refusals_3 import BOX, EMPTY, A, B
 from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
+from tests.sweep_context import SweepContext
 from tests.test_crossovers import head
 from tests.test_lint import _shifted
 
@@ -246,15 +247,6 @@ def _memo_axis(rows, again: bool):
         solve._solve_memo.reset(token)
 
 
-def _grow(state):
-    return {"x": state["x"] + Mono.of(width=1)}
-
-
-def _jump(run):
-    """`_jump` at step 1 of a sweep growing x by width each step, ``run`` the capped run's step."""
-    return solve._jump(run, _grow, {"x": Mono.of(width=1)}, {"x": Mono.of(width=2)}, 1, 10)
-
-
 @cache
 def _head():
     """The head graph and its derivation under Adam."""
@@ -300,6 +292,26 @@ def _in_solve(call, patches):
         return call()
 
 
+def _step(step):
+    """A sweep of one stream channel s.c, x -> ``step(x)``, whose free-axis pass attests its map."""
+    return lambda state, checking: (SweepContext(unsettled=[], issues=[], certified_map=True),
+                                    {"s": {"c": step(state["s"]["c"])}})
+
+
+MONOTONE = _step(lambda x: mono_min([x + Mono.of(width=1), Mono.of(width=10)]))      # solved at width 10
+OSCILLATING = _step(lambda x: Mono.of(width=1) - x)     # decreasing in x: its plain iterates flip between 1 and 0
+
+
+def _solved(sweep, proof: bool = False):
+    """`solve._solved` of ``sweep`` from x = 0, inside a swept ``proof``."""
+    with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
+        return solve._solved(sweep, {"s": {"c": Mono()}})
+
+
+def _refuses(error: type, why: str):
+    return lambda found: isinstance(found, error) and why in str(found)
+
+
 def _in_proof(name: str, *patches, proof: bool = True):
     """Solve's ``name`` at its recorded arguments, ``patches`` planted, inside a swept ``proof`` (whose map the solve
     does not certify)."""
@@ -307,7 +319,7 @@ def _in_proof(name: str, *patches, proof: bool = True):
         return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
 
 
-AT_ONCE, ONE_SWEEP = ("SOLVE_AFTER", 0), ("SOLVE_AFTER", 1)
+ONE_SWEEP = ("SOLVE_AFTER", 1)
 
 
 @cache
@@ -334,18 +346,15 @@ SOLVER = {
         (raiser(solve.CertificateValidationError("a planted witness fails")),)], solve.CertificateValidationError),
     "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
                                                        solve.Infeasible),
-    "tensor_engine.solve:_jump": guards(_jump, (lambda state: (_grow(state),),), [(lambda state: (state,),)],
-                                        RuntimeError),
     "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_fixed_point": guards(_fixed_point, (), [(lambda along, start, ctx: (None, None, None),)],
                                                RuntimeError),
-    "tensor_engine.solve:_backward": (
-        Plant(lambda: _in_proof("_backward", ("_backward_sweep", raiser(solve.ScaleTooComplex("planted"))),
-                                proof=False),
-              lambda: _in_proof("_backward", proof=False), raises=solve.ScaleTooComplex),
-        Plant(lambda: _in_proof("_backward", AT_ONCE), lambda: _in_proof("_backward", AT_ONCE, proof=False),
-              raises=NotUniform)),
+    "tensor_engine.solve:_solved": (
+        Plant(lambda: _solved(OSCILLATING, proof=True), lambda: _solved(MONOTONE, proof=True), raises=NotUniform),
+        Plant(lambda: _solved(OSCILLATING), lambda: _solved(MONOTONE),
+              fired=_refuses(fixpoint.Unsolved, "not monotone"),
+              silent=lambda found: isinstance(found, tuple) and found[0] == {"s": {"c": Mono.of(width=10)}})),
     "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
         lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
         raises=NotUniform),

@@ -1,6 +1,7 @@
 """`solve.least_swept`'s sweep phase against the Lean model `sweepPhase` (formal/TensorEngine/Proofs/Fixpoint/Defs.lean,
 theorem `sweep_phase_terminates`): on arbitrary, non-monotone maps over a small finite state space the phase ends
-within the proved bound, hands the solve exactly the state the model stops at, and reads the same states in the same
+within `SOLVE_AFTER * (unreached leaves + 1)` sweeps (the proved bound's last `+ 1` is the loop iteration that
+does not sweep), hands the solve exactly the state the model stops at, and reads the same states in the same
 order. The Lean model is tied to the Python loop by these comparisons and by reading, not by a differential exe."""
 import itertools
 import random
@@ -63,7 +64,7 @@ def _compare(monkeypatch, step, start):
     model, model_swept = lean_sweep_phase(step, k, start)
     assert model is not None, "the proved fuel is never exhausted"
     assert swept == model_swept
-    assert len(swept) <= k * (len(LEAVES) - len(_support(start)) + 1) + 1
+    assert len(swept) <= k * (len(LEAVES) - len(_support(start)) + 1)
     if model[1]:
         assert handed is None and why is None and step(state) == state == model[0]
     else:

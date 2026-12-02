@@ -7114,10 +7114,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None,
                    held: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps reach
-    it within their counted number (`_Sweeps`), or `_least_fixed_point` decides it exactly: the solution, or a derived
-    divergence or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the
-    solve past the scale cap, a parameter's cell undecided). No sweep count bounds a solved or derived result; a
-    refused solve is the result where the counted sweeps end. A sweep outgrowing the scale cap raises
+    it within `SOLVE_AFTER` sweeps, or `_least_fixed_point` decides it exactly: the solution, or a derived divergence
+    or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the solve past the
+    scale cap, a parameter's cell undecided). No sweep count bounds a solved or derived result; a refused solve is
+    the result where the sweeps end (every sweep counted: a channel first changing after them is refused, where
+    `_Sweeps` would sweep on). A sweep outgrowing the scale cap raises
     `ScaleTooComplex` unless the solve settles the streams. Unsolved, the context is unsettled with the reason and the
     last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it. Inside `fixpoint.bounded`, either failure returns the sweep at
     ``ceiling`` instead where that is a pre-fixed point (checked: the sweep returns streams at most it), so above the
@@ -7160,8 +7161,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             fixpoint.bounds().append(f"the streams read at the pre-fixed point {ceiling} ({why})")
         return results
 
-    sweeps = _Sweeps(streams)
-    while sweeps.more():
+    for _ in range(SOLVE_AFTER):
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
         except ScaleTooComplex as error:
@@ -7173,7 +7173,6 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if updated == streams:
             return ctx, fwd, change, streams
         before, streams = streams, updated
-        sweeps.count(streams)
     found = solved()
     if not isinstance(found, Exception):
         return found
@@ -7228,12 +7227,13 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
     try:
         with free(axes.values()), rule_memo.suspended():
             swept_ctx, *_, swept_state = sweep(state, False)
-        if not swept_ctx.certified_map:
-            refused = "the sweep is not the engine's propagation: its map is not certified"
-        else:
-            mapped = _leaves(swept_state)
-            at_iterate = {axes[p]: current[p] - base[p] for p in solved}
-            if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
+        mapped = _leaves(swept_state)
+        at_iterate = {axes[p]: current[p] - base[p] for p in solved}
+        with uncapped():        # the map's scales, as the pass's
+            if not swept_ctx.certified_map:
+                refused = "the sweep is not the engine's propagation: its map is not certified"
+            elif mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None)
+                                                        for p, v in current.items()):
                 refused = "the swept map changes which channels carry a change"
             elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
                 refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
@@ -7244,8 +7244,7 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                     return streams
                 bounds = fixpoint.bounds()
                 mark = None if bounds is None else len(bounds)
-                with uncapped():
-                    found = fixpoint._stream_solve(system, base)
+                found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
@@ -7417,8 +7416,8 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     return out
 
 
-# Counted sweeps before the exact solve (`_Sweeps`): a cost choice (real streams settle within 3; the solve costs ~6),
-# no bound on a solved or derived result; a map the solve refuses is refused where they end.
+# Counted sweeps before the exact solve (`_sweep_changes`, `_Sweeps`): a cost choice (real streams settle within 3; the
+# solve costs ~6), no bound on a solved or derived result; a map the solve refuses is refused where they end.
 SOLVE_AFTER = 4
 
 
