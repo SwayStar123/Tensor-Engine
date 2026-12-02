@@ -1168,6 +1168,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
     from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
     from tensor_engine.errors import OpenBranchConstants
+    from tensor_engine.setup_plan import setup_plan
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.validate import ShippedModel, at_measurement, own_floor_rows
     t = _traced_attnres()
@@ -1236,14 +1237,16 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
         transposed=t.transposed, confirmed=held, branch_ratios=at, stock=True)}
     assert groups.keys() == params.keys()
     admitted = {own_floor_rows_stated(name) for name in keys}
-    assert all(set(g["stated"]) == admitted for g in groups.values())
+    assert all(set(g["stated"]) == {f"{s.name}: {s.statement}" for s in admitted} for g in groups.values())
     assert not any("stated" in g for g in t.param_groups(
         AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=t.bases,
         stock=True))
     assert admitted <= set(t.init_(AttnResGPT(32, 3), rules, {"width": 32, "depth": 3}, confirmed=held))
     assert not admitted & set(t.init_(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}))
     base = {name: value for name, _, value in t.init_plan(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1})}
-    deep = {name: value for name, _, value in t.init_plan(model, rules, {"width": 32, "depth": 3}, confirmed=held)}
+    deep_plan = setup_plan(t, model, rules, {"width": 32, "depth": 3}, confirmed=held, init=True)
+    assert admitted <= set(deep_plan.stated)
+    deep = {name: value for name, _, value in deep_plan.init}
     for layer in range(3):
         for name in branch:
             rule, key = rules[name], name.replace("blocks.0.", f"blocks.{layer}.")

@@ -7,6 +7,7 @@ from fractions import Fraction
 import math
 import statistics
 import sys
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -1634,10 +1635,11 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
     or not (the GELU feed's), and its coefficients stay the derived ones. The refusal names the check. A confirmation
     naming another divisor admits nothing, nor does one past an onset (B's floor-bound base, eps-free below 0.1x).
     Executed at 128x B's width the rows are below eps (its end is located exactly): nothing held, still refused. Nor
-    do own rows above eps admit past an end whose far side is eps-free (the rule rests on the eps-dominated branch)."""
+    do own rows above eps admit past an end whose far side is eps-free (the rule rests on the eps-dominated branch).
+    A check of another build's rows reads that build; one of the base build's (`floor_branch`) refuses it."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
-    from tensor_engine.validate import own_floor_rows
+    from tensor_engine.validate import floor_branch, own_floor_rows
     ended = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
     for rule, ratios in ((parameterize(ended, ADAM)["W_out"], {"width": 128}),
                          (parameterize(derive_for(_gelu_feed(1.0), ADAM), ADAM)["W_out"], {"width": 4096})):
@@ -1658,6 +1660,8 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         found = own_floor_rows(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
                                             ratios={"width": ratio}), seeds=SEEDS)
         assert ("norm" in found.held) is held and found.confirmed is held
+    with pytest.raises(ValueError, match="floor_branch reads the base build"):     # a base-build check
+        floor_branch(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4, ratios={"width": 2}))
     from tensor_engine.parameterization import PastCrossover
     free_past = PastCrossover(("lr",), "norm", "width", "past", None, "eps-free", None, (("width", Fraction(1)),))
     assert free_past.excludes({"width": 4}, frozenset({"norm"}))
@@ -2193,9 +2197,9 @@ def test_a_depth_stack_keeps_its_starts_moment_and_a_zero_query_reads_it_over_it
 def test_a_reads_keys_read_every_source_it_normalises():
     """The keys' moment reads every source (the stack's start and pushed entries, not its state, and the partial):
     AttnRes's reads without a partial record their keys' end along depth too, unlocated (the blocks' sums have no
-    base value); over a fixed number of blocks none is recorded. The first source to change regime binds: on the
-    eps-free branch the fastest-falling at the least base (exact only where every base is), on the floor-bound one
-    the fastest-rising at most at the largest base; mixed regimes, or a lower bound below eps, are not derived."""
+    base value); over a fixed number of blocks none is recorded. The first source to fall to eps binds: the
+    fastest-falling order at the least base, exact for a lone exact source, else a lower side (several sources); a
+    source at or below eps, or one unbounded below, is not derived."""
     from tensor_engine.validate import at_measurement
     d = derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=4, seq=8), ADAM)
     op = _norm(d, "read_attn0")
@@ -2208,11 +2212,10 @@ def test_a_reads_keys_read_every_source_it_normalises():
     assert read(op, [flat, rising], [Base(above, EXACT), Base(4 * above, AT_LEAST)]) == (
         flat, eps / above ** 2, AT_LEAST)
     assert read(op, [flat], [Base(above, AT_LEAST)])[2] == AT_LEAST
-    assert read(op, [flat, rising], [Base(above, EXACT), Base(2 * above, EXACT)])[2] == EXACT
-    assert read(op, [flat, rising], [Base(below, EXACT), Base(below / 2, EXACT)]) == (
-        rising * 2, eps / below ** 2, AT_MOST)
+    assert read(op, [rising], [Base(above, EXACT)]) == (rising * 2, eps / above ** 2, EXACT)
+    assert read(op, [flat, rising], [Base(above, EXACT), Base(2 * above, EXACT)]) == (flat, eps / above ** 2, AT_LEAST)
     for mixed in ([Base(above, EXACT), Base(below, EXACT)], [Base(below, AT_LEAST), Base(above, EXACT)],
-                  [Base(above, AT_MOST), Base(above, EXACT)]):
+                  [Base(above, AT_MOST), Base(above, EXACT)], [Base(below, EXACT), Base(below / 2, EXACT)]):
         assert read(op, [flat, rising], mixed)[2] == UNIT
 
 
@@ -2245,7 +2248,8 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
     is at most it (`Base.extrapolates`): a sum falling like n^-1 bounded below by a term falling like n^-2 places
     none (read at n^-1 the bound overstates the moment past the base); with the term at n^-1 it is placed. A read's
     lower side is proved at its start's order minus its count's growth, past the base only: an onset (below it) is
-    never placed from it. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
+    never placed from it, nor from keys read over several exact sources (a lower side past the base only), whose end
+    past the base is placed. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
     synthetic one (named as such) where the read rises like L under a start rising like L^2."""
     from tensor_engine import solve
     for term, placed in ((Mono.of(width=-2), False), (Mono.of(width=-1), True)):
@@ -2263,6 +2267,13 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
         ("read_out", Mono.of(depth=1)))}
     (onset,) = [c for c in solve._eps_crossovers(stack.graph, fwd | rising)["forward", "ln_f"] if c.tensor == "ln_f"]
     assert onset.holds == "above" and onset.crossover is None
+    sources = [stack.graph.tensors[name] for name in ("start", "Wa")]
+    exact = {t: Base(1e-5 * 2 ** k, EXACT) for k, t in enumerate(sources)}    # the reads' keys' two sources, exact
+    with mock.patch.object(solve, "declared_base", lambda t, graph=None: exact.get(t, declared_base(t, graph))):
+        for order, holds, placed in ((1, "above", False), (-1, "below", True)):
+            moved = solve._eps_crossovers(stack.graph, fwd | {t: Mono.of(depth=order) for t in sources})
+            (keys,) = moved["forward", "reada"]
+            assert keys.holds == holds and (keys.crossover is not None) is placed
 
 
 def test_an_odd_nonlinearity_above_a_sum_of_centred_writes_is_not_centred():

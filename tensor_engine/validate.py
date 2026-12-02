@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from contextlib import contextmanager
-from functools import cache, cached_property, partial, reduce
+from functools import cache, cached_property, partial, reduce, wraps
 from types import MappingProxyType
 from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
@@ -4474,10 +4474,22 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
-def _at_base(model, check: str) -> None:
-    """Refuse a model executing a build past its base (`ShippedModel.ratios`) for a check about the base build."""
-    if getattr(model, "ratios", None):
-        raise ValueError(f"{check} reads the base build: pass the model at it, not at ratios {dict(model.ratios)}")
+def _reads(at_base: bool) -> Callable:
+    """Register a check of `CHECKS` (its ``checks``), declaring what it reads: the base build alone (``at_base``: a
+    model executing another, `ShippedModel.ratios`, is refused here) or the build its model executes."""
+    def register(check: Callable) -> Callable:
+        check.checks = CHECKS[check.__name__]
+        if not at_base:
+            return check
+
+        @wraps(check)
+        def at_base_only(model, **kwargs):
+            if getattr(model, "ratios", None):
+                raise ValueError(f"{check.__name__} reads the base build: pass the model at it, not at ratios "
+                                 f"{dict(model.ratios)}")
+            return check(model, **kwargs)
+        return at_base_only
+    return register
 
 
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -4490,19 +4502,16 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
         op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
 
 
+@_reads(at_base=True)
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_branch` checked at init, at the base build: per op stating it, each seed's margin on the side
     its base moment is read on (`primitives.base.floor_bound`), comparing the mean row moment E m with eps as the rule
     does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
     the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
     recorded crossover; it sets no coefficient."""
-    _at_base(model, "floor_branch")
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)
-
-
-floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
 def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
@@ -4512,6 +4521,7 @@ def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
     return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if c.premised}
 
 
+@_reads(at_base=False)
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
@@ -4520,9 +4530,7 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 
 
-upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
-
-
+@_reads(at_base=False)
 def own_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.own_floor_rows` checked at the build ``model`` executes: per floored divisor whose eps-free base
     branch ends at a recorded crossover (located or not), each seed's smallest ratio of a row's normalising moment to
@@ -4533,9 +4541,6 @@ def own_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
              if c.claim == FLOORED_DIVISOR and c.holds == "below" and c.leading != 0}
     return _row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
                         first_seed, machine=True)
-
-
-own_floor_rows.checks = CHECKS[own_floor_rows.__name__]
 
 
 def param_uses(graph, name: str) -> list:
@@ -4626,6 +4631,7 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
     return f"{hi} seeds decide"
 
 
+@_reads(at_base=True)
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
     copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
@@ -4742,9 +4748,6 @@ def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | Non
                                        + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
 
 
-dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
-
-
 def radial_floor(entries: int, dtype: torch.dtype) -> float:
     """The rounding floor of an exactly radial u's tangential fraction over ``entries`` recorded in ``dtype`` (unit
     roundoff r): the projection's two dot products (2n r, Higham), its quotient, scaling and difference (3 r), and u's
@@ -4770,6 +4773,7 @@ def _radial_margin(op, uses) -> float | str:
     return "no statistic with a nonzero output gradient executed" if smallest == math.inf else smallest
 
 
+@_reads(at_base=True)
 def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.BOUNDED_RADIAL_SHARE` checked at init: per op stating it, each seed's smallest tangential fraction
     of a sampled statistic's output gradient over its rounding floor (`_radial_margin`); a structurally radial gradient
@@ -4792,7 +4796,6 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
 
 
-bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
 NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
@@ -4833,6 +4836,7 @@ def _lookup_reads(d) -> dict:
             for op in d.graph.ops if UNIFORM_IDS in of(op).stated(op, d.assumptions)}
 
 
+@_reads(at_base=True)
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
@@ -4895,9 +4899,6 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
                          if name not in unmeasured}, unmeasured)
 
 
-uniform_ids.checks = CHECKS[uniform_ids.__name__]
-
-
 def _normaliser(op) -> tuple | None:
     """(the op normalising the logits behind the weights ``op`` states spread for, the logits' input index): ``op``
     where its logits are one of its inputs, else its weights' producer; None if neither."""
@@ -4946,6 +4947,7 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     return found if isinstance(found, str) else found[name]
 
 
+@_reads(at_base=True)
 def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
     """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
     scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
@@ -5007,9 +5009,6 @@ def _log_mean_margin(ratios: np.ndarray, level: float) -> float | str:
         return f"{len(ratios) - len(logs)} of {len(ratios)} seeds have constant scores: too few others to bound"
     k = t_ppf(1 - level, len(logs) - 1)
     return math.exp(-(logs.mean() - k * logs.std(ddof=1) / math.sqrt(len(logs))) / 2)
-
-
-spread_attention.checks = CHECKS[spread_attention.__name__]
 
 
 def _unit_axes(op, grad: torch.Tensor) -> tuple[int, tuple[int, ...]] | str:
@@ -5079,6 +5078,7 @@ def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float,
     return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
 
 
+@_reads(at_base=True)
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
                             first_seed: int = 0) -> CheckReading:
     """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
@@ -5130,9 +5130,6 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
         if p > level:
             partial[name] = f"alignment not shown on {sample}: p = {p:.3g} above the level {level:.3g}"
     return CheckReading(margins, unmeasured, partial, failures)
-
-
-use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
 
 
 def states_first_step_alignment(r) -> bool:
@@ -5282,13 +5279,13 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
     return out, CheckReading(margins, unmeasured, failures=failures)
 
 
+@_reads(at_base=True)
 def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.FIRST_STEP_ALIGNMENT` at the base build: per class stating it (`states_first_step_alignment`), each
     seed's and stored copy's nu over the rows its first update is built from (`_alignment_overlaps`), margin 1 / nu.
     Where the overlaps lead (nu >= 1) one build cannot read how they scale along an axis, which `module_conformance`
     reads (`_alignment_verdict`): partial, not refuted. Its inputs' law decides nu: read where the inputs are declared
     data (`undeclared`)."""
-    _at_base(model, "first_step_alignment")
     d = model.derivation
     stating = sorted(name for name, r in d.params.items() if states_first_step_alignment(r))
     ops = {name: param_uses(d.graph, name) for name in stating}
@@ -5317,9 +5314,6 @@ def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     return CheckReading({name: tuple(1.0 if nu >= 1 else 1 / nu if nu else math.inf for nu in found)
                          for name, found in nus.items() if found},
                         unmeasured, partial)
-
-
-first_step_alignment.checks = CHECKS[first_step_alignment.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

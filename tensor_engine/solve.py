@@ -8245,10 +8245,10 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     moves toward eps: the eps-free branch holds below it for a falling moment and above it (an onset, below the base
     when the base is above eps) for a growing one; the floor-bound one below it for a growing moment and above it for
     a falling one. Its location is derived only where the base value bounds the moment on the side that makes it
-    conservative (the eps-free branch: exact or a lower bound, a proved order's past the base only:
-    `Base.extrapolates`; the floor-bound one: exact or an upper bound); a base value not derived (`UNIT`) or bounded
-    the other way leaves it unknown (None). It is read only over the interval where every upstream divisor whose
-    output reads it (`Primitive.divisor_sets_output`) holds its reading (`_inside`; outside it the moment moves at
+    conservative (the eps-free branch: exact or a lower bound, past the base only where it is proved at an order,
+    `Base.extrapolates`, or read over several sources; the floor-bound one: exact or an upper bound); a base value
+    not derived (`UNIT`) or bounded the other way leaves it unknown (None). It is read only over the interval where
+    every upstream divisor whose output reads it (`Primitive.divisor_sets_output`) holds its reading (`_inside`; outside it the moment moves at
     another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an input's
     change adds to the moment. Fields resting on a crossover are undetermined on its far side
     (`parameterization.PastCrossover`)."""
@@ -8276,12 +8276,12 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 eps, side = lower[1], lower[2]
                 premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
         known = side in sides
-        proved = any(b is not None and b.proved_at for t in primitive.eps_sources(op, graph)
-                     if (b := declared_base(t, graph)) is not None)
+        sources = primitive.eps_sources(op, graph)       # several: read at the least base and fastest fall
+        larger_only = len(sources) > 1 or any(b.proved_at for t in sources if (b := declared_base(t, graph)) is not None)
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
-            placed = known and not (proved and not bound and holds == "above")    # proved only at larger builds
+            placed = known and not (larger_only and not bound and holds == "above")     # no onset below the base
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
                              _inside(_meets(eps, order, holds == "above") if placed else None,
                                      upstream.get(axis, WHOLE), holds), 1, None, under, False, premise, holds=holds)

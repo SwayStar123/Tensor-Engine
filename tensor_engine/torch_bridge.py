@@ -68,7 +68,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``); a group
-    admitted past a branch's end by it carries what that rests on (key "stated", `PastCrossover.admitted`).
+    admitted past a branch's end by it carries what that rests on (key "stated": the statements, as strings).
     ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
@@ -153,7 +153,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
         if admitted:        # past a branch's end on an executed reading (`PastCrossover.admitted`)
-            group["stated"] = admitted
+            group["stated"] = tuple(f"{item.name}: {item.statement}" for item in admitted)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:

@@ -50,7 +50,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, at_least, AT_LEAST, AT_MOST, EXACT, UNIT, BaseValue, Dependence, Primitive, Sums,
+from .base import (first_order, at_least, AT_LEAST, EXACT, UNIT, BaseValue, Dependence, Primitive, Sums,
                    backward_sum, centred_write, floor_ratio, floor_read, gradient_formed, product_sum, weight_gradient,
                    same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
@@ -301,7 +301,8 @@ class DepthRead(BaseValue, Primitive):
         return _weights_read_keys(op, trained=False)        # placements are read at init
 
     def eps_sources(self, op, graph):
-        """Every source its keys normalise: the stack's entries (its start's and each push's) and the partial sum."""
+        """Every source its keys normalise: the stack's entries (its start's and each push's) and the partial sum. A
+        push after the read is included too: one more source can only lower the least, conservative for a lower side."""
         from . import of
         start = stack_start(op.inputs[0])
         pushed = tuple(o.inputs[1] for o in graph.ops
@@ -309,20 +310,17 @@ class DepthRead(BaseValue, Primitive):
         return (start.inputs[0], *pushed, *op.inputs[1:])
 
     def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps), and the first source to change regime ends the reading: on the
-        eps-free branch (every source's base exact or a lower bound above eps) the fastest-falling, at the least base
-        (exact where every one is, else at least); on the floor-bound one (every source's base exact, at or below eps)
-        the fastest-rising, at most the largest base. Mixed or other sides: not derived (unit, read eps-free)."""
-        known = all(b is not None and b.side in (EXACT, AT_LEAST) for b in bases)
-        if known and all(b.side == EXACT and floor_ratio(KEY_EPS, b) >= 1 for b in bases):
-            largest = max(bases, key=lambda b: b.value)
-            return (functools.reduce(Mono.max, ins) * 2, floor_ratio(KEY_EPS, largest),
-                    EXACT if len(bases) == 1 else AT_MOST)
+        """Each source's keys divide by sqrt(ms + eps), and the first source to fall to eps ends the eps-free reading:
+        every source's base exact or a lower bound above eps, the fastest-falling order at the least base, a lower side
+        at every larger build (exact for a lone exact source). Else (a source at or below eps, or unbounded below):
+        not derived (unit, read eps-free; a floor-bound read's keys get no location)."""
         moment = functools.reduce(Mono.min, ins) * 2
-        least = min(bases, key=lambda b: b.value) if known else None
-        if least is None or floor_ratio(KEY_EPS, least) >= 1:
+        if not all(b is not None and b.side in (EXACT, AT_LEAST) for b in bases):
             return moment, KEY_EPS, UNIT
-        return moment, floor_ratio(KEY_EPS, least), EXACT if all(b.side == EXACT for b in bases) else AT_LEAST
+        least = min(bases, key=lambda b: b.value)
+        if floor_ratio(KEY_EPS, least) >= 1:
+            return moment, KEY_EPS, UNIT
+        return moment, floor_ratio(KEY_EPS, least), EXACT if len(bases) == 1 and least.side == EXACT else AT_LEAST
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

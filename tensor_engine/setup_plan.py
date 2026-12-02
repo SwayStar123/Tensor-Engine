@@ -15,7 +15,7 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import (Rule, admitted, qualified_stated, require_factor_branch, rule_for, unit_stated,
+from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_stated,
                                unreached_stated)
 from .primitives import of
 from .primitives.route import Run
@@ -104,17 +104,19 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     told = ()
     if init:
-        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
+        ops, admitted = traced._init_plan(model, rules, scale, init_law, confirmed)
+        plan["init"] = tuple(ops)
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
-                + qualified_stated(rules) + unit_stated(rules) + admitted(rules, ratios, ("init_std",), confirmed))
+                + qualified_stated(rules) + unit_stated(rules) + admitted)
     if multipliers is not None:
-        sections, factored = _multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed)
+        sections, admitted = _multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed)
         plan.update(sections)
-        told += admitted(rules, ratios, ("multiplier",), confirmed) + factored
+        told += admitted
     if groups is not None:
+        rendered, admitted = traced._groups(model, rules, scale, groups, confirmed)
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
-                               for group in traced._groups(model, rules, scale, groups, confirmed))
-        told += tuple(s for group in plan["groups"] for s in group.get("stated", ()))
+                               for group in rendered)
+        told += admitted
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({
@@ -125,8 +127,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> tuple[dict, tuple]:
-    """The plan's multiplier sections, every factor checked before any is rendered, and what the factors admitted past
-    a branch's end rest on (`parameterization.require_factor_branch`)."""
+    """The plan's multiplier sections, every factor checked before any is rendered, and what the multipliers and
+    factors admitted past a branch's end rest on (`parameterization.require_branch`, `require_factor_branch`)."""
     reached = traced.reached.tensors
     factors = dict(spec.factors)
     markers = [name for name in traced.multiplier_names if name in reached]
@@ -141,11 +143,12 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
         factored = require_factor_branch(spec.branches, list(factors), ratios, confirmed)
-    return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
-                model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
+    used, admitted = traced._parameter_multipliers(model, rules, ratios, spec.derivation, spec.seq_len, init_law,
+                                                   confirmed)
+    return {"parameter_multipliers": MappingProxyType(used),
             "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),
             "factors": MappingProxyType({name: moved(factor, ratios, name) for name, factor in factors.items()
-                                         if name not in traced.multiplier_names})}, factored
+                                         if name not in traced.multiplier_names})}, admitted + factored
 
 
 def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:

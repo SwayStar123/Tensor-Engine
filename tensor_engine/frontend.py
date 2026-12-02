@@ -107,7 +107,7 @@ from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
+from .parameterization import (STEP_FIELDS, Rule, Status, admitted, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
@@ -1081,15 +1081,16 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        `parameterization.require_branch`); a group admitted at either carries the statements it rests on ("stated")."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving))
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
-                confirmed: frozenset[str]) -> list[dict]:
-        """`param_groups`' groups (`setup_plan`'s section)."""
+                confirmed: frozenset[str]) -> tuple[list[dict], tuple[Stated, ...]]:
+        """`param_groups`' groups (`setup_plan`'s section), and what the target and reference builds admitted past a
+        branch's end rest on for the rules rendered (`parameterization.admitted`), each group carrying its own."""
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
         reference, reference_confirmed = spec.reference, spec.reference_confirmed
         built, at = self._check_built_at(model, scale, frozenset())
@@ -1103,12 +1104,19 @@ class Traced:
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
-        return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
-                            optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
-                            transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
-                            base_betas=spec.base_betas, base_steps=base_steps,
-                            member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                            branch_reference=tuned, stock=spec.stock)
+        groups = param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
+                              optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
+                              transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
+                              base_betas=spec.base_betas, base_steps=base_steps,
+                              member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
+                              branch_reference=tuned, stock=spec.stock)
+        told = ()
+        for group in groups:        # the target's admissions are on its group already (`param_groups`)
+            rule = rule_for(rules, self.engine_name(group["name"]), True)
+            if referenced := admitted([rule], tuned, STEP_FIELDS, reference_confirmed):
+                group["stated"] = (*group.get("stated", ()), *(f"{s.name}: {s.statement}" for s in referenced))
+            told += admitted([rule], at, STEP_FIELDS, confirmed) + referenced
+        return groups, tuple(dict.fromkeys(told))
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
@@ -1119,18 +1127,17 @@ class Traced:
                 if (kind == "const" and value != 0) or kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
-                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
-                     confirmed: frozenset[str] = frozenset()):
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
         derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
         or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``. Refused where
-        the build may lie off the branch its init, multipliers or factors rest on (``confirmed``: as
-        `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
+        the build may lie off the branch its init, multipliers or factors rest on (no executed reading admits one: it
+        returns no statements); measurement builds unchecked (`_engine_model`)."""
         ratios = self.ratios(scale)
         for rule in rules.values():
-            require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
+            require_branch(rule, ratios, ("init_std", "multiplier"))
         if derivation is not None:
-            require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)
+            require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios)
         return self._engine_model(scale, rules, derivation, init_law, seq_len)
 
     def _engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
@@ -1170,19 +1177,24 @@ class Traced:
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
-                  ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
+        ``scale`` must be the one the model is built at. Refused past a branch's end (`init_` admits a confirmed build)."""
+        return self._init_plan(model, rules, scale, init_law, frozenset())[0]
+
+    def _init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], init_law,
+                   confirmed: frozenset[str]) -> tuple[list, tuple[Stated, ...]]:
+        """`init_plan` with ``confirmed`` (as `torch_bridge.param_groups` takes it), and what its rendered rules
+        admitted past a branch's end rest on."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
-        plan = []
+        plan, told = [], ()
         for name in unique(parameters(model)):
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
@@ -1198,7 +1210,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            require_branch(rule, ratios, ("init_std",), confirmed)
+            told += require_branch(rule, ratios, ("init_std",), confirmed)
             scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
@@ -1211,7 +1223,7 @@ class Traced:
                                  "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
             else:
                 plan.append((name, kind, scaled))
-        return plan
+        return plan, tuple(dict.fromkeys(told))
 
     def check_multiplier(self, name: str, value: float) -> None:
         """Raise for a non-unit multiplier on a parameter the module must read as stored: a pretrained checkpoint, a
@@ -1229,25 +1241,31 @@ class Traced:
 
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
                               derivation=None, seq_len: int | None = None,
-                              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                              confirmed: frozenset[str] = frozenset()) -> dict[str, float]:
+                              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
-        law of `init_`); ``confirmed`` as `torch_bridge.param_groups` takes it."""
+        law of `init_`). Refused past a branch's end (`apply_multipliers` admits a confirmed build)."""
+        return self._parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law, frozenset())[0]
+
+    def _parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
+                               derivation, seq_len: int | None, init_law,
+                               confirmed: frozenset[str]) -> tuple[dict[str, float], tuple[Stated, ...]]:
+        """`parameter_multipliers` with ``confirmed`` (as `torch_bridge.param_groups` takes it), and what its rules
+        admitted past a branch's end rest on."""
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
-        multipliers = {}
+        multipliers, told = {}, ()
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
             name = original_parameter_name(stored_name)
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
             rule = rule_for(rules, engine_name, self.graph.params[engine_name].trainable)
-            require_branch(rule, ratios, ("multiplier",), confirmed)
+            told += require_branch(rule, ratios, ("multiplier",), confirmed)
             value = moved(rule.multiplier, ratios, f"{engine_name}.multiplier", unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
-        return multipliers
+        return multipliers, tuple(dict.fromkeys(told))
 
     def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
                      seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
@@ -1313,7 +1331,7 @@ class Traced:
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono | Envelope] | None = None, *, branches=None, derivation=None,
                           seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                          confirmed: frozenset[str] = frozenset()) -> list:
+                          confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
         model is built at); free factors need ``branches`` (their derivation's `parameterization.factor_branches`), a
         unit gauge's rules the ``derivation``, the ``seq_len`` its op constants are computed at and the ``init_law``
@@ -1323,12 +1341,13 @@ class Traced:
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
         It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
-        checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
-        module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
+        checkpoints in the same parametrization state. ``confirmed``: as `torch_bridge.param_groups`; returns what the
+        multipliers and factors admitted past a branch's end by it rest on.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
                           multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
-        return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
+        setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
+        return plan.stated
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,

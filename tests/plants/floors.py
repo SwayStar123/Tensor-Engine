@@ -1,6 +1,8 @@
 """Plants of the floored divisors' checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
 from __future__ import annotations
 
+from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 import torch
@@ -14,7 +16,8 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, _at_base, floor_branch, own_floor_rows, upstream_floor_rows
+from tensor_engine.primitives.route import SelectionTail
+from tensor_engine.validate import ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -86,6 +89,13 @@ def _ended():
     return parameterize(derive_for(eps._scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
 
 
+def _varied(**fields):
+    """`_ended`'s rule, its end's ``fields`` replaced."""
+    rule = _ended()
+    (end,) = rule.past_crossover
+    return replace(rule, past_crossover=(replace(end, **fields),)) if fields else rule
+
+
 @cache
 def _free():
     """A free factor after a norm whose branch ends at ~3.16x the base width."""
@@ -130,6 +140,10 @@ def _branch(factor: float = 1.0):
     return floor_branch(shipped if factor == 1.0 else eps._at_scale(shipped, factor), seeds=eps.SEEDS)
 
 
+_TAIL = SelectionTail("norm", (Fraction(1), (("width", Fraction(1)),)), (Fraction(1), ()), (Fraction(1), ()),
+                      why="a selection's tail")      # unlocated: refused wherever its count moves
+
+
 PLANTS = {
     "tensor_engine.assumptions:floor_attained": guards(floor_attained, ("output", "n"), [("bogus", "n")]),
     "tensor_engine.primitives.base:floor_certificate": (
@@ -151,16 +165,19 @@ PLANTS = {
     "tensor_engine.parameterization:require_branch": (
         *guards(lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)],
                 raises=DerivationError),
-        *guards(lambda held: require_branch(_ended(), {"width": 128}, STEP_FIELDS, held), (frozenset({"norm"}),),
-                [(frozenset({"another"}),)], raises=DerivationError)),
+        *guards(lambda fields, width, held: require_branch(_varied(**fields), {"width": width}, STEP_FIELDS, held),
+                ({}, 128, frozenset({"norm"})),     # admitted on its own rows; without each condition of that, refused
+                [({}, 128, frozenset({"another"})), ({"branch": "eps-free"}, 128, frozenset({"norm"})),
+                 ({"side": "below"}, 64, frozenset({"norm"})), ({"tail": _TAIL}, 128, frozenset({"norm"}))],
+                raises=DerivationError)),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:own_floor_rows": Plant(lambda: _own(128), lambda: _own(1)),
-    "tensor_engine.validate:_at_base": guards(lambda ratios: _at_base(_shipped(ratios), "floor_branch"), (None,),
-                                              [({"width": 2},)]),
+    "tensor_engine.validate:_reads.<locals>.register.<locals>.at_base_only": Plant(
+        lambda: floor_branch(_shipped({"width": 2})), _branch, raises=ValueError),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

@@ -2,6 +2,7 @@
 predicted RMS, seed scales varying) it fires at most at the level, it confirms the default attention graphs on
 declared data, a query init scaled up refutes exactly the ops reading it (on a graph model and on a user's module),
 and what it cannot read is unmeasured."""
+import inspect
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -40,7 +41,7 @@ def test_the_base_build_part_is_checked_and_the_remainder_stated_beside_it():
         assert _stating(d) and _stating(d) == _stating(d, SPREAD_ATTENTION_BEYOND_SAMPLE)
 
 
-SEEDS = spread_attention.__kwdefaults__["seeds"]
+SEEDS = inspect.signature(spread_attention).parameters["seeds"].default
 
 
 @dataclass(frozen=True)

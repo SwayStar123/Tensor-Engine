@@ -895,3 +895,41 @@ def test_grouped_convolution_generates_the_engine_step(groups, multiplier):
         assert change.abs().min() > 0, name
         # one step formula in float64: the changes differ by rounding alone (<= 6e-12 relative in these cases)
         torch.testing.assert_close(ours[name], change, rtol=1e-9, atol=0, msg=name)
+
+
+def test_a_build_admitted_past_a_branchs_end_carries_its_statement_on_every_path():
+    """fc2's fields rest on an eps-free branch (a synthetic divisor "a norm") that ends at 1.5x the base width: at 4x
+    each path applying or returning coefficients there either carries `assumptions.own_floor_rows` of the divisor where
+    its rows are confirmed (the generated module, rendering it as a string; `apply_multipliers`; the param groups
+    of a target or of a reference past the end; the init only where it renders fc2's init) or takes no confirmation
+    and refuses (`init_plan`, `parameter_multipliers`, `engine_model`)."""
+    from fractions import Fraction
+    from tensor_engine.assumptions import own_floor_rows
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, PastCrossover
+    traced, d, rules = _mlp_setup()
+    end = PastCrossover(("multiplier", "init_std", *STEP_FIELDS), "a norm", "width", "past", 1.5, "eps-dominated",
+                        Fraction(-1), (("width", Fraction(-2)),))
+    rules = {**rules, "fc2.weight": replace(rules["fc2.weight"], past_crossover=(end,))}
+    held, stated = frozenset({"a norm"}), own_floor_rows("a norm")
+    line = f"{stated.name}: {stated.statement}"
+    common = {"premises": coefficient_premises(d), "base_betas": (0.9, 0.99)}
+    with pytest.raises(DerivationError, match="a norm is admitted where `validate.own_floor_rows`"):
+        generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, reference=traced.bases, **common)
+    code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, reference=traced.bases, confirmed=held,
+                    **common)
+    assert stated in code.stated
+    groups = {group["name"]: group for group in code.load()["GROUPS"]}
+    assert groups["fc2.weight"]["stated"] == (line,) and not any("stated" in groups[n] for n in groups.keys() - {
+        "fc2.weight"})
+    assert stated in traced.apply_multipliers(MLP(128), rules, {"width": 128}, confirmed=held)
+    referenced = traced.param_groups(MLP(32), rules, {"width": 32}, 3e-3, 1e-8, base_betas=(0.9, 0.99),
+                                     reference={"width": 128}, stock=True, reference_confirmed=held)
+    assert [g["stated"] for g in referenced if "stated" in g] == [(line,)]
+    unrendered = {**rules, "fc2.weight": replace(rules["fc2.weight"], init_std=None)}     # drawn as zeros
+    assert stated not in traced.init_(MLP(128), unrendered, {"width": 128}, confirmed=held)
+    for refused in (lambda: traced.init_plan(MLP(128), rules, {"width": 128}),
+                    lambda: traced.parameter_multipliers(MLP(128), rules, traced.ratios({"width": 128})),
+                    lambda: traced.engine_model({"width": 128}, rules)):
+        with pytest.raises(DerivationError, match="a norm"):
+            refused()

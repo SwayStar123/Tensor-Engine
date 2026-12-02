@@ -573,12 +573,12 @@ class Primitive:
 
     def eps_sources(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose forward scales and base values its floored quantity (`eps_moment`) reads, in ``graph``.
-        Default: its inputs."""
+        Default: its inputs (every other floored op's quantity is computed from them alone)."""
         return op.inputs
 
     def divisor_sets_output(self, op: Op) -> bool:
         """Whether its output at init reads its floored divisor (`eps_moment`), so past the divisor's crossover it moves
-        at another order (`solve._eps_crossovers`). Default: yes."""
+        at another order (`solve._eps_crossovers`). Default: yes (every other floored op divides its output by it)."""
         return True
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
