@@ -265,10 +265,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
-    n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
-    mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O21 The replica's lr misses along width (findings 2026-11-23).** The seven mHC alpha uses change like
+    n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the crossover's place are not
+    derived. The decoder router's n^-0.43 is explained and its rule stands (findings 2026-12-02): its own step before
+    its sign meeting plus W0 dx (n^-1/2, no lr in it); such a row is floored at its dropped term where its own row is
+    decided (`validate.dropped_term_led`). Open on the router: W0 dx's base amplitude, so its crossover (~12x the base
+    for dec.0, measured); the token-collision P_eff through a stream (85.6 against the declared 128: the dense
+    meetings at 2.1x, not 3.13x); dec.0's own reading is `Unsettled`. All eight cells are listed misses
+    (`tests/known_misses.py`).
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.

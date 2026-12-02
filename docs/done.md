@@ -2290,3 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **The replica router's width slope (2026-12-02).** n^-0.43 is the router's own step before its sign meeting plus its
+  input's change through the init weight (n^-1/2, no lr): derived, then measured term by term with a planted lr fault
+  (`experiments/router_change_terms.py`). The rule stands; a change row led by such a dropped term is read as an
+  upper bound floored there (`validate.dropped_term_led`). The O30 shared-cause hypothesis is refuted for this row
+  (findings 2026-12-02).
