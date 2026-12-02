@@ -1,7 +1,6 @@
 """Generality audit 2, area calculus (ids GA2-O-n): the executed state and declarations the audit found wrong."""
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 

@@ -3,8 +3,8 @@
 A filter h's history of t lags at q = 1 / R (R directions per lag) lifts the first step's count by
 L_t(q) = sum_{k<t} v_k A(q v_k) / A(q), v_k = h_k^2 / sum_{j<t} h_j^2, A(u) = p(sqrt u)^2 / u for p the map of one
 normalised singular value (L_1 = 1). Vectors run on numpy float intervals, each operation widened one ulp outward and
-each sum correctly rounded or widened by Higham's bound; scalars on `intervals` (Decimal); so every enclosure holds for
-the exact reals.
+each sum correctly rounded then widened; scalars on `intervals` (Decimal); so every enclosure holds for the exact
+reals, for the filter's float coefficients as given.
 """
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from .errors import DerivationError
 from .intervals import INF, ONE, ZERO, I, divide, exp, exp_bounds, ln_bounds, power
 from .linear_filter import Filter
 
-_U = 2.0 ** -53         # binary64 unit roundoff
 _TAIL = 2.0 ** -30      # the stationary sum runs until the filter energy left is below this (its spread is ~its square)
 _LAGS = 1 << 17         # the longest history `_history` encloses (Muon at momentum 0.9999 needs all of it)
 _ROWS = 32              # partial histories enclosed one by one before the monotone-tail certificate
@@ -265,6 +264,13 @@ class LagLift:
         return float(_div((lo, lo), (hi, hi))[0]), float(_div((hi, hi), (lo, lo))[1])
 
 
+def _slot_sums(index, x) -> np.ndarray:
+    """sum x per slot of ``index``, each correctly rounded (`math.fsum`)."""
+    order = np.argsort(index, kind="stable")
+    cuts = np.searchsorted(index[order], np.arange(1, index.max() + 1))
+    return np.array([math.fsum(part) for part in np.split(x[order], cuts)])
+
+
 def _sums(lift: LagLift, q, pieces):
     """Per piece (slot index per weight, weight intervals v): sum v A(q v) and sum v (q v) A'(q v) into each slot, from
     one energy call."""
@@ -274,10 +280,7 @@ def _sums(lift: LagLift, q, pieces):
     terms, out, start = (_mul(v, a), _mul(v, _mul(u, da))), [], 0
     for index, _ in pieces:
         part = slice(start, start + len(index))
-        gamma = (np.bincount(index).max() + 1) * 2 * _U
-        out.append(tuple(_out(*(np.bincount(index, x[part], minlength=index.max() + 1)
-                                + sign * gamma * np.bincount(index, np.abs(x[part]), minlength=index.max() + 1)
-                                for x, sign in zip(term, (-1, 1)))) for term in terms))
+        out.append(tuple(_out(*(_slot_sums(index, x[part]) for x in term)) for term in terms))
         start += len(index)
     return out
 

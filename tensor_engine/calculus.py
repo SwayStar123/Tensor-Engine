@@ -1719,9 +1719,9 @@ LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_lift`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts; each side's crossing is the "
-    "more conservative end's, from certified enclosures of every meeting on the whole ray. Premise: the lags bring "
-    "fresh directions while L R is below the term it meets. Without a lag lift L is undetermined and each crossing R "
-    "could move is unknown.",
+    "more conservative end's, from certified enclosures of every meeting on the whole ray (for the filter's float "
+    "coefficients). Premise: the lags bring fresh directions while L R is below the term it meets. Without a lag lift "
+    "L is undetermined and each crossing R could move is unknown.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
