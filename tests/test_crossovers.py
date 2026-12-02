@@ -302,7 +302,7 @@ def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
     both = reach(c, 0, -step, step, -1)
     assert both == Reach(c, LOWERS, 1) and not both.tied and not both.mixed
-    assert not reach(c, 0, 0, 5 * step, 0, diverging=True).tied
+    assert not reach(c, 0, -step, 2 * step, -1).tied        # a breakpoint: no coefficient
     with pytest.raises(ValueError, match="a tie's reach"):
         Reach(c, LOWERS, None, "a test", tied=True)
 
@@ -346,17 +346,46 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
         d.crossover_reach("width")
 
 
-def test_a_raise_that_does_not_settle_gives_the_sign_only():
-    """A raised claim whose sweep does not settle (derived to diverge) and whose hops do not grow periodically: the
-    row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
-    no coefficient is derived."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
-    step = PROBE * (c.leading - c.dropped)
-    diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
-                "{} gives the sign only"
-    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
+def _planted_raise(monkeypatch, kind: str) -> str:
+    """`solve._sweep` with each raised probe's context also unsettled, as ``kind`` (`solve.Unreached`), by a planted
+    reason, which is returned: no shipped graph's settled derivation has a raised probe derived to diverge or jump, so
+    only that outcome is planted; the derivation, its sweeps and `_reach` are the shipped ones."""
+    real, why = solve._sweep, f"planted: a {kind} outcome"
+
+    def sweep(*args, **kwargs):
+        out = real(*args, **kwargs)
+        probe = solve._PROBE.get()
+        if probe is not None and probe[1] < 0:
+            out[0].unsettle(why, kind)
+        return out
+    monkeypatch.setattr(solve, "_sweep", sweep)
+    return why
+
+
+@pytest.mark.parametrize("kind, periodic", [("diverges", True), ("diverges", False), ("jumps", True)])
+def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, periodic):
+    """`_probed_rows` carries the raised sweep's outcome, no rows (its last iterate is no result). Derived to diverge,
+    the probe is hopped (`_hop_rates`): the head's raised sweeps settle, so its hops rise by nothing and give the
+    settled probes' reach; hops that grow no period give no reading (mixed, naming it). Derived to jump (a finite
+    fixed point no scale is: no growth to hop, no slope to read), it is not hopped: mixed with the solve's reason."""
+    expected = derive_for(head(), ADAM).crossover_reach("width")
+    why = _planted_raise(monkeypatch, kind)
+    hops, real = [], solve._hop_rates
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: hops.append(args) or (real(*args) if periodic else None))
+    d = derive_for(head(), ADAM)
+    c = next(iter(d.crossovers["delta", "head"]))
+    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
+    assert solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe) == (None, {why: kind})
+    reached = d.crossover_reach("width")
+    if kind == solve.DIVERGES and periodic:
+        assert hops and reached == expected
+        assert any(r.coefficient is not None for rs in expected.values() for r in rs)
+        return
+    assert bool(hops) == (kind == solve.DIVERGES)
+    cause = (f"its raised probe's sweep does not settle: {why}" if kind == solve.JUMPS else
+             f"its raised probe's sweep diverges (derived) and its hops do not grow periodically (periods up to "
+             f"{solve.MAX_PERIOD}): no reading")
+    assert reached and all(r.direction == MIXED and r.why == cause for rs in reached.values() for r in rs)
 
 
 def test_the_reach_states_its_probe():
@@ -380,48 +409,50 @@ def _stream_derivation(derive=_stream):
     return d, d.crossover_reach("width")
 
 
-def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
-    """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
-    growth per hop, one pass's claim coefficient (`crossover.CYCLE_RATE`), marked as a cycle's (mixed: `PATH_MIX`): a
-    cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
-    hyper_residual's change rule reads the mixing's change acting on the stream's own change
-    (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
-    d, reached = _stream_derivation(_shared_stream)
-    for key in (("delta", "res"), ("delta", "collapse")):
-        assert reached[key]
-        assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
-        assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
-    assert CYCLE_RATE in d.stated
+def _mhc_raise(d):
+    """The mHC stream's W_res deviation propagation-split crossover on the res change, and its raised probe."""
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
+    return c, ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
+
+
+def test_a_raised_probe_the_solve_refuses_reaches_its_rows_mixed_unhopped(monkeypatch):
+    """The mHC stream's raised W_res deviation claim: the copy deviations' exact solve refuses the raised sweep (res'
+    change rule reads a swept deviation: the map is not extractable). A refusal derives no divergence, so the probe
+    has no reading: every row the crossover rests on is mixed with the solve's reason, nothing is hopped and no
+    `CYCLE_RATE` is stated."""
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: pytest.fail("hopped a probe the solve refused"))
+    d, reached = _stream_derivation()
+    c, probe = _mhc_raise(d)
+    rows, unreached = solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)
+    (why,) = unreached
+    assert rows is None and unreached[why] == solve.REFUSED
+    assert why.startswith("copy deviations along n are refused: the sweep's map is not extractable at the delta rule "
+                          "of res: ")
+    own = [r for key, rs in reached.items() if c in d.crossovers[key] for r in rs if r.crossover == c]
+    assert own and len(own) == sum(c in cs for cs in d.crossovers.values())
+    assert all(r.direction == MIXED and r.why == f"its raised probe's sweep does not settle: {why}" for r in own)
+    assert CYCLE_RATE not in d.stated
+
+
+def test_hops_of_a_raise_lifting_a_gain_one_cycle_read_its_rise_per_hop():
+    """`_hop_rates` on the mHC stream's raised W_res deviation claim, hopped from the unprobed fixed point: each hop
+    adds the raised mixing change once (hyper_residual's change rule reads the mixing's change acting on the stream's
+    own change, `FIXED_SUM_ANNIHILATION`), so the res and collapse changes rise by 1 per unit of the claim a hop. A
+    cycle's reach carries that growth (`crossover.CYCLE_RATE`) and is a path mix (`PATH_MIX`), with no one-pass law."""
+    d = _shared_stream()
+    c, probe = _mhc_raise(d)
     along = provenance.along_ray(d, {"width": 1})
-    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
-    assert solve._probed_rows(along, probe)[1] is False
     base, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
     assert {("delta", "res"), ("delta", "collapse")} <= grew
-    own = [r for r in reached["delta", "res"] if r.crossover == c]
-    assert own and all(r.cycle for r in own)
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
-    cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
-    assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
+    cycle = Reach(c, LOWERS, Fraction(1), cycle=True)
+    assert cycle.mixed
     with pytest.raises(ValueError, match="growth per hop"):
-        Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
+        Reach(c, MIXED, None, "a test", cycle=True)
     with pytest.raises(ValueError, match="path mix"):
-        cycles[0].law()
-
-
-def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
-    """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
-    sign only: no coefficient, naming why."""
-    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
-    d, reached = _stream_derivation()
-    sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
-                 and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
-    assert sign_only
-    for r in sign_only:
-        assert r.coefficient is None and "do not grow periodically" in r.why
-    assert CYCLE_RATE not in d.stated
+        cycle.law()
 
 
 def _run_copy_deviations(derive, wrap=None):
@@ -461,16 +492,16 @@ def test_copy_deviations_the_exact_solve_refuses_unsettle_the_mhc_stream_s_conte
 
 
 def test_a_failing_hop_names_its_cause(monkeypatch):
-    """A raised probe whose hops fail leaves its rows mixed, naming the failure."""
+    """A raised probe derived to diverge (planted: `_planted_raise`) whose hops fail leaves its rows mixed, naming
+    the failure."""
     def failing(*args):
         raise DerivationError("a test failure")
 
+    _planted_raise(monkeypatch, solve.DIVERGES)
     monkeypatch.setattr(solve, "_hop_rates", failing)
-    _, reached = _stream_derivation()
-    mixed = [r for r in reached["delta", "res"] if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
-             == ("W_res", "deviation@n", "propagation_split")]
-    assert mixed
-    assert all(r.direction == MIXED and "its raised probe's hops fail (a test failure)" in r.why for r in mixed)
+    reached = derive_for(head(), ADAM).crossover_reach("width")
+    assert reached and all(r.direction == MIXED and r.why == "its raised probe's hops fail (a test failure)"
+                           for rs in reached.values() for r in rs)
 
 
 def test_periodic_rates_read_growth_per_period():
