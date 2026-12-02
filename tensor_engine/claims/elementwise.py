@@ -58,19 +58,18 @@ ACT_IDENTITY_BACKWARD = Claim(
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
-    bounds=Bounds.EXACT,
-    used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
-    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
-               "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
-               "exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For "
-               "a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): "
-               "E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the "
-               "output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; "
-               "Gauss-Hermite quadrature on the kink is not."),
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
+    used_by="rules.forward (act, relu: output scale <= input scale), constants.act_rms (relu)",
+    statement=("ReLU as executed (`Ops.relu` = max(x, 0)) bounds whole-tensor output mean square by input mean "
+               "square, with equality on nonzero nonnegative inputs. At init or in training, nonpositive inputs "
+               "can give zero output at any input scale despite positive homogeneity. For a centred Gaussian "
+               "entry of variance v the output second moment is v/2 (unit scaling)."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1, 2)),),
     lean_identity="""
 (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.relu (x i)) ≤ Ops.meanSquare n x) ∧
   ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
 """,
     lean_scaling="""
@@ -592,7 +591,7 @@ ACT_BACKWARD_ADJOINT = Claim(
 # sup |vjp(1, x)| of each activation's executed backward (`activations.py` routes it to ACT_BACKWARD), one constant per
 # activation, "backward_<registry name>"; hardsigmoid's is ATen's float32 slope fl32(1/6) = 11184811 / 2^26 > 1/6
 ACT_BACKWARD_CONSTANTS = (
-    ("backward_identity", F(1)), ("backward_relu", F(1)), ("backward_relu6", F(1)),
+    ("backward_relu", F(1)), ("backward_relu6", F(1)),
     ("backward_hardsigmoid", F(11184811, 2 ** 26)), ("backward_hardswish", F(3, 2)), ("backward_tanh", F(1)),
     ("backward_gelu", F(5, 4)), ("backward_gelu_tanh", F(7, 4)), ("backward_silu", F(3, 2)),
     ("backward_sigmoid", F(1, 4)), ("backward_sin", F(1)), ("backward_bounded_decay", F(5, 4)), ("backward_abs", F(1)),
@@ -604,10 +603,10 @@ ACT_BACKWARD = Claim(
     terms_kind="bound",
     used_by="rules.backward (act: the input gradient's scale is bounded by the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
-               "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
+               "tests/test_lean_differential_elementwise.py; `Ops.<act>Vjp`, with "
                "torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at "
                "bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor "
-               "with |factor| <= c, c = `backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, abs 1, "
+               "with |factor| <= c, c = `backward_<activation>`: relu 1, relu6 1, tanh 1, sin 1, abs 1, "
                "leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) "
                "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
                "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
@@ -623,7 +622,6 @@ ACT_BACKWARD = Claim(
   Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ {k_backward_sigmoid} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ {k_backward_silu} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ {k_backward_gelu} ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => id (dy i)) ≤ {k_backward_identity} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.relu6Vjp (dy i) (x i)) ≤ {k_backward_relu6} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.hardSigmoidVjp (dy i) (x i))
     ≤ {k_backward_hardsigmoid} ^ 2 * Ops.meanSquare n dy ∧
@@ -671,7 +669,7 @@ ACT_GAUSSIAN_MOMENTS = Claim(
 # sup |act'| of each activation `activations.py` routes to ACT_LIPSCHITZ (a Lipschitz constant, not necessarily the
 # smallest); one constant per activation, "lipschitz_<registry name>"
 ACT_LIPSCHITZ_CONSTANTS = (
-    ("lipschitz_identity", F(1)), ("lipschitz_relu", F(1)), ("lipschitz_relu6", F(1)),
+    ("lipschitz_relu", F(1)), ("lipschitz_relu6", F(1)),
     ("lipschitz_hardsigmoid", F(1, 6)), ("lipschitz_hardswish", F(3, 2)), ("lipschitz_tanh", F(1)),
     ("lipschitz_gelu", F(5, 4)), ("lipschitz_gelu_tanh", F(7, 4)), ("lipschitz_silu", F(3, 2)),
     ("lipschitz_sigmoid", F(1, 4)), ("lipschitz_sin", F(1)), ("lipschitz_bounded_decay", F(5, 4)),
@@ -684,7 +682,7 @@ ACT_LIPSCHITZ = Claim(
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
-               "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
+               "`lipschitz_<activation>` (`Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
                "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, "
                "`Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every "
                "slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at "
@@ -710,7 +708,6 @@ ACT_LIPSCHITZ = Claim(
     ≤ {k_lipschitz_sigmoid} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ {k_lipschitz_silu} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ {k_lipschitz_gelu} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ {k_lipschitz_relu6} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i))
     ≤ {k_lipschitz_hardsigmoid} ^ 2 * Ops.meanSquare n d ∧

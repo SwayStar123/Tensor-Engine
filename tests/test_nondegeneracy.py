@@ -294,7 +294,6 @@ def test_every_witness_row_is_in_the_positivity_table(results):
     direction and has an entry."""
     table = attainment.attains_table()
     assert table
-    upper_at_init = set()
     for name, (derivation, sets) in results.items():
         for ws in sets:
             for w in ws.witnesses.values():
@@ -313,16 +312,13 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                                for factor in reading.factors), (name, row.why, row.cites)
                     # what a row's status implies of its readings (`test_readings_..._claim_reading` the cases)
                     good = [[all(any(attainment.gated(key, table[key], lambda: row.holds)[0] in ("exact", "lower")
+                                     and (key not in attainment.READINGS or key in row.discharged)
                                      for key in factor) for factor in reading.factors) for reading in form]
                             for form in row.cites]
                     if status == "attained":
                         assert all(any(form) for form in good), (name, row.why, row.cites)
                     if all(all(form) for form in good):
                         assert status == "attained", (name, row.why, row.cites)
-                    if row.cls == "init" and status != "attained":
-                        upper_at_init.add((row.op_kind, row.fn, row.why))
-    # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
-    assert upper_at_init == set()
 
 
 def test_readings_are_alternatives_only_through_a_shared_claim_reading():
@@ -761,14 +757,21 @@ _BOUNDED_CLAIMS = ("ACT_BOUNDED_FORWARD", "ACT_HARDSIGMOID_FORWARD")
 def test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim(fn):
     """Each activation the act rule routes to a bounded forward claim derives under a reading norm (relu6, hardswish,
     hardsigmoid raised "0 matching positivity classifications" while ATTAINS had no row for them), and its init rows
-    are attained by its own ATTAINS entry."""
+    read its own lower claim with each undischarged premise."""
     claim = ACTIVATIONS[fn].forward_claim.lower()
     table = attainment.attains_table()
-    (own,) = [detail for key, (how, detail) in table.items()
+    (key,) = [key for key, (how, _) in table.items()
               if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ") and how == "lower"]
+    own = table[key][1]
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
-    assert rows and all(nd.row_status(r, table) == ("attained", [own]) for r in rows)
+    assert rows
+    for row in rows:
+        assert key in row.cited
+        if key in attainment.READINGS and key not in row.discharged:
+            assert nd.row_status(row, table) == ("conditional", [f"{own} given {attainment.READINGS[key].name}"])
+        else:
+            assert nd.row_status(row, table) == ("attained", [own])
 
 
 def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():

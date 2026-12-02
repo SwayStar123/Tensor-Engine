@@ -718,8 +718,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `EXPOSED` must be empty (strict xfail flips to a pass).
     4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
        entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
-  - Activation changes have lower proofs for leaky_relu and real-valued bounded_decay (conditional on
-    `attained gate change` per witnessed partial change). ReLU / SiLU / GELU / tanh need a change-law statement.
+  - Leaky ReLU and the real-valued bounded decay gate have change lower bounds. The gate needs in-range energy for
+    witnessed parts and the whole change. ReLU / SiLU / GELU / tanh need a change-law statement.
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
     scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
   - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a

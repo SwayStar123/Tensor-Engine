@@ -34,6 +34,7 @@ from .assumptions import GROWN_MAP_ATTAINMENT, Assumptions
 from .claims import solver_certificates as sc
 from .claims import attainment
 from .claims.attainment import attains_table, gated
+from .claims.positivity import READINGS
 from .exponents import Affine, Envelope, Mono, Var, is_envelope
 from .graph import Op
 from .lp import Polyhedron, solve_exact
@@ -73,6 +74,7 @@ class RowInfo:
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
     holds: frozenset[str] = frozenset()   # the op's structural side conditions at init (`InitStructure.met`)
+    discharged: frozenset[attainment.Key] = frozenset()
 
     @property
     def cited(self) -> tuple[attainment.Key, ...]:
@@ -307,11 +309,13 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, 
         cites = (_cites(term, op, _targets(channel), calls, pieces, symbolic, cache)
                  if term is not None and op is not None and cls != "definition" else ())
         symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
+        keys = (key for form in cites for reading in form for factor in reading.factors for key in factor)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
                              str(term) if term is not None else "", cites, assumption, symbols,
                              primitives.of(op).variant(op) if op is not None else None,
-                             init.met(op) if op is not None else frozenset()))
+                             init.met(op) if op is not None else frozenset(),
+                             init.discharged(op, keys) if op is not None else frozenset()))
     return infos
 
 
@@ -413,7 +417,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
-    "conditional": attained only if the conditional entries' stated premises hold (unchecked; basis: those entries);
+    "conditional": the lower readings require undischarged premises (basis: the claims and premises);
     "upper_only":  the above fails whatever the keys the table lacks (`attainment.missing`) say (basis: the upper-only
                    keys' reasons);
     "uncited":     the row's term is no rule term, or its classification needs a key the table lacks (basis: those
@@ -427,18 +431,23 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     if row.cls == "requirement":
         return "requirement", []
     found = {key: gated(key, table[key], lambda: row.holds) for key in row.cited if key in table}
+    premises = {key: READINGS[key] for key, (how, _) in found.items()
+                if how in ("exact", "lower", "conditional") and key in READINGS and key not in row.discharged}
+    conditional = {key: detail if how == "conditional" else f"{detail or key.source} given {premises[key].name}"
+                   for key, (how, detail) in found.items() if how == "conditional" or key in premises}
     reasons = [f"{key.source}#{key.index}: {detail}" for key, (how, detail) in found.items() if how == "upper_only"]
     if row.assumption:
-        return "assumption", [row.assumption] + reasons
+        return "assumption", [row.assumption, *dict.fromkeys(conditional.values()), *reasons]
     missing = attainment.missing((reading for form in row.cites for reading in form), table)
     if missing or not row.cites or not all(row.cites):
         return "uncited", [str(tuple(key)) for key in missing]
-    if attainment.attained(row.cites, found):
-        return "attained", list(dict.fromkeys(detail or key.source for key, (how, detail) in found.items()
+    unconditional = {key: entry for key, entry in found.items() if key not in conditional}
+    if attainment.attained(row.cites, unconditional):
+        return "attained", list(dict.fromkeys(detail or key.source for key, (how, detail) in unconditional.items()
                                               if how in ("exact", "lower")))
-    granted = {key: ("lower", detail) if how == "conditional" else (how, detail) for key, (how, detail) in found.items()}
+    granted = unconditional | {key: ("lower", detail) for key, detail in conditional.items()}
     if attainment.attained(row.cites, granted):
-        return "conditional", [detail for how, detail in found.values() if how == "conditional"]
+        return "conditional", list(dict.fromkeys(conditional.values()))
     return "upper_only", reasons
 
 

@@ -1,4 +1,4 @@
-"""List upper-only positivity entries in init witness paths."""
+"""List upper-only and conditional entries in init witness paths."""
 from __future__ import annotations
 
 import argparse
@@ -40,7 +40,7 @@ def blocker(row, table):
     status, basis = nd.row_status(row, table)
     if status == "attained":
         return None
-    if status != "upper_only":
+    if status not in ("upper_only", "conditional"):
         raise ValueError(f"init witness row has status {status}: {row}")
     claims = tuple((key.source, key.index) for key in row.cited)
     return row.op_kind, claims, tuple(basis)

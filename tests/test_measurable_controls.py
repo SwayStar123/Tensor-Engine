@@ -6,11 +6,13 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, Graph, measurable, torch_ops
-from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT,
-                                       VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, CHANGE_CHANNEL_ENERGY, GAUSSIAN_ACT_INPUT,
+                                       RELU6_INPUT_MOMENTS, SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VANISHING_Z_DOT)
 from tensor_engine.claims import ACT_RELU6_LOWER, ACT_TANH_LOWER, positivity
+from tensor_engine.claims.attainment import Key, Reading
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
+from tensor_engine.nondegeneracy import RowInfo, row_status
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
 from tensor_engine.solve import derive_for
@@ -78,10 +80,31 @@ def test_relu_backward_control_cotangent_lives_on_the_inactive_half():
     assert ACT_GRADIENT_INDEPENDENCE in derive_for(g, ADAM).stated
 
 
-@pytest.mark.parametrize("fn, claim, cap", [
-    ("tanh", ACT_TANH_LOWER, 2), ("relu6", ACT_RELU6_LOWER, 36),
+def test_relu_backward_control_broadcast_gaussian_has_no_sample_lower_bound():
+    z = torch.randn((), generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    for width in (64, 1024):
+        moments = []
+        for draw in (z, -z):
+            x = draw.expand(width).detach().requires_grad_()
+            g = torch.ones_like(x)
+            (passed,) = torch.autograd.grad(torch_ops.act(x, "relu"), x, g)
+            moments.append(passed.square().mean().item())
+        assert sorted(moments) == [0, 1]
+
+
+def test_relu_forward_control_can_erase_all_input_energy():
+    for width in (64, 1024):
+        x = -torch.ones(width)
+        assert x.square().mean() == 1
+        assert torch.count_nonzero(torch_ops.act(x, "relu")) == 0
+    assert positivity.attains("act", "forward", "act_relu_forward", 0, "relu: x0")[0] == "upper_only"
+
+
+@pytest.mark.parametrize("fn, claim, cap, premise", [
+    ("tanh", ACT_TANH_LOWER, 2, TANH_INPUT_MOMENTS),
+    ("relu6", ACT_RELU6_LOWER, 36, RELU6_INPUT_MOMENTS),
 ])
-def test_forward_lower_control_symmetric_spikes(fn, claim, cap):
+def test_forward_lower_control_symmetric_spikes(fn, claim, cap, premise):
     for width in (128, 512):
         x = torch.zeros(width, dtype=torch.float64)
         x[0], x[1] = math.sqrt(width / 2), -math.sqrt(width / 2)
@@ -94,19 +117,28 @@ def test_forward_lower_control_symmetric_spikes(fn, claim, cap):
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     g.loss(g.linear(g.act(x, fn, "act"), g.dim("out"), "W_out"))
-    assert GAUSSIAN_ACT_INPUT in derive_for(g, ADAM).stated
+    assert premise in derive_for(g, ADAM).stated
 
 
 def test_activation_law_premises_match_the_lower_rows():
     expected = {
         ACT_GRADIENT_INDEPENDENCE: {("backward", fn) for fn in (
             "relu", "silu", "gelu", "tanh", "sigmoid", "exp (subgaussian)", "exp (nonpositive)")},
-        GAUSSIAN_ACT_INPUT: {("forward", fn) for fn in ("tanh", "relu6", "sin")},
+        GAUSSIAN_ACT_INPUT: {("forward", "sin")},
+        TANH_INPUT_MOMENTS: {("forward", "tanh")},
+        RELU6_INPUT_MOMENTS: {("forward", "relu6")},
+        CHANGE_CHANNEL_ENERGY: {("delta", "exp"), ("delta", "exp (subgaussian)")},
     }
     for premise, rows in expected.items():
         selected = {key for key, reading in positivity.READINGS.items() if reading is premise}
         assert {(key[1], key[4].split(":")[0]) for key in selected} == rows
         assert {positivity.attains(*key)[1] for key in selected} == set(premise.consequence)
+        for key in selected:
+            claim = positivity.attains(*key)[1]
+            read = Reading(((Key(*key),),), frozenset({claim}))
+            row = RowInfo(0, "activation reading", "init" if key[1] == "forward" else "local",
+                          None, "a", "a", "act", key[1] == "forward", cites=((read,),))
+            assert row_status(row) == ("conditional", [f"{claim} given {premise.name}"])
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:

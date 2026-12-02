@@ -558,7 +558,8 @@ noncomputable def quadMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn 
 /-- ReLU6: `E relu6(Z)² ≤ v/2` on any input, `≥ quadLo(1/2, 1/48, T) E_ρ v` on mixing laws with `MixRatio T`
     (claims.ACT_RELU6_LOWER): `≥ (1/2 − T/48) E_ρ v`, positive at every `T`. -/
 noncomputable def relu6Moments : ActMoments "relu6" :=
-  quadMoments (by simp) ActLower.measurable_relu6 ActLower.relu6_sq_le act_relu6_lower_identity_holds
+  quadMoments (by simp) ActLower.measurable_relu6 ActLower.relu6_sq_le
+    ⟨act_relu6_lower_identity_holds.1, act_relu6_lower_identity_holds.2.1⟩
     (by norm_num) (by norm_num) (by simp [actBoundedFns, Gen.act])
 
 /-- tanh-approximated GELU: `v/4 ≤ E geluTanh(Z)² ≤ v/2` on any mixing law (claims.ACT_GELU_TANH_LOWER). -/

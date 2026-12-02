@@ -33,7 +33,8 @@ theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : L
       first | exact ⟨hx, hy⟩ | exact hx | exact hy | (intro N hN; simp [hx N hN]) | (intro N hN; simp [hy N hN]) | skip
   · simp [claimSum, termProd, ADD_BOUND, Q]
 
-/-- `delta` of an activation: claims.ACT_LIPSCHITZ (ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_SQRT_LIPSCHITZ for sqrt,
+/-- `delta` of an activation: claims.ACT_LIPSCHITZ (ACT_IDENTITY_CHANGE for identity,
+    ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_SQRT_LIPSCHITZ for sqrt,
     ACT_EXP_LIPSCHITZ for exp on its bounded range, ACT_EXP_SUBGAUSSIAN_CHANGE / ACT_EXP_NONPOSITIVE_CHANGE on a
     sub-Gaussian / nonpositive input),
     ms(act(x + d) - act(x)) ≤ c² ms(d). -/
@@ -47,15 +48,15 @@ theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : Lis
   unfold actLipschitzClaim at h1
   split_ifs at h1 <;>
   · refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+    · simp [ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
         ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE, ACT_SQRT_LIPSCHITZ, Q]; exact h0
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+    · cases dx <;> simp [ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
         ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE, ACT_SQRT_LIPSCHITZ, Scaled, lookupE, Q, OptScale]
         at hx ⊢; exact hx
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+    · cases dx <;> simp [ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
         ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE, ACT_SQRT_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
       intro N hN; simp [hx N hN]
-    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+    · simp [claimSum, termProd, ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
         ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE, ACT_SQRT_LIPSCHITZ, Q]
 
 /-- `delta` of a bias: claims.ADD_BOUND, the change of x + b is dx + db (one step of the bias: `qmu`). -/

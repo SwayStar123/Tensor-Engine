@@ -47,7 +47,7 @@ theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.
     ∃ m, maxList ts = some m ∧ Upper A r (fun N => ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 (v N))) m :=
   forward_act_relu_sound op hk hf x rest p ctx s ts s' h _ _ hx (fun N _ => (v N).2) 1
     (fun N _ => by
-      rw [act_relu_forward_identity_holds.2 (v N)]
+      rw [act_relu_forward_identity_holds.2.2 (v N)]
       have := (v N).2
       nlinarith)
 

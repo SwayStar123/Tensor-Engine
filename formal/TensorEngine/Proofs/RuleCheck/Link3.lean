@@ -109,14 +109,13 @@ theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
     exact EQ_le_one _ X hX (hi N) N (fun ω => (gain_forward_identity_holds (n N) 0 (hi N) (w N ω)
       (X N ω)).2.2.2 (hw N ω)) |>.trans_eq (by ring))
 
-/-- ReLU, from claims.ACT_LIPSCHITZ at the base point 0 (relu 0 = 0): ms(relu x) ≤ ms x for every input. -/
+/-- ReLU, from claims.ACT_RELU_FORWARD: ms(relu x) ≤ ms x for every input. -/
 theorem fwdHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
-  FwdHypPrim.actRelu hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
-    have h := (act_lipschitz_identity_holds (n N) 0 (X N ω)).1
-    simpa [Ops.relu] using h))
+  FwdHypPrim.actRelu hk hf (EQ_nonneg n X) 1 (fun N _ =>
+    EQ_le_one _ X hX 1 N (fun ω => act_relu_forward_identity_holds.2.1 (n N) (X N ω)))
 
 /-- tanh, from claims.ACT_BOUNDED_FORWARD: ms(tanh x) ≤ ms x for every input. -/
 theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "tanh")
@@ -368,8 +367,7 @@ theorem fwdHyp_act_hardswish_of_claim {op : OpInfo} (hk : op.kind = "act") (hf :
       exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
         (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.2.1))
 
-/-- An activation the act rule reads without a forward claim (identity, gelu_tanh, sin: output ~ input), from
-    claims.ACT_LIPSCHITZ at the base point 0 (φ(0) = 0): ms(φ x) ≤ (7/4)² ms x for every input. -/
+/-- Identity, gelu_tanh and sin have ms(φ x) ≤ (7/4)² ms x by their change bounds from the base point 0. -/
 theorem fwdHyp_act_pass_of_claim {op : OpInfo} (hk : op.kind = "act")
     (hf : op.fn = "identity" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
@@ -384,9 +382,10 @@ theorem fwdHyp_act_pass_of_claim {op : OpInfo} (hk : op.kind = "act")
         intro c φ h0 hc hc' h
         simp only [h0, zero_add, sub_zero] at h
         exact h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) (Ops.meanSquare_nonneg _ _))
-      obtain ⟨-, -, -, -, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
+      obtain ⟨-, -, -, -, -, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
       rcases hf with hf | hf | hf <;> simp only [hf, actFn, actOp, Option.getD_some]
-      · exact key id rfl (by norm_num) (by norm_num) h6
+      · exact key (c := 1) id rfl (by norm_num) (by norm_num)
+          (act_identity_change_identity_holds (n N) (fun _ => 0) (X N ω)).le
       · exact key Ops.geluTanh (by simp [Ops.geluTanh_real]) (by norm_num) (by norm_num) h10
       · exact key Ops.Scalar.sin (by simp) (by norm_num) (by norm_num) h11))
 

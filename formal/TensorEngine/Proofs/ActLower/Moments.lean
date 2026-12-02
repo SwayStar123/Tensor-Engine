@@ -57,19 +57,35 @@ theorem relu6_quad {l : ℝ} (hl1 : l ≤ 1) (z : ℝ) :
   · rw [min_eq_right h6]
     nlinarith [sq_nonneg (l * z ^ 2 / 12 - 6)]
 
+/-- The symmetric-law ReLU6 moment bound reaches positive multiples of the second moment for bounded fourth-moment
+    ratios and bounded second moments. Symmetry and those bounds can fail at init or in training. -/
+theorem relu6_quad_moments (μ : Measure ℝ) (hμ : μ.map (fun z => -z) = μ)
+    (h2 : Integrable (fun z : ℝ => z ^ 2) μ) (h4 : Integrable (fun z : ℝ => z ^ 4) μ)
+    (l : ℝ) (hl1 : l ≤ 1) :
+    l * (∫ z, z ^ 2 ∂μ) / 2 ≤ (∫ z, Ops.relu6 z ^ 2 ∂μ) + l ^ 2 / 144 * (∫ z, z ^ 4 ∂μ) := by
+  have h6 : Integrable (fun z => Ops.relu6 z ^ 2) μ := by
+    refine h2.mono' (measurable_relu6.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun z => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+    simpa using relu6_sq_le z
+  have hr : Integrable (fun z => Ops.relu z ^ 2) μ := by
+    refine h2.mono' (measurable_relu.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun z => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+    simpa using relu_sq_le z
+  have h := integral_mono (hr.const_mul l) (h6.add (h4.const_mul (l ^ 2 / 144))) (relu6_quad hl1)
+  simp only [Pi.add_apply] at h
+  rw [integral_const_mul, integral_add h6 (h4.const_mul _), integral_const_mul, relu_sq_symmetric μ hμ h2] at h
+  convert h using 1 <;> ring
+
 /-- ReLU6 on `N(0, v)`: `λ v/2 ≤ E relu6(Z)² + λ² v²/48` (`E relu² = v/2`, `E Z⁴ = 3v²`). -/
 theorem gauss_relu6_quad (l : ℝ) (hl1 : l ≤ 1) (v : NNReal) :
     l * (1 / 2) * v ≤ ∫ z, Ops.relu6 z ^ 2 ∂gaussianReal 0 v + l ^ 2 * (1 / 48) * (v : ℝ) ^ 2 := by
-  have h6 := (gauss_sq_le measurable_relu6 relu6_sq_le v).1
-  have hr := (gauss_sq_le measurable_relu relu_sq_le v).1
   have h4 : Integrable (fun z : ℝ => z ^ 4) (gaussianReal 0 v) :=
     (memLp_id_gaussianReal (μ := 0) (v := v) 4).integrable_norm_pow (by norm_num) |>.congr
       (Filter.Eventually.of_forall fun z => by simp [Real.norm_eq_abs, Even.pow_abs ⟨2, rfl⟩])
-  have := integral_mono (hr.const_mul l) (h6.add (h4.const_mul (l ^ 2 / 144))) (relu6_quad hl1)
-  simp only [Pi.add_apply] at this
-  rw [integral_const_mul, integral_add h6 (h4.const_mul _), integral_const_mul, gaussian_relu_sq,
-    Limits.integral_pow_four_gaussianReal] at this
-  linarith
+  have h := relu6_quad_moments (gaussianReal 0 v) (by rw [gaussianReal_map_neg, neg_zero])
+    (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq h4 l hl1
+  rw [integral_sq_gaussianReal_zero, Limits.integral_pow_four_gaussianReal] at h
+  convert h using 1 <;> ring
 
 theorem relu6_sq_le_relu (z : ℝ) : Ops.relu6 z ^ 2 ≤ Ops.relu z ^ 2 := by
   simp only [Ops.relu_real, Ops.relu6_real]

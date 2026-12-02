@@ -50,9 +50,11 @@ theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
     nlinarith
 
 theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
-  refine ⟨fun c z hc => ?_, gaussian_relu_sq⟩
-  simp only [relu_real]
-  rw [mul_max_of_nonneg _ _ hc, mul_zero]
+  refine ⟨fun c z hc => ?_, fun n x => ?_, gaussian_relu_sq⟩
+  · simp only [relu_real]
+    rw [mul_max_of_nonneg _ _ hc, mul_zero]
+  · simpa using meanSquare_le_mul (fun i => Ops.relu (x i)) x 1 fun i => by
+      nlinarith [relu_sq_add (x i), sq_nonneg (Ops.relu (-x i))]
 
 theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
   refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩

@@ -259,7 +259,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
                                               "(`primitives.base.entry_tail`): "
                                               "an on-range activation's input lies a.s. in an O(1) range; its "
-                                              "persistence through training is stated (caps aside), M not derived "
+                                              "persistence through training and over partial endpoints is stated, M not derived "
                                               "by the derivation (the Lipschitz certificate reports it, "
                                               "`lipschitz.certify`; its claims and AbsInt's act_range are proved "
                                               "under it)"),
@@ -903,17 +903,19 @@ ASSUMPTION_DISPOSITIONS = {
                             "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
                                "(delta_rule_backward_*) are attained up to a constant"),
-    "attained gate change": ("conditional modelling assumption — each partial change used as a lower witness for "
-                             "the real-valued gate has a fixed positive energy share with both endpoints in [-2, 2] "
-                             "(claims.act_lower.ACT_BOUNDED_DECAY_CHANGE_LOWER)"),
+    "attained gate change": ("conditional real-valued bound — each witnessed part and the whole change need a fixed "
+                             "energy share with both endpoints in [-2, 2], and the whole must retain the scale of "
+                             "the largest witnessed part (claims.act_lower.ACT_BOUNDED_DECAY_CHANGE_LOWER)"),
+    "whole activation change energy": ("conditional modelling assumption — the complete change meets the range "
+                                       "or moment hypotheses and retains the largest witnessed part's scale"),
     "activation gradient independence": ("conditional modelling assumption — the backward lower reading uses "
                                          "independent incoming gradients and the required input law or second moment "
-                                         "(`claims.act_lower.ACT_BACKWARD_LOWER`, "
-                                         "`claims.act_lower.ACT_GELU_BACKWARD_LOWER`, and exp's tail regimes)"),
-    "Gaussian activation input": ("conditional modelling assumption — the forward lower reading uses a centred "
-                                  "Gaussian pre-activation of bounded variance "
-                                  "(`claims.act_lower.ACT_TANH_LOWER`, `claims.act_lower.ACT_RELU6_LOWER`, "
-                                  "`claims.act_lower.ACT_SIN_LOWER`)"),
+                                         "for a bound in expectation (act_backward_lower, act_gelu_backward_lower, "
+                                         "and exp's tail regimes)"),
+    "Gaussian activation input": "conditional moment bound for sin on a centred Gaussian of bounded variance",
+    "tanh input moments": "conditional bound from bounded second moment and fourth-moment ratio (act_tanh_lower)",
+    "ReLU6 input moments": ("conditional moment bound from symmetry, bounded second moment and bounded "
+                            "fourth-moment ratio (act_relu6_lower)"),
     "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
                                "backward_lower) is attained: its input's second moment is at most 1 and its incoming "
                                "gradient is independent of the input"),

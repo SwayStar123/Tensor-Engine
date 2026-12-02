@@ -29,7 +29,7 @@ from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Sigmoid", "Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.ElementwiseVjp",
                                  "TensorEngine.Ops.Gates",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh",
@@ -292,22 +292,25 @@ ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
     bounds=Bounds.LOWER,
     terms_kind="lower",
     used_by="ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given "
-             "`attained gate change` for each witnessed partial change)",
-    statement=("The real-valued gate (`Ops.boundedDecay` = min(exp(-5 sigmoid x), 1 - 2^-24)) moves by at least "
-               "c |a - b|, c = 5 e^-5 / 11, between endpoints in [-2, 2]. There the gate is below its cap and "
-               "the magnitude of its slope is at least c. For finite tensors, the total output change energy "
-               "is at least c^2 times the input change energy on any set S of entries with both endpoints in "
-               "that interval. If S carries a fixed positive fraction theta of a nonzero partial change's "
-               "energy along the ray, ms(change) >= c^2 theta ms(d), which attains the [dx] exponent. Changes "
-               "can miss the interval at init or in training, and floating-point rounding can erase a change."),
+             "`attained gate change` for the witnessed parts and whole change)",
+    statement=("Finite-tensor bound for the real-valued gate `Ops.boundedDecay`. The total output change energy "
+               "is at least c^2 times the input change energy on any set of entries with both endpoints in a fixed "
+               "compact interval below the cap. The secant floor c = 5 e^-5 / 11 works on [-2, 2]. A fixed positive "
+               "energy share on these entries preserves the input change exponent in real arithmetic. A change can "
+               "move in-range entries alongside capped ones, or miss the interval at init or in training. "
+               "Floating-point rounding can erase an in-range change."),
     terms=ACT_LIPSCHITZ.terms,
     lean_identity="""
 (∀ a b : ℝ, -2 ≤ a → a ≤ 2 → -2 ≤ b → b ≤ 2 →
     5 * Real.exp (-5) / 11 * |a - b| ≤ |Ops.boundedDecay a - Ops.boundedDecay b|) ∧
-  ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
+  (∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
     (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) →
     25 * Real.exp (-10) / 121 * ∑ i ∈ S, d i ^ 2
-      ≤ ∑ i, (Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i)) ^ 2
+      ≤ ∑ i, (Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i)) ^ 2) ∧
+  ∀ lo hi : ℝ, Real.exp (-5 * Real.sigmoid lo) ≤ 1 - 1 / 16777216 →
+    ∃ c : ℝ, 0 < c ∧ ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
+      (∀ i ∈ S, x i ∈ Set.Icc lo hi ∧ x i + d i ∈ Set.Icc lo hi) →
+      c ^ 2 * ∑ i ∈ S, d i ^ 2 ≤ ∑ i, (Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i)) ^ 2
 """,
     lean_scaling="""
 ∀ (N δ θ : ℝ), 0 < N → ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
@@ -320,11 +323,15 @@ ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
 
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
 
-def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
+def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str, *,
+                  moment_identity: str = "", moment_statement: str = "") -> Claim:
     """On z ~ N(0, v): l a v <= E[phi(z)^2] + l^2 b v^2 for every l in [0, 1], and E[phi(z)^2] <= hi v (AbsInt's
     `quadMoments`). The reading's constant is max over l of (l a - l^2 b), for v <= 1."""
     best = min(F(1), a / (2 * b))
     lower = best * a - best ** 2 * b
+    upper = f"∀ (v : NNReal), ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * v"
+    if moment_identity:
+        upper = f"({upper}) ∧\n  {moment_identity}"
     return Claim(
         name=f"act_{fn}_lower",
         used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, for x <= 0)",
@@ -333,13 +340,13 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
                    f"Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT "
                    f"requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = "
                    f"{best}: the rule's [x] is attained with constant {lower}. For x > 0 {fn} saturates, which the "
-                   f"requirement excludes."),
+                   f"requirement excludes.{moment_statement}"),
         terms=ACT_BOUNDED_FORWARD.terms,
         constants=(("linear_coef", a), ("quartic_coef", b), ("upper_coef", hi), ("lower_coef", lower)),
         lean_identity=f"""
 (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
     l * {{k_linear_coef}} * v ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {{k_quartic_coef}} * (v : ℝ) ^ 2) ∧
-  ∀ (v : NNReal), ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * v
+  {upper}
 """,
         lean_scaling=f"""
 ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
@@ -369,7 +376,14 @@ def _pair_lower(fn: str, executed: str, op: str, s: str) -> Claim:
 
 ACT_RELU6_LOWER = _moment_lower(
     "relu6", "ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6))", "Ops.relu6 z", F(1, 2), F(1, 48), F(1, 2),
-    "pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2.")
+    "pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2.",
+    moment_identity="""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+    Integrable (fun z : ℝ => z ^ 2) μ → Integrable (fun z : ℝ => z ^ 4) μ → ∀ (l : ℝ), l ≤ 1 →
+    l * (∫ z, z ^ 2 ∂μ) / 2 ≤ (∫ z, Ops.relu6 z ^ 2 ∂μ) + l ^ 2 / 144 * (∫ z, z ^ 4 ∂μ)""",
+    moment_statement=(" For any symmetric law with finite fourth moment, l E[z^2] / 2 <= E[relu6(z)^2] + "
+                      "l^2 E[z^4] / 144. Bounded second moments and bounded fourth-moment ratios give a positive "
+                      "relative lower bound for sufficiently small fixed l. A symmetric nonzero two-point law "
+                      "witnesses it. Symmetry or the moment bounds can fail at init or in training."))
 ACT_GELU_TANH_LOWER = _pair_lower(
     "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`)", "Ops.geluTanh z",
     "s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta")

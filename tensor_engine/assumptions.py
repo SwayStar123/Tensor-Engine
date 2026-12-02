@@ -1276,9 +1276,8 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     return Stated(
         f"bounded input range at {op}",
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
-        "its "
-        "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
-        "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
+        "its input's entries at init (`primitives.base.entry_tail`), with M = O(1) on every axis, taken to persist "
+        "through training and at both endpoints of every full or partial change the solver reads. M is the Lipschitz "
         "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
         "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
         "read no constant, still hold M = O(1).",
@@ -1339,8 +1338,9 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "orthogonal init's rows are dependent, not covered). "
         f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds: the MGF "
         "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "
-        "hold whatever the mean) and at lambda = 4 and -4 for the input and the changed input (change), taken to "
-        "persist through training; the change's entry kurtosis E d^4 / (E d^2)^2 <= k^2 (Cauchy-Schwarz, so no "
+        "hold whatever the mean) and at lambda = 4 and -4 at both endpoints of every partial or whole change read, "
+        "taken to persist through training. Each such change has entry kurtosis E d^4 / (E d^2)^2 <= k^2 "
+        "(Cauchy-Schwarz, so no "
         "decorrelation of the change from the input is needed). The backward lower bound also reads activation "
         "gradient independence. Typical "
         "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
@@ -2037,19 +2037,31 @@ ACT_GRADIENT_INDEPENDENCE = Stated(
     "of its pre-activation and has finite second moment, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]. "
     "For ReLU, SiLU and GELU the lower reading uses a centred Gaussian "
     "pre-activation, with positive variance for ReLU so P(x > 0) = 1/2. For tanh and sigmoid it uses a uniform "
-    "bound on E[x^2] along the ray. Exp uses the input law from its regime premise. "
-    "A cotangent supported on ReLU's inactive entries violates independence "
-    "even for a standard Gaussian input.",
+    "bound on E[x^2] along the ray. Exp uses the input law from its regime premise. The bound is per entry in "
+    "expectation. To read it at a sample, the gradient must retain a fixed share of its energy on entries with "
+    "slope bounded away from zero, or the moments must concentrate. A single Gaussian broadcast across width "
+    "passes no ReLU gradient on half the draws, even with an independent all-ones cotangent.",
     consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
                  "act_exp_nonpositive_backward"))
 
+TANH_INPUT_MOMENTS = Stated(
+    "tanh input moments",
+    "at init, each entry has finite fourth moment, m = E[x^2] <= M and E[x^4] <= k m^2 with fixed M and k "
+    "along the ray. The tanh output second moment is at least m / (1 + k M).",
+    consequence=("act_tanh_lower",))
+
+RELU6_INPUT_MOMENTS = Stated(
+    "ReLU6 input moments",
+    "at init, each entry has a symmetric law with finite fourth moment, m = E[x^2] <= M and E[x^4] <= k m^2 "
+    "for fixed M and k along the ray. For 0 < l <= 1 the output second moment is at least "
+    "(l / 2 - l^2 k M / 144) m, positive relative to m for sufficiently small fixed l.",
+    consequence=("act_relu6_lower",))
+
 GAUSSIAN_ACT_INPUT = Stated(
     "Gaussian activation input",
-    "at init, the pre-activation of tanh, ReLU6 or sin is a centred Gaussian N(0, v) per entry in expectation, "
-    "with v uniformly bounded along the ray. The Gaussian fourth moment 3 v^2 supplies the tanh and ReLU6 "
-    "lower bounds, and the Gaussian cosine moment supplies sin's. For v <= 1 the respective bounds on output "
-    "mean square are v/4, 23 v/48 and v/4. Symmetric inputs concentrating their energy in spikes can violate them.",
-    consequence=("act_tanh_lower", "act_relu6_lower", "act_sin_lower"))
+    "at init, sin's input is a centred Gaussian N(0, v) per entry with v uniformly bounded along the ray. "
+    "The output second moment is (1 - exp(-2v)) / 2 and is at least v/4 for v <= 1.",
+    consequence=("act_sin_lower",))
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2067,19 +2079,29 @@ ATTAINED_MEMORY_SUM = Stated(
     "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
     consequence=("delta_rule_readout_moment", "delta_rule_state_bound"))
 
+CHANGE_CHANNEL_ENERGY = Stated(
+    "whole activation change energy",
+    "whenever a channel or retained part is used to lower-bound an activation's full change, the complete input "
+    "change has mean square at least a fixed positive multiple of the largest witnessed input part's mean square, "
+    "uniformly along the ray. Compare expected mean squares where the bound is in expectation. The activation's "
+    "lower-bound hypotheses apply to that complete input change and to each part evaluated by the rule.",
+    consequence=("act_exp_lipschitz", "act_exp_subgaussian_change"))
+
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
-    "for every nonzero partial input change dx the solver uses as a lower witness, including each change channel, "
-    "a fixed positive fraction theta of its squared energy lies on entries with both of that partial change's "
-    "endpoints x and x + dx in [-2, 2], uniformly along the ray. The real-valued gate then satisfies "
-    "ms(change) >= (5 e^-5 / 11)^2 theta ms(dx) (claims.act_bounded_decay_change_lower). A partial change confined "
-    "to capped entries fails this premise, and floating-point rounding can erase small changes.",
+    "every witnessed input part and the complete input change d each have a fixed positive share theta of their "
+    "squared energy on entries with both x and x + d in [-2, 2], using that change's own endpoints. When the solver "
+    "uses the largest witnessed part for the whole change, the complete input change's mean square is at least a "
+    "fixed positive multiple of that part's. These bounds are uniform along the ray. The real-valued gate yields "
+    "ms(output change) >= (5 e^-5 / 11)^2 theta ms(d). Capped entries can lose all change, and rounding can erase "
+    "even an in-range change.",
     consequence=("act_bounded_decay_change_lower",))
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",
     "a decay gate's input x has mean square at most 1 and its incoming gradient is independent of x, so its backward "
-    "reaches the [g] term (act_bounded_decay_backward_lower: E[g^2 phi'(x)^2] >= c (1 - E x^2 / 4) E g^2). The "
+    "reaches the [g] term in expectation (act_bounded_decay_backward_lower: E[g^2 phi'(x)^2] >= "
+    "c (1 - E x^2 / 4) E g^2). The "
     "BOUNDED_INPUT requirement fixes only x's exponent (<= 0), not this constant: an O(1) input on the gate's cap "
     "(x <= -19, e.g. tanh(.) - 25) has phi' = 0 there and passes no gradient",
     consequence=("act_bounded_decay_backward_lower",))

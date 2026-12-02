@@ -17,12 +17,13 @@ theorem except_bind_ok {ε α β : Type} {m : Except ε α} {f : α → Except �
 /-- The claim the generated activation delta reads for `fn`, its input read nonpositive when `np`, else sub-Gaussian
     when `sg` (claims.ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_EXP_LIPSCHITZ for exp, ACT_EXP_NONPOSITIVE_CHANGE /
     ACT_EXP_SUBGAUSSIAN_CHANGE for exp on a nonpositive / sub-Gaussian input, ACT_SQRT_LIPSCHITZ for sqrt,
-    ACT_LIPSCHITZ for the rest). -/
+    ACT_IDENTITY_CHANGE for identity, ACT_LIPSCHITZ for the rest). -/
 def actLipschitzClaim (fn : String) (np sg : Bool) : Claim :=
   if ["softplus", "sqrt_softplus"].contains fn then ACT_SOFTPLUS_LIPSCHITZ
   else if fn = "exp" then
     (if np then ACT_EXP_NONPOSITIVE_CHANGE else if sg then ACT_EXP_SUBGAUSSIAN_CHANGE else ACT_EXP_LIPSCHITZ)
-  else if fn = "sqrt" then ACT_SQRT_LIPSCHITZ else ACT_LIPSCHITZ
+  else if fn = "sqrt" then ACT_SQRT_LIPSCHITZ
+  else if fn = "identity" then ACT_IDENTITY_CHANGE else ACT_LIPSCHITZ
 
 /-- The generated activation delta, whenever it succeeds, is the claim of its group (`actLipschitzClaim`) on the
     input change, after the bounded-input requirement. -/
@@ -37,12 +38,12 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
     have hts : ts = [] ∧ s' = s := by
       simp [delta, hk, Gen.act, nth, need, evalCase, Claim.present] at h
       split_ifs at h <;>
-        simp [Claim.exponent, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ,
+        simp [Claim.exponent, ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ,
           ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE, throw, throwThe, MonadExceptOf.throw] at h <;>
         (cases h; exact ⟨rfl, rfl⟩)
     obtain ⟨rfl, rfl⟩ := hts
     split_ifs <;>
-      simp [Claim.present, Claim.exponent, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ,
+      simp [Claim.present, Claim.exponent, ACT_IDENTITY_CHANGE, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ,
         ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_NONPOSITIVE_CHANGE] <;>
       rfl
   | some d =>
@@ -62,15 +63,18 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
       · simp [hQ] at h ⊢
         obtain ⟨a, ha⟩ := except_bind_ok h
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
+      by_cases hI : op.fn = "identity"
+      · simp [hI] at h ⊢
+        exact ⟨s, by simpa [Claim.present] using h⟩
       by_cases hA : op.fn = "abs" ∨ op.fn = "bounded_decay" ∨ op.fn = "gelu" ∨ op.fn = "gelu_tanh" ∨
-          op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "identity" ∨ op.fn = "leaky_relu" ∨
+          op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "leaky_relu" ∨
           op.fn = "relu" ∨ op.fn = "relu6" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "sin" ∨ op.fn = "tanh"
-      · rcases hA with hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf] at h ⊢ <;>
+      · rcases hA with hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf] at h ⊢ <;>
           first
             | exact ⟨s, by simpa [Claim.present] using h⟩
             | (obtain ⟨a, ha⟩ := except_bind_ok h
                exact ⟨a.2, by simpa [Claim.present] using ha⟩)
-      · simp [hA, hf1, hf2, hE, hQ, throw, throwThe, MonadExceptOf.throw] at h
+      · simp [hA, hf1, hf2, hE, hQ, hI, throw, throwThe, MonadExceptOf.throw] at h
         simp only [bind, Except.bind] at h
         split at h <;> simp at h
 

@@ -340,6 +340,16 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
     assert set(constants) == {f"{prefix}_{name}" for name in routed}
 
 
+def test_identity_uses_the_exact_claims_for_delta_and_backward():
+    from tensor_engine.claims.core import claims_used
+
+    assert rules.delta(_act("identity"), [X], [None], None, _Ctx()) == []
+    with claims_used() as used:
+        assert rules.delta(_act("identity"), [X], [DX], None, _Ctx()) == [DX]
+        assert rules.backward(_act("identity"), [X], G, None, None, TRAINING) == [G]
+    assert set(used) == {claims.ACT_IDENTITY_CHANGE, claims.ACT_IDENTITY_BACKWARD}
+
+
 def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
     """(a claim it cites, None: none; its activations) per claim of each arm of the generated act rule's
     ``direction``, read through the arm's `If`s (an on-range activation's sub-Gaussian arm cites its sub-Gaussian

@@ -222,7 +222,7 @@ theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
   convert this using 2
   simp
 
-/-- `backward` of the pass-through ops: bias, activation, offset (claims.ADD_BACKWARD, ACT_BACKWARD,
+/-- `backward` of the pass-through ops: bias, activation, offset (claims.ADD_BACKWARD, ACT_BACKWARD, ACT_IDENTITY_BACKWARD,
     ACT_SOFTPLUS_BACKWARD, ACT_EXP_BACKWARD: the gradient times a bounded factor, ms ≤ K qg). -/
 theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.kind = "act" ∨ op.kind = "offset")
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
@@ -230,7 +230,7 @@ theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.k
     (qgx qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   rcases hk with hk | hk | hk <;>
-  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD,
+  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD, ACT_IDENTITY_BACKWARD,
       ACT_SOFTPLUS_BACKWARD, ACT_EXP_BACKWARD] at h
     repeat' split at h
     all_goals first

@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
@@ -311,17 +312,27 @@ class InitStructure:
             self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
         return self._met[op]
 
+    @cached_property
+    def _measurable(self):
+        return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+
+    def discharged(self, op: Op, keys) -> frozenset[Key]:
+        """Reading premises proved by the input's structural symmetry."""
+        symmetric = SYMMETRIC_READS.intersection(keys)
+        return symmetric if symmetric and measurable.symmetric_input(self._measurable, op) else frozenset()
+
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
         (`positivity.SYMMETRIC_READS`). Charged per op kind meeting the conditions, whether or not a result reads the
         row (conservative)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+        table = attains_table()
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
-            if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
+            if key in table and table[key][0] in ("exact", "lower", "conditional")
+            and any(o.kind == key[0] and key[4].startswith(role_prefix(o))
                    and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+                   and key not in self.discharged(o, (key,)) for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

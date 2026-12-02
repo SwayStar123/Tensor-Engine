@@ -412,7 +412,7 @@ theorem act_backward_identity_holds : act_backward_identity := by
     · rw [one_mul]
     · exact abs_mul_le_of_abs_le (abs_le.2 ⟨by linarith, by linarith⟩)
   exact ⟨meanSquare_vjp_le hrelu n dy x, meanSquare_vjp_le htanh n dy x, meanSquare_vjp_le hsig n dy x,
-    meanSquare_vjp_le hsilu n dy x, Gelu.backward n dy x, by simp, meanSquare_vjp_le hrelu6 n dy x,
+    meanSquare_vjp_le hsilu n dy x, Gelu.backward n dy x, meanSquare_vjp_le hrelu6 n dy x,
     meanSquare_vjp_le hhs n dy x, meanSquare_vjp_le hardswishVjp_abs_le n dy x, meanSquare_vjp_le hgt n dy x,
     meanSquare_vjp_le hsin n dy x, meanSquare_vjp_le boundedDecayVjp_abs_le n dy x, meanSquare_vjp_le habs n dy x,
     fun s h0 h1 => meanSquare_vjp_le (hleaky s h0 h1) n dy x⟩
@@ -495,7 +495,6 @@ private lemma leakyRelu_lipschitz {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (a b :
 
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
-  have hid : ∀ a b : ℝ, |id a - id b| ≤ 1 * |a - b| := fun a b => by simp
   have hrelu : ∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := fun a b => by
     simpa using abs_max_sub_max_le_abs a b 0
   have hrelu6 : ∀ a b : ℝ, |Ops.relu6 a - Ops.relu6 b| ≤ 1 * |a - b| := fun a b => by
@@ -535,7 +534,7 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
     meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
-    meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
+    meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
     meanSquare_change_le (f := Ops.hardswish) hardswish_lipschitz n x d,
     meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,

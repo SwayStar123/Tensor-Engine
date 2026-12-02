@@ -149,7 +149,7 @@ theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backw
 
 theorem act_bounded_decay_change_lower_identity_holds : act_bounded_decay_change_lower_identity :=
   ⟨fun _ _ h1 h2 h3 h4 => ActLower.boundedDecay_change_ge ⟨h1, h2⟩ ⟨h3, h4⟩,
-    fun _ x d S hS => ActLower.boundedDecay_change_energy x d S hS⟩
+    fun _ x d S hS => ActLower.boundedDecay_change_energy x d S hS, ActLower.boundedDecay_change_energy_on⟩
 
 theorem act_bounded_decay_change_lower_scaling_holds : act_bounded_decay_change_lower_scaling := by
   intro N δ θ _ n x d S hS hθ h
@@ -197,11 +197,11 @@ theorem act_leaky_relu_change_lower_scaling_holds : act_leaky_relu_change_lower_
 /-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
 
 theorem act_relu6_lower_identity_holds : act_relu6_lower_identity :=
-  ⟨fun l _ hl1 v => ActLower.gauss_relu6_quad l hl1 v, ActLower.gauss_relu6_le⟩
+  ⟨fun l _ hl1 v => ActLower.gauss_relu6_quad l hl1 v, ActLower.gauss_relu6_le, ActLower.relu6_quad_moments⟩
 
 theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := fun _ _ hN hξ =>
   ActLower.quad_scaling 1 zero_le_one le_rfl (by norm_num) (by norm_num) act_relu6_lower_identity_holds.1
-    act_relu6_lower_identity_holds.2 hN hξ
+    act_relu6_lower_identity_holds.2.1 hN hξ
 
 theorem act_gelu_tanh_lower_identity_holds : act_gelu_tanh_lower_identity :=
   ActLower.sym_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)

@@ -9,6 +9,8 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT
+from tensor_engine.claims import ACT_BOUNDED_DECAY_CHANGE_LOWER
+from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
@@ -99,7 +101,23 @@ def test_gate_change_mixed_in_range_and_capped_entries():
     dy = _gate_change(x, dx)
     assert theta == 0.75 and dy[-1] == 0
     assert dy.square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * dx.square().mean()
-    assert ATTAINED_GATE_CHANGE in derive_for(capped_gate_net(), ADAM).stated
+
+
+def test_gate_reads_an_attained_upstream_change_under_its_lower_premise():
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("hidden", width=1), "W")
+    a = g.act(h, "bounded_decay", "a")
+    g.loss(g.linear(a, g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    key = ("act", "delta", "act_lipschitz", 0, "bounded_decay: dx0")
+    claim = ACT_BOUNDED_DECAY_CHANGE_LOWER.name
+    assert attains_table()[key] == ("conditional", f"{claim} given {ATTAINED_GATE_CHANGE.name}")
+    assert READINGS[key] is ATTAINED_GATE_CHANGE
+    assert ATTAINED_GATE_CHANGE.consequence == (claim,)
+    assert ATTAINED_GATE_CHANGE in d.stated
+    assert d.delta[h.name] is not None and d.attained_delta[h.name] == d.delta[h.name]
+    assert d.attained_delta[a.name] == d.attained_delta[h.name]
 
 
 def test_gate_change_total_energy_cannot_witness_a_capped_channel():
@@ -112,6 +130,35 @@ def test_gate_change_total_energy_cannot_witness_a_capped_channel():
     assert _gate_change(x, total).square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * total.square().mean()
     assert _in_range_energy_share(x, shared) == 0 and torch.count_nonzero(_gate_change(x, shared)) == 0
     assert _in_range_energy_share(x, prop) == 1 and _gate_change(x, prop).square().sum() > 0
+
+
+def test_gate_change_uncorrelated_witnessed_channels_can_cancel_in_range():
+    x = torch.tensor([-40.0, 0.0], dtype=torch.float64)
+    shared = torch.tensor([1.0, 1.0], dtype=x.dtype)
+    prop = torch.tensor([1.0, -1.0], dtype=x.dtype)
+    assert shared.dot(prop) == 0
+    for part in (shared, prop):
+        theta = _in_range_energy_share(x, part)
+        assert theta == 0.5
+        assert _gate_change(x, part).square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * part.square().mean()
+    total = shared + prop
+    assert total.square().mean() > shared.square().mean()
+    assert _in_range_energy_share(x, total) == 0
+    assert torch.count_nonzero(_gate_change(x, total)) == 0
+
+
+def test_exp_change_bounded_whole_endpoints_do_not_bound_partial_endpoints():
+    for width in (64, 256, 16384):
+        x = torch.zeros(width, dtype=torch.float32)
+        part = x.clone()
+        part[0] = math.sqrt(width)
+        exp_x = torch_ops.act(x, "exp")
+        assert torch.equal(torch_ops.act(x + (part - part), "exp"), exp_x)
+        assert part.square().mean() == 1
+        down = torch_ops.act(x - part, "exp") - exp_x
+        assert 0 < down.square().mean() <= 1 / width
+        if width == 16384:
+            assert torch.isposinf(torch_ops.act(x + part, "exp")[0])
 
 
 def test_gate_change_gaussian_input_does_not_ensure_in_range_change_energy():

@@ -694,7 +694,8 @@ def _blurred(op: Op) -> dict[Tensor, dict]:
 
 def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str, list]:
     """Delta terms of op's output in every channel, from its operands' (`rules.operands`) scales ``xs`` and changes;
-    parameters are live only in "shared". An op that absorbs every change reaching it (`absorption`) has none."""
+    parameters are live only in "shared". Activation range premises apply to each of these evaluations.
+    An op that absorbs every change reaching it (`absorption`) has none."""
     ctx.emitted = {c: [] for c in CHANNELS}
     if op.attrs.get("silent"):
         return {c: [] for c in CHANNELS}
@@ -1872,6 +1873,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
+            # Activation lower readings here use their whole-change energy premises from `positivity.READINGS`.
             absorbed = op.attrs.get("absorbed", {})
             change_scale = [] if absorbed.get(t.name) else [term for terms in attained_terms_of.get(t, {}).values()
                                                              for term in terms]
@@ -9185,6 +9187,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             bounds = [v for v in rest.values() if v is not None]
             ctx.unattained_change[out.name] = mono_max(bounds) if bounds else None
         values = [v for v in attained.values() if v is not None]
+        # For conditional activation changes, `READINGS` supplies the full change's bound in terms of these parts.
         ctx.attained_change[out.name] = mono_max(values) if values else None
         own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None

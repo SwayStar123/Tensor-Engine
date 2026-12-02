@@ -20,9 +20,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
-                           NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, CHANGE_CHANNEL_ENERGY,
+                           COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, RELU6_INPUT_MOMENTS,
+                           SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
@@ -779,7 +780,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
-    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
+    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'):
+        "upper_only: ReLU can remove all input energy if every entry is nonpositive",
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
@@ -1395,7 +1397,8 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
 _ACT_READINGS = {f"lower: {claim}": premise
-                 for premise in (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT, ACT_GRADIENT_INDEPENDENCE)
+                 for premise in (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT, TANH_INPUT_MOMENTS, RELU6_INPUT_MOMENTS,
+                                 ACT_GRADIENT_INDEPENDENCE, CHANGE_CHANNEL_ENERGY)
                  for claim in premise.consequence}
 
 

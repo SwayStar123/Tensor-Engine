@@ -34,7 +34,7 @@ theorem act_change_le (f : String)
   have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n d →
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n d :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
-  obtain ⟨h1, h2, h3, h4, h5, -, h7, h8, h9, h10, h11, h12, h13, -⟩ := act_lipschitz_identity_holds n x d
+  obtain ⟨h1, h2, h3, h4, h5, h7, h8, h9, h10, h11, h12, h13, -⟩ := act_lipschitz_identity_holds n x d
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp only [actFn, actOp, Option.getD_some]
   · exact key (by norm_num) (by norm_num) h1

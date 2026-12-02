@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, derive_for, nondegeneracy as nd
+from tensor_engine.assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY
 from tensor_engine.claims import attainment
 from tensor_engine.model_zoo import models as M
 from tensor_engine.solve import DerivationError
@@ -47,9 +48,8 @@ def test_survey_rejects_an_uncited_init_row(monkeypatch):
         survey.survey(include_frontier=False, selected={"mlp2_relu"})
 
 
-def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
-    """The 45 + 65 init witness rows citing the nGPT residual's unit RMS (normalized_residual_forward#0) are attained by
-    `normalized_residual_forward_lower`, whose side conditions each residual op derives from the graph."""
+def test_normalized_residual_init_rows_report_width_limit_orthogonality():
+    """The graph establishes the residual's structural side conditions and the lower bound reads the width limit."""
     table = nd.attains_table()
     rows = {"deep_normalized_alpha_half": [], "deep_normalized_logit": []}
     for model in rows:
@@ -61,7 +61,7 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
                     for witness in witnesses:
                         if witness.row.cls != "init":
                             continue
-                        assert survey.blocker(witness.row, table) is None      # no init row of these models is blocked
+                        assert witness.status in ("attained", "conditional")
                         if ("normalized_residual_forward", 0) in {(key.source, key.index) for key in witness.row.cited}:
                             rows[model].append((optimizer, report.name, target, witness))
     pinned = [("W_down", "mu[W_down] @ width"), ("W_down", "sigma[W_down] @ width"),
@@ -75,7 +75,9 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
         assert witness.row.op_kind == "residual"
         assert witness.row.op in {"res_attn", "res_mlp"}
         assert witness.row.holds == {"orthogonal inputs", "constant step", "renormalised inputs"}
-        assert (witness.status, witness.basis) == ("attained", ["normalized_residual_forward_lower"])
+        basis = f"normalized_residual_forward_lower given {INIT_STREAM_BRANCH_ORTHOGONALITY.name}"
+        assert (witness.status, witness.basis) == ("conditional", [basis])
+        assert survey.blocker(witness.row, table)[2] == (basis,)
 
 
 def _zero_embed():

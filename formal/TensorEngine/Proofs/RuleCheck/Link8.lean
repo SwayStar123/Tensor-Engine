@@ -220,7 +220,7 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n dy →
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
-  obtain ⟨h1, h2, h3, h4, h5, -, h7, h8, h9, h10, h11, h12, h15, -⟩ := act_backward_identity_holds n dy x
+  obtain ⟨h1, h2, h3, h4, h5, h7, h8, h9, h10, h11, h12, h15, -⟩ := act_backward_identity_holds n dy x
   obtain ⟨h13, h14⟩ := act_softplus_backward_identity_holds.2.2 n dy x
   unfold actVjp at hf
   split at hf <;> cases hf
