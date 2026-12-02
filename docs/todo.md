@@ -675,14 +675,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
-  each against #484 (a regression or a real change), then fix the engine or the expectation:
+  each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
+  engine or the expectation:
   - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
     `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
     Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
     `test_engine_arm_executes_every_lint_fix[deepseek]`;
   - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
     L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
-  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` have no ATTAINS entry.
+  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` cite no rule term. Not #484:
+    `Vt` rows come from #509 (f61e1508a), whose trained deviation terms run change rules inside the deviation rule
+    (`copies.trained_terms`), which `nondegeneracy._cites` does not attribute.
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row

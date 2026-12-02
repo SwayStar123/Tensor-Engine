@@ -507,20 +507,38 @@ def test_an_id_whose_worker_is_lost_again_reruns_alone_and_only_a_crash_does(tmp
                                                                   (B, "y")])])
     batched = {A: [failure(A, lost.format(A), None, "setup")], B: [failure(B, "y")], C: PASSED}
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp: calls.append(files) or (
-        (1, batched) if len(calls) == 1 else (0, {A: PASSED})))
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False: calls.append(
+        (files, lost_ok)) or ((1, batched) if len(calls) == 1 else (0, {A: PASSED})))
     assert shard_run.main(rerun_args(tmp_path, sha)) == 1
     out = capsys.readouterr().out
-    assert calls == [["tests/test_a.py"], [A]]
+    assert calls == [(["tests/test_a.py"], False), ([A], True)]
     assert f"passed on rerun alone (flaky in the shard): {A}" in out and f"failed again: {B}" in out
     batched[B] = PASSED
     calls.clear()
     assert shard_run.main(rerun_args(tmp_path, sha)) == 0
     calls.clear()
-    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp: calls.append(files) or (
-        (1, batched) if len(calls) == 1 else (1, batched)))
+    for alone in (batched, {}):         # fails alone too, or is killed alone (no junit): its verdict stands
+        calls.clear()
+        monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False, alone=alone: (
+            calls.append(files) or ((1, batched) if len(calls) == 1 else (-9 if alone == {} else 1, alone))))
+        assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+        assert f"failed again: {A}" in capsys.readouterr().out
+
+
+def test_two_lost_workers_each_rerun_alone_in_a_directory_of_their_own(tmp_path, monkeypatch, capsys, skips):
+    """Each id rerun alone gets its own temporary directory, whatever the earlier ones' verdicts (the first killed)."""
+    sha, store, dirs = head(), DirStore(tmp_path / "store"), []
+    lost = 'failed on setup with "worker \'gw0\' crashed while running \'{}\'"'
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [failure(n, lost.format(n), None, "setup")
+                                                                  for n in (A, B)])])
+    batched = {n: [failure(n, lost.format(n), None, "setup")] for n in (A, B)} | {C: PASSED}
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False: dirs.append(tmp) or (
+        (1, batched) if len(dirs) == 1 else (-9, {}) if files == [A] else (0, {B: PASSED})))
     assert shard_run.main(rerun_args(tmp_path, sha)) == 1
-    assert f"failed again: {A}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert len(set(dirs)) == 3 and all(d.is_dir() for d in dirs[1:])
+    assert f"failed again: {A}" in out and f"passed on rerun alone (flaky in the shard): {B}" in out
 
 
 def test_a_failed_id_needs_a_real_pass_on_rerun_not_an_xfail(tmp_path, monkeypatch, capsys, skips):
