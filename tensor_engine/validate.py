@@ -2523,7 +2523,8 @@ def _own_rows(names: list[str], *args) -> dict:
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
     recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks
     (a worker never resizes an inherited pool). A row whose worker the kernel kills (SIGKILL: out of memory) is left to
-    be read here, with a warning; the first row in order that fails otherwise raises, the rows after it unread."""
+    be read here, with a warning; the first row in order that fails otherwise raises, the rows after it unread (a
+    message that does not unpickle raises at once)."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
