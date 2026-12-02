@@ -24,6 +24,7 @@ from .linear_filter import Filter
 _TAIL = 2.0 ** -30      # the stationary sum runs until the filter energy left is below this (its spread is ~its square)
 _LAGS = 1 << 17         # the longest history `_history` encloses (Muon at momentum 0.9999 needs all of it)
 _ROWS = 32              # partial histories enclosed one by one before the monotone-tail certificate
+_ROWS_MAX = 1024        # past this many (t0^2 / 2 weights) every longer history is enclosed at once (`_enclose`)
 _BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
 _OCTAVES = 64
 _SPLIT = 64             # boxes per `_ranges` bin
@@ -297,7 +298,7 @@ def _weights(w, W, t0: int, single: bool = False):
     t, k = np.tril_indices(t0)
     t, k = t[t > 0], k[t > 0]           # row t - 1 is the history of t + 1 lags
     v = _div((w[0][k], w[1][k]), (W[0][t + 1], W[1][t + 1]))
-    coarse = np.zeros(t0, dtype=int), (w[0][:t0], _div((w[1][:t0], w[1][:t0]), (W[0][t0], W[0][t0]))[1])
+    coarse = np.zeros(t0, dtype=int), (w[0][:t0], np.minimum(_div((w[1][:t0],) * 2, (W[0][t0],) * 2)[1], 1.0))
     whole = [(np.zeros(1, dtype=int), (np.ones(1), np.ones(1))), (np.zeros(len(w[0]), dtype=int), w)]
     return (whole if single else []) + [(t - 1, v), coarse]
 
@@ -310,7 +311,7 @@ def _floats(x):
 @np.errstate(all="ignore")
 def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
     """`LagLift.enclose`: partial histories one by one up to t0, then the monotone-tail certificate (t0 doubling until
-    it holds) or, failing it at the last t0, every longer history at once."""
+    it holds) or, failing it at the last t0 (at most `_ROWS_MAX`), every longer history at once."""
     w, W, eps, decreasing = _history(lift.filt)
     total = len(w[0])
     q = (np.array([q_lo]), np.array([q_hi]))
@@ -331,15 +332,16 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
         return Lift((1.0, 1.0), value, (0.0, 0.0), slope, value)
     while True:
         partial = lifted(*partial_sums)
-        mass = float(_div((eps[1][t0], eps[1][t0]), (W[0][t0], W[0][t0]))[1])
-        head, rest = coarse_sums, _spread(lift, q_hi, (0.0, mass))
+        mass = float(_div((eps[1][t0], eps[1][t0]), (W[0][t0], W[0][t0]))[1])     # >= w_t / W_t for t >= t0
+        cap = min(mass, 1.0)            # a lag's weight in a history, and the weight past t0, are at most 1
+        head, rest = coarse_sums, _spread(lift, q_hi, (0.0, cap))
         n, d = _add(head[0], rest[0]), _add(head[1], rest[1])
         # N_(t+1) - N_t = (w_t / W_(t+1)) [A(q w_t / W_(t+1)) - kappa S], kappa = W_(t+1) log(W_(t+1) / W_t) / w_t in
         # [1, 1 + w_t / W_t], S a value of sum v (A + u A')(q v) over the history so far: one sign makes L_t monotone
-        newest = _range(lift.energy, float(_mul((q_hi, q_hi), (mass, mass))[1]))[3:5]
+        newest = _range(lift.energy, float(_mul((q_hi, q_hi), (cap, cap))[1]))[3:5]
         step = _sub(newest, _mul((1.0, _add((1.0, 1.0), (mass, mass))[1]), _add(n, d)))
         step = step[0].item(), step[1].item()
-        if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total:
+        if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total or rows >= _ROWS_MAX:
             break
         rows *= 2
         t0 = min(rows, total)

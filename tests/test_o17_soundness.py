@@ -3,6 +3,7 @@
 with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic)."""
 import importlib
 import math
+import tracemalloc
 from fractions import Fraction
 
 import mpmath as mp
@@ -84,6 +85,39 @@ def test_muons_lift_encloses_its_100_digit_partial_and_stationary_counts(uses):
         values = _lifts(Orthogonal().form.filter(Orthogonal().momentum), Fraction(1 / uses), True, 600)
         assert _holds(ends.low, min(1, min(values)), 1e-11) and _holds(ends.high, max(values), 1e-11)
         assert _holds(ends.stationary, values[-1], 1e-11)
+
+
+def _stationary(momentum, q, lags):
+    """Muon's stationary lift sum_k p(h_k sqrt(q) / |h|)^2 / p(sqrt q)^2 at 40 digits, over ``lags`` lags (the rest
+    below 10^-40), on its filter's float coefficients as the engine takes them."""
+    filt = Orthogonal().form.filter(momentum)
+    with mp.workdps(40):
+        h = [_mp(filt.taps[k] if k < len(filt.taps) else 0)
+             + (mp.fsum(_mp(c) * _mp(r) ** k for c, r in filt.tails) if k else 0) for k in range(lags)]
+        norm = mp.sqrt(mp.fsum(x * x for x in h))
+        return mp.fsum(_quintic(x * mp.sqrt(_mp(q)) / norm) ** 2 for x in h) / _quintic(mp.sqrt(_mp(q))) ** 2
+
+
+def test_a_slowly_forgetting_filter_at_one_direction_per_lag_is_enclosed():
+    """Momentum 0.995 at R = 1: the weight cap eps_t0 / W_t0 exceeds 1 (it crashed the energy table at q > 2); a lag's
+    weight is at most 1. The stationary lift is the 40-digit sum, and the high end bounds it."""
+    ends = Orthogonal(momentum=0.995).lag_lift.enclose(1.0, 1.0)
+    value = _stationary(0.995, 1, 20000)
+    assert _holds(ends.stationary, value, 1e-11) and _mp(ends.high[1]) >= value and ends.low[0] <= 1
+
+
+def test_a_long_history_is_enclosed_in_bounded_memory():
+    """Momentum 0.999 (about 2^15 lags): the partial-history rows stop at `_ROWS_MAX` (they were t0^2 / 2 weights,
+    3 GB); every longer history is enclosed at once, still holding the 40-digit stationary lift."""
+    tracemalloc.start()
+    try:
+        ends = Orthogonal(momentum=0.999).lag_lift.enclose(1 / 11, 1 / 11)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 512 * 2 ** 20
+    value = _stationary(0.999, Fraction(1 / 11), 100000)
+    assert _mp(ends.stationary[0]) <= value <= _mp(ends.stationary[1]) and _mp(ends.high[1]) >= value
 
 
 def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
