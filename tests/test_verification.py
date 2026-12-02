@@ -1,17 +1,21 @@
 """Each emitted coefficient's verification status (`tensor_engine.verification`): its weakest link, never stronger than
 what its derivation read."""
+import copy
+import json
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, derive_for, export_rules, lint, load_rules, parameterize, validate, verification
+from tensor_engine import (ADAM, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, validate,
+                           verification)
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, UnitInit, _rendered
 from tensor_engine.sde import TrainingScale, Undetermined
+from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
 from tests import known_misses
 
@@ -33,7 +37,7 @@ def adam_mlp():
 
 
 def _reads(d, optimizer=SGD, gauge=MultiplierFree(), training=None):
-    return _rendered(d, optimizer, gauge, training, "update", None)[1]
+    return _rendered(d, optimizer, gauge, training, "update", None)[2]
 
 
 def test_every_coefficient_shares_the_derivation_existing_on_every_link_of_the_solve(adam_mlp):
@@ -48,6 +52,21 @@ def test_every_coefficient_shares_the_derivation_existing_on_every_link_of_the_s
         assert all(v.exists == lp for v in rule.verification.values())
 
 
+@pytest.mark.parametrize("graph", [lambda: M.mlp(2), M.transformer, lambda: M.topk_moe(True)],
+                         ids=["mlp", "transformer", "topk_moe"])
+def test_an_unsized_derivation_drops_no_assumption_from_any_coefficient(graph):
+    """Rendering sizes eps for the optimizer (`eps_sized_for`), which can state more: the existence part is the sized
+    derivation's, so every assumption of either derivation, and each rule's, reaches its coefficients."""
+    d = derive(graph())
+    rules = parameterize(d, ADAM)
+    sized = eps_sized_for(d, ADAM)
+    lp = {s.name for s in (*verification.charged(d, {}), *verification.charged(sized, {}))}
+    assert lp - {s.name for s in verification.charged(d, {})}       # sizing states more: the case under test
+    for rule in rules.values():
+        assert all(lp <= set(v.stated) for v in rule.verification.values())
+        assert {s.name for s in rule.assumes} <= {s for v in rule.verification.values() for s in v.stated}
+
+
 def test_a_coefficient_reading_the_solve_carries_every_lp_link_and_its_rendering_only_its_own(adam_mlp):
     d, rules = adam_mlp
     lp, reads = verification.exists(d), _reads(d, ADAM)
@@ -57,9 +76,10 @@ def test_a_coefficient_reading_the_solve_carries_every_lp_link_and_its_rendering
         for link in ("uncredited", "stated", "issues"):
             assert (set(getattr(lp, link)) <= set(getattr(v.value, link))) is r.solve or not getattr(lp, link)
         assert {s.name for s in r.stated} <= set(v.value.stated)
-    w_h1 = rules["W_h1"].verification
-    assert DECAY_STEP_STATIONARITY.name in w_h1["weight_decay"].value.stated
-    assert DECAY_STEP_STATIONARITY.name not in {*w_h1["init_std"].value.stated, *lp.stated}
+    w_h1 = rules["W_h1"].verification       # decay sets the radius, so the gradient scale: every step field rests on it
+    assert all(DECAY_STEP_STATIONARITY.name in w_h1[c].value.stated for c in ("lr", "eps", "weight_decay"))
+    assert DECAY_STEP_STATIONARITY.name not in {*w_h1["init_std"].value.stated, *w_h1["multiplier"].value.stated,
+                                                *lp.stated}
     for rule in rules.values():     # nothing a rule rests on is dropped
         assert {s.name for s in rule.assumes} <= {s for v in rule.verification.values() for s in v.stated}
 
@@ -72,6 +92,22 @@ def test_a_level_is_never_stronger_than_either_part(adam_mlp):
     assert all(order(v.level) <= min(order(v.value.level), order(v.exists.level)) for v in found)
 
 
+def test_a_tampered_existence_or_value_part_is_refused_on_load(adam_mlp):
+    """The existence part is exported once; emptied with every value part and each level raised to match, the
+    assumptions the rules rest on name no part any more."""
+    d, rules = adam_mlp
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert load_rules(copy.deepcopy(data)).rules == rules
+    empty = dict.fromkeys(("uncredited", "stated", "issues"), [])
+    data["exists"] = empty
+    for parameter in data["parameters"].values():
+        for entry in parameter["entries"].values():
+            if "value" in entry:
+                entry.update(value=empty, level="proved")
+    with pytest.raises(ValueError, match="no verification part names its assumptions"):
+        load_rules(data)
+
+
 def _shifted(d):
     """``d`` with every solve-decided scale a renderer reads moved off the solution."""
     def move(m, by):
@@ -82,14 +118,16 @@ def _shifted(d):
         layer_grads=tuple(move(g, GRAD) for g in r.layer_grads)) for name, r in d.params.items()})
 
 
-def _solve_probe(d, gauge, training=MATCHED) -> tuple[set, set, set]:
+def _solve_probe(d, gauge, training=MATCHED, unread=()) -> tuple[set, set, set]:
     """(the coefficients declared not to read the solve, those of them a moved solve changes, the declared readers it
-    changes), each as (rule, coefficient)."""
-    rules, reads = _rendered(d, ADAM, gauge, training, "update", None)
-    moved = _rendered(_shifted(d), ADAM, gauge, training, "update", None)[0]
+    changes), each as (rule, coefficient); ``unread``: coefficients planted as declared solve-free (`Reads.solve`)."""
+    _, rules, reads = _rendered(d, ADAM, gauge, training, "update", None)
+    moved = _rendered(_shifted(d), ADAM, gauge, training, "update", None)[1]
     free = {(n, c) for n, by in reads.items() for c, r in by.items()
-            if not r.solve and getattr(rules[n], c) is not None}
+            if (not r.solve or c in unread) and getattr(rules[n], c) is not None}
     changed = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) != getattr(moved[n], c)}
+    readers = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None} - free
+    assert {c for _, c in changed & readers} == {c for _, c in readers}     # power: every reader kind moves somewhere
     return free, changed & free, changed - free
 
 
@@ -97,19 +135,23 @@ def _solve_probe(d, gauge, training=MATCHED) -> tuple[set, set, set]:
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
 def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, gauge):
     """The gauge's (`Gauge.reads_solve`) and the 1 - beta clocks' declarations, executed: moving every solved scale
-    leaves each declared solve-free coefficient as rendered and moves some declared reader (the probe has power)."""
+    leaves each declared solve-free coefficient as rendered and moves every declared reader kind (the probe's power)."""
     d = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM)
     free, wrong, readers = _solve_probe(d, gauge)
     unread = {c for c in ("multiplier", "init_std") if c not in gauge.reads_solve}
     assert {c for _, c in free} == unread | {"one_minus_beta1", "one_minus_beta2"}
-    assert not wrong and readers
+    assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *gauge.reads_solve}
 
 
-def test_the_solve_probe_catches_a_gauge_wrongly_declaring_a_reader_solve_free():
+def test_the_solve_probe_catches_a_wrong_solve_free_declaration():
+    """Planted: a gauge declaring its reader solve-free, and a rule's lr declared so (`Reads.solve` False)."""
     class Unread(MultiplierFree):
         reads_solve = ()
-    free, wrong, _ = _solve_probe(derive_for(M.mlp(2), ADAM), Unread())
+    d = derive_for(M.mlp(2), ADAM)
+    free, wrong, _ = _solve_probe(d, Unread())
     assert {c for _, c in wrong} == {"init_std"} and wrong <= free
+    free, wrong, _ = _solve_probe(d, MultiplierFree(), unread=("lr",))
+    assert {c for _, c in wrong} == {"lr"} and wrong <= free
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

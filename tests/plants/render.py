@@ -18,10 +18,11 @@ from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
-from tensor_engine.rules_data import PART, _load_checked, _load_verification, _module_data, base_gains
+from tensor_engine.rules_data import (PART, _load_checked, _load_part, _load_verification, _module_data, _require_charged,
+                                      base_gains)
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.verification import Level, failed
+from tensor_engine.verification import Level, Part, Verification, failed
 from tests.plants import Plant, guards
 from tests.plants.validate import CHECKED, STRADDLING, _split_family
 from tests.test_batch_duration import ranged
@@ -193,7 +194,7 @@ def _overspent(data, p):
     0.05: 0.06 across the rules."""
     for axis, parameter in zip(("width", "depth"), list(data["parameters"].values())[:2], strict=True):
         entry = next(e for e in parameter["entries"].values() if "level" in e)
-        name = (parameter["verification"]["exists"]["stated"] + entry["value"]["stated"])[0]
+        name = (data["exists"]["stated"] + entry["value"]["stated"])[0]
         entry["checked"] = [_module_data(replace(CHECKED, assumption=name, axis=axis, level=0.03))]
         entry["alpha"] = 0.05
 
@@ -226,8 +227,23 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    lambda data, p: p["entries"]["lr"]["value"]["stated"].append("ghost assumption"),
+    lambda data, p: _unverified(data),
+    # a factor whose value part is not the derivation's existence part
+    lambda data, p: data["factors"].update({"f": {"expression": {"kind": "mono", "exponents": {}}, "premises": [],
+                                                  "level": "stated", "value": EMPTY,
+                                                  "verification": {"misses": []}}}),
     _overspent,
 )
+
+
+def _unverified(data):
+    """``data`` with its existence part and every value part emptied and each level raised to match."""
+    data["exists"] = EMPTY
+    for parameter in data["parameters"].values():
+        for entry in parameter["entries"].values():
+            if "value" in entry:
+                entry.update(value=EMPTY, level="proved")
 
 
 def _loaded(damage=lambda data, p: None):
@@ -252,14 +268,18 @@ EMPTY = dict.fromkeys(PART, [])
 def _verification(level: str, undetermined: bool = False, misses=(), checked=(), alpha=None, **value):
     """A coefficient's loaded verification at ``level`` with ``misses``, the module checks ``checked`` at family level
     ``alpha`` and the value links ``value`` (each a list of names), its existence resting on nothing."""
-    links = {"exists": EMPTY, "misses": list(misses)}
-    return _load_verification(level, links, EMPTY | value, "fc1.weight", undetermined=undetermined, checked=checked,
-                              alpha=alpha)
+    return _load_verification(level, {"misses": list(misses)}, EMPTY | value, Part(), "fc1.weight",
+                              undetermined=undetermined, checked=checked, alpha=alpha)
 
 
 def _checked(level: str, check=CHECKED, alpha=0.05):
     """`_verification` stating `CHECKED`'s premise, ``check`` recorded on it at family level ``alpha``."""
     return _verification(level, checked=(check,), alpha=alpha, stated=[CHECKED.assumption])
+
+
+def _charged(rests_on=("a",), solve=Part(stated=("lp",)), value=("a",)):
+    """`_require_charged` of a parameter resting on ``rests_on`` whose one coefficient's value part names ``value``."""
+    return _require_charged("fc1.weight", set(rests_on), solve, [Verification(Level.STATED, Part(stated=value), solve)])
 
 
 PLANTS = {
@@ -295,7 +315,7 @@ PLANTS = {
               clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,
               silent=lambda v: v.level is Level.PROVED),
         *(Plant(fault=fault, clean=lambda: _verification("proved"), raises=ValueError) for fault in (
-            lambda: _load_verification("proved", {"misses": []}, EMPTY, "fc1.weight"),
+            lambda: _load_verification("proved", {}, EMPTY, Part(), "fc1.weight"),
             lambda: _verification("proved", stated=["an assumption"]),
             lambda: _verification("bogus"),
             lambda: _verification("proved", misses=["planted miss"]),
@@ -308,6 +328,10 @@ PLANTS = {
     "tensor_engine.rules_data:_load_checked": guards(_load_checked, ([_module_data(CHECKED)], "W.lr"), (
         (None, "W.lr"), ([{**_module_data(CHECKED), "region": [1.0]}], "W.lr"),
         ([{**_module_data(CHECKED), "level": "0.01"}], "W.lr"))),
+    "tensor_engine.rules_data:_load_part": guards(_load_part, (EMPTY, "exists"), (
+        (EMPTY | {"stated": "a"}, "exists"), ({"stated": []}, "exists"), (None, "exists"))),
+    "tensor_engine.rules_data:_require_charged": tuple(Plant(fault, _charged, raises=ValueError) for fault in (
+        lambda: _charged(value=()), lambda: _charged(value=("a", "elsewhere")))),
     "tensor_engine.rules_data:base_gains": Plant(
         fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }
