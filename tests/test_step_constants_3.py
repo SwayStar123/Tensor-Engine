@@ -44,6 +44,10 @@ from tests.step_constants_cases import (
     test_a_lookups_unselected_columns_do_not_step,
     test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
+    test_adafactor_on_eight_uses_refuses_each_formerly_listed_weight,
+    test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_contradicted,
+    test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms,
+    test_constant_magnitude_signals_on_inputs_sharing_a_part_are_refused,
     test_adamuon_refuses_several_uses,
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 
