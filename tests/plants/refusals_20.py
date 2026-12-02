@@ -1,5 +1,5 @@
 """Planted faults of the spectral law's, the Gaussian moments', the quadratic forms' and the uses' width limit's
-refusals."""
+refusals, and of the refusals where a law normalised at E ||G||_F^2 meets a step that divides by each one's norm."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -10,7 +10,9 @@ import numpy as np
 
 from tensor_engine import gaussian_moments as GM
 from tensor_engine import quadratic_forms as QF
+from tensor_engine import newton_schulz as NS
 from tensor_engine import spectral_law as SL
+from tensor_engine import step_constants as SC
 from tensor_engine import use_limit as UL
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.quadratic_forms import QuadratureError
@@ -75,6 +77,13 @@ def _quadrature_with(**patched):
         return QF._quadrature(QF._ROOT, np.array([1.0, 2.0]), np.array([3.0, 4.0]), np.zeros(1))
 
 
+def _own_norm(uses: int, rows: int, cols: int) -> None:
+    """`SC._own_norm` on a flat dense gradient of ``uses`` uses over rows x cols."""
+    x = SC.Stat(1.0)
+    law = SC.GradientLaw(rows, SC.dense_columns(cols, uses, x), 1.0, SC.Stat(0.1), float(uses), True, x)
+    SC._own_norm(law, SC.gradient_spectrum(law)[0], "Muon's quintic")
+
+
 PLANTS = {
     "tensor_engine.gaussian_moments:pairing_counts": Plant(
         lambda: _cleared_pairing_counts(0), lambda: _cleared_pairing_counts(2), raises=ValueError),
@@ -128,4 +137,7 @@ PLANTS = {
         Plant(lambda: _law(_flat(30), (_flat(60),), _moments=_moments_off_by_a_thousandth),
               lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused),
         Plant(lambda: _law_with_response(1.01), lambda: _law_with_response(1.0), raises=FirstStepRefused)),
+    "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
+    "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(
+        NS.orthogonal_linear_fraction, (4, 4), [(2, 2), (3, 2)], FirstStepRefused),
 }

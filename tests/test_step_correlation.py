@@ -5,7 +5,9 @@ from itertools import permutations
 import numpy as np
 import pytest
 import torch
+from scipy.special import gamma
 
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import newton_schulz, step_correlation
 from tensor_engine.calculus import transform_named
@@ -127,15 +129,47 @@ def test_orthogonal_correlation_map_lies_between_its_chaos_bounds_at_its_own_c1(
         assert any(gap.mean() > bands.mean(gap, tests=2 * len(rhos)) for gap in linear), "the non-linear part is visible"
 
 
-def test_stated_orthogonal_map_is_an_approximation_not_a_bound_at_one_by_one():
-    """The exact polar factor of a 1 x 1 matrix is the sign, whose map is 2/pi arcsin(rho) and c1 = 2/pi; the
-    Marchenko-Pastur limit's c1 there exceeds 2/pi, so the stated third-chaos closure lies above the true map at small
-    rho: the limit's c1 gives no bound."""
+def test_stated_orthogonal_map_is_an_approximation_not_a_bound_at_two_by_two():
+    """The exact polar factor of a 2 x 2 matrix has its own c1 = 0.657 (measured), below the Marchenko-Pastur limit's
+    0.7209, so the stated third-chaos closure at the limit lies above the true map (measured at rho 0.2 to 0.6; it is
+    within the draws' noise at 0.05): the limit's c1 gives no bound. (At 1 x 1 and on one row or column c1 is exact and
+    the closure is the bracket's upper end.)"""
     polar = newton_schulz.Orthogonaliser.EXACT_POLAR
-    assert newton_schulz.orthogonal_linear_fraction(1, 1, polar) > 2 / math.pi + 1e-2
-    rhos = np.array([0.05, 0.1, 0.2])
-    stated = newton_schulz.correlation_map(1, 1, polar)(rhos)
-    assert np.all(stated > 2 / math.pi * np.arcsin(rhos) + 1e-3)
+    rhos = np.array([0.2, 0.4, 0.6])
+    runs, c1s = simulated_orthogonal_map((2, 2), rhos, 60_000, polar)
+    assert newton_schulz.orthogonal_linear_fraction(2, 2, polar) - c1s.mean() > bands.mean(c1s)
+    stated = newton_schulz.correlation_map(2, 2, polar)(rhos)
+    for i in range(len(rhos)):
+        gap = stated[i] - runs[:, i]
+        assert gap.mean() > bands.mean(gap, tests=len(rhos))
+
+
+@pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
+@pytest.mark.parametrize("shape", [(1, 1), (1, 8), (8, 1)])
+def test_one_row_or_column_linear_fraction_is_exact(shape, orthogonaliser):
+    """Its one singular value is |A|_F, so O(A) = p(1) A / |A|_F and c1 = (E|A|_F)^2 / n, E|A|_F = sqrt(2) Gamma((n + 1) /
+    2) / Gamma(n / 2) (2 / pi at 1 x 1): the closed form, and the executed orthogonaliser's own c1 within its band."""
+    n = max(shape)
+    closed = (math.sqrt(2) * gamma((n + 1) / 2) / gamma(n / 2)) ** 2 / n
+    c1 = newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser)
+    assert c1 == pytest.approx(closed, rel=1e-12)
+    _, c1s = simulated_orthogonal_map(shape, np.array([0.5]), 20_000, orthogonaliser)
+    assert c1 == pytest.approx(c1s.mean(), abs=bands.mean(c1s))
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (2, 3), (3, 2), (3, 3)])
+def test_the_quintic_s_linear_fraction_is_refused_where_its_law_holds_values_above_the_norm(shape):
+    """On 2 or 3 rows or columns the Marchenko-Pastur top edge exceeds |A|_F ((1 + sqrt(m / n))^2 > m): the quintic reads
+    each matrix's own norm, so the law normalised at E |A|_F^2 does not give its map; the exact polar factor is
+    invariant to the scale and is not refused."""
+    with pytest.raises(FirstStepRefused, match="singular values above"):
+        newton_schulz.orthogonal_linear_fraction(*shape)
+    assert 0 < newton_schulz.orthogonal_linear_fraction(*shape, newton_schulz.Orthogonaliser.EXACT_POLAR) < 1
+
+
+@pytest.mark.parametrize("shape", [(4, 4), (2, 64), (64, 3)])
+def test_the_quintic_s_linear_fraction_is_accepted_where_the_edge_is_below_the_norm(shape):
+    assert 0 < newton_schulz.orthogonal_linear_fraction(*shape) < 1
 
 
 def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, lags=200):

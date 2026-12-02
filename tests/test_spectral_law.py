@@ -726,3 +726,121 @@ def test_a_response_that_misses_its_closed_form_first_moment_is_refused(monkeypa
     monkeypatch.setattr(SL._Equations, "response", lambda self, x, y: 1.01 * real(self, x, y))
     with pytest.raises(FirstStepRefused, match="mean response of a .* misses its closed-form first moment by 0.01"):
         spectral_law(*nonflat(1))
+
+
+def test_resolved_drops_what_the_eigensolver_cannot_tell_from_zero_and_keeps_the_rest():
+    """A value at most len * eps of the largest (`numpy.linalg.matrix_rank`'s rule) is zero, one above it (1e-13 of the
+    largest, a real mode) is kept, negative rounding is zero, and an empty input stays empty."""
+    eps = np.finfo(float).eps
+    cut = 5 * eps * 2.0
+    out = SL.resolved([2.0, cut, cut * (1 + 1e-9), 1e-13, 0.0])
+    np.testing.assert_array_equal(out, [2.0, 0.0, cut * (1 + 1e-9), 1e-13, 0.0])
+    np.testing.assert_array_equal(SL.resolved([1.0, -1e-3, 4e-16]), [1.0, 0.0, 0.0])
+    assert SL.resolved([]).size == 0
+
+
+def test_a_population_mode_far_below_the_rest_still_counts_toward_the_rank():
+    """Population (1, 1e-13) on flat 64 x 64 factors is two uses: rank 2 (an eigenvalue dropped below 1e-12 of the
+    largest would give rank 1, and the exact inverse step's gain, the rank, 1)."""
+    law = spectral_law(Spectrum.of([1.0, 1e-13]), (flat(64), flat(64)))
+    assert law.rank == 2.0
+    assert float(law.weights.sum()) == pytest.approx(2.0, rel=RELATIVE, abs=0.0)
+
+
+@pytest.mark.parametrize("base,shapes,matched", [(flat(8), (4.0, 32.0), False), (Spectrum.of([1.0, 3.0], [4, 4]), (3.2, 32.0), True)])
+def test_a_single_row_over_several_uses_takes_its_norms_from_the_uses_and_the_columns(base, shapes, matched):
+    """One row: the gradient is rank one and ||G||_F^2 over its mean is the product of the uses' and the columns' Gaussian
+    quadratic forms (the row's Gaussian is the vector it projects on): their Gamma shapes size m1^2 / (2 m2), not the size-1
+    row's 1/2; exact only where both are flat."""
+    law = spectral_law(base, (flat(1), flat(64)))
+    assert law.rank == 1.0 and law.norms == pytest.approx(shapes, rel=1e-12)
+    assert 0.5 not in law.norms
+    assert law.matched is matched
+
+
+BBP_DRAWS = 1000
+BBP_BAND = 0.3     # declared: twice the measured 1 / 7 of the location's relative gap times its size (theta = 4, ratio 1/2)
+
+
+def bbp_tau(n: int, d: int, theta: float) -> float:
+    """The outlier's squared singular value over ||G||_F^2, Baik-Ben Arous-Peche: the sample covariance of d vectors with
+    one population eigenvalue theta among n - 1 ones, at ratio r = n / d, has its outlier at theta (1 + r / (theta - 1))
+    (units of the unit eigenvalue's Marchenko-Pastur bulk) above theta = 1 + sqrt(r); ||G||_F^2 / d is theta + n - 1."""
+    return theta * (1.0 + n / d / (theta - 1.0)) / (theta + n - 1.0)
+
+
+def spiked_lookup_law(n: int, d: int, theta: float) -> SL.SpectralLaw:
+    return spectral_law(Spectrum.of([theta, 1.0], [1, n - 1]), (flat(d),))
+
+
+def top_support(law: SL.SpectralLaw) -> float:
+    return float(law.tau[law.weights.sum(axis=1) > 0].max())
+
+
+@functools.cache
+def top_share_draws(n: int, d: int, theta: float, seed: int) -> tuple[float, float]:
+    """E s_1^2 / ||G||_F^2 and its standard error over draws of the d x n Gaussian matrix with one column of variance theta."""
+    rng = np.random.default_rng(seed)
+    scale = np.sqrt(np.r_[theta, np.ones(n - 1)])
+    top = np.empty(BBP_DRAWS)
+    for i in range(BBP_DRAWS):
+        s2 = np.linalg.svd(rng.standard_normal((d, n)) * scale, compute_uv=False) ** 2
+        top[i] = s2[0] / s2.sum()
+    return mean_estimate(top)
+
+
+BBP_ABOVE, BBP_SIZES = 4.0, (64, 128, 256)
+
+
+def test_well_above_the_bbp_threshold_the_law_has_one_single_value_at_the_outlier():
+    """Ratio 1/2 (threshold 1 + sqrt(1/2) = 1.71), theta = 4: one single value, matched, at the BBP location to
+    BBP_BAND / n: the equivalent has the spike as one of its n modes (mass 1 / n of the population), not a finite-rank
+    perturbation, so it is not the BBP limit to CHECKED; its relative gap times n is the same at every size (here 1 / 7,
+    O(1 / n)), and the draws agree within their standard errors plus the same band."""
+    gaps = []
+    for n in BBP_SIZES:
+        law = spiked_lookup_law(n, 2 * n, BBP_ABOVE)
+        assert law.single.sum() == 1 and abs(law.weights[law.single].sum() - 1.0) < SL.SINGLE and law.matched
+        gaps.append(abs(law.tau[law.single][0] / bbp_tau(n, 2 * n, BBP_ABOVE) - 1.0))
+        assert gaps[-1] <= BBP_BAND / n
+        draw, error = top_share_draws(n, 2 * n, BBP_ABOVE, n)
+        assert abs(law.tau[law.single][0] - draw) <= SIGMAS * error + BBP_BAND / n * draw
+    assert gaps[0] > gaps[1] > gaps[2]
+    assert [gap * n for gap, n in zip(gaps, BBP_SIZES)] == pytest.approx([gaps[0] * BBP_SIZES[0]] * 3, rel=1e-4)
+
+
+def test_the_bbp_location_check_fails_for_a_wrong_aspect():
+    """Planted: the BBP location at twice the ratio is off by far more than the band."""
+    n = 128
+    law = spiked_lookup_law(n, 2 * n, BBP_ABOVE)
+    assert abs(law.tau[law.single][0] / bbp_tau(n, n, BBP_ABOVE) - 1.0) > 10 * BBP_BAND / n
+
+
+@pytest.mark.parametrize("n", [64, 128])
+def test_below_the_bbp_threshold_the_law_has_no_single_value(n):
+    """Theta = 1 + 0.8 sqrt(r): no outlier in the sample covariance, none in the law (and not a single-value reading)."""
+    law = spiked_lookup_law(n, 2 * n, 1.0 + 0.8 * math.sqrt(0.5))
+    assert not law.single.any() and not law.matched
+
+
+NEAR_SIZES = ((32, 64), (128, 256))
+
+
+def near_gap(n: int, d: int) -> tuple[float, float]:
+    """The law's top squared singular value over ||G||_F^2 (the top of its support) at theta = 1 + 1.2 sqrt(r) against
+    the draws', relative, and the draws' relative standard error."""
+    theta = 1.0 + 1.2 * math.sqrt(n / d)
+    law = spiked_lookup_law(n, d, theta)
+    assert not law.single.any()
+    draw, error = top_share_draws(n, d, theta, n)
+    return top_support(law) / draw - 1.0, error / draw
+
+
+def test_just_above_the_bbp_threshold_the_laws_top_reading_converges_to_the_draws():
+    """Theta = 1 + 1.2 sqrt(r) is above the threshold but the outlier is not separated from the bulk at these sizes: the
+    law holds no single value (the component joins the bulk) and its top reading is the support's edge, above the
+    draws' mean (BBP's location agrees with the draws; measured: law / draws - 1 = +12% at 32 x 64, +4.9% at 128 x
+    256). Asserted: the gap is resolved at the small size and shrinks with it."""
+    (small, small_error), (large, large_error) = (near_gap(n, d) for n, d in NEAR_SIZES)
+    assert small > SIGMAS * small_error
+    assert abs(large) + SIGMAS * (large_error + small_error) < small
