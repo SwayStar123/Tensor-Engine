@@ -2541,9 +2541,9 @@ def _own_rows(names: list[str], *args) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
-    recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks
-    (a worker never resizes an inherited pool) and the engine's locks free (`fork_locks`); assumed: no other thread is
-    inside torch, HiGHS or an import at the fork (a worker would wait there for good, and nothing times out). A row
+    recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a
+    worker never resizes an inherited pool) and the engine's locks free (`fork_locks`); assumed: no other thread is in a
+    call into torch, HiGHS or an import at the fork (a worker would wait there for good, and nothing times out). A row
     whose worker the kernel kills for memory (SIGKILL, with more out-of-memory kills counted since the workers started
     than already read so, `_oom_kills`) is left to be read here, with a warning; the first row in order that fails
     otherwise raises (a message that does not unpickle, or any other SIGKILL, fails its row), the rows after it
@@ -2581,7 +2581,7 @@ def _own_rows(names: list[str], *args) -> dict:
             fail(pipe, RuntimeError(f"own row {name}: its worker was killed (SIGKILL) with no out-of-memory kill "
                                     "counted for it (/proc/vmstat oom_kill)" if oom is not None else
                                     f"own row {name}: its worker was killed (SIGKILL), and no out-of-memory kill count "
-                                    "says why (/proc/vmstat has no oom_kill)"))
+                                    "says why (no /proc/vmstat oom_kill)"))
         else:
             fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
 
