@@ -20,10 +20,8 @@ namespace TensorEngine
 open Ops
 
 theorem rms_norm_output_scaling_holds : rms_norm_output_scaling := by
-  intro N γ ξ hN
+  intro N γ hN
   simp only [rpow_sq_eq hN]
-  refine ⟨by congr 1; ring, ?_⟩
-  rw [← Real.rpow_add hN]
   congr 1; ring
 
 theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
@@ -41,18 +39,12 @@ theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
     rw [meanSquare_eq n (rmsnormGain eps (fun _ => g) x), Finset.sum_congr rfl fun i _ => key i,
       ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
     ring
-  refine ⟨hout, ?_⟩
   rw [hout]
-  exact mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos)
-
-/-- The floor-bound branch: m / (m + eps) is at most m / eps, and at least m / (2 eps) where m ≤ eps. -/
-theorem rms_norm_output_floor_holds : rms_norm_output_floor := by
-  intro n eps g x heps
-  have hms := meanSquare_nonneg n x
-  rw [(rms_norm_output_identity_holds n eps g x heps.le).1]
-  refine ⟨mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms heps (by linarith)) (sq_nonneg g),
-    fun hle => mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms (by linarith) (by linarith))
-      (sq_nonneg g)⟩
+  -- the floor-bound branch: m / (m + eps) is at most m / eps, and at least m / (2 eps) where m ≤ eps
+  refine ⟨rfl, mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos), fun hpos' => ⟨?_, ?_⟩⟩
+  · exact mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms hpos' (by linarith)) (sq_nonneg g)
+  · exact fun hle => mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms (by linarith) (by linarith))
+      (sq_nonneg g)
 
 /-! ### Backward of the norms: squared size of `u / r - x (u . x) / (c r^3)` -/
 
@@ -190,8 +182,54 @@ theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_i
 theorem rms_norm_backward_scaling_holds : rms_norm_backward_scaling := by
   intro N β γ ξ hN
   simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN, ← Real.rpow_add hN]
-  exact ⟨by congr 1; ring, by congr 1; ring⟩
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1; ring
+
+/-- The floor-bound branch, from the backward's mean-square identity `heq`: mean(dx²) ≤ mean(u²) / eps always; where
+    ms ≤ eps, Cauchy–Schwarz bounds the radial deficit by r (2 - r) mean(u²) / R ≤ (3/4) mean(u²) / R (r = ms / R ≤
+    1/2, R = ms + eps ≤ 2 eps). -/
+private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 < n) (heps : 0 < eps)
+    (heq : meanSquare n (rmsnormVjp eps u x)
+      = meanSquare n u / (meanSquare n x + eps)
+        - (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / (meanSquare n x + eps))
+          / ((n : ℝ) ^ 2 * (meanSquare n x + eps) ^ 2)) :
+    meanSquare n (rmsnormVjp eps u x) ≤ meanSquare n u / eps ∧
+      (meanSquare n x ≤ eps → meanSquare n u / (8 * eps) ≤ meanSquare n (rmsnormVjp eps u x)) := by
+  have hms := meanSquare_nonneg n x
+  have hmu := meanSquare_nonneg n u
+  have hR : 0 < meanSquare n x + eps := by linarith
+  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hSx : ∑ j, x j ^ 2 = n * meanSquare n x := by
+    rw [meanSquare_eq]; field_simp
+  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
+    rw [meanSquare_eq]; field_simp
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ u x
+  rw [hSu, hSx] at hcs
+  set R := meanSquare n x + eps with hRdef
+  set m := meanSquare n x with hmdef
+  set T := ∑ j, u j * x j with hTdef
+  have hr0 : 0 ≤ m / R := div_nonneg hms hR.le
+  have hr1 : m / R ≤ 1 := div_le_one_of_le₀ (by linarith) hR.le
+  have hE : 0 ≤ T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
+    div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
+  refine ⟨?_, fun hle => ?_⟩
+  · rw [heq]
+    linarith [div_le_div_of_nonneg_left hmu heps (show eps ≤ R by linarith)]
+  have hr2 : m / R ≤ 1 / 2 := by
+    rw [div_le_iff₀ hR]; linarith
+  have hsub : T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2)
+      ≤ m / R * (2 - m / R) * (meanSquare n u / R) := by
+    rw [div_le_iff₀ (by positivity)]
+    calc T ^ 2 * (2 - m / R) ≤ (n * meanSquare n u * (n * m)) * (2 - m / R) :=
+          mul_le_mul_of_nonneg_right hcs (by linarith)
+      _ = m / R * (2 - m / R) * (meanSquare n u / R) * ((n : ℝ) ^ 2 * R ^ 2) := by
+          field_simp
+  have hq : m / R * (2 - m / R) ≤ 3 / 4 := by nlinarith
+  have hmuR : 0 ≤ meanSquare n u / R := div_nonneg hmu hR.le
+  have hfin : meanSquare n u / (8 * eps) ≤ meanSquare n u / R / 4 := by
+    rw [div_div]; exact div_le_div_of_nonneg_left hmu (by positivity) (by linarith)
+  rw [heq]
+  nlinarith [mul_le_mul_of_nonneg_right hq hmuR]
 
 theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
   intro n eps u x hn heps hR
@@ -225,7 +263,7 @@ theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
     rw [hSx, hSu]
     have hRne : R ≠ 0 := hR.ne'
     field_simp
-  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_⟩
+  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_, fun heps' => rms_vjp_floor eps u x hn heps' heq⟩
   rotate_left 2
   · rw [heq, hc, hdef c]; ring
   · have hr1 : meanSquare n x / R * (2 - meanSquare n x / R) ≤ 1 := by
@@ -255,42 +293,6 @@ theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
         linarith
     · intro h
       rw [heq, h]; simp
-
-/-- The floor-bound branch: mean(dx²) ≤ mean(u²) / eps always; where ms ≤ eps, Cauchy–Schwarz bounds the radial
-    deficit by r (2 - r) mean(u²) / R ≤ (3/4) mean(u²) / R (r = ms / R ≤ 1/2, R = ms + eps ≤ 2 eps). -/
-theorem rms_norm_backward_floor_holds : rms_norm_backward_floor := by
-  intro n eps u x hn heps
-  have hms := meanSquare_nonneg n x
-  have hmu := meanSquare_nonneg n u
-  have hR : 0 < meanSquare n x + eps := by linarith
-  obtain ⟨heq, hup, -, -, -⟩ := rms_norm_backward_identity_holds n eps u x hn heps.le hR
-  refine ⟨hup.trans (div_le_div_of_nonneg_left hmu heps (by linarith)), fun hle => ?_⟩
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hSx : ∑ j, x j ^ 2 = n * meanSquare n x := by
-    rw [meanSquare_eq]; field_simp
-  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
-    rw [meanSquare_eq]; field_simp
-  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ u x
-  rw [hSu, hSx] at hcs
-  set R := meanSquare n x + eps with hRdef
-  set m := meanSquare n x with hmdef
-  set T := ∑ j, u j * x j with hTdef
-  have hr0 : 0 ≤ m / R := div_nonneg hms hR.le
-  have hr2 : m / R ≤ 1 / 2 := by
-    rw [div_le_iff₀ hR]; linarith
-  have hsub : T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2)
-      ≤ m / R * (2 - m / R) * (meanSquare n u / R) := by
-    rw [div_le_iff₀ (by positivity)]
-    calc T ^ 2 * (2 - m / R) ≤ (n * meanSquare n u * (n * m)) * (2 - m / R) :=
-          mul_le_mul_of_nonneg_right hcs (by linarith)
-      _ = m / R * (2 - m / R) * (meanSquare n u / R) * ((n : ℝ) ^ 2 * R ^ 2) := by
-          field_simp
-  have hq : m / R * (2 - m / R) ≤ 3 / 4 := by nlinarith
-  have hmuR : 0 ≤ meanSquare n u / R := div_nonneg hmu hR.le
-  have hfin : meanSquare n u / (8 * eps) ≤ meanSquare n u / R / 4 := by
-    rw [div_div]; exact div_le_div_of_nonneg_left hmu (by positivity) (by linarith)
-  rw [heq]
-  nlinarith [mul_le_mul_of_nonneg_right hq hmuR]
 
 theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_identity := by
   intro n eps g dy x v hR
@@ -381,7 +383,7 @@ theorem layer_norm_backward_identity_holds : layer_norm_backward_identity := by
   have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   have hz := centre_sum n x
   have hT : ∑ j, centre n u j * centre n x j = ∑ j, u j * centre n x j := centre_dot_of_sum_zero n u _ hz
-  obtain ⟨heq, hup, -, -, -⟩ := rms_norm_backward_identity_holds n eps (centre n u) (centre n x) hn heps hR
+  obtain ⟨heq, hup, -, -, -, -⟩ := rms_norm_backward_identity_holds n eps (centre n u) (centre n x) hn heps hR
   rw [← layernormVjp_eq] at heq hup
   rw [hT] at heq
   set R := meanSquare n (centre n x) + eps with hRdef

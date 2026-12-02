@@ -78,6 +78,6 @@ theorem normClaims_of_real {σ μ : Exp} {n : ℝ → ℕ} (eps gv dg xlow : ℝ
   · rw [one_mul]
     simp only [CQ]
     exact EQ_le_const (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) _ N
-      (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)).2)
+      (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)).2.1)
 
 end TensorEngine.Rules

@@ -37,7 +37,7 @@ theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hfb : o
     ∃ m, maxList ts = some m ∧
       Upper A r (fun N => Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (xv N))) m :=
   forward_norm_rms_sound op hk hfb hl x σ rest μ g ctx s ts s' h _ (fun N => gv N ^ 2) hg (fun N _ => sq_nonneg _) 1
-    (fun N _ => by rw [one_mul]; exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N)).2)
+    (fun N _ => by rw [one_mul]; exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N)).2.1)
 
 /-- ReLU of a Gaussian pre-activation N(0, v), from claims.ACT_RELU_FORWARD: E[relu(z)²] = v/2. -/
 theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)

@@ -4,9 +4,10 @@ residual.
 The identities hold for every eps >= 0 and the `*_scaling` Props are power identities of the eps-free reading, an
 upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the other
 bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch read
-is attained is stated per op (`assumptions.floor_attained`). The RMS kind's claims prove that branch (their `floor`
-fact, eps > 0: the m / eps bound for every input, two-sided within a constant where ms(x) <= eps) and its power
-identity, nominal + x (their `*_scaling`'s second conjunct).
+is attained is stated per op (`assumptions.floor_attained`). For the rms kind the identities also give the bounds that
+branch rests on (eps > 0): m / eps above for every input, a constant times it below per draw with ms(x) <= eps (the
+branch's premise is E m <= eps at the base build: rows with m > eps are not covered). The branch's exponent arithmetic
+(nominal + x) is the rule's own, not read from a claim.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
@@ -29,28 +30,25 @@ RMS_NORM_OUTPUT = Claim(
                "mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is "
                "the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, "
                "and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). "
-               "Exponent: gain, an upper bound at every eps. Floor-bound branch (ms at most eps at the base build): "
-               "for eps > 0 and every x, mean_i out_i^2 <= g^2 ms / eps, and >= g^2 ms / (2 eps) where ms <= eps "
-               "(ms + eps <= 2 eps): there the rule reads gain + x (x the input RMS's exponent), two-sided within "
-               "2 on every such input."),
+               "Exponent: gain, an upper bound at every eps. For eps > 0, g^2 ms / (2 eps) <= mean_i out_i^2 <= "
+               "g^2 ms / eps, the lower bound per draw with ms <= eps (the branch's premise is E m <= eps at the "
+               "base build; off such draws attainment stays `assumptions.floor_attained`): the bounds the "
+               "floor-bound branch of `primitives.norm.through_floor` (exponent gain + x, the rule's own "
+               "arithmetic) rests on."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
   Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)
       = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
-    Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
+    Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 ∧
+    (0 < eps →
+      Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * (Ops.meanSquare n x / eps) ∧
+      (Ops.meanSquare n x ≤ eps →
+        g ^ 2 * (Ops.meanSquare n x / (2 * eps)) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)))
 """,
-    # the floor-bound branch (`primitives.norm.through_floor`)
-    facts={"floor": """
-∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 < eps →
-  Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * (Ops.meanSquare n x / eps) ∧
-    (Ops.meanSquare n x ≤ eps →
-      g ^ 2 * (Ops.meanSquare n x / (2 * eps)) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x))
-"""},
     lean_scaling="""
-∀ (N γ ξ : ℝ), 0 < N →
-  (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2 ∧
-    (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_gain} * γ + ξ)) ^ 2
+∀ (N γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
 """,
 )
 
@@ -92,6 +90,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
     bounds=Bounds.UPPER,
+    # read as an upper bound everywhere; attainment is `positivity.ATTAINS` / `Norm.unattained_inputs`
     terms_kind="bound",
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
@@ -104,11 +103,11 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence "
                "mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to "
                "the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the "
-               "output gradient's, gain the gain's entry scale, x the input RMS). Floor-bound branch (ms at most eps "
-               "at the base build): for eps > 0, mean(dx^2) <= mean(u^2) / eps for every u, x, and >= mean(u^2) / "
-               "(8 eps) where ms <= eps (Cauchy-Schwarz T^2 <= n^2 ms mean(u^2) bounds the subtracted term by "
-               "r (2 - r) mean(u^2)/(ms+eps), r <= 1/2 gives r (2 - r) <= 3/4, and ms + eps <= 2 eps): the rule "
-               "reads g + gain, two-sided within 8 on every such input, whatever the radial share. With "
+               "output gradient's, gain the gain's entry scale, x the input RMS). For eps > 0, mean(u^2) / (8 eps) <= "
+               "mean(dx^2) <= mean(u^2) / eps, the lower bound per draw with ms <= eps (as for `rms_norm_output`) and "
+               "for every radial share (its ATTAINS entry, conditional on the share, is conservative there): "
+               "the bounds the floor-bound branch of `primitives.norm.through_floor` (exponent g + gain, the rule's "
+               "own arithmetic) rests on. With "
                "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
@@ -140,21 +139,16 @@ RMS_NORM_BACKWARD = Claim(
               * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
           * (Ops.meanSquare n u / (Ops.meanSquare n x + eps))) ∧
     (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
-      (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
+      (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x)) ∧
+    (0 < eps →
+      Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / eps ∧
+      (Ops.meanSquare n x ≤ eps →
+        Ops.meanSquare n u / (8 * eps) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x)))
 """,
-    # the floor-bound branch (`primitives.norm.through_floor`)
-    facts={"floor": """
-∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 < eps →
-  Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / eps ∧
-    (Ops.meanSquare n x ≤ eps →
-      Ops.meanSquare n u / (8 * eps) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
-"""},
     lean_scaling="""
 ∀ (N β γ ξ : ℝ), 0 < N →
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
-    = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2 ∧
-    (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 * (N ^ ξ) ^ 2
-      = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ + ξ)) ^ 2
+    = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
 )
 
@@ -179,6 +173,8 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
     bounds=Bounds.UPPER,
+    # read as an upper bound everywhere; attainment is `positivity.ATTAINS` / `Norm.unattained_inputs`
+    terms_kind="bound",
     unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
@@ -262,6 +258,8 @@ L2_NORM_OUTPUT = Claim(
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
     bounds=Bounds.UPPER,
+    # read as an upper bound everywhere; attainment is `positivity.ATTAINS` / `Norm.unattained_inputs`
+    terms_kind="bound",
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
@@ -353,6 +351,8 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
     bounds=Bounds.UPPER,
+    # read as an upper bound everywhere; attainment is `positivity.ATTAINS` (upper_only)
+    terms_kind="bound",
     used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
     statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
                "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "

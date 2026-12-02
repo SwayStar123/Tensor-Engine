@@ -157,7 +157,7 @@ theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (
   FwdHypPrim.normRms hk hfb hl hg (fun N _ => sq_nonneg _) 1 (fun N _ => by
     rw [one_mul]
     exact EQ_le_const _ _ N (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω)
-      (heps N)).2))
+      (heps N)).2.1))
 
 /-- An RMS norm without a gain, from claims.RMS_NORM_OUTPUT with g = 1: ms ≤ 1. -/
 theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
@@ -166,7 +166,7 @@ theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Mea
     (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N) :
     FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.rmsnorm (eps N) (X N ω)) :=
   FwdHypPrim.normRmsNoGain hk hfb hl 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
-    have h := (rms_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)).2
+    have h := (rms_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)).2.1
     have he : Ops.rmsnormGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.rmsnorm (eps N) (X N ω) := by
       funext i; simp [Ops.rmsnormGain]
     rw [he] at h
