@@ -1615,6 +1615,16 @@ theorem reshape_forward_scaling_holds : reshape_forward_scaling := by
   simp only [rpow_sq_eq hN]
   congr 2; ring
 
+theorem reshape_selection_scaling_holds : reshape_selection_scaling := by
+  intro N ξ input_size output_size hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem concat_backward_slice_scaling_holds : concat_backward_slice_scaling := by
+  intro N γ _
+  rw [one_mul]
+
 theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scaling := by
   intro N γ output_size input_size hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]

@@ -436,3 +436,106 @@ def test_scatter_backward_refuses_unrecorded_axis_cardinality():
     op = graph.slice(x, (d,), "picked", position_index=(1, [0, 0])).producer
     with pytest.raises(DerivationError, match="executed scatter cardinality ratio is undetermined"):
         rules.backward(op, [ONE], ONE, None, None, Assumptions())
+
+
+def test_signed_table_aliases_after_a_feature_crop():
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, REPEATED_SELECTION
+    from tensor_engine.claims.attainment import InitStructure
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    width, six, two = graph.dim("n", width=1, base_size=2), graph.dim("six", base_size=6), graph.dim("two", base_size=2)
+    x = graph.input("x", (width, six), encoding="dense")
+    op = graph.slice(x, (width, two), "picked", select={1: (0, 0.5)}, position_index=(3, [-1, 2])).producer
+    with claims_used() as used:
+        read, = rules.backward(op, [ONE], ONE, None, None, Assumptions())
+    assert {c.name for c in used} == {"reshape_backward_repeated"}
+    assert REPEATED_SELECTION in InitStructure(graph, frozenset(), {}).readings()
+
+    retained = []
+    for n in (2, 8, 32):
+        model = GraphModel(graph, None, {}, Shape({"n": 2, "six": 6, "two": 2}, {"width": n / 2}, {}))
+        value = torch.zeros((1, 1, n, 6), dtype=torch.float64, requires_grad=True)
+        selected = model.execute(op, [value], 0)
+        gate = torch.tensor([1, -1 + 1 / n], dtype=value.dtype).expand_as(selected)
+        grad, = torch.autograd.grad(selected, value, gate)
+        expected = torch.zeros_like(value)
+        expected[..., 2] = 1 / n
+        torch.testing.assert_close(grad, expected)
+        retained.append((grad.square().sum() / gate.square().sum()).item())
+        assert retained[-1] == pytest.approx((1 / n**2) / (1 + (1 - 1 / n)**2))
+        assert read.value({"width": n / 2}) == 1
+    assert retained[-1] < retained[0] / 100
+
+
+@pytest.mark.parametrize("table", [[0, 1], [0, 0]], ids=["injective", "repeated"])
+def test_selection_forward_and_delta_read_whole_tensor_energy(table):
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, SELECTION_ENERGY
+    from tensor_engine.claims.attainment import InitStructure, attains_table
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.claims.positivity import READINGS, SELECTION_KEYS
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.slice(x, (d,), "picked", position_index=(1, table)).producer
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    ctx = SimpleNamespace(assumptions=Assumptions())
+    for key, call in zip(SELECTION_KEYS, (lambda: rules.forward(op, [ONE], None, ctx),
+                                         lambda: rules.delta(op, [ONE], [ONE], None, ctx))):
+        with claims_used() as used:
+            read, = call()
+        assert {c.name for c in used} == {key[2]}
+        assert attains_table()[key][0] == "conditional"
+        assert READINGS[key] is SELECTION_ENERGY
+        assert SELECTION_ENERGY in InitStructure(graph, frozenset(), {}).readings()
+        gains = []
+        for n in (4, 16):
+            value = torch.zeros((1, n, 1), dtype=torch.float64)
+            value[:, 0] = math.sqrt(n)
+            selected = model.execute(op, [value], 0)
+            if key[1] == "delta":
+                selected -= model.execute(op, [torch.zeros_like(value)], 0)
+            gain = (selected.square().mean() / value.square().mean()).sqrt().item()
+            gains.append(gain)
+            assert gain == pytest.approx(math.sqrt(n * table.count(0) / len(table)))
+            assert gain / gains[0] == pytest.approx(read.value({"width": n / 4}))
+            assert model.execute(op, [value.roll(2, dims=1)], 0).count_nonzero() == 0
+
+
+def test_a_slice_that_can_become_empty_has_no_rms_rule():
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, SELECTION_ENERGY
+    from tensor_engine.claims.attainment import InitStructure
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.slice(x, (d,), "picked", position_index=(1, slice(-1, 2))).producer
+    model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}))
+    assert model.execute(op, [torch.ones(1, 2, 3)], 0).shape == (1, 1, 3)
+    empty = model.execute(op, [torch.ones(1, 8, 3)], 0)
+    assert empty.shape == (1, 0, 3) and empty.square().mean().isnan()
+    a = Assumptions()
+    ctx = SimpleNamespace(assumptions=a)
+    for call in (lambda: rules.forward(op, [ONE], None, ctx),
+                 lambda: rules.delta(op, [ONE], [ONE], None, ctx),
+                 lambda: rules.backward(op, [ONE], ONE, None, None, a)):
+        with pytest.raises(DerivationError, match="executed (selection|scatter) cardinality ratio is undetermined"):
+            call()
+    assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).readings()

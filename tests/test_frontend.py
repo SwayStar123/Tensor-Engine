@@ -326,7 +326,13 @@ def test_growing_position_selection_is_rejected(selection, check):
 @pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])
 @pytest.mark.parametrize("tensor_index", [False, True])
 def test_signed_position_selection_uses_the_traced_extent(index, repeated, tensor_index):
+    from tensor_engine import Assumptions, rules
+    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.claims.attainment import InitStructure
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE
     from tensor_engine.graph import repeats_positions
+    from tensor_engine.torch_model import GraphModel, Shape
 
     class Selection(nn.Module):
         def __init__(self, width):
@@ -341,6 +347,22 @@ def test_signed_position_selection_uses_the_traced_extent(index, repeated, tenso
     traced = trace(Selection, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if "position_index" in op.attrs)
     assert repeats_positions(op) is repeated
+    with claims_used() as used:
+        assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
+    assert {c.name for c in used} == {"reshape_backward_repeated" if repeated else "reshape_backward_scatter"}
+    assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).readings()) is repeated
+
+    traced.graph.freeze(*traced.graph.params)
+    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {"width": 1}, {}))
+    hidden = model.execute(op.inputs[0].producer, [torch.randn(2, 3, 4, requires_grad=True)], 0)
+    selected = model.execute(op, [hidden], 0)
+    gate = torch.ones_like(selected)
+    grad, = torch.autograd.grad(selected, hidden, gate)
+    expected = torch.zeros_like(hidden).index_add_(1, torch.tensor(index) % hidden.shape[1], gate)
+    torch.testing.assert_close(grad, expected)
+    assert grad.square().sum().item() == pytest.approx(gate.square().sum().item() * (2 if repeated else 1))
+    with pytest.raises(ValueError, match="selected axis 1 has extent 1, expected 3"):
+        model.execute(op, [hidden[:, :1]], 0)
 
 
 def test_runtime_id_comparison_is_rejected():

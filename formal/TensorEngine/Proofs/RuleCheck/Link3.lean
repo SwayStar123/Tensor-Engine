@@ -225,12 +225,13 @@ theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Meas
     _ = 1 / c1 := by field_simp
 
 /-- A reshape / permutation of the entries (a bijection σ), from claims.RESHAPE_FORWARD: the same mean square. -/
-theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Option ParamScales} {ctx : Ctx}
+theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") (hsel : op.reshapeSelection = false)
+    {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Bijective (σ N))
     (X : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω m fun N ω => Ops.reindex (σ N) (X N ω)) :=
-  FwdHypPrim.reshape hk (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
-    rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω)).2 (hσ N))))
+  FwdHypPrim.reshape hk hsel (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
+    rw [one_mul]; exact reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω) (hσ N))))
 
 /-- A broadcast into K ≥ 1 copies, from claims.EXPAND_FORWARD: the copies' mean square is the input's. -/
 theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Option ParamScales} {ctx : Ctx}

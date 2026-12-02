@@ -9810,8 +9810,6 @@ class _Builder:
         if position_index is not None or (select and inserted_axes):
             output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, select or None,
                                   position_index=position_index)
-            if position_index is not None and isinstance(position_index[1], (list, tuple)):
-                output.producer.attrs["position_index_extent"] = self.sizes(n.args[0], position_index[0])[0]
             storage_axes = list(x.storage_axes)
             if position_index is not None and isinstance(position_index[1], int):
                 storage_axes.pop(position_index[0])
@@ -9938,7 +9936,6 @@ class _Builder:
         axes = list(x.axes)
         axes[k] = Axis("pos")      # a fixed extent
         output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, position_index=(k, index.tolist()))
-        output.producer.attrs["position_index_extent"] = extents[0]
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 

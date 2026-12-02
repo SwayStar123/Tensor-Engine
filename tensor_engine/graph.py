@@ -22,10 +22,7 @@ import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections.abc import Callable
-from numbers import Integral
 from typing import Any, Union
-
-import numpy as np
 
 from .assumptions import Stated
 from .errors import DerivationError
@@ -108,12 +105,15 @@ class _Unfixed(Exception):
     """A count expression's leaf with no value at every shape."""
 
 
-def exact_count(expr: CountExpr) -> int | None:
-    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
-    graph input's axis, the sequence length, the batch or a growing dim."""
+def exact_count(expr: CountExpr, position_extents=None) -> int | None:
+    """Evaluate a count expression over fixed dimensions and recorded fixed input axes."""
     def leaf(value):
         if isinstance(value, Dim) and value.extent is not None:
             return value.extent
+        if position_extents is not None and isinstance(value, tuple) and value[0] == "input":
+            base, scale = position_extents.get(value[1:], (None, None))
+            if scale == ONE:
+                return base
         raise _Unfixed
     try:
         return count_value(expr, leaf)
@@ -148,25 +148,13 @@ def selected_positions(selector) -> range | None:
 
 
 def repeats_positions(op) -> bool:
-    """Whether a position table may name an entry twice, resolving signed aliases at a fixed extent."""
-    selection = op.attrs.get("position_index")
-    if selection is None:
+    """Whether a resolved reshape selection may name an entry twice."""
+    if op.kind != "reshape" or "position_index" not in op.attrs:
         return False
-    axis, index = selection
-    if isinstance(index, (Integral, slice)):
-        return False
-    table = np.asarray(index)
-    if table.dtype == bool:
-        return False
-    if len(np.unique(table)) < table.size:
-        return True
-    if not ((table < 0).any() and (table >= 0).any()):
-        return False
-    extent = op.attrs.get("position_index_extent")
-    layout = op.inputs[0].physical_layout
-    if extent is None and layout is not None and -len(layout) <= axis < len(layout):
-        extent = exact_count(layout[axis])
-    return extent is None or len(np.unique(np.where(table < 0, table + extent, table))) < table.size
+    from .primitives.reshape import effective_selection
+
+    selected = effective_selection(op)
+    return selected is not None and selected.repeats
 
 
 @dataclass(frozen=True)
@@ -379,6 +367,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
+    graph: "Graph | None" = field(default=None, repr=False)    # reshape count expressions use the graph's input extents
 
     @property
     def has_copies(self) -> bool:
@@ -696,7 +685,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, graph=self if kind == "reshape" else None)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

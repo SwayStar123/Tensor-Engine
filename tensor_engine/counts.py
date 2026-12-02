@@ -74,7 +74,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     if count == "infer":
         return None
     if count == "batch":
-        return (Mono.of(batch=1),)
+        return (graph.batch,)
     if _is_int(count):
         return (ONE,)
     if not isinstance(count, tuple):

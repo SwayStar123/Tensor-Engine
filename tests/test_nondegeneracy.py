@@ -145,7 +145,7 @@ def test_unknown_zero_parameter():
 def test_concat_gradient_slices_are_upper_only_without_exchangeability():
     table = nd.attains_table()
     for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
-        status, reason = table[("concat", "backward", "reshape_forward", 0, part)]
+        status, reason = table[("concat", "backward", "concat_backward_slice", 0, part)]
         assert status == "upper_only"
         assert "exchangeable gradient coordinates are not structurally established" in reason
 

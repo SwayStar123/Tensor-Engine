@@ -51,7 +51,7 @@ theorem reshape_pre_witness :
         wdim ∧
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) widthIn ∧
       ∃ c, reshapeWitness.certify [widthIn] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, _, rfl, rfl, rfl, fun _ => Fin.rev, fun _ => Fin.rev_involutive.bijective, rfl, rfl, rfl⟩,
+  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, fun _ => Fin.rev, fun _ => Fin.rev_involutive.bijective, rfl, rfl, rfl⟩,
     gaussWidth_conc asm fun _ hN => wdim_pos hN, ?_⟩
   have hrule : reshapeWitness.rule.rule [widthIn.exp] = some (Mlp2.width 1) := by decide +kernel
   have hf : reshapeWitness.fresh [widthIn] = true := rfl
@@ -123,7 +123,7 @@ theorem reshape_step_witness :
       reshapeWNode.missing d [gaussIn true] = none ∧
       ∃ c, reshapeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧
           c.2.lo = some 1 := by
-  refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, fun _ => Fin.rev, fun _ =>
+  refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, rfl, fun _ => Fin.rev, fun _ =>
       Fin.rev_involutive.bijective, rfl, rfl, rfl⟩,
     rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, reshapeWNode, reshapeWitness], ?_⟩

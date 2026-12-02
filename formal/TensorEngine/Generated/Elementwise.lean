@@ -711,18 +711,34 @@ def lerp_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δb)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δa)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δa) ^ 2
 
-/-- A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an assumption: a slice of the features that holds all the energy has a larger scale than the whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic.
-    Used by: rules.forward / rules.delta (reshape and slice: [x] / [dx]).
-    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
+/-- A reshape or permutation that reindexes all the entries bijectively keeps their mean square at init and in training, including the mean square of a change. A nonzero constant vector on a nonempty input witnesses the equality.
+    Used by: rules.forward / rules.delta (bijective reshape or permutation).
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta. -/
 def reshape_forward_identity : Prop :=
-  ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
-    (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
-    (Function.Bijective σ → Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x)
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ), Function.Bijective σ →
+    Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x
 
 /-- Exponent reading of `reshape_forward_identity` (coefficients generated from the engine). -/
 def reshape_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
+
+/-- A selection with positive input and output counts n and m and at most r copies per input entry has output energy at most r times input energy. Its whole-tensor RMS gain is at most sqrt(r n / m): an injective selection has r = 1, and a fixed table has bounded r. Concentrating nonzero input on an entry selected r times attains the bound. At init or in training the selected energy can vanish, so the lower side requires a uniform positive retained-energy fraction, separately for an activation and its change.
+    Used by: rules.forward / rules.delta (reshape selection).
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta. -/
+def reshape_selection_identity : Prop :=
+  (∀ (m n r : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
+    (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+    (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ r * n * Ops.meanSquare n x) ∧
+    ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ) (c : ℝ), 0 < (m : ℝ) → 0 < c →
+      c * n * Ops.meanSquare n x ≤ m * Ops.meanSquare m (Ops.reindex σ x) →
+      c * ((n : ℝ) / m) * Ops.meanSquare n x ≤ Ops.meanSquare m (Ops.reindex σ x)
+
+/-- Exponent reading of `reshape_selection_identity` (coefficients generated from the engine). -/
+def reshape_selection_scaling : Prop :=
+  ∀ (N ξ input_size output_size : ℝ), 0 < N →
+    (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * input_size + ((-1 : ℝ) / 2) * output_size)) ^ 2 =
+      (N ^ ξ) ^ 2 * N ^ input_size / N ^ output_size
 
 /-- The backward of an injective selection of m output entries from n input entries scatters each output gradient into its selected input and is zero elsewhere. Consequently n times the input gradient mean square equals m times the output-gradient mean square. If m and n scale with exponents output_size and input_size, its RMS exponent is g + (output_size - input_size) / 2. A bijection has m = n and retains exponent g.
     Used by: rules.backward (reshape and injective selection: scatter the output gradient into the input).
@@ -753,6 +769,19 @@ def reshape_backward_repeated_scaling : Prop :=
   ∀ (N γ output_size input_size : ℝ), 0 < N →
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
+
+/-- An injective slice of a cotangent of n entries into m positive entries has mean square at most C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count premise as sizes grow, and its entries can lack energy at init or in training.
+    Used by: rules.backward (concat: each part gets its slice of the output gradient).
+    Read by (generated): primitives.concat.Concat.rule_set.backward. -/
+def concat_backward_slice_identity : Prop :=
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → ℝ) (C : ℝ), 0 < (m : ℝ) →
+    Function.Injective σ → (n : ℝ) ≤ C * m →
+    Ops.meanSquare m (Ops.reindex σ g) ≤ C * Ops.meanSquare n g
+
+/-- Exponent reading of `concat_backward_slice_identity` (coefficients generated from the engine). -/
+def concat_backward_slice_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N →
+    (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 /-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
     Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward. A positions concat's parts all have the output's feature dims (size = total), so each reads its own scale: no position joins features, and the max is the per-position envelope, not a position-weighted mean.

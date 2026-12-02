@@ -86,7 +86,8 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hk : op.kind = "act") (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * chq q1 c N) : DeltaHyp A r op p ctx (q1 :: rest) qz
   | passthrough {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
-      {qz : ChangeQ} (hk : op.kind = "reshape" ∨ op.kind = "expand" ∨ op.kind = "rope" ∨ op.kind = "offset")
+      {qz : ChangeQ}
+      (hk : (op.kind = "reshape" ∧ op.reshapeSelection = false) ∨ op.kind = "expand" ∨ op.kind = "rope" ∨ op.kind = "offset")
       (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ) (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * chq q1 c N) :
       DeltaHyp A r op p ctx (q1 :: rest) qz
   | bias {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}

@@ -3133,28 +3133,60 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
     assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
 
 
-def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
-    regimes) is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on
-    a normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
-    frozen. Its statement carries the derived regimes' qualifiers (P106, P107, P117): the optimizer step, eta -> 0,
-    each regime's limit and the cases where the count may fall below 1."""
+def test_normalised_route_independent_nonzero_mean_products_need_the_aligned_gain():
+    from types import SimpleNamespace
+
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, PRODUCT_CHANGE_MOMENTS, Coherence
+    from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
-    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
-        graph = moe_block(shared_act=None, normalize=normalize)
-        graph.freeze(*frozen)
-        return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
-    clauses = ("Under SGD or any other update only this bound is derived", "After one sign step",
-               "fixed-eps Adam on raw scores is not derived", "selection held, eta -> 0", "at fixed k by muP rates",
-               "C in [-1, D T - 1]",
-               "c(F) = F c_1 + O(1), count 1 + O(k F / D)", "two experts give rho < 0 exactly",
-               "rho -> 0 once k eps >> 1, no rate", "finite eta is not controlled")
-    assert [clause for clause in clauses if clause not in ALIGNED_ROUTED_PRODUCT.statement] == []
-    assert stated(False)
-    assert not stated(True)
-    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
-    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+    graph = Graph()
+    top, d = graph.dim("members", width=1, base_size=4), graph.dim("d", base_size=1)
+    scores = graph.input("scores", top, encoding="dense")
+    values = graph.input("values", (top, d), encoding="dense")
+    op = graph.route(scores, values, top, top, "route", normalize=True).producer
+    a = Assumptions(activation_alignment=Coherence.INDEPENDENT, held_selection=True)
+    ctx = SimpleNamespace(assumptions=a, channel="shared", factor=lambda _: ONE)
+    xs = [ONE] * len(rules.operands(op))
+    with claims_used() as used, regimes_read(None) as log:
+        terms = rules.delta(op, xs, [ONE, ONE, None], None, ctx)
+    assert {"mul_delta", "route_normalizer", "route_weight_change"} <= {c.name for c in used}
+    assert set(terms) == {ONE, top.size * Fraction(-1, 2)}
+    assert {ACTIVATION_ALIGNMENT, ALIGNED_ROUTED_PRODUCT} <= {premise for _, premise in log}
+    assert PRODUCT_CHANGE_MOMENTS in of(op).own_stated(op, a)
+    assert "mul_delta" in PRODUCT_CHANGE_MOMENTS.consequence
+    for changes in ([ONE, None, None], [None, ONE, None]):
+        with regimes_read(None) as log:
+            linear = rules.delta(op, xs, changes, None, ctx)
+        assert linear == [top.size * Fraction(-1, 2)]
+        assert ALIGNED_ROUTED_PRODUCT not in {premise for _, premise in log}
+
+    cross_ratios = []
+    for k in (4, 8, 12):
+        model = GraphModel(graph, None, {}, Shape({"members": 4, "d": 1}, {"width": k / 4}, {}))
+        # The uniform table of independent draws has their exact joint law.
+        bits = (torch.arange(2**k)[:, None] >> torch.arange(k)) & 1
+        z = 0.75 + 0.5 * bits.to(torch.float64)
+        s = torch.tensor([1, -1], dtype=z.dtype).repeat(k // 2)
+        w, dw = torch.ones_like(z), s.expand_as(z) / 2
+        v, dv = torch.full_like(z[..., None], 2), (s * z)[..., None]
+        before = model.execute(op, [w, v], 0)
+        weight_only = model.execute(op, [w + dw, v], 0) - before
+        value_only = model.execute(op, [w, v + dv], 0) - before
+        change = model.execute(op, [w + dw, v + dv], 0) - before
+        cross = change - weight_only - value_only
+        torch.testing.assert_close(weight_only, torch.zeros_like(weight_only))
+        assert value_only.square().mean().sqrt().item() == pytest.approx(1 / (4 * math.sqrt(k)))
+        torch.testing.assert_close(cross, z.mean(dim=-1, keepdim=True) / 2)
+
+        summands = (dw / k)[..., None] * dv
+        assert summands.square().mean().item() == pytest.approx(
+            (dw / k).square().mean().item() * dv.square().mean().item())
+        diagonal = summands.square().sum(dim=-2).mean().item()
+        cross_ratios.append(cross.square().mean().item() / diagonal - 1)
+        assert cross_ratios[-1] == pytest.approx(16 * (k - 1) / 17)
+        assert 0.125 <= change.square().mean().sqrt().item() <= 0.875
+    assert cross_ratios[-1] > cross_ratios[0] * 3
 
 
 def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):

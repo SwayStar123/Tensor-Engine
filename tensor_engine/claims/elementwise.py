@@ -1256,24 +1256,66 @@ LERP_DELTA = Claim(
 RESHAPE_FORWARD = Claim(
     name="reshape_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward / rules.delta (reshape and slice: [x] / [dx])",
-    statement=("A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is "
-               "x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective "
-               "sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most "
-               "sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean "
-               "square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused "
-               "qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an "
-               "assumption: a slice of the features that holds all the energy has a larger scale than the "
-               "whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic."),
+    used_by="rules.forward / rules.delta (bijective reshape or permutation)",
+    statement=("A reshape or permutation that reindexes all the entries bijectively keeps their mean square "
+               "at init and in training, including the mean square of a change. A nonzero constant vector on a "
+               "nonempty input witnesses the equality."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
-  (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
-  (Function.Bijective σ → Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x)
+∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ), Function.Bijective σ →
+  Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+RESHAPE_SELECTION = Claim(
+    name="reshape_selection",
+    bounds=Bounds.UPPER,
+    used_by="rules.forward / rules.delta (reshape selection)",
+    statement=("A selection with positive input and output counts n and m and at most r copies per input entry "
+               "has output energy at most r times input energy. Its whole-tensor RMS gain is at most "
+               "sqrt(r n / m): an injective selection has r = 1, and a fixed table has bounded r. "
+               "Concentrating nonzero input on an entry selected r times attains the bound. At init or in training "
+               "the selected energy can vanish, so the lower side requires a uniform positive retained-energy "
+               "fraction, separately for an activation and its change."),
+    terms=((('x', F(1)), ('input_size', F(1, 2)), ('output_size', F(-1, 2))),),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (m n r : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
+  (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+  (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ r * n * Ops.meanSquare n x) ∧
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ) (c : ℝ), 0 < (m : ℝ) → 0 < c →
+    c * n * Ops.meanSquare n x ≤ m * Ops.meanSquare m (Ops.reindex σ x) →
+    c * ((n : ℝ) / m) * Ops.meanSquare n x ≤ Ops.meanSquare m (Ops.reindex σ x)
+""",
+    lean_scaling="""
+∀ (N ξ input_size output_size : ℝ), 0 < N →
+  (N ^ ({c0_x} * ξ + {c0_input_size} * input_size + {c0_output_size} * output_size)) ^ 2 =
+    (N ^ ξ) ^ 2 * N ^ input_size / N ^ output_size
+""",
+)
+
+CONCAT_BACKWARD_SLICE = Claim(
+    name="concat_backward_slice",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (concat: each part gets its slice of the output gradient)",
+    statement=("An injective slice of a cotangent of n entries into m positive entries has mean square at most "
+               "C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. "
+               "A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count "
+               "premise as sizes grow, and its entries can lack energy at init or in training."),
+    terms=((('x', F(1)),),),
+    terms_kind="bound",
+    lean_identity="""
+∀ (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → ℝ) (C : ℝ), 0 < (m : ℝ) →
+  Function.Injective σ → (n : ℝ) ≤ C * m →
+  Ops.meanSquare m (Ops.reindex σ g) ≤ C * Ops.meanSquare n g
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 = (N ^ ({c0_x} * γ)) ^ 2
 """,
 )
 
@@ -1400,7 +1442,8 @@ CLAIMS: tuple[Claim, ...] = (
     BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT,
     RESIDUAL_FORWARD, RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
-    RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, RESHAPE_BACKWARD_REPEATED, CONCAT_FORWARD, EXPAND_FORWARD,
+    RESHAPE_FORWARD, RESHAPE_SELECTION, RESHAPE_BACKWARD_SCATTER, RESHAPE_BACKWARD_REPEATED,
+    CONCAT_BACKWARD_SLICE, CONCAT_FORWARD, EXPAND_FORWARD,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

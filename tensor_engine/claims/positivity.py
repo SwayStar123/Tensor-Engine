@@ -21,7 +21,8 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, REPEATED_SELECTION,
-                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
+                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS,
+                           SELECTION_ENERGY, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -664,6 +665,16 @@ def _backward_entries(op, init) -> bool:
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # a repeated table's backward (claims.RESHAPE_BACKWARD_REPEATED)
 REPEATED_KEY = ('reshape', 'backward', 'reshape_backward_repeated', 0, 'in0: g')
+SELECTION_KEYS = (('reshape', 'forward', 'reshape_selection', 0, 'x0'),
+                  ('reshape', 'delta', 'reshape_selection', 0, 'dx0'))
+
+
+def _reshape_selects(op, init) -> bool:
+    from ..primitives.reshape import effective_selection, selects_entries
+
+    return selects_entries(op) and effective_selection(op) is not None
+
+
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -672,6 +683,7 @@ STRUCTURAL = {
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
     # its reading stated only where the table repeats
     REPEATED_KEY: {"repeated table": lambda op, init: repeats_positions(op)},
+    **{key: {"reshape selection": _reshape_selects} for key in SELECTION_KEYS},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -898,7 +910,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('concat', 'backward', 'concat_forward', 0, role):
        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
        for role in ('in0: g', 'in0: g+x0-x1')},
-    **{('concat', 'backward', 'reshape_forward', 0, role):
+    **{('concat', 'backward', 'concat_backward_slice', 0, role):
        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established'
        for role in ('in0: g', 'in0: g+x0-x1')},
     # ----- contract -----
@@ -1250,6 +1262,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- reshape -----
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
+    **{key: f'conditional: {key[2]} given {SELECTION_ENERGY.name}' for key in SELECTION_KEYS},
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     # a repeated table's scatter attains the exponent under its width-uniform energy lower bound
     REPEATED_KEY: f'conditional: {REPEATED_KEY[2]} given {REPEATED_SELECTION.name}',
@@ -1424,7 +1437,8 @@ def tie_readings(entries: dict) -> dict:
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, REPEATED_KEY: REPEATED_SELECTION}
+            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, REPEATED_KEY: REPEATED_SELECTION,
+            **dict.fromkeys(SELECTION_KEYS, SELECTION_ENERGY)}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated

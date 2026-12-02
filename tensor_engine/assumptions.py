@@ -613,7 +613,10 @@ ACTIVATION_ALIGNMENT = Stated(
     "activation or change over a growing count K have the coherence `Assumptions.activation_alignment` declares "
     "(`rules.sum_gains`): aligned, gain K (LLN: training correlates them, the muP reading behind 1/d attention), "
     "an upper bound that may overstate the change; "
-    "independent, gain K/2 (CLT), which understates it where training aligns them.")
+    "independent, gain sqrt(K), when the sum of the ordered off-diagonal uncentered cross moments "
+    "sum_{i != j} E[z_i z_j] of the actual summands is at most C sum_i E[z_i^2], with C independent of K. "
+    "The expectation includes output coordinates for a whole-tensor RMS. Independent summands with nonzero "
+    "means can violate this bound.")
 
 
 VALUE_CHANGE_COHERENCE = Stated(
@@ -821,6 +824,21 @@ REPEATED_SELECTION = Stated(
     "Same-sign gradients within each fibre suffice with c = 1. This attains the scatter backward's exponent "
     "together with the fixed-multiplicity upper bound.",
     consequence=("reshape_backward_repeated",),
+)
+
+SELECTION_ENERGY = Stated(
+    "selection energy",
+    "For a reshape selection, the energy of the selected entries, counting copies, is at least c times the "
+    "whole input energy, with c > 0 uniform in the scaling family. This applies separately to the activation "
+    "and to its change when read. Energy is the sum of squared entries.",
+    consequence=("reshape_selection",),
+)
+
+CONCAT_SLICE_COUNTS = Stated(
+    "concat slice counts",
+    "Every concatenation part whose gradient scale is read contains at least one entry and at least a fixed "
+    "positive fraction of the executed output entries across the scaling family.",
+    consequence=("concat_backward_slice",),
 )
 
 UNDERIVED_DEPTH_SUM = Stated(

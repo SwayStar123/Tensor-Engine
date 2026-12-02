@@ -706,6 +706,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "repeated_selection": "1" if vocabulary.FLAGS["repeated_selection"](SimpleNamespace(op=op)) else "0",
+         "reshape_selection": "1" if vocabulary.FLAGS["reshape_selection"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -1526,6 +1527,18 @@ def _routed_linear_unit(queries: dict) -> None:
         queries[q] = expected
 
 
+def _reshape_selection_refusal_unit(queries: dict) -> None:
+    graph = Graph(seq=Mono.of(width=1))
+    dim = graph.dim("d")
+    x = graph.input("x", dim, encoding="dense")
+    op = graph.slice(x, (dim,), "possibly_empty", position_index=(1, slice(-1, 2))).producer
+    for fn in ("forward", "delta", "backward"):
+        q, expected = _call({fn: getattr(rules, fn)}, fn, op, [ONE], [ONE], ONE, None, None, None,
+                            Assumptions(), "shared")
+        assert expected == ERROR
+        queries[q] = expected
+
+
 def _frontier_shortconv_growing_unit(queries: dict) -> None:
     graph = growing_shortconv_graph()
     queries.update(_direct_query(
@@ -1591,6 +1604,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "frontier_depth_read": (("frontier_depth_read",), _frontier_depth_read_unit),
     "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
     "routed_linear": ((), _routed_linear_unit),
+    "reshape_selection_refusal": (("frontier_repeated_selection",), _reshape_selection_refusal_unit),
     "exact_rank": ((), _exact_rank_unit),
     "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
     "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual", "frontier_mix_fixed_sums"),
@@ -1785,7 +1799,7 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
     """A `flags` query per rule call of ``graphs``' corpus -> (the rule, the flags it read and their values): an answer
     agreeing on every flag takes each flag-guarded arm the Python rule took."""
     module = importlib.import_module(__name__)
-    real_call, real_flags = _call, dict(vocabulary.FLAGS)
+    real_flags = dict(vocabulary.FLAGS)
     read: dict = {}
     calling = [False]       # only a query's own rule call records (the derivation's calls do not)
     queries: dict = {}
@@ -1798,16 +1812,18 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
         return flag
 
     def call(impl, fn, *args):
+        fields = _call_fields(fn, *args)
         read.clear()
         calling[0] = True
         try:
-            return real_call(impl, fn, *args)
+            expected = _expected_answer(impl, fn, *args)
         finally:
             calling[0] = False
-            if read and fn in ("forward", "delta", "backward"):
-                names = sorted(read)
-                fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
-                queries[_query("flags", fields)] = (fn, {n: read[n] for n in names})
+        if read and fn in ("forward", "delta", "backward"):
+            names = sorted(read)
+            flag_fields = {**fields, "names": "|".join(map(camel, names))}
+            queries[_query("flags", flag_fields)] = (fn, {n: read[n] for n in names})
+        return _query(fn, fields), expected
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(module, "_call", call)
@@ -1850,13 +1866,28 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 def test_lean_takes_the_repeated_selection_arms_python_takes():
     """Lean reads `repeated_selection` as Python does, true and false (`repeated_selection_graph`); the field sent as 0
     fails."""
+    from tensor_engine.claims.core import claims_used
+
     graphs = ("frontier_repeated_selection",)
     queries = _flag_queries(graphs)
     seen = {(rule, read["repeated_selection"]) for rule, read in queries.values() if "repeated_selection" in read}
-    # a rule call that evaluates the selection's rules (another op's forward or delta) reads the flag too
-    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
+    assert seen == {("backward", False), ("backward", True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
+    a = Assumptions()
+    claim_queries, answers = [], []
+    for op in repeated_selection_graph().ops:
+        if op.kind != "reshape":
+            continue
+        xs = [ONE]
+        with claims_used() as used:
+            rules.backward(op, xs, ONE, None, None, a)
+        claim_name = "reshape_backward_scatter" if op.output.name == "distinct" else "reshape_backward_repeated"
+        assert [c.name for c in used] == [claim_name]
+        fields = _call_fields("backward", op, xs, [], ONE, None, None, None, a, "shared")
+        claim_queries.append(_query("backward_claim", fields))
+        answers.append(f"ok claim={claim_name}")
+    assert _run_lean(claim_queries) == answers
     module = importlib.import_module(__name__)
     real = _op_fields
     with pytest.MonkeyPatch.context() as patch:
@@ -2894,7 +2925,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "repeated_selection"):
+        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "repeated_selection", "reshape_selection"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         for name in ("scatter_output_size", "scatter_input_size"):
             patch.setitem(vocabulary.VARS, name, unrecorded(vocabulary.VARS[name]))

@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O6 shape follow-up (2026-12-02).** Reshape selections use executed cardinalities and classify signed aliases after
+  cropping. Gather RMS and repeated scatter attainment state separate energy floors. Empty slices are refused by the
+  scale rules. The routed cross term uses the aligned gain over the executed top count.

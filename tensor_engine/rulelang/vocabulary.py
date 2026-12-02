@@ -173,6 +173,12 @@ def _scatter_size(env, index):
     return None if sizes is None else sizes[index]
 
 
+def _reshape_selection(env):
+    from ..primitives.reshape import selects_entries
+
+    return selects_entries(env.op)
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
@@ -243,6 +249,7 @@ FLAGS: dict[str, Callable] = {
     "floor_bound": _floor_bound,
     # reshape: a position table that may name a position twice (`graph.repeats_positions`)
     "repeated_selection": lambda env: repeats_positions(env.op),
+    "reshape_selection": _reshape_selection,
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

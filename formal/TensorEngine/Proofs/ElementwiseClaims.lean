@@ -121,22 +121,45 @@ theorem gain_forward_identity_holds : gain_forward_identity := by
     (meanSquare_mul_bounds lo hi x w).1, (meanSquare_mul_bounds lo hi x w).2⟩
 
 theorem reshape_forward_identity_holds : reshape_forward_identity := by
-  intro m n σ x
+  intro m n σ x hσ
+  have hmn : m = n := by
+    have := Fintype.card_congr (Equiv.ofBijective σ hσ)
+    simpa using this
+  subst hmn
+  rw [meanSquare_eq, meanSquare_eq]
+  simp only [reindex]
+  rw [hσ.sum_comp (fun j => x j ^ 2)]
+
+theorem reshape_selection_identity_holds : reshape_selection_identity := by
+  classical
   constructor
-  · intro hσ
-    rw [nat_mul_meanSquare, nat_mul_meanSquare]
+  · intro m n r σ x hr
+    rw [nat_mul_meanSquare, mul_assoc, nat_mul_meanSquare]
     simp only [reindex]
-    calc ∑ i, x (σ i) ^ 2 = ∑ j ∈ Finset.univ.image σ, x j ^ 2 := by
-          rw [Finset.sum_image (fun a _ b _ h => hσ h)]
-      _ ≤ ∑ j, x j ^ 2 := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
-          fun j _ _ => sq_nonneg _
-  · intro hσ
-    have hmn : m = n := by
-      have := Fintype.card_congr (Equiv.ofBijective σ hσ)
-      simpa using this
-    subst hmn
-    rw [meanSquare_eq, meanSquare_eq]
-    simp only [reindex]
-    rw [hσ.sum_comp (fun j => x j ^ 2)]
+    rw [← Finset.sum_fiberwise Finset.univ σ (fun i => x (σ i) ^ 2), Finset.mul_sum]
+    refine Finset.sum_le_sum fun j _ => ?_
+    calc
+      (∑ i with σ i = j, x (σ i) ^ 2) = ∑ i with σ i = j, x j ^ 2 :=
+        Finset.sum_congr rfl fun i hi => by rw [(Finset.mem_filter.mp hi).2]
+      _ = ((Finset.univ.filter fun i => σ i = j).card : ℝ) * x j ^ 2 := by simp [nsmul_eq_mul]
+      _ ≤ (r : ℝ) * x j ^ 2 := mul_le_mul_of_nonneg_right (by exact_mod_cast hr j) (sq_nonneg _)
+  · intro m n σ x c hm _ h
+    calc
+      c * ((n : ℝ) / m) * meanSquare n x = (c * n * meanSquare n x) / m := by ring
+      _ ≤ meanSquare m (reindex σ x) := (div_le_iff₀ hm).2 (by simpa only [mul_comm] using h)
+
+theorem concat_backward_slice_identity_holds : concat_backward_slice_identity := by
+  intro m n σ g C hm hσ hcount
+  have hrep (j : Fin n) : (Finset.univ.filter fun i => σ i = j).card ≤ 1 := by
+    apply Finset.card_le_one.mpr
+    intro a ha b hb
+    exact hσ ((Finset.mem_filter.mp ha).2.trans (Finset.mem_filter.mp hb).2.symm)
+  have henergy := reshape_selection_identity_holds.1 m n 1 σ g hrep
+  simp only [Nat.cast_one, one_mul] at henergy
+  refine (mul_le_mul_left hm).mp ?_
+  calc
+    (m : ℝ) * meanSquare m (reindex σ g) ≤ n * meanSquare n g := henergy
+    _ ≤ (C * m) * meanSquare n g := mul_le_mul_of_nonneg_right hcount (Ops.meanSquare_nonneg n g)
+    _ = (m : ℝ) * (C * meanSquare n g) := by ring
 
 end TensorEngine

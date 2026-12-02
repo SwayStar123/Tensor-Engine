@@ -88,6 +88,7 @@ structure OpInfo where
   nonpositiveInput : Bool := false
   floorBound : Bool := false         -- primitives.base.floor_bound: the floored divisor is at or below its eps
   repeatedSelection : Bool := false  -- reshape: its position table may repeat a position (`graph.repeats_positions`)
+  reshapeSelection : Bool := false   -- reshape: selects entries instead of reindexing all entries bijectively
   scatterOutputSize : Option Exp := none  -- reshape: executed output count with shared axes cancelled
   scatterInputSize : Option Exp := none   -- reshape: executed input count with shared axes cancelled
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]

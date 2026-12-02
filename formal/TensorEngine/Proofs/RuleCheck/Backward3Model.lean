@@ -27,8 +27,8 @@ theorem backward_concat {op : OpInfo} (hk : op.kind = "concat") (xs : List Exp) 
     (f : Option Exp) (a : Assumptions) : backward op xs g p f a = Gen.concat.runBackward op xs g p f a :=
   backward_of_gen (by rw [hk]; rfl) xs g p f a
 
-/-- `backward` of `concat`, at "init" scale: every input gets its slice of g (claims.RESHAPE_FORWARD: g's scale when
-    g's entries are alike over the parts). -/
+/-- Each concat part has the incoming gradient's upper exponent under the uniform count ratio in
+    `CONCAT_BACKWARD_SLICE`. -/
 theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : Assumptions)
     (htr : a.gradientScale ≠ "training") (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
     (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))

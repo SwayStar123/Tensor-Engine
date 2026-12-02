@@ -38,6 +38,7 @@ import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
+import TensorEngine.Rules.Claims.ConcatBackwardSlice
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
@@ -87,6 +88,7 @@ import TensorEngine.Rules.Claims.NormalizedResidualForward
 import TensorEngine.Rules.Claims.ReshapeBackwardRepeated
 import TensorEngine.Rules.Claims.ReshapeBackwardScatter
 import TensorEngine.Rules.Claims.ReshapeForward
+import TensorEngine.Rules.Claims.ReshapeSelection
 import TensorEngine.Rules.Claims.ResidualBackward
 import TensorEngine.Rules.Claims.ResidualDepthBound
 import TensorEngine.Rules.Claims.ResidualForward
@@ -139,7 +141,7 @@ def concatForward : Expr :=
 
 /-- `primitives.concat.SLICE` -/
 def concatSlice : Expr :=
-  (.maxOf (.claim Claims.RESHAPE_FORWARD (.cons "x" (.var .grad) .nil) false))
+  (.maxOf (.claim Claims.CONCAT_BACKWARD_SLICE (.cons "x" (.var .grad) .nil) false))
 
 /-- `primitives.delta_rule.QUERY` -/
 def deltaRuleQuery : Expr :=
@@ -483,7 +485,7 @@ def routeFlip : Expr :=
 
 /-- `primitives.route.PRODUCT` -/
 def routeProduct : Expr :=
-  (.sum routeDaDb routeGain)
+  (.sum routeDaDb routeTop)
 
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=
@@ -713,8 +715,8 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `reshape` -/
 @[simp] def reshape : RuleSet where
-  forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
-  delta := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true)
+  forward := (.ite (.flag .reshapeSelection) (.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed selection cardinality ratio is undetermined") (.claim Claims.RESHAPE_SELECTION (.cons "x" (.input 0) (.cons "input_size" (.var .scatterInputSize) (.cons "output_size" (.var .scatterOutputSize) .nil))) false)) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false))
+  delta := (.ite (.flag .reshapeSelection) (.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed selection cardinality ratio is undetermined") (.claim Claims.RESHAPE_SELECTION (.cons "x" (.change 0) (.cons "input_size" (.var .scatterInputSize) (.cons "output_size" (.var .scatterOutputSize) .nil))) true)) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true))
   backward := .inputs [(.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed scatter cardinality ratio is undetermined") (.ite (.flag .repeatedSelection) (.claim Claims.RESHAPE_BACKWARD_REPEATED (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false)))]
   paramActivation := none
 

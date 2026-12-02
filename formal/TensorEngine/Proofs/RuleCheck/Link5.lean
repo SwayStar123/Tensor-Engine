@@ -69,20 +69,21 @@ theorem deltaHyp_bias_of_claim {op : OpInfo} (hk : op.kind = "bias") {σ mu gr :
 
 /-- A reshape (a bijection σ of the entries), from claims.RESHAPE_FORWARD: the change is the reindexed change, with
     the same mean square. -/
-theorem deltaHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Option ParamScales} {ctx : Ctx}
+theorem deltaHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") (hsel : op.reshapeSelection = false)
+    {p : Option ParamScales} {ctx : Ctx}
     {rest : List ChangeQ} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Bijective (σ N))
     (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω m (fun N ω => Ops.reindex (σ N) (X N ω)) fun c N ω =>
         Ops.reindex (σ N) (fun i => X N ω i + DX c N ω i) - Ops.reindex (σ N) (X N ω)) :=
-  DeltaHyp.passthrough (Or.inl hk) (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
+  DeltaHyp.passthrough (Or.inl ⟨hk, hsel⟩) (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
     simp only [chq_CQ]
     refine le_of_eq (EQ_eq_mul _ (DX c) (fun _ => 1) N (fun ω => ?_))
     have he : Ops.reindex (σ N) (fun i => X N ω i + DX c N ω i) - Ops.reindex (σ N) (X N ω)
         = Ops.reindex (σ N) (DX c N ω) := by
       funext i; simp [Ops.reindex]
     rw [he, one_mul]
-    exact (reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω)).2 (hσ N))
+    exact reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω) (hσ N))
 
 /-- RoPE: linear, so the change is the rotated change (claims.ROPE_ROTATION), with the same mean square. -/
 theorem deltaHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}

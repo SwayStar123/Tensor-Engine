@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
+from typing import NamedTuple
 
 import numpy as np
 
@@ -25,6 +26,13 @@ from .dependence import Gather
 
 SCATTER_OUTPUT, SCATTER_INPUT = Var("scatter_output_size"), Var("scatter_input_size")
 REPEATS = Flag("repeated_selection")       # `repeats_positions`
+SELECTS = Flag("reshape_selection")
+UNKNOWN_COUNTS = Or(Absent(SCATTER_OUTPUT), Absent(SCATTER_INPUT))
+
+
+def _selection_rule(read, value):
+    return If(UNKNOWN_COUNTS, Fail("{name}: the executed selection cardinality ratio is undetermined"),
+              read("RESHAPE_SELECTION", x=value, input_size=SCATTER_INPUT, output_size=SCATTER_OUTPUT))
 
 
 def _single(axis) -> bool:
@@ -301,14 +309,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
             attrs["position_index"] = position_index
-            attrs["selection_batch"] = graph.batch
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     # The scatter uses the executed cardinality ratio. A literal table bounds multiplicity by its own length.
     rule_set = rulelang.RuleSet(
-        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
-        backward=(If(Or(Absent(SCATTER_OUTPUT), Absent(SCATTER_INPUT)),
+        "reshape", forward=If(SELECTS, _selection_rule(claim, X), claim("RESHAPE_FORWARD", x=X)),
+        delta=If(SELECTS, _selection_rule(present, DX), present("RESHAPE_FORWARD", x=DX)),
+        backward=(If(UNKNOWN_COUNTS,
                      Fail("{name}: the executed scatter cardinality ratio is undetermined"),
                      If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=SCATTER_OUTPUT,
                                        input_size=SCATTER_INPUT),
@@ -568,6 +576,15 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                     f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
             return xs[0].reshape(*shape)
         value = xs[0]
+        if {"physical_index", "position_index"} & op.attrs.keys():
+            selection = effective_selection(op)
+            if selection is not None and selection.axis is not None:
+                rank = len(op.inputs[0].physical_layout)
+                if value.ndim != rank:
+                    raise ValueError(f"{op.output.name}: selection requires rank {rank}, got {value.ndim}")
+                if selection.extent is not None and value.shape[selection.axis] != selection.extent:
+                    raise ValueError(f"{op.output.name}: selected axis {selection.axis} has extent "
+                                     f"{value.shape[selection.axis]}, expected {selection.extent}")
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
             return value.select(axis, index)
@@ -578,6 +595,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
                     for k, n in enumerate(value.shape[lead:])]
+            if any(kept[k].start >= kept[k].stop for k in select):
+                raise ValueError(f"{op.output.name}: feature crop selects no entries")
             value = value[(*[slice(None)] * lead, *kept)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
@@ -738,11 +757,41 @@ def _is_integer(index) -> bool:
     return isinstance(index, Integral) and not isinstance(index, bool)
 
 
-def scatter_sizes(op) -> tuple[Mono, Mono] | None:
-    """Scales of the output and input cardinalities after cancelling axes kept whole; None if unverified."""
+def selects_entries(op) -> bool:
+    """Whether the executor reads a selection in place of a bijection."""
+    if op.kind != "reshape":
+        return False
     x, y, attrs = op.inputs[0], op.output, op.attrs
     if attrs.get("physical_identity") or {"order", "physical_shape"} & attrs.keys():
-        return ONE, ONE
+        return False
+    index = attrs.get("position_index")
+    full = (isinstance(index, tuple) and len(index) == 2 and isinstance(index[1], slice)
+            and index[1].start in (None, 0) and index[1].stop is None and index[1].step in (None, 1))
+    return ("physical_index" in attrs or bool(attrs.get("select"))
+            or (index is not None and not full) or (bool(attrs.get("slice")) and x.size != y.size))
+
+
+class Selection(NamedTuple):
+    output: Mono
+    input: Mono
+    repeats: bool
+    axis: int | None = None
+    extent: int | None = None
+
+
+def scatter_sizes(op) -> tuple[Mono, Mono] | None:
+    """Reduced output and input counts, after cancelling axes kept whole."""
+    selection = effective_selection(op)
+    return None if selection is None else (selection.output, selection.input)
+
+
+def effective_selection(op) -> Selection | None:
+    """Resolve the executor's selector and counts together, using its extent after the feature crop."""
+    from ..counts import CountAnalysis
+
+    if not selects_entries(op):
+        return Selection(ONE, ONE, False)
+    x, y, attrs = op.inputs[0], op.output, op.attrs
     physical = attrs.get("physical_index")
     index = physical if physical is not None else attrs.get("position_index")
     select = {} if physical is not None else attrs.get("select") or {}
@@ -751,16 +800,13 @@ def scatter_sizes(op) -> tuple[Mono, Mono] | None:
         return None
     if index is None and x.size != y.size:
         return None   # a regroup or a positive fixed fraction preserves feature growth
-    selected_features = {k: x.dims[k] for k in select}
     for k, (lo, hi) in select.items():
-        fixed = selected_features[k].extent
+        fixed = x.dims[k].extent
         if fixed is not None and round(lo * fixed) >= round(hi * fixed):
             return None
-    if index is None or (physical is None and isinstance(index, tuple) and len(index) == 2
-                         and isinstance(index[1], slice) and index[1].start in (None, 0)
-                         and index[1].stop is None and index[1].step in (None, 1)):
-        size = total_size(tuple(selected_features.values()))
-        return size, size
+    if index is None:
+        size = total_size(tuple(x.dims[k] for k in select))
+        return Selection(size, size, False)
     layout = x.physical_layout
     if layout is None or not isinstance(index, tuple) or len(index) != 2:
         return None
@@ -772,46 +818,48 @@ def scatter_sizes(op) -> tuple[Mono, Mono] | None:
     feature = axis - (len(layout) - len(x.dims))
     if select and layout[len(layout) - len(x.dims):] != x.dims:
         return None
-    if extent == "batch":
-        extent = attrs.get("selection_batch")
-        if extent is None:
-            return None
-    parts = factors(extent)
-    exact = exact_count(("mul", *parts))
+    graph = op.graph
+    exact = exact_count(extent, None if graph is None else graph.position_extents)
     if exact is not None:
         if exact <= 0:
             return None
         source = ONE
     else:
-        if any(not (isinstance(p, Dim) or is_mono(p)) for p in parts):
+        scales = None if graph is None else CountAnalysis(graph).positive(extent)
+        if not scales:
             return None
-        scales = [p.size if isinstance(p, Dim) else p for p in parts]
-        if not all(ONE.le(size) for size in scales):
+        source = next((s for s in scales if ONE.le(s) and all(t.le(s) for t in scales)), None)
+        if source is None:
             return None
-        source = sum(scales, ONE)
-    if feature in selected_features:
-        del selected_features[feature]
+    effective = exact
+    if feature in select:
         if exact is not None:
             lo, hi = select[feature]
-            exact = round(hi * exact) - round(lo * exact)
-    target = _selected_size(selector, source, exact)
-    shared = total_size(tuple(selected_features.values()))
-    return None if target is None else (shared + target, shared + source)
+            effective = round(hi * exact) - round(lo * exact)
+    selected = _selected_size(selector, source, effective)
+    if selected is None:
+        return None
+    target, repeats = selected
+    shared = total_size(tuple(x.dims[k] for k in select if k != feature))
+    return Selection(shared + target, shared + source, repeats, axis, exact)
 
 
-def _selected_size(index, source: Mono, exact: int | None) -> Mono | None:
-    """Scale of a nonempty selection from an extent of known scale, with PyTorch's slice clamping."""
+def _selected_size(index, source: Mono, exact: int | None) -> tuple[Mono, bool] | None:
+    """Selected count and possible aliasing under PyTorch's indexing rules."""
     if _is_integer(index):
-        return ONE if exact is None or -exact <= index < exact else None
+        return (ONE, False) if exact is None or -exact <= index < exact else None
     if isinstance(index, slice):
         start, stop, step = index.start, index.stop, index.step
         if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
             return None
         if exact is not None:
-            return ONE if range(exact)[index] else None
-        if stop == 0 or (start is not None and stop is not None and (start < 0) == (stop < 0) and stop <= start):
+            return (ONE, False) if range(exact)[index] else None
+        if start is not None and start < 0 and stop is not None and stop >= 0:
+            return None      # a negative start can overtake a fixed stop
+        if not range(1)[index]:
             return None
-        return source if (start is None or start >= 0) and (stop is None or stop < 0) else ONE
+        grows = (start is None or start >= 0) and (stop is None or stop < 0)
+        return (source if grows else ONE), False
     try:
         table = np.asarray(index)
     except (TypeError, ValueError):
@@ -819,10 +867,14 @@ def _selected_size(index, source: Mono, exact: int | None) -> Mono | None:
     if table.ndim != 1 or not table.size:
         return None
     if table.dtype == bool:
-        return ONE if table.any() and source == ONE and exact in (None, table.size) else None
+        return (ONE, False) if table.any() and exact == table.size else None
     if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
         return None
-    return ONE
+    signed = table < 0
+    if exact is not None:
+        table = np.where(signed, table + exact, table)
+    aliases = len(np.unique(table)) < table.size or (exact is None and signed.any() and not signed.all())
+    return ONE, bool(aliases)
 
 
 def _base_count(dims) -> int | None:
