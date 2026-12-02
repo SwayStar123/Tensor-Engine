@@ -914,24 +914,22 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None,
-          absolute: bool = False) -> torch.Tensor:
-    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
-    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
-    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`); ``absolute``:
-    times its reductions at the executed counts instead (`objectives.at_shape`, the declared loss itself). Loss inputs
-    of different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+def _mean(graph, logits, batch: int, objective, scale) -> torch.Tensor:
+    """Every loss input's ``objective`` times its ``scale(t, y, T)``, summed and divided by the loss inputs' common
+    position count T (`_loss_positions`). Loss inputs of different position counts raise: the T that rescales tensor
+    gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
-    positions = next(iter(counts))
+    positions = counts.pop()
+    return sum(objective(t, y) * scale(t, y, positions) for t, y in zip(graph.loss_inputs, logits)) / positions
 
-    def seeded(t, y) -> float:
-        if absolute:
-            return objective_at_shape(graph, t, math.prod(y.shape[y.dim() - len(t.dims):]), positions, batch)
-        return _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
-    return sum(objective(t, y) * seeded(t, y) for t, y in zip(graph.loss_inputs, logits)) / positions
+
+def _relative(graph, ratios: Mapping[str, float] | None, batch: int):
+    """`_mean`'s scale in the solver's convention: the objective's seed relative to the base (`objectives.seed`) at
+    axis ``ratios`` times its batch reduction's factor (`objectives.batch_scale`)."""
+    return lambda t, y, positions: _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
 
 
 def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
@@ -945,16 +943,25 @@ def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
     return seed.value(ratios)
 
 
-def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None, *,
-              absolute: bool = False) -> torch.Tensor:
-    """The mean loss (`_mean`, ``absolute`` as there) of every loss input's `_objective`."""
-    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios, absolute)
+def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None) -> torch.Tensor:
+    """The mean loss (`_mean`) of every loss input's `_objective`, seeded relative to the base (`_relative`): the
+    loss `measure` trains on."""
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), _relative(graph, ratios, batch))
+
+
+def declared_loss(graph, logits, targets, batch: int) -> torch.Tensor:
+    """Every loss input's `_objective` under its declared reductions at the executed counts (`objectives.at_shape`):
+    the user's own loss, which the first-step constants read; ``mean_loss``'s differs by the base counts it absorbs."""
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch),
+                 lambda t, y, positions: objective_at_shape(graph, t, math.prod(y.shape[y.dim() - len(t.dims):]),
+                                                            positions, batch))
 
 
 def expected_loss(graph, logits, law: torch.Tensor, batch: int,
                   ratios: Mapping[str, float] | None = None) -> torch.Tensor:
     """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
-    return _mean(graph, logits, batch, lambda t, y: _expected_objective(graph, t, y, law, batch), ratios)
+    return _mean(graph, logits, batch, lambda t, y: _expected_objective(graph, t, y, law, batch),
+                 _relative(graph, ratios, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int) -> Graph:
@@ -4109,7 +4116,7 @@ class ShippedModel:
 
         def run(model, inputs) -> None:
             drawn.update(inputs)
-            _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data)
+            _record_pass(graph, model, inputs, batch=self.batch, seq=self.seq, data=self.data, declared=False)
         taped = self._taped(seed, run, dtype)
         if isinstance(taped, str):
             return GradientPass({op: taped for op in ops}, {name: taped for name in params})
@@ -5373,24 +5380,27 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     return model, draw_inputs(model, batch, seq, data)
 
 
-def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
-    """One recorded forward and backward pass on random targets (``data``'s laws) of the declared loss at the executed
-    counts (`mean_loss` ``absolute``, as the first-step constants read it): (logits, recording, loss input), the
-    recording holding every activation with its gradient."""
+def _record_pass(graph, model, inputs, *, batch: int, seq: int, data, declared: bool) -> tuple:
+    """One recorded forward and backward pass on random targets (``data``'s laws): (logits, recording, loss input), the
+    recording holding every activation with its gradient. ``declared``: of `declared_loss`, the loss the first-step
+    constants read (the passes compared with them); else of `mean_loss` (scale-free readings)."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(graph, data, logits, batch, seq), batch, absolute=True).backward()
+    targets = draw_targets(graph, data, logits, batch, seq)
+    loss = (declared_loss(graph, [logits], targets, batch) if declared
+            else mean_loss(graph, [logits], targets, batch, model.shape.ratios))
+    loss.backward()
     return logits, rec, t_out
 
 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
-    """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
+    """`_model_and_inputs` and one `_record_pass` of the declared loss: (model, inputs, logits, recording, loss input)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
-    return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
+    return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data, declared=True))
 
 
 def draw_targets(graph, data, logits: torch.Tensor, batch: int, seq: int) -> torch.Tensor | None:
@@ -5463,7 +5473,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     def loss(params, inputs, targets, probes) -> torch.Tensor:
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return mean_loss(graph, [logits], targets, batch, absolute=True)
+        return declared_loss(graph, [logits], targets, batch)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:
@@ -5513,7 +5523,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
-    `EngineOptimizer`), in float64 on the declared loss at the executed counts (`_record_pass`). ``data``: the data's laws
+    `EngineOptimizer`), in float64 on the declared loss (`declared_loss`). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
@@ -5523,7 +5533,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
     masks = _rng_states()
-    logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
+    logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data, declared=True)
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}

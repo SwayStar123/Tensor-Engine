@@ -1653,14 +1653,14 @@ def test_the_gradient_ensemble_is_stated_where_a_transform_reads_it():
     base = {"in": 16, "hidden": 16, "out": 16}      # Muon's law fits under ||G||_F from these sizes (`_own_norm`)
     assert GRADIENT_ENSEMBLE in predict(mlp(), MUON, base, {"width": 1.0}, 16, 1).stated
     with pytest.raises(FirstStepRefused, match=PREMISE):
-        predict(mlp(), Chain(Balanced()), base, {"width": 1.0}, 16, 1)
+        predict(mlp(), SINKHORN, base, {"width": 1.0}, 16, 1)
     for optimizer in (ADAM, SGD):
         assert GRADIENT_ENSEMBLE not in predict(mlp(), optimizer, base, {"width": 1.0}, 16, 1).stated
 
 
 def _ensemble_cases():
     from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
-    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
     return [
         # (transform, method, uses, reads the gradient's ensemble)
         (Kronecker("1/4", "1/4"), "first_step", 8, True),
@@ -1746,7 +1746,7 @@ def test_ensemble_readings_are_use_limits_at_the_laws_scale():
     from tensor_engine import use_limit
     from tensor_engine.calculus import Elementwise, Orthogonal
     from tensor_engine.step_constants import Stat
-    from tensor_engine.update_norms import Balanced, PostSecondMoment
+    from tensor_engine.update_norms import PostSecondMoment
     law = _law(8, rows=16, cols=24)
     spaces, rows, cols, scale = _flat_ensemble(law)
     for moment in ("rows", "columns"):
@@ -1859,7 +1859,7 @@ def _one_use_cases():
     """Every executed variant, and the compositions a post-step moment wraps or is. Balanced's default tau zeroes no row
     of this draw, so the tau it declares nothing at is taken large enough to zero some, next to tau = 0."""
     from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
-    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
     sign = SignOrthogonal(rank="one", momentum=0.0)
     grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
     return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
@@ -1915,7 +1915,7 @@ def _one_use_mutations():
     from tensor_engine.calculus import (Elementwise, Grafted, Identity, Kronecker, OneUseDirection, Orthogonal, Rotated,
                                         Wrapper)
     from tensor_engine.filter_transforms import AdEMAMix
-    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
     gradient, sign = OneUseDirection.GRADIENT, OneUseDirection.SIGN
     mutations = [(Identity, sign), (Identity, None), (Elementwise, None), (Elementwise, gradient),
                  (Orthogonal, sign), (Orthogonal, None), (SignOrthogonal, gradient), (SignOrthogonal, None),
@@ -1941,7 +1941,7 @@ def _sign_cases():
     from tensor_engine.calculus import Elementwise, Grafted, Identity
     from tensor_engine.dual import Dual
     from tensor_engine.filter_transforms import AdEMAMix
-    from tensor_engine.update_norms import Balanced, PostSecondMoment, UnitRMS
+    from tensor_engine.update_norms import PostSecondMoment, UnitRMS
     zeroing = Balanced(tau=0.9)
     return (*_one_use_cases(), AdEMAMix(Elementwise(moment="rows")),
             *(Dual(kind=kind) for kind in ("spectral", "columns", "rows", "sign")), Balanced(tau=0.0, iterations=1),
@@ -1986,7 +1986,7 @@ def _keeps_sign_mutations():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Transform, Wrapper
     from tensor_engine.dual import Dual
     from tensor_engine.filter_transforms import AdEMAMix
-    from tensor_engine.update_norms import Balanced, PostSecondMoment
+    from tensor_engine.update_norms import PostSecondMoment
     mutations = [(Transform, True), (Transform, False), (Elementwise, False), (Kronecker, False), (Dual, False),
                  (AdEMAMix, False),
                  *((owner, value) for owner in (Grafted, Wrapper, PostSecondMoment, Balanced) for value in (True, False))]
@@ -2275,17 +2275,22 @@ SQUARED_ERROR_TARGETS = DataLaw(gaussian_target_rms=1.0)
 
 @pytest.mark.parametrize("optimizer, tol", [(SGD, 0.30), (ADAM, 0.15), (MUON, 0.15), (SHAMPOO, 0.15), (ADAM_MINI, 0.15),
                                             (ADAFACTOR, 0.15), (NORMUON, 0.15), (SINKHORN, 0.15)],
-                         ids=lambda case: case.name if hasattr(case, "name") else None)
-@pytest.mark.parametrize("batch", [2, 4, 8])
-def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, batch):
-    """Every step read on several uses' Gaussian ensemble (`use_limit`, `spectral_law`) against the executed step, in the
-    MLP's bands, where their premise holds. The engine reads the loss gradient 2 (y - t) / (F B) independent of the
-    readout's input (gradient independence); the drop is (B + 1) y^2 / (n_in (y^2 + t^2)) of SGD's gain, 2-7% here, and
-    grows with B / n_in (findings 2026-12-02 'The linear squared error's 10x first-step gap was the measurement's')."""
-    base = {"in": 64, "out": 16}
-    sc = predict(linear_squared_error(), optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
-    check(sc, measure(linear_squared_error(), optimizer, base, {}, batch, 1, seeds=100, data=SQUARED_ERROR_TARGETS),
-          {"W"}, tol)
+                         ids=lambda case: getattr(case, "name", None))
+@pytest.mark.parametrize("fan_in, features, batch", [(64, 16, 2), (64, 16, 4), (64, 16, 8), (64, 16, 16), (16, 10, 32)])
+def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, fan_in, features, batch):
+    """The closed forms (SGD, Adam) and the readings of several uses' Gaussian ensemble against the executed step, in
+    the MLP's bands. The engine reads the loss gradient 2 (y - t) / (F B) independent of the readout's input (gradient
+    independence), dropping (B + 1) y^2 / (n_in (y^2 + t^2)) of SGD's gain: 2-7% at n_in = 64, B <= 8, beyond the
+    bands at 16 inputs and 32 uses (listed, todo O32); NorMuon misses at 16 uses and refuses 32 uses of 10 rows."""
+    base, graph = {"in": fan_in, "out": features}, linear_squared_error()
+    if optimizer is NORMUON and batch > features:
+        with pytest.raises(FirstStepRefused, match="exceeds min"):
+            predict(graph, optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
+        return
+    sc = predict(graph, optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
+    listed_gap = (optimizer.name, fan_in, features, batch) in listed("linear squared error gain gaps")
+    check(sc, measure(graph, optimizer, base, {}, batch, 1, seeds=100, data=SQUARED_ERROR_TARGETS), {"W"}, tol,
+          {("W", 0)} if listed_gap else ())
 
 
 def test_adamuon_refuses_several_uses():
@@ -2732,7 +2737,7 @@ def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind
 @pytest.mark.parametrize("name, transform", [
     ("shampoo", "SHAMPOO"), ("soap", "SOAP"), ("muon_rms", "UNIT_RMS"), ("muon_rms_actual", "UNIT_RMS_ACTUAL")])
 def test_spectral_transforms_first_steps_match_the_measured_step(name, transform):
-    from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Orthogonal
+    from tensor_engine.calculus import SOAP, Orthogonal
     from tensor_engine.update_norms import UnitRMS
     optimizer = {"SHAMPOO": SHAMPOO, "SOAP": SOAP, "UNIT_RMS": Chain(UnitRMS(Orthogonal(), 0.2), "muon_rms"),
                  "UNIT_RMS_ACTUAL": Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "muon_rms_actual")}[transform]

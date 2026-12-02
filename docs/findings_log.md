@@ -5,30 +5,27 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-02 — The linear squared error's 10x first-step gap was the measurement's
 
-#540's linear squared-error fixture (x -> W x under torch's MSELoss, 16 -> 10 features, batch 8) measured every
-scale-invariant step's first-step gain about 10x its prediction (Adam 11.2x, Muon 10.8x) and SGD's 129x.
-- **Cause: the measurement's normalisation.** `measure_first_step`'s pass ran the objective at its seed relative to
-  the base (`validate._seeded`, 1 there: a feature sum); `step_constants` reads the declared loss at the executed
-  counts (`objectives.at_shape`, 1/F). The gap is F for a step scale-invariant in G, F^2 for SGD. Cross-entropy (a
-  feature sum, position and batch means) seeds 1 either way, so no shipped check saw it. The first-step pass
-  (`_record_pass`, `measure_signals_batched`) now runs the declared loss at the executed counts.
-- **Hand derivation** (W_ij ~ N(0, 1/n_in), x ~ N(0, I), t ~ N(0, τ²), feature sum, y² = 1): G = (2/B) Σ_b e_b x_bᵀ,
-  e = W x − t, so E[e_bi x_bj | W] = W_ij. SGD: E||G||² = (4/B) n_out [n_in (y² + τ²) + (B + 1) y²]. Adam (the sign
-  step): Σ E|G_ij|, with E|Σ_b e_b x_b| = (2/π) ∫ (1 − Re φ(s)^B) / s² ds, φ(s) = [(1 − i W_ij s)² + (E_i − W_ij²) s²]^-½,
-  E_i = |W_i|² + τ². The engine's readings are exactly the independent terms (SGD's first, Adam's integral at W_ij = 0,
-  E_i = 1 + τ²: 160 and 123.74 at 16 / 10 / 8). Fixed measurement (100 seeds) against the hand forms at
-  (n_in, n_out, B) = (16, 10, 8), (64, 16, 4), (64, 16, 16), (16, 10, 32): SGD 2.012 ± 0.064 / 2.050, 8.31 ± 0.19 /
-  8.31, 2.219 ± 0.032 / 2.266, 0.829 ± 0.015 / 0.813; Adam 13.73 ± 0.21 / 13.66, 68.7 ± 0.8 / 68.5, 37.25 ± 0.26 /
-  37.48, 9.03 ± 0.08 / 8.92 (feature mean, so 1/F and 1/F² of the sums), all within 1.5 se.
-- **What the engine drops: gradient independence** (`step_constants` assumption (2)). The loss gradient's prediction
-  part is W x itself, read as independent of x: SGD's gain loses (B + 1) y² / (n_in (y² + τ²)) (a Wishart second
-  moment), scale-invariant steps less. Measured / predicted, every step but NorMuon: 0.99-1.07 at n_in = 64, B ≤ 8; 1.26 SGD,
-  1.11 Adam, 1.06 Muon at 16 / 10 / 8; 2.07 SGD, 1.43 Adam, 1.34-1.43 Muon, Shampoo, Adam-mini, Adafactor, Sinkhorn
-  at 16 / 10 / 32 (NorMuon refused there, 32 uses > 10 rows). NorMuon reads high instead (0.94 at 64 / 16 / 8, 0.86 at
-  64 / 16 / 16): its fixed-uses limit's own finite-size error. Todo O32.
-- **Coverage restored.** `test_linear_squared_error_gains_match_the_measured_first_step`: SGD, Adam, Muon, Shampoo,
-  Adam-mini, Adafactor, NorMuon and Sinkhorn on the shipped path at 2, 4 and 8 uses (64 -> 16; Gaussian inputs and
-  targets, so the use-limit steps' premise holds), in the MLP bands.
+#540's lead saw measured first-step gains 10x their prediction for every optimizer on a linear squared-error model.
+Reproduced on x -> W x under torch's MSELoss (16 -> 10 features, batch 8): Adam 11.2x, Muon 10.8x, SGD 129x.
+- **Cause: the measurement's normalisation.** `measure_first_step` ran the objective at its seed relative to the base
+  (`mean_loss`: a feature sum there); `step_constants` reads the declared loss at the executed counts
+  (`objectives.at_shape`: 1/F). The gap is F for a step scale-invariant in G, F² for SGD. Cross-entropy (a feature
+  sum, position and batch means) seeds 1 either way, so no shipped check saw it. The passes compared with the
+  first-step constants (`measure_first_step`, `measure_signals*`, `measure_spectra`) now run `declared_loss`;
+  training (`measure`), `finite_trace` and the scale-free assumption checks keep the relative seed.
+- **Hand derivation** (W_ij ~ N(0, 1/n_in), x ~ N(0, I), t ~ N(0, τ²), y² = 1, feature sum): G = (2/B) Σ_b e_b x_bᵀ
+  with e = W x − t, so E[e_bi x_bj | W] = W_ij. SGD: E||G||² = (4/B) n_out [n_in (y² + τ²) + (B + 1) y²]. Adam (sign
+  step): Σ E|G_ij|, E|Σ_b e_b x_b| = (2/π) ∫ (1 − Re φ(s)^B) / s² ds, φ(s) = [(1 − i W_ij s)² + (|W_i|² + τ² − W_ij²) s²]^-½.
+  The engine reads exactly the independent parts (W_ij = 0 in the coupling). The fixed measurement (100 seeds) meets
+  both forms within 1.5 se at (n_in, n_out, B) = (16, 10, 8), (64, 16, 4), (64, 16, 16), (16, 10, 32).
+- **What the engine drops: gradient independence** (`step_constants` assumption (2)): the loss gradient's prediction
+  part is W x itself, read independent of x, so SGD's gain loses (B + 1) y² / (n_in (y² + τ²)), scale-invariant steps
+  less. Predicted / measured, every step: 0.90-1.02 at n_in = 64, B ≤ 16; 0.48 SGD, 0.70-0.74 the rest at
+  16 / 10 / 32. NorMuon is the exception, high instead: 1.07 at 64 / 16 / 8, 1.165 at 64 / 16 / 16 (undiagnosed).
+- **Coverage added.** `test_linear_squared_error_gains_match_the_measured_first_step`: SGD, Adam, Muon, Shampoo,
+  Adam-mini, Adafactor, NorMuon and Sinkhorn on the shipped path at 2-32 uses (Gaussian inputs and targets, so the
+  use-limit steps' premise holds), in the MLP bands; the misses beyond them are listed (`tests/known_misses.py`).
+  Todo O32.
 
 ## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid
 

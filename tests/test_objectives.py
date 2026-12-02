@@ -312,19 +312,22 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
         torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)
 
 
-def test_the_first_step_pass_runs_the_declared_loss_at_the_executed_counts():
-    """The pass `measure_first_step` steps from (`validate._record_pass`) seeds the logits with torch's own MSELoss
-    gradient, the loss `step_constants` reads (`objectives.at_shape`): the seed relative to the base would be its
-    feature sum at the base, 32 / 4 = 8 times larger here (n / n0 = 4), F = 10 times on a 10-feature readout's base,
-    which put every optimizer's measured first-step gain 10x (SGD's 100x) off its prediction."""
-    model, rows = _models(MSE), 2
-    x = torch.randn(rows, 1, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(3))
-    targets = torch.randn(rows, 1, 32, dtype=torch.float64, generator=torch.Generator().manual_seed(4))
+@pytest.mark.parametrize("objective, reference", [
+    (MSE, nn.functional.mse_loss),
+    (Objective("mse", "mean", "sum", "mean"), lambda y, t: (y - t).square().mean(-1).sum(-1).mean())])
+def test_the_first_step_pass_runs_the_declared_loss(objective, reference):
+    """The pass `measure_first_step` steps from (`validate._record_pass`, ``declared``) seeds the logits with the
+    declared loss's own gradient (here 32 features, 3 positions), the loss `step_constants` reads
+    (`objectives.at_shape`), not the seed relative to the base (`mean_loss`: a feature sum at the base)."""
+    model, rows = _models(objective), 2
+    x = torch.randn(rows, 3, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(3))
+    targets = torch.randn(rows, 3, 32, dtype=torch.float64, generator=torch.Generator().manual_seed(4))
     model.double()
     with mock.patch.object(validate, "draw_targets", lambda *args: targets):
-        logits, recorded, t = validate._record_pass(model.graph, model, {"x": x}, batch=rows, seq=1, data=TARGETS)
+        logits, recorded, t = validate._record_pass(model.graph, model, {"x": x}, batch=rows, seq=3, data=TARGETS,
+                                                    declared=True)
     y = logits.detach().requires_grad_()
-    nn.functional.mse_loss(y, targets).backward()
+    reference(y, targets).backward()
     torch.testing.assert_close(recorded[t.name][0].grad, y.grad, rtol=1e-12, atol=0)
 
 
@@ -342,7 +345,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
-    assert any(s.name == "squared-error targets" for s in constants["mean"].stated)
+    assert {"squared-error targets", "squared-error gradient independence"} <= {s.name for s in constants["mean"].stated}
     model, rows = _models(MSE), 4
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2

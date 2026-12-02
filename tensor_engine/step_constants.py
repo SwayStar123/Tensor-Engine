@@ -991,6 +991,14 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
+SQUARED_ERROR_INDEPENDENCE = Stated(
+    "squared-error gradient independence",
+    "a squared error's loss gradient 2 (y - t) / rows carries the predictions y, which the matrices producing them "
+    "compute from their own inputs; their first steps read it independent of those inputs (gradient independence), "
+    "dropping the coupling through the init weights: (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain on a linear "
+    "readout of B uses and fan-in n_in, less for scale-invariant steps (findings 2026-12-02, todo O32)")
+
+
 GRADIENT_ENSEMBLE = Stated(
     "gradient ensemble equivalent",
     "a first step that reads more of its gradient than its entries' law (a spectral map's singular values and mean "
@@ -1634,8 +1642,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``betas``: the group betas the first steps are read at (a momentum
     filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and positions of the
-    batch the declared loss reduces at its executed counts (`objectives.at_shape`, as `validate.measure_first_step`'s
-    pass; a mean over a parameter's uses, `rules.param_activation`);
+    batch the declared loss reduces at its executed counts (`objectives.at_shape`, as `validate.declared_loss`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
     structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
     part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
@@ -1813,6 +1820,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     rows = sc.loss_rows / sc.loss_seed
     if sc.law == "mse":
         sc.state(data.mse_targets())
+        sc.state(SQUARED_ERROR_INDEPENDENCE)
         raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
 
         def loss_stat(uses):

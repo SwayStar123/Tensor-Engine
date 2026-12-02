@@ -76,7 +76,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
     model = model.double()
     inputs = V.draw_inputs(model, batch, seq)
     masks = V._rng_states()
-    _, rec, _ = V._record_pass(graph, model, inputs, batch=batch, seq=seq, data=None)
+    _, rec, _ = V._record_pass(graph, model, inputs, batch=batch, seq=seq, data=None, declared=True)
     ops = {op.param.name: op for op in graph.ops if op.param is not None and op.param.name in names}
     out = {}
     for name in names:

@@ -57,6 +57,9 @@ _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining 
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
+_READOUT_INDEPENDENCE = ("gradient independence at the readout: the loss gradient's prediction part W x is read "
+                        "independent of x, dropping (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain")
+
 MISSES: tuple[Miss, ...] = (
     Miss("step share", ("moe", "W_down", "granularity"),
          "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
@@ -617,6 +620,16 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
+    # test_linear_squared_error_gains_match_the_measured_first_step: predicted / measured at the readout, 100 seeds
+    *(Miss("linear squared error gain gaps", (name, fan_in, features, batch),
+           f"{r} predicted / measured (se {se}) against {budget}", cause,
+           "todo O32; findings 2026-12-02 'The linear squared error's 10x first-step gap was the measurement's'", r)
+      for name, fan_in, features, batch, r, se, budget, cause in (
+          *((name, 16, 10, 32, r, se, budget, _READOUT_INDEPENDENCE) for name, r, se, budget in (
+              ("sgd", 0.482, 0.0186, 0.30), ("adam", 0.701, 0.0091, 0.15), ("muon", 0.740, 0.0112, 0.15),
+              ("shampoo", 0.744, 0.0087, 0.15), ("adam_mini", 0.702, 0.0090, 0.15),
+              ("adafactor", 0.745, 0.0088, 0.15), ("balanced", 0.734, 0.0089, 0.15))),
+          ("normuon", 64, 16, 16, 1.165, 0.0067, 0.15, "undiagnosed (high, against the readout's low misses)"))),
     # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
     *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",

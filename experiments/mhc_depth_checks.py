@@ -133,7 +133,7 @@ def step_change(eps, L, seed, arm):
     model, inputs = _model_and_inputs(graph, ADAM, BASE, {"depth": L / L0}, batch=BATCH, seq=SEQ, seed=seed,
                                       base_depth={"stream": L0}, data=None, derivation=d,
                                       init_independent_of=("depth",))
-    logits, rec, _ = _record_pass(graph, model, inputs, batch=BATCH, seq=SEQ, data=None)
+    logits, rec, _ = _record_pass(graph, model, inputs, batch=BATCH, seq=SEQ, data=None, declared=False)
     before, stream = logits.detach(), rec["res"][-1].detach()
     EngineOptimizer(param_groups(model, ETA, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)).step()
     with torch.no_grad():
