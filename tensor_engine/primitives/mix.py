@@ -88,6 +88,8 @@ def stream_moments(w: Along, x: Along, over: int, targets: int):
     # rounding (weights summing to 0 over copies)
     second = cancelled(np.einsum("otps,op->ts", w2, x2), np.einsum("otps,op->ts", np.abs(w2), np.abs(x2)), over * over)
     ms, along = of_second(second, over * mw * mx)
+    if ms == 0:
+        return ms, along, (0.0,) * 4
     parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
              np.einsum("otpt,op->", cw, cx) / targets)
     return ms, along, parts
@@ -96,14 +98,13 @@ def stream_moments(w: Along, x: Along, over: int, targets: int):
 def correlation(parts, a, b):
     """The correlation of two uses of a mixed stream from its ``parts`` (`stream_moments`) and the weights' and values'
     fluctuation correlations ``a``, ``b``, which the means and the two fluctuations weigh."""
-    return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
+    mixed = parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b
+    return mixed / sum(parts) if sum(parts) else 0.0 * mixed        # a moment that cancels: nothing to correlate
 
 
 def streamed_moments(w: Moments, x: Moments, over: int, targets: int, scale: float) -> Moments:
     """The `Moments` of y[t] = scale sum_o w[o, t] x[o] from the operands', of derived means (`stream_moments`)."""
     ms, along, parts = stream_moments(w.along, x.along, over, targets)
-    if ms == 0:
-        return Moments(0.0, 0.0, along)
     rho = correlation(parts, fluctuation(w[1], w.along.mean), fluctuation(x[1], x.along.mean))
     return Moments(abs(scale) * w[0] * x[0] * math.sqrt(ms), float(np.clip(rho, -1.0, 1.0)), flipped(along, scale))
 

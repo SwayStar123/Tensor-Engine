@@ -270,8 +270,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (c) Read without their moments along the axis, as before: a mix of independent entries with nonzero means on both
     sides (orthogonal), a linear use's rows read independent whatever its init law, an RMS norm over a fixed group of
     nonzero-mean entries (its statistic at its mean), `route` and non-structured rules' first-step along.
-    (d) A read of copies is a scale mixture (one weight sum per position), read Gaussian by an activation straight
-    after it: tanh after four linear gates predicts 0.635 against 0.459 executed (break-it, 192 inits).
+    (d) An activation reads its input Gaussian. Straight after a read of copies (a scale mixture: one weight sum per
+    position) or a LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts
+    0.635 against 0.459 executed, after a LayerNorm over 4 entries 0.394 against 0.457 (break-it, review; as on master).
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
@@ -300,14 +301,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
     HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
     lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived and its
-    width targets refuse. A floored norm's premised lower side (rows above eps: m / (m + eps) >= 1/2) holds for any
-    input, so `Norm.base_value` could give an input with no upper side (g, at most, lower g sqrt(1/2)): the three
-    kv norms then get a premised location (the release path confirms none; other graphs' goldens move); c_norm
-    needs a lower side through `pool` (anti-correlated pooled positions cancel). Rigorous mHC lower bounds exist
-    (gate mean by point symmetry and Jensen, E|y|² >= mu² |Σ_k X_k|²; consensus through a Sinkhorn column-sum
-    floor) but give no premise-free location: Cauchy-Schwarz needs the sublayer outputs' fourth moments; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
-    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
-    1 + 2 / n), which retires `upstream floored rows above eps`.
+    width targets refuse. A floored norm's premised lower side (m / (m + eps) >= 1/2 above eps) holds for any input:
+    `Norm.base_value` giving (g, at most, lower g sqrt(1/2)) there would place the three kv norms under a premise the
+    release path does not confirm; c_norm needs a lower side through `pool`. A premise-free location needs (b) and
+    the sublayer outputs' fourth moments; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz:
+    E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian
+    layer multiplies it by 1 + 2 / n), which retires `upstream floored rows above eps`.
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks

@@ -303,7 +303,7 @@ class Sinkhorn(Primitive):
         n = sc.ctx.size(op.attrs["rows"])
         sc.state(SINKHORN_QUADRATURE)
         mean = z.along.mean
-        law = executed_law(*self._law(op, z.rms, mean, sc.ctx))
+        law = executed_law(*self._logits_law(op, z.rms, mean, sc.ctx))
         uz = sc.uses_of(z)
         vz = [fluctuation(m, mean) for m in (uz.within, uz.across_matrix)]
         within, across = (_by_value(law.output_correlation, v) for v in vz)
@@ -369,7 +369,7 @@ class Sinkhorn(Primitive):
         if self._unread(op, z, ctx):
             return Moments(1.0 / ctx.size(op.attrs["rows"]), 1.0, None)
         ctx.state(SINKHORN_QUADRATURE)
-        law = executed_moments(*self._law(op, z[0], z.along.mean, ctx))
+        law = executed_moments(*self._logits_law(op, z[0], z.along.mean, ctx))
         rho = float(_by_value(law.output_correlation, fluctuation(z[1], z.along.mean)))
         return Moments(math.sqrt(law.ms), rho, Along(law.mean / math.sqrt(law.ms),
                                                      law.second / law.ms - law.mean ** 2 / law.ms))
@@ -388,8 +388,8 @@ class Sinkhorn(Primitive):
                     "operations")
         return None
 
-    def _law(self, op, rms, mean, ctx) -> tuple:
-        """`ExecutedMoments`' arguments at logits of RMS ``rms`` and mean ratio ``mean``."""
+    def _logits_law(self, op, rms, mean, ctx) -> tuple:
+        """(n, iters, eps, sigma) of the quadrature at logits of RMS ``rms`` and mean ratio ``mean``."""
         return (ctx.size(op.attrs["rows"]), op.attrs["iters"], ctx.numeric(op, "eps"),
                 rms * math.sqrt(1.0 - mean ** 2))
 

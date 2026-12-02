@@ -41,6 +41,11 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law")
+EXCHANGEABLE_GROUP = Stated(
+    "exchangeable normalised group",
+    "a LayerNorm over a fixed-size group of n independent entries reads them as exchangeable: centred, they sum to 0, "
+    "so E y_i y_j = -E y^2 / (n - 1) for every pair (exact for identically distributed entries)")
+
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
     "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
@@ -662,8 +667,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
             return None
         if layer and not provenance.count_grows(op.attrs["over"].size):
-            if x.cov is not None or not _whole(op):
-                return None
+            if x.cov is not None or not _whole(op) or op.param is not None and unknown_value(op):
+                return None         # correlated entries, groups along a fixed axis, or a gain drawn per entry
+            ctx.state(EXCHANGEABLE_GROUP)
             n = fixed_size(op.inputs[0].dims, ctx)
             return Along(0.0, None if n == 1 else (n * np.eye(n) - 1.0) / (n - 1))
         return Along(0.0) if layer and x.mean else x

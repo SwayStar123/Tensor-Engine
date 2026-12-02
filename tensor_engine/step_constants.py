@@ -1612,6 +1612,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
                          token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
+        sc.ctx = replace(ctx, stated=sc.stated)         # what a prediction rule states (`Context.state`) is the step's
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
