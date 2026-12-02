@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import copy
 import dataclasses
-import math
 import functools
 from fractions import Fraction
 from types import SimpleNamespace
@@ -39,8 +38,7 @@ from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
 from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import (FeatureSoftmax, joint_growth, sharpness_bracket,
-                                                     sharpness_deviation)
+from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -63,8 +61,9 @@ from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
-from tests.test_feature_softmax import (_producer, coupled_logits, gated_scan, grouped_logits, mapped_stream,
-                                        sparse_logits, stream_start)
+from tests.softmax_change_audit import SETTINGS, joint_router
+from tests.test_feature_softmax import (_producer, coupled_logits, fed_router, gated_scan, grouped_logits,
+                                        mapped_stream, sparse_logits, stream_start)
 from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
@@ -649,6 +648,11 @@ def _input_softmax(ratios):
     return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
 
 
+def _own_change(graph, base):
+    """`sharpness_deviation` of ``graph``'s softmax p along the width at ``base``."""
+    return sharpness_deviation(graph, ADAM, "p", "width", ratios=(1, 2, 4), **{**SETTINGS, "base": base})
+
+
 def _joint_growth(grows: bool):
     """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
     g = Graph()
@@ -728,15 +732,12 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: the correction would read the rounding as sharpness
-    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
-                                                                          lambda: _input_softmax((1, 2, 4)),
-                                                                          raises=DerivationError),
-    # a slope needs one size and finite RMS per finite ratio, two distinct ratios and a nonzero change (two members)
-    "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(
-        sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
-        [([1] * 3, [1.0] * 3, (1, 2, 4)), ([2] * 2, [1.0] * 3, (1, 2, 4)), ([2] * 3, [1.0] * 3, (1, 1, 1)),
-         ([2] * 3, [1.0] * 3, (1, 2, math.inf)), ([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4))],
-        DerivationError),
+    "tensor_engine.primitives.feature_softmax:_built": Plant(lambda: _input_softmax((1, 1.25, 2)),
+                                                             lambda: _input_softmax((1, 2, 4)), raises=DerivationError),
+    # logits a dense input's matrix use: no token-collision scope for the positions sharing an input
+    "tensor_engine.primitives.feature_softmax:_own_change": Plant(
+        lambda: _own_change(fed_router(False, {}), {"members": 8, "source": 32, "vocab": 64}),
+        lambda: _own_change(joint_router(), SETTINGS["base"]), raises=DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
