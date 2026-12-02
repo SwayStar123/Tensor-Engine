@@ -13,6 +13,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                                   LINEAR_INIT_FORWARD, NEWTON_SCHULZ_BAND, SIGN_UPDATE_COHERENCE)
 from tensor_engine.exponents import ONE
+from tests import bands
 from tests.patching import patch_claim, with_constants
 
 # fans and position counts over one or several axes (incl. crossovers where neither term dominates)
@@ -191,8 +192,8 @@ def _sign_row_second_moment(shared_remainder, n, k, draws=200_000):
 def test_sign_response_identity_holds_off_the_gaussian_model():
     """Conjunct (A) of `sign_update_coherence` has no Gaussian hypothesis: x uniform, G = x + R with R Laplace, pairs
     independent across j; E y^2 = k^2 (n^2 mu^2 + n (1 - mu^2)) with mu = E[x sign G] from 4e6 held-out pairs. The
-    tolerance is 4 standard errors (the 2e5-draw mean's and mu's, propagated). One shared R (pairs dependent across j)
-    misses by more than 10 tolerances."""
+    tolerance is the declared level's normal quantile (`bands.z`) times the standard error (the 2e5-draw mean's and
+    mu's, propagated). One shared R (pairs dependent across j) misses by more than 10 tolerances."""
     n, k, held = 16, 0.3, 4_000_000
     gen = torch.Generator().manual_seed(7)
     x = _uniform_unit(gen, held)
@@ -200,7 +201,7 @@ def test_sign_response_identity_holds_off_the_gaussian_model():
     mu, mu_se = float(z.mean()), float(z.std()) / held ** 0.5
     predicted = k ** 2 * (n ** 2 * mu ** 2 + n * (1 - mu ** 2))
     second, se = _sign_row_second_moment(False, n, k)
-    tolerance = 4 * math.hypot(se, k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
+    tolerance = bands.z() * math.hypot(se, k ** 2 * 2 * (n ** 2 - n) * abs(mu) * mu_se)
     assert abs(second - predicted) <= tolerance
     assert abs(_sign_row_second_moment(True, n, k)[0] - predicted) > 10 * tolerance
 
