@@ -204,9 +204,10 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: the eps-free branch's gain (the floor-bound one reads `norm_floor_output`), attained "
-               "row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the "
-               "order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The "
+               "two). Exponent: the eps-free branch's gain, attained row by row with constant 1/2 on rows with ms >= eps; "
+               "over the rows' law where E min(1, ms / eps) is of the order 1 (kappa width-uniform; "
+               "`assumptions.floor_attained`, stated per op). Rows below eps are the floor-bound branch's, which "
+               "reads `norm_floor_output` instead. The "
                "scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: "
                "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), where the eps-free branch ends "
                "(`solve._eps_crossovers` places it)."),
@@ -654,12 +655,13 @@ def _renormalised_inputs(op, init) -> bool:
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
 def _backward_entries(op, init) -> bool:
-    """The norm passes some direction: span{1, y} (centred, n >= 3) or span{y} (n >= 2) is not everything."""
+    """The norm passes some direction: span{1, y} (centred, n >= 3) or span{y} (n >= 2) is not everything; on the
+    floor-bound branch, where y is only damped, span{1} (n >= 2) or nothing."""
     from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
     return backward_entries(op, init.graph)
 
 
-# a norm's backward roles on its floor-bound branch (`norm.FLOOR_BOUND`)
+# a norm's backward roles on its floor-bound branch (`norm.FLOOR_BOUND`); there an rms or l2 norm passes over one entry
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
@@ -667,7 +669,7 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
-    **{('norm', 'backward', 'centred_norm_floor_backward', 0, role): {'three centred entries': _backward_entries}
+    **{('norm', 'backward', 'centred_norm_floor_backward', 0, role): {'two centred entries': _backward_entries}
        for role in _FLOOR_BOUND_BACKWARD},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
@@ -1209,9 +1211,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'to the input (a rotation by Theta(1))'),
     ('norm', 'delta', 'passthrough', 0, 'mu'): "upper_only: the gain's own update: " + _OWN,
     ('norm', 'delta', 'norm_floor_output', 0, 'mu+x0'): "upper_only: the gain's own update: " + _OWN,
-    # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
-    ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
-        'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
     ('norm', 'delta', 'rms_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),

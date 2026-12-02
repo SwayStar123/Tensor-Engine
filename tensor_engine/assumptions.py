@@ -1885,8 +1885,9 @@ _FLOOR_OUTPUT = (
     "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m")
 _FLOOR_GRADIENT = (
     "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
-    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch. "
-    "Under the rows' joint law of "
+    "change passes the same way. On the floor-bound branch the rule reads 1 / sqrt(eps): an upper bound for every "
+    "(u, x) (ms(dx) <= ms(u) / eps, `norm_floor_backward`), within the factor 8 only on rows with m <= eps. On the "
+    "eps-free branch it reads 1 / D at E m; under the rows' joint law of "
     "(u, m) that is no upper bound (the cotangent may weight rows of small m: m = N^a Z^2 gives E 1/(m + eps) ~ "
     "N^(-a/2), not N^-a), nor given by a floor on most rows' output (two floored factors need E[s_q^2 s_k^2], not "
     "their marginals); where eps dominates a radial cotangent passes at the full 1 / D even with no tangential part. "

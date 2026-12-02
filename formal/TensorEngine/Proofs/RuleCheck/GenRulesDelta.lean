@@ -83,7 +83,7 @@ theorem delta_norm_run (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBoun
     delta op (x :: xr) (dx :: dr) p ctx = pure (keep
       [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g), p.bind (·.mu)]) := by
   simp [delta, hk, hfb, hzg, hxe, Env.atExact, nth, need, hno, Gen.normOwnUpdate]
-  cases dx <;> cases p <;> simp [oneTerm, keep] <;> (try split_ifs) <;> first | rfl | simp_all
+  rcases p with _ | ⟨σ, _ | mu, gr⟩ <;> cases dx <;> simp [oneTerm, keep]
 
 /-- `delta_norm_run` for an RMS norm with a gain and a present input change. -/
 theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)

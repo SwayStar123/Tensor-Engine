@@ -14,7 +14,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE, CENTRED_NORM_FLOOR_BACKWARD, NORM_FLOOR_BACKWARD
+from ..claims import CENTRED_MEAN_SQUARE, CENTRED_NORM_FLOOR_BACKWARD
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -129,12 +129,11 @@ ROOT = Sum(Input(0), L2_LENGTH)
 # most eps is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the coefficients
 # resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is not read.
 FLOOR_OUTPUT = claim("NORM_FLOOR_OUTPUT", gain=GAIN, x=Input(0))
-# the gain's own update moves the output by the update times the normalised entries: there the floor output with the
-# update as its gain (claims.NORM_FLOOR_OUTPUT); an l2 norm's nominal mu omits its entries' D^-1/2, so its floor arm
-# keeps that over-estimate (the update times the vector length over sqrt(eps))
-OWN_UPDATE = If(Absent(UPDATE), NOTHING, If(FLOOR_BOUND, If(L2, Sum(UPDATE, ROOT),
-                                                            claim("NORM_FLOOR_OUTPUT", gain=UPDATE, x=Input(0))),
-                                            UPDATE))
+# the normalised entries: the l2 conversion, below eps the input over sqrt(eps) (claims.NORM_FLOOR_ENTRIES)
+ENTRIES = If(FLOOR_BOUND, claim("NORM_FLOOR_ENTRIES", x=Input(0)), L2_SHIFT)
+# the gain's own update moves the output by the update times the normalised entries: on the floor the floor output
+# with the update as its gain (claims.NORM_FLOOR_OUTPUT, linear in the gain)
+OWN_UPDATE = If(Absent(UPDATE), NOTHING, If(FLOOR_BOUND, claim("NORM_FLOOR_OUTPUT", gain=UPDATE, x=Input(0)), UPDATE))
 
 
 def _eps(op, ctx=None) -> float:
@@ -203,10 +202,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                      If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                         If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
                            claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
-        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries (on the floor-bound branch claims.NORM_FLOOR_ENTRIES)
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
-                                              x=If(FLOOR_BOUND, claim("NORM_FLOOR_ENTRIES", x=Input(0)), L2_SHIFT),
-                                              mean=ONE_, noise=ONE_),
+        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=ENTRIES, mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
@@ -231,8 +228,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             if dev is not None:
-                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, m / D^2 at most
-                # m / eps on the floor-bound branch
+                # the Jacobian is G / D times a projection: dJ / J = dD / D = (m / D^2) dx / x, with m / D^2 at
+                # most 1, and m / eps on the floor-bound branch (D^2 >= eps): the moment's exponent, twice its root
                 share = semantics.quantity(ROOT, op, xs) * 2 if floor_bound(op) else ONE
                 terms.append(grads[0] + dev - xs[0] + share)
             gain_dev = sym.param_relative.get(axis)
@@ -243,7 +240,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def own_stated(self, op, assumptions=None):
         centred = op.attrs["norm_kind"] == "layer"     # its backward also annihilates the constant exactly
-        return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+        # below eps the backward is two-sided with no radial share (claims.NORM_FLOOR_BACKWARD)
+        radial = not centred and not floor_bound(op)
+        return (tuple(a for a in super().own_stated(op, assumptions) if radial or a is not BOUNDED_RADIAL_SHARE)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def upstream_stated(self, op, d, optimizer):
@@ -269,8 +268,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return op.attrs["over"].extents
 
     def unattained_inputs(self, op, claim, graph):
-        if claim.name in (f"{op.attrs['norm_kind']}_norm_backward", NORM_FLOOR_BACKWARD.name,
-                          CENTRED_NORM_FLOOR_BACKWARD.name):
+        if claim.name in (f"{op.attrs['norm_kind']}_norm_backward", CENTRED_NORM_FLOOR_BACKWARD.name):
             return frozenset() if backward_entries(op, graph) else frozenset({0})
         return super().unattained_inputs(op, claim, graph)
 
@@ -1184,14 +1182,15 @@ def reduction_count(op, ctx) -> int:
 
 
 def backward_entries(op, graph) -> bool:
-    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
-    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
+    """Room for a passed gradient: three entries when centred, two otherwise (or a growing statistic); one fewer on the
+    floor-bound branch, where the radial part is only damped (claims.NORM_FLOOR_BACKWARD). A fixed group of undeclared
+    extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     over = op.attrs["over"]
     if over.size.powers:
         # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
     entries = _fixed_entries(op, graph)
-    needed = 3 if op.attrs["norm_kind"] == "layer" else 2
+    needed = (3 if op.attrs["norm_kind"] == "layer" else 2) - floor_bound(op)
     return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
 
 
