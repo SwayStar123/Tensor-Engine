@@ -178,11 +178,11 @@ def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
     @functools.cache
     def premises(c: Crossover) -> frozenset:
         found = lower_premises(ops[c.tensor], d.graph) if c.premised else frozenset()
+        if c.crossover is not None:
+            upstream = _upstream_names(ops[c.tensor])
+            found = found.union(*(premises(u) for u in divisors if u.axis == c.axis and u.tensor in upstream))
         assert found or not c.premised, f"{c.tensor}: a premised location names no premised source"
-        if c.crossover is None:
-            return found
-        upstream = _upstream_names(ops[c.tensor])
-        return found.union(*(premises(u) for u in divisors if u.axis == c.axis and u.tensor in upstream))
+        return found
     return {c: premises(c) for c in divisors}
 
 
@@ -250,7 +250,7 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
     by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
-    Sinkhorns by `validate.sinkhorn_logit_range` and pools by `validate.pool_logit_scale` on the base build (their
+    Sinkhorns by `validate.sinkhorn_logit_range` and pools by `validate.pool_output_floor` on the base build (their
     premise is about the base value the location is placed from); only these confirm a premised location
     (`PastCrossover.premise`). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""

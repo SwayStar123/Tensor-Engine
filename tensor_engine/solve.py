@@ -8248,9 +8248,13 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
+    premised: dict[Tensor, dict[str, tuple[Stated, ...]]] = {}  # by axis, the premises those readings rest on
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
+        inherited = {axis: tuple(dict.fromkeys(s for t in op.inputs for s in premised.get(t, {}).get(axis, ())))
+                     for axis in {axis for t in op.inputs for axis in premised.get(t, {})}}
+        premised[op.output] = inherited
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
         if found is None:
@@ -8272,9 +8276,11 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
+            at = _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds)
+            # a location read over its upstream divisors' region rests on their premises too
+            rests = premise if at is None else tuple(dict.fromkeys(premise + inherited.get(axis, ())))
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds), 1,
-                             None, under, False, premise, holds=holds)
+                             at, 1, None, under, False, rests, holds=holds)
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -8284,6 +8290,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if records:
             out["forward", op.output.name] = tuple(records)
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
+            premised[op.output] = {**inherited, **{c.axis: c.under for c in records if c.premised}}
     return out
 
 

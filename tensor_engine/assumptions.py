@@ -174,7 +174,7 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
-          "pool_logit_scale": ("pool logits at their premised scale",),
+          "pool_output_floor": ("pool output at its premised base value",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1914,20 +1914,20 @@ def floor_attained(side: str, name: str) -> Stated:
 
 
 FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK = "upstream_floor_rows", "sinkhorn_logit_range"     # `primitives.base.Premise`
-POOL_LOGITS_CHECK = "pool_logit_scale"
+POOL_OUTPUT_CHECK = "pool_output_floor"
 # those confirming a premised location (`lower_premise`)
-PREMISE_CHECKS = (FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, POOL_LOGITS_CHECK)
+PREMISE_CHECKS = (FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, POOL_OUTPUT_CHECK)
 
 
 def lower_premise(check: str, name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from premised base values rests on, per ``check``
-    (`primitives.base.Premise`): `floor_rows_above_eps`, `sinkhorn_logits_bounded` or `pool_logits_scaled`."""
+    (`primitives.base.Premise`): `floor_rows_above_eps`, `sinkhorn_logits_bounded` or `pool_output_floored`."""
     if check == FLOOR_ROWS_CHECK:
         return floor_rows_above_eps(name, [p.source for p in premises])
     if check == SINKHORN_RANGE_CHECK:
         return sinkhorn_logits_bounded(name, premises)
-    if check == POOL_LOGITS_CHECK:
-        return pool_logits_scaled(name, premises)
+    if check == POOL_OUTPUT_CHECK:
+        return pool_output_floored(name, premises)
     raise ValueError(f"{name}: no premise is checked by {check!r}")
 
 
@@ -1944,18 +1944,16 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
                   "whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK)
 
 
-def pool_logits_scaled(name: str, premises: list) -> Stated:
+def pool_output_floored(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a softmax pool's lower base value rests on
-    (`primitives.pool.Pool.base_value`): its logits' executed RMS over the slots it pools."""
+    (`primitives.pool.Pool.base_value`): its executed output's RMS."""
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
-    return Stated("pool logits at their premised scale",
-                  f"{name}: at the base build the executed logits of {floors}, over the slots each output pools from "
-                  "its own block (complete blocks only), have RMS at least the floor its lower base value reads, and "
-                  "its values at least the same share of their base value (claims.POOLED_BASE_LOWER: the bound "
-                  "grows with the logits' RMS, is not linear in the logit map's constant, and reads the values over "
-                  "those slots). It places this crossover's location only, which reads the base build's base value: "
-                  "it is confirmed on the base build, whatever build the location is applied at.",
-                  check=POOL_LOGITS_CHECK)
+    return Stated("pool output at its premised base value",
+                  f"{name}: at the base build the executed pooled outputs {floors} have RMS at least the lower base "
+                  "value read (claims.POOLED_BASE_LOWER bounds its Gaussian population moment, which no sampled input "
+                  "RMS certifies for the executed weights). It places this crossover's location only, which reads the "
+                  "base build's base value: it is confirmed on the base build, whatever build the location is applied "
+                  "at.", check=POOL_OUTPUT_CHECK)
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

@@ -46,7 +46,7 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_LOGITS_CHECK,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
                           SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
@@ -4604,30 +4604,56 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
-def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.pool_logits_scaled` checked on the base build: per pool it names, each seed's smaller ratio of its
-    executed values' and logits' RMS, over the slots each output pools from its own block (complete blocks; with
-    overlap the second channel half), to `LOGIT_SHARE` times their base values (the logits' the premise's bound), at
-    least 1 (`_on_base_build` for what is unmeasured)."""
-    from .primitives.pool import LOGIT_SHARE
+def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.pool_output_floored` checked on the base build: per pool it names, its premised output value held
+    as executed (`_premised_values`)."""
+    return _premised_values(model, POOL_OUTPUT_CHECK, seeds, first_seed)
+
+
+pool_output_floor.checks = CHECKS[pool_output_floor.__name__]
+
+
+def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
+    """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing
+    it (its `premised_base` rests on it, no input of its producer's does) at each execution on the base build, of the
+    executed RMS to that premised value, and of the RMS of the mean over the dims the reading keeps a mean over (its
+    ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the tensor's first
+    consumer; one with no consumer, or a mean over a dim its layout does not place, is unmeasured; an execution of
+    another rank than its layout refutes (NaN)."""
     graph = model.derivation.graph
-    floors: dict = {}
-    for p in (p for found in _premised(model.derivation).values() for p in found if p.check == POOL_LOGITS_CHECK):
-        op = graph.tensors[p.source].producer
-        values = LOGIT_SHARE * premised_base(op.inputs[0], graph).value
-        floors[op] = (max(floors.get(op, (0.0, 0.0))[0], values), max(floors.get(op, (0.0, 0.0))[1], p.bound))
-
-    def margin(op, xs) -> float:
-        r = op.attrs["block"].base_size
-
-        def rms(x) -> float:
-            x = x[:, :x.shape[1] // r * r]
-            return (x[..., x.shape[-1] // 2:] if op.attrs["overlap"] else x).double().pow(2).mean().sqrt().item()
-        return min(rms(x) / floor for x, floor in zip(xs[:2], floors[op]))
-    return _on_base_build(model, list(floors), margin, seeds, first_seed)
-
-
-pool_logit_scale.checks = CHECKS[pool_logit_scale.__name__]
+    sources = sorted({p for found in _premised(model.derivation).values() for p in found if p.check == check})
+    reads: dict = {p.source: {} for p in sources}     # source -> consumer -> (input index, value, layout, mean axes)
+    unmeasured: dict[str, str] = {}
+    for t in graph.tensors.values():
+        base = premised_base(t, graph)
+        upstream = set() if t.producer is None else {
+            p for x in t.producer.inputs if (b := premised_base(x, graph)) is not None for p in b.premises}
+        for p in set(sources) & (set() if base is None else base.premises) - upstream:
+            consumer = next((op for op in graph.ops if t in op.inputs), None)
+            layout = layout_of(t) or ("batch", "positions", *t.dims)
+            if consumer is None or (missing := [d.name for d in base.mean_over if d not in layout]):
+                unmeasured[p.source] = (f"{t.name}: no op reads it" if consumer is None else
+                                        f"{t.name}: its layout places no axis of {', '.join(missing)}")
+                continue
+            axes = tuple(layout.index(d) for d in base.mean_over)
+            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), base.value, len(layout), axes))
+    margins: dict[str, tuple[float, ...]] = {}
+    for source, found in reads.items():
+        def margin(op, xs, found=found) -> float:
+            least = math.inf
+            for i, value, rank, axes in found[op]:
+                x = xs[i].double()
+                if x.ndim != rank:
+                    return math.nan
+                for y in (x, *((x.mean(dim=axes),) if axes else ())):
+                    least = min(least, y.pow(2).mean().sqrt().item() / value)
+            return least
+        by_op = _on_base_build(model, list(found), margin, seeds, first_seed)
+        if by_op.unmeasured:
+            unmeasured.setdefault(source, "; ".join(f"{op}: {why}" for op, why in by_op.unmeasured.items()))
+        elif source not in unmeasured:
+            margins[source] = tuple(m for op_margins in by_op.margins.values() for m in op_margins)
+    return CheckReading(margins, unmeasured)
 
 
 def _on_base_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
