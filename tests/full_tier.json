@@ -7,7 +7,7 @@
   "tests/test_community_model_corpus.py::test_community_model_corpus[hf_qwen3_moe_batched_mm]": "same on base",
   "tests/test_effective_positions.py::test_collisions_limits_and_monotonicity": "passed on rerun",
   "tests/test_formalization_map.py::test_release_rules_render_every_release_model": "passed on rerun",
-  "tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]": "crash on base too",
+  "tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]": "passed on rerun",
   "tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects": "passed on rerun",
   "tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role": "differs on base",
   "tests/test_hdit_jupiter.py::test_the_real_jupiter_protocol_derives_and_its_engine_lr_is_the_base_lr_at_the_proxy": "crash on base too",
