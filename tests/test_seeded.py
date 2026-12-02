@@ -388,7 +388,7 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
     (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
-    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}))    # the state holds no parameter gradient
+    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}, ()))    # the state holds no parameter gradient
     with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
 
