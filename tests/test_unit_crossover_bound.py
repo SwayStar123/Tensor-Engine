@@ -11,7 +11,7 @@ import pytest
 
 from tensor_engine import ADAM
 from tensor_engine.bounds import UPPER
-from tensor_engine.crossover import LOWERS, RAISES, UNIT_CROSSOVER_CONSTANT, Reach
+from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.exponents import Mono
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import derive_for
@@ -39,21 +39,23 @@ def _derived():
     return derive_for(at_measurement(_graph(), MOE_BASE, {}, batch=2, seq=16), ADAM)
 
 
-def _led(reaches=None, own: float = 0.36, name: str = FIRST, measured: bool = True):
+def _led(planted=None, own: float = 0.36, name: str = FIRST, decided: bool = True):
     """`dropped_term_led` of ``name``'s row of exponent 0 along the width, its own step's RMS ``own`` of the row's 1
-    at every ratio (the replica's router: 0.36), with planted ``reaches`` of the row (default: the derivation's)."""
+    at every ratio (the replica's router: 0.36), with ``planted`` crossovers of the row (default: the derivation's);
+    ``decided``: whether its own row is."""
     d = _derived()
-    if reaches is not None:
-        d = SimpleNamespace(graph=d.graph, crossover_reach=lambda axis: {("delta", name): tuple(reaches)})
+    if planted is not None:
+        d = SimpleNamespace(graph=d.graph, crossovers_along=lambda axis, step: {("delta", name): tuple(planted)})
     param = d.graph.tensors[name].producer.param.name
-    data = {r: {("delta", name): [1.0, 1.0], **({("own", param): [own, own]} if measured else {})} for r in RATIOS}
-    return dropped_term_led(d, name, Mono(), "width", RATIOS, 1, data)
+    data = {r: {("delta", name): [1.0, 1.0], ("own", param): [own, own]} for r in RATIOS}
+    return dropped_term_led(d, name, Mono(), "width", RATIOS, 1, data, {param} if decided else ())
 
 
-def _reach(direction: str = LOWERS, **changes) -> Reach:
-    """The first router's own propagation split's reach of its change row, with ``changes`` of the crossover."""
-    (found,) = (r for r in _derived().crossover_reach("width")["delta", FIRST] if r.crossover.unit_located)
-    return Reach(replace(found.crossover, **changes), direction, Fraction(1))
+def _split(**changes):
+    """The first router's own propagation split along the width, with ``changes`` of its fields."""
+    (found,) = (c for c in _derived().crossovers_along("width", step=1)["delta", FIRST]
+                if c.tensor == FIRST and c.unit_located)
+    return replace(found, **changes)
 
 
 def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_step_stays_two_sided():
@@ -74,29 +76,31 @@ def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_
 def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
     """A floored row measured at the replica router's slope (-0.449 +- 0.018, 8 seeds: its input's change leads at
     the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was, fails it.
-    The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
+    The floored reading still fails a row above its exponent by more than the allowance, and one below its floor by
+    more than its margin alone: the floor is the rule's lowest term (`Check.lowest`)."""
     row = replace(_rows()[HEAD], measured=-0.449, se=0.018)
-    assert gate([row], SMALL_SIZES) == ([], [])
+    assert row.lowest and gate([row], SMALL_SIZES) == ([], [])
     assert gate([replace(row, bound=None, floor=None)], SMALL_SIZES)[0]
-    for measured in (0.45, -0.95):
+    for measured in (0.45, -0.65):
         assert gate([replace(row, measured=measured)], SMALL_SIZES)[0], measured
+    assert gate([replace(row, measured=-0.65, lowest=False)], SMALL_SIZES) == ([], [])
 
 
 def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():
     """`dropped_term_led` on the first router's row with planted own steps and reaches: an own step at the replica's
     0.36 of the row's RMS (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the
-    slope within the allowance (share x gap = `SMALL_SIZES`), just less does not; no floor where the own change is
-    not measured, the crossover is located (a derived constant, an upper bound on its place), another step's or
-    another op's, or raises the row; nor on a row with no such crossover (an expert's)."""
+    slope within the allowance (share x gap = `SMALL_SIZES`), just less does not; no floor where its own row is
+    not decided, or the crossover is located (a derived constant, an upper bound on its place), another op's or
+    another row's; nor on a row with no such crossover (an expert's)."""
     bound = _led()
     assert bound.side == UPPER and bound.stated is UNIT_CROSSOVER_CONSTANT
     assert bound.floor.get("width") == Fraction(-1, 2)
     assert _led(own=0.5 ** 0.5) is None and _led(own=0.7) is not None
-    assert _led(measured=False) is None
-    for located in (_reach(unit=(), constant=Fraction(1)), _reach(conservative=True), _reach(regime="past step one"),
-                    _reach(tensor="W_gate"), _reach(RAISES)):
+    assert _led(decided=False) is None
+    for located in (_split(unit=(), constant=Fraction(1)), _split(conservative=True), _split(tensor="W_gate"),
+                    _split(quantity="forward")):
         assert _led([located]) is None, located
-    assert _led([_reach(), _reach()]).floor.get("width") == -1
+    assert _led([_split(), _split()]).floor.get("width") == -1
     assert _led(name="W_gate") is None
 
 
@@ -105,6 +109,6 @@ def test_a_weight_another_use_reads_carries_no_floor():
     assert _led(name=HEAD) is not None
     d = _derived()
     twice = SimpleNamespace(graph=SimpleNamespace(tensors=d.graph.tensors, ops=[*d.graph.ops, d.graph.tensors[
-        HEAD].producer]), crossover_reach=d.crossover_reach)
+        HEAD].producer]), crossovers_along=d.crossovers_along)
     data = {r: {("delta", HEAD): [1.0], ("own", HEAD): [0.36]} for r in RATIOS}
-    assert dropped_term_led(twice, HEAD, Mono(), "width", RATIOS, 1, data) is None
+    assert dropped_term_led(twice, HEAD, Mono(), "width", RATIOS, 1, data, {HEAD}) is None

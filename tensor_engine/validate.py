@@ -56,7 +56,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, LOWERS, UNIT_CROSSOVER_CONSTANT
+from .crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -252,6 +252,7 @@ class Check:
     seeds: int = 0
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
+    lowest: bool = False    # the floor is its own rule's lowest term (`dropped_term_led`): no allowance below it
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
@@ -377,7 +378,7 @@ class Check:
         low, high = self.band(allowance)
         if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if self.floor is not None and self.measured < self.floor - allowance - margin:
+        if self.floor is not None and self.measured < self.floor - (0.0 if self.lowest else allowance) - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         if self.ceiling is not None and self.measured > self.ceiling + allowance + margin:
             return f"{self}: above its ceiling {self.ceiling:+.2f}"
@@ -2427,8 +2428,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
-        if (led := dropped_term_led(derived, name, m, axis, ratios, step, data) if quantity == "delta" else None):
-            bound = led if bound is None else _merged(key, bound, led, axis)
         if bound is not None and bound.side == UNDETERMINED:
             checks.append(undetermined(f"its derived exponent's side is undetermined: {bound.why}"))
             continue
@@ -2448,6 +2447,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
                             unmeasured=unmeasured))
+    # a two-sided change row led by its dropped term is floored there, where its own row decides its own step
+    owned = {c.name for c in checks if isinstance(c, Check) and c.quantity == "own" and c.undetermined is None}
+    for i, c in enumerate(checks):
+        if isinstance(c, Check) and c.quantity == "delta" and c.undetermined is None and c.bound is None and (
+                led := dropped_term_led(derived, c.name, changes.delta[c.name], axis, ratios, step, data, owned)):
+            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios), lowest=True)
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
@@ -2510,31 +2515,31 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
 
 
-def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, data: Mapping) -> Bound | None:
+def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, data: Mapping,
+                     owned: Collection[str]) -> Bound | None:
     """The bound parameter use ``name``'s change row of exponent ``m`` carries where its own rule's crossovers placed
     only by a unit constant (`Crossover.unit_located`: the dropped term's size against the leading one's is neither
     derived nor bounded) are measured on their dropped side. The row is its class's own step (``data``'s own row, at
     the leading exponent) plus the rest; its slope is at most the rest's energy share (1 - own^2 / delta^2 of the
     seeds' mean squares, the largest over ``ratios``) times the crossovers' gap below ``m``. Where that exceeds the
     finite-size allowance (`SMALL_SIZES`), ``m`` no longer bounds the slope from below: an upper bound floored at the
-    dropped term. None where no such crossover lowers the row, its weight has another use, its own change is not
-    measured, or the share keeps the slope within the allowance."""
+    dropped term, with no allowance below it (`Check.lowest`: no term of the rule lies lower). None where the rule
+    has no such crossover, its weight has another use, the share keeps the slope within the allowance, or its own row
+    is not among the decided ones ``owned``: a low row is then all that tests the leading exponent, and stays
+    two-sided."""
     op = d.graph.tensors[name].producer
-    if op is None or op.param is None or len(param_uses(d.graph, op.param.name)) != 1:
+    if op is None or op.param is None or op.param.name not in owned or len(param_uses(d.graph, op.param.name)) != 1:
         return None
-    found = [r for r in d.crossover_reach(axis).get(("delta", name), ())
-             if r.crossover.tensor == name and r.crossover.unit_located and r.crossover.applies(step)
-             and r.direction == LOWERS and r.coefficient is not None]
-    own = ("own", op.param.name)
-    if not found or any(own not in data[r] for r in ratios):
+    found = [c for c in d.crossovers_along(axis, step=step).get(("delta", name), ())
+             if (c.tensor, c.quantity) == (name, "delta") and c.unit_located]
+    if not found:
         return None
-    gap = sum(r.coefficient * (r.crossover.leading - r.crossover.dropped) for r in found)
+    gap, own = sum(c.leading - c.dropped for c in found), ("own", op.param.name)
     rest = max(1.0 - np.mean(np.square(data[r][own])) / np.mean(np.square(data[r]["delta", name])) for r in ratios)
     if rest * gap <= SMALL_SIZES:
         return None
     return Bound(UPPER, f"its own step carries {1.0 - rest:.2f} of its energy at the least, so its dropped terms may "
-                        f"lead: {'; '.join(dict.fromkeys(str(r.crossover) for r in found))}",
-                 UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
+                        f"lead: {'; '.join(map(str, found))}", UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
