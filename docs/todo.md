@@ -237,12 +237,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
-    reached master). Open: a spectral step's coherence ratio is its mean response alone, a lower bound (0.15-0.95 of
-    the closure's); Sign-then-Newton-Schulz (AdaMuon) on several uses, matrix steps with a population mean and
-    negative powers other than -1 refuse; a post-moment over Muon reads the fixed-uses limit only; certified bounds
-    cover power statistics from 6 moments (half-width 3-8%), not the quintic; the ensemble's rows and columns are
-    Gaussian (Adafactor's two listed misses). Unverified: `Coherence.sign_action` against the executed sign step on
-    correlated uses (24 vs 10 measured).
+    reached master). Open, each a refusal or a stated approximation today:
+    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment reading takes a
+      side's K-use vectors Gaussian and refuses a side whose kurtosis is not (most nonlinear models: Adam-mini,
+      NorMuon, Adafactor, Sinkhorn at K > 1). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is
+      2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law
+      (two-point signals, shared means).
+    - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at
+      E ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses).
+    - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
+      rms, curvature and the greedy lr; an isolated singular value moves at leading order (`ISOLATED_VALUE`).
+    - Enclosures cover power statistics from 6 moments (half-width 3-8%), not the quintic, whose finite-size error is
+      O(1 / size), unbounded; the orthogonalisers' correlation map is the cubic closure at the Marchenko-Pastur c1, an
+      approximation (the finite-size c1 is not derived; the quintic on 2-3 rows refuses).
+    - Refused: Sign-then-Newton-Schulz (AdaMuon) on several uses, matrix steps with a population mean, negative
+      powers other than -1, a factored or Sinkhorn limit at 2 or fewer effective rows or columns (one live row or
+      column is the sign step); a post-moment over Muon reads the fixed-uses limit only.
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
@@ -308,6 +318,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
     the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
     meets; findings 2026-11-28).
+  - **O31 Sign and SGD action ratios weigh uses by the Jacobians' Gram (#540 review, 2026-12-02).**
+    `Coherence.sign_action` is tr(M S Gamma S) / (K tr Gamma S), M the Jacobians' Gram, where
+    `Transform.action_ratio` documents the per-use E ||dW x_u||^2 / (||dW||_F^2 E x^2), which the `use_limit` readers
+    and `Orthogonal` return; all multiply into `ParamStep.incoherent`. Counterexample (64 x 64, U = sign(Delta^T X),
+    S within 0.4 / across 0.2 at 4 positions, Gamma = M within 0.3 / across 0.1): batch 2 executed per-use 10.13
+    +- 0.03, M-weighted 19.58 +- 0.07, engine 24.5; batch 16: 5.57, 36.3, 49.7 (the ratio of expectations adds
+    25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
+    9.82). Decide the definition, then whether `function_space`'s own term counts tr(M S Gamma S) twice with
+    `shared_factor`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
