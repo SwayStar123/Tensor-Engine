@@ -1,7 +1,7 @@
 """A normalised residual's write uncorrelated with its stream at init (`residual.UNCORRELATED_WRITES_AT_INIT`): derived
 where the write is centred over every dim its stream is renormalised over (`centred_write`), else stated and checked
-(`validate.uncorrelated_writes`), executed through `ShippedModel`. A write cancelling the stream (b = -x + u, break-it #427) moves the renormalised output off its derived
-exponent; its premise is stated and refuted."""
+(`validate.uncorrelated_writes`), executed through `ShippedModel`. A write cancelling the stream (b = -x + u) moves the
+renormalised output off its derived exponent; its premise is stated and refuted."""
 import pytest
 import torch
 

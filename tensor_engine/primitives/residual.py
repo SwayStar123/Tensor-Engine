@@ -51,8 +51,9 @@ UNCORRELATED_WRITES_AT_INIT = Stated(
     "normalised-stream writes uncorrelated at init",
     "at init, on the rows sampled at the base build, a normalised residual's cross term x . b is within the noise of "
     "independently signed feature units (|cos(x, b)| ~ n^-1/2 over its n features), not only zero in expectation over "
-    "draws; so h = (1 - c) x + c b has |h|^2 >= min(|x|^2, |b|^2) / 2 at every step c, the moment its divisor is "
-    "read at (`Residual.eps_moment`). A write cancelling the stream breaks it (b = -x + u: h = u / 2 at c = 1/2).",
+    "draws; so, on average over those rows and to leading order in n, h = (1 - c) x + c b has |h|^2 >= min(|x|^2, "
+    "|b|^2) / 2 at every step c, the moment its divisor is read at (`Residual.eps_moment`). A write cancelling the "
+    "stream breaks it (b = -x + u: h = u / 2 at c = 1/2).",
     check="uncorrelated_writes", remainder=UNCORRELATED_WRITES)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
@@ -387,10 +388,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def eps_moment(self, op, ins, bases):
         """The interpolated row h = (1 - c) x + c b's mean moment, of order at least the smaller input's at every step
-        c: for a write uncorrelated with the stream on the realised rows (`UNCORRELATED_WRITES_AT_INIT`: derived where
-        lineage gives it, else stated and checked) |h|^2 ~ (1 - c)^2 X + c^2 B >= X B / (X + B) >= min(X, B) / 2, at
-        least their per-axis minimum as the axis grows. Its base value is not derived (it reads the write, the step and the blocks before):
-        read at unit RMS."""
+        c: for a write uncorrelated with the stream on the realised rows (`UNCORRELATED_WRITES_AT_INIT`), |h|^2 ~
+        (1 - c)^2 X + c^2 B >= X B / (X + B) >= min(X, B) / 2, at least their per-axis minimum as the axis grows. Its
+        base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
         from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None

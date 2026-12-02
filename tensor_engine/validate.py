@@ -4550,7 +4550,7 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     over the seeds as feature units (`write_units`) against independent sign-symmetric ones (`uncorrelation_p`); margin
     p / level, `ERROR_RATE` split over the layers read. Two-sided: aligned writes refute too. An op with a layer whose
     most extreme sample (every unit one sign and size: t^2 = n) stays above the level cannot reject: unmeasured. Reads
-    no step (measured on a user's module); its law is the inputs': unmeasured where they decide it (`model.undeclared`)."""
+    no step; its law is the inputs': unmeasured where they decide it (`model.undeclared`)."""
     d = model.derivation
     ops = [op for op in d.graph.ops if UNCORRELATED_WRITES_AT_INIT in of(op).stated(op, d.assumptions)]
     unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
