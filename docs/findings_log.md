@@ -10,7 +10,7 @@ is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is ove
 Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
 ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
 position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
-stated as `no local concentration`. Thirteen executed counterexamples (shipped ops under autograd, deterministic):
+stated as `no local concentration`. Fourteen executed counterexamples (shipped ops under autograd, deterministic):
 - A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
   on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
   gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
@@ -41,6 +41,9 @@ stated as `no local concentration`. Thirteen executed counterexamples (shipped o
   value gradient T per coordinate, reading 1: short by T. An attend is whole only where its values' exact
   derived position count is its keys' (a slice's or pick's is a bound: not derived). The two-term reading there
   is low for any tensors: the rule does not read the broadcast's sum over the keys (not fixed).
+- On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
+  against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
+  square causal case. `along` retakes `positions_match` and the consumers' marks on the mapped scales.
 The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and
