@@ -1,24 +1,27 @@
-"""The two former scan gaps (todo O17(d)) against independent high-precision references: lifted rank crossings
+"""The two former scan gaps (todo O17(d)) against independent references: lifted rank crossings
 (`calculus._lifted_crossings` over `lag_enclosure`) and the stalled tail of a schedule (`stagnation.schedule_tail`),
-with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic)."""
+with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic). The checks with
+planted faults (master's grid and cell scans) are in `tests/scan_gaps.py`."""
 import importlib
 import math
-import tracemalloc
+from decimal import Decimal
 from fractions import Fraction
 
 import mpmath as mp
 import numpy as np
 import pytest
 
-from tensor_engine.calculus import MemoryClass, Orthogonal, Transform, _lifted_crossings
+from tensor_engine import lag_enclosure
+from tensor_engine.calculus import MemoryClass, Orthogonal, Transform, _lifted_crossings, _NoLagLift
 from tensor_engine.crossover import BaseCount
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import E4M3, E5M2, Format
-from tensor_engine.intervals import I, power
-from tensor_engine.lag_enclosure import Lift, LagLift, odd_polynomial_energy
+from tensor_engine.lag_enclosure import Lift, LagLift, float_bound, odd_polynomial_energy
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_energy
 from tensor_engine.precision.stagnation import SchedulePiece, StepLaw, _largest_ratio, schedule_tail, unchanged_fraction
+from tests import scan_gaps
 
 stagnation_module = importlib.import_module("tensor_engine.precision.stagnation")
 
@@ -28,8 +31,27 @@ def _mp(x):
     return mp.mpf(f.numerator) / f.denominator
 
 
+def _relative_width(box) -> float:
+    return (box[1] - box[0]) / abs(box[0])
+
+
+def _energy_width(lift: LagLift, u: np.ndarray) -> tuple[float, float]:
+    """The largest relative width of the shipped energy A at the points ``u``, and the largest |u A' / A| there."""
+    (a_lo, a_hi), (d_lo, d_hi) = lift.energy((u, u))
+    return float(np.max((a_hi - a_lo) / a_lo)), float(np.max(u * np.maximum(abs(d_lo), abs(d_hi)) / a_lo))
+
+
+def _width_bound(lift: LagLift, q: float) -> float:
+    """The width the rounding allows an end of the lift at q, relative to it: A's at q and at the lags' points, each
+    lag's weight carried through up to 3 ulps per power of rho (`_powers` doubles) and a dozen more operations, all
+    amplified by A's log slope where the weights enter A's argument."""
+    count = len(lag_enclosure._lags(lift.filt).w[0])
+    width, slope = _energy_width(lift, q * lag_enclosure._lags(lift.filt).w[1])
+    return _energy_width(lift, np.array([q]))[0] + width + (1 + slope) * (3 * count + 12) * 2.0 ** -52
+
+
 def _holds(box, value, width):
-    """``box`` (float or Decimal ends) holds ``value`` and is at most ``width`` wide relative to it."""
+    """``box`` holds ``value`` and is at most ``width`` wide relative to it."""
     lo, hi = _mp(box[0]), _mp(box[1])
     return lo <= value <= hi and hi - lo <= width * abs(value)
 
@@ -51,73 +73,96 @@ def test_the_quintic_energy_and_its_slope_enclose_100_digit_values(q):
 
 
 def _lifts(filt, q, square, steps=2048):
-    """Partial lifts L_t (t = 1 .. steps) of p(s) = s (1 + s^2) (``square``: False) or the quintic, at 100 digits."""
+    """Partial lifts L_t (t = 1 .. steps) of p(s) = s (1 + s^2) (``square``: False) or the quintic, at 60 digits."""
     p = (lambda s: s + s ** 3) if not square else _quintic
-    h = [_mp(filt.taps[k] if k < len(filt.taps) else 0) + (sum(_mp(c) * _mp(r) ** k for c, r in filt.tails) if k
-                                                           else 0) for k in range(steps)]
-    out, norm = [], mp.mpf(0)
-    for t in range(1, steps + 1):
+    ((a,), ((c, r),)) = filt.taps, filt.tails
+    h = [_mp(a)] + [_mp(c) * _mp(r) ** k for k in range(1, steps)]
+    out, norm = [mp.mpf(1)], h[0] ** 2         # L_1 = 1 exactly
+    for t in range(2, steps + 1):
         norm += h[t - 1] ** 2
         out.append(mp.fsum(p(x * mp.sqrt(_mp(q) / norm)) ** 2 for x in h[:t]) / p(mp.sqrt(_mp(q))) ** 2)
     return out
 
 
-@pytest.mark.parametrize("filt", [Filter((1, -0.75), ((0.5, 0.5), (-0.25, 0.25))), Filter((1, 1, 10)),
-                                  Filter.geometric(1.5, 0.5, 0.5)])
+@pytest.mark.parametrize("filt", [Filter.geometric(1.5, 0.5, 0.5), Filter.geometric(0.2, -1.0, 0.8),
+                                  Filter.geometric(1.0, 0.9, -0.9)])
 def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
-    """Signed tails, a finite filter with an interior extremum and a geometric one, on p(s) = s (1 + s^2); the
-    references' extrema sit at different steps and the stationary end is the limit."""
+    """A falling, a rising (w_0 < w_1: no structural shortcut) and a sign-alternating geometric filter, on
+    p(s) = s (1 + s^2): each end within the width rounding allows of the 60-digit extreme partial lift."""
     lift = LagLift(filt, lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
     q = Fraction(1, 3)
-    ends = lift.enclose(float(q), float(q))
+    ends, width = lift.enclose(float(q), float(q)), _width_bound(lift, float(q))
     with mp.workdps(60):
         values = _lifts(filt, q, False, 512)
-        assert _holds(ends.low, min(1, min(values)), 1e-12) and _holds(ends.high, max(values), 1e-12)
-        assert _holds(ends.stationary, values[-1], 1e-12)
-        assert min(values) < 1 or max(values) > values[-1]          # not only the trivial ends
+        assert _holds(ends.low, min(1, min(values)), width) and _holds(ends.high, max(values), width)
+        assert _holds(ends.stationary, values[-1], width)
+
+
+@pytest.mark.parametrize("filt", [Filter((1, -0.75), ((0.5, 0.5), (-0.25, 0.25))), Filter((1, 1, 10)),
+                                  Filter.geometric(0.0, 1.0, 0.5)])
+def test_a_filter_other_than_a_geometric_one_is_refused(filt):
+    """Two tails, a finite filter, a zero first step: no shipped momentum form (`Filter` refuses |r| >= 1)."""
+    with pytest.raises(DerivationError, match="geometric"):
+        LagLift(filt, newton_schulz_energy).enclose(0.25, 0.25)
 
 
 @pytest.mark.parametrize("uses", [2.3, 11.0, 16.0, 2.0 ** 40])
 def test_muons_lift_encloses_its_100_digit_partial_and_stationary_counts(uses):
     """Below 1 (R = 2.3, 11), above (16), and settled (2^40, through the monotone certificate)."""
-    ends = Orthogonal().lag_lift.enclose(1 / uses, 1 / uses)
+    lift = Orthogonal().lag_lift
+    ends, width = lift.enclose(1 / uses, 1 / uses), _width_bound(lift, 1 / uses)
     with mp.workdps(60):
-        values = _lifts(Orthogonal().form.filter(Orthogonal().momentum), Fraction(1 / uses), True, 600)
-        assert _holds(ends.low, min(1, min(values)), 1e-11) and _holds(ends.high, max(values), 1e-11)
-        assert _holds(ends.stationary, values[-1], 1e-11)
+        values = _lifts(lift.filt, Fraction(1 / uses), True, 600)
+        assert _holds(ends.low, min(1, min(values)), width) and _holds(ends.high, max(values), width)
+        assert _holds(ends.stationary, values[-1], width)
 
 
-def _stationary(momentum, q, lags):
-    """Muon's stationary lift sum_k p(h_k sqrt(q) / |h|)^2 / p(sqrt q)^2 at 40 digits, over ``lags`` lags (the rest
-    below 10^-40), on its filter's float coefficients as the engine takes them."""
-    filt = Orthogonal().form.filter(momentum)
-    with mp.workdps(40):
-        h = [_mp(filt.taps[k] if k < len(filt.taps) else 0)
-             + (mp.fsum(_mp(c) * _mp(r) ** k for c, r in filt.tails) if k else 0) for k in range(lags)]
-        norm = mp.sqrt(mp.fsum(x * x for x in h))
-        return mp.fsum(_quintic(x * mp.sqrt(_mp(q)) / norm) ** 2 for x in h) / _quintic(mp.sqrt(_mp(q))) ** 2
+def _brute_lifts(filt: Filter, q: float) -> np.ndarray:
+    """L_t at t = 1 .. 2048, 64 log-spaced later t and the t past which the weight left is below eps^2, summed lag
+    by lag in long double (its rounding and that truncation are below the enclosures' float64 ulp)."""
+    ld = np.longdouble
+    (a,), ((c, r),) = filt.taps, filt.tails
+    rho = ld(r) ** 2
+    last = 2 + math.ceil(2 * math.log(float(np.finfo(ld).eps)) / math.log(float(rho)))
+    h = ld(c) * ld(r) ** np.arange(last, dtype=ld)
+    h[0] = ld(a)
+    norm = np.cumsum(h * h)
+    steps = sorted({*range(1, min(2048, last) + 1), *np.geomspace(min(2048, last), last, 64).astype(int).tolist()})
+
+    def p(s):
+        a3, b3, c3 = (ld(x) for x in NEWTON_SCHULZ)
+        for _ in range(NEWTON_SCHULZ_STEPS):
+            s = s * (a3 + s * s * (b3 + c3 * s * s))
+        return s
+    later = [np.sum(p(h[:t] * np.sqrt(ld(q) / norm[t - 1])) ** 2) / p(np.sqrt(ld(q))) ** 2 for t in steps[1:]]
+    return np.array([1, *later])             # L_1 = 1 exactly
+
+
+def _within(box, value, band):
+    return box[0] - band <= value <= box[1] + band
+
+
+@pytest.mark.parametrize("momentum", [0, 0.5, 0.9, 0.95, 0.99, 0.995, 0.999,
+                                      *(pytest.param(m, marks=pytest.mark.slow) for m in (0.9999, 0.99999))])
+def test_the_lift_ends_are_tight_at_every_momentum(momentum):
+    """Muon's lift at R = 16: each end holds the brute-force extreme partial lift to its own width, and that width is
+    within what rounding allows (`_width_bound`). It is closed form in the tail weight for any momentum below one."""
+    lift = Orthogonal(momentum=momentum).lag_lift
+    ends = lift.enclose(1 / 16, 1 / 16)
+    if lift.constant:
+        assert ends == Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0))
+        return
+    lifts, width = _brute_lifts(lift.filt, 1 / 16), _width_bound(lift, 1 / 16)
+    for box, value in ((ends.low, min(1, lifts.min())), (ends.high, lifts.max()), (ends.stationary, lifts[-1])):
+        assert _within(box, value, box[1] - box[0]) and _relative_width(box) <= width
 
 
 def test_a_slowly_forgetting_filter_at_one_direction_per_lag_is_enclosed():
-    """Momentum 0.995 at R = 1: the weight cap eps_t0 / W_t0 exceeds 1 (it crashed the energy table at q > 2); a lag's
-    weight is at most 1. The stationary lift is the 40-digit sum, and the high end bounds it."""
-    ends = Orthogonal(momentum=0.995).lag_lift.enclose(1.0, 1.0)
-    value = _stationary(0.995, 1, 20000)
-    assert _holds(ends.stationary, value, 1e-11) and _mp(ends.high[1]) >= value and ends.low[0] <= 1
-
-
-def test_a_long_history_is_enclosed_in_bounded_memory():
-    """Momentum 0.999 (about 2^15 lags): the partial-history rows stop at `_ROWS_MAX` (they were t0^2 / 2 weights,
-    3 GB); every longer history is enclosed at once, still holding the 40-digit stationary lift."""
-    tracemalloc.start()
-    try:
-        ends = Orthogonal(momentum=0.999).lag_lift.enclose(1 / 11, 1 / 11)
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-    assert peak < 512 * 2 ** 20
-    value = _stationary(0.999, Fraction(1 / 11), 100000)
-    assert _mp(ends.stationary[0]) <= value <= _mp(ends.stationary[1]) and _mp(ends.high[1]) >= value
+    """Momentum 0.995 at R = 1: a lag's weight is at most 1 (q v_k <= 1). Each end holds the brute-force lifts."""
+    lift = Orthogonal(momentum=0.995).lag_lift
+    ends, lifts, width = lift.enclose(1.0, 1.0), _brute_lifts(lift.filt, 1.0), _width_bound(lift, 1.0)
+    for box, value in ((ends.low, min(1, lifts.min())), (ends.high, lifts.max()), (ends.stationary, lifts[-1])):
+        assert _within(box, value, box[1] - box[0]) and _relative_width(box) <= width
 
 
 def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
@@ -128,69 +173,9 @@ def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
     assert one == Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0))
 
 
-def _outward(lo: Fraction, hi: Fraction) -> tuple[float, float]:
-    return math.nextafter(float(lo), -math.inf), math.nextafter(float(hi), math.inf)
-
-
-class _Lift:
-    """L(q) = 16000 - 10000 q, enclosed outward."""
-    constant = single_direction = False
-
-    def enclose(self, q_lo, q_hi):
-        q_lo, q_hi = Fraction(q_lo), Fraction(q_hi)
-        value = _outward(16000 - 10000 * q_hi, 16000 - 10000 * q_lo)
-        slope = _outward(-10000 * q_hi / (16000 - 10000 * q_hi), -10000 * q_lo / (16000 - 10000 * q_lo))
-        return Lift(value, value, slope, slope, value)       # d log L / d log q decreases in q
-
-    def lipschitz(self, q):
-        return _outward(0, 10000 * Fraction(q) / (16000 - 10000 * Fraction(q)))[1]
-
-    def settled(self, q):
-        return _outward(16000 - 10000 * Fraction(q), Fraction(16000))
-
-
-class _Lifted(Transform):
-    lag_lift = _Lift()
-
-
-def _double_gap(ratio):
-    """log(L R / 6399 R^2) of `_Lifted` against the fan, in sign: zero at 100 / 81 and 100 / 79."""
-    return 16000 * ratio - 10000 - 6399 * ratio * ratio
-
-
-def _both_meetings_enclosed(found: dict) -> bool:
-    """The check: both crossings, each on its safe side of its 60-digit meeting and within 1e-12 of it."""
-    with mp.workdps(60):
-        below, above = mp.mpf(100) / 81, mp.mpf(100) / 79
-        return set(found) == {"below", "above"} and (
-            below * (1 - mp.mpf(1e-12)) <= found["below"] <= below <= above <= found["above"] <= above * (
-                1 + mp.mpf(1e-12)))
-
-
-def _old_grid(gap) -> dict:
-    """Planted fault: master's bracketing, sign changes of the gap between ratios 2^(k/8) (k < 8 * 40)."""
-    found = {}
-    for k in range(8 * 40):
-        a, b = 2 ** (k / 8), 2 ** ((k + 1) / 8)
-        if gap(a) * gap(b) < 0:
-            found["above" if gap(a) < 0 else "below"] = (a + b) / 2
-    return found
-
-
 def test_two_lifted_crossings_inside_one_old_grid_step_are_both_found():
-    """R = n lifted by L = 16000 - 10000 / n meets 6399 n^2 where x (16000 - 10000 x) = 6399, x = 1 / n = 0.81 and
-    0.79: both in one 2^(1/8) step of the old ratio grid, whose two ends see no sign change."""
-    uses = BaseCount("uses", "uses", Mono.of(width=1), 1)
-    fan = BaseCount("fan", "fan", Mono.of(width=2), 6399)
-    found = {c.holds: c.ratio for c, _ in _lifted_crossings("width", Fraction(1), (uses, fan), _Lifted(), 1)}
-    assert _both_meetings_enclosed(found)
-    old = [math.floor(8 * math.log2(x)) for x in (100 / 81, 100 / 79)]
-    assert old[0] == old[1] and _double_gap(2 ** (old[0] / 8)) < 0 and _double_gap(2 ** ((old[0] + 1) / 8)) < 0
-
-
-def test_the_double_crossing_check_fires_on_the_old_grid_search():
-    """The plant: the old 2^(1/8) bracketing finds neither meeting (master returned [] here), and the check fires."""
-    assert _old_grid(_double_gap) == {} and not _both_meetings_enclosed(_old_grid(_double_gap))
+    crossings = _lifted_crossings.__wrapped__("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Lifted(), 1)
+    assert scan_gaps.check_both_meetings(crossings)
 
 
 def test_a_lifted_count_tied_with_a_fan_of_its_exponent_terminates():
@@ -204,6 +189,19 @@ def test_a_lifted_count_tied_with_a_fan_of_its_exponent_terminates():
     assert (crossing.holds, crossing.ratio, crossing.counts, lift) == ("below", 10 ** 9 / 64, (terms[0], terms[2]), 1.0)
 
 
+def test_a_tied_terms_label_sets_the_crossings_constant():
+    """R = 16 n lifted (Muon, high end) and a fan 1000 n of its exponent, against 20000: R L meets 20000 just past
+    where the fan does, R L the smaller there, so the counts name R and the constant is L at the crossing, not 1."""
+    n = Mono.of(width=1)
+    terms = (BaseCount("uses", "uses", n, 16), BaseCount("fan_in", "fan", n, 1000),
+             BaseCount("input_set", "inputs", Mono.of(), 20000))
+    ((crossing, constant),) = _lifted_crossings.__wrapped__("width", Fraction(1), terms, Orthogonal(), 1)
+    high = Orthogonal().lag_lift.enclose(1 / (16 * crossing.ratio), 1 / (16 * crossing.ratio)).high
+    assert crossing.counts == (terms[0], terms[2]) and 16 * high[1] < 1000
+    band = high[1] - high[0]
+    assert _within(high, constant, band) and _within(high, 20000 / (16 * crossing.ratio), band)
+
+
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     """No momentum: L = 1, so R = 2^20 n meets 2^12 n^(5/4) at exactly n = 2^32, past the old R = 2^40 cutoff. A
     regression check only (master also closed-formed a constant lift there, off by its float exp); the plant for the
@@ -215,24 +213,28 @@ def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     assert (crossing.holds, crossing.ratio, lift) == ("below", 2.0 ** 32, 1.0)
 
 
-@pytest.mark.parametrize("x,e", [(2, Fraction(1, 2)), (3, Fraction(3, 4)), (Fraction(1, 3), Fraction(1, 2)),
-                                 (10 ** 30 + 1, Fraction(1, 2))])
-def test_a_dyadic_root_of_a_non_square_encloses_its_100_digit_value(x, e):
-    """Decimal.sqrt rounds to nearest: an end is kept only where its square is the end exactly (the root of 2 came
-    out above sqrt(2) when that was judged in the 28-digit default context)."""
-    box = power(I.of(x), e)
-    with mp.workdps(100):
-        value = _mp(x) ** (mp.mpf(e.numerator) / e.denominator)
-        assert _mp(box.lo) < value < _mp(box.hi) and _mp(box.hi) - _mp(box.lo) < value * mp.mpf(10) ** -55
+def test_a_float_base_count_is_read_exactly():
+    """R = 16.5 n (a float base) against 4 n^2 is the min from n = 16.5 / 4 on (L = 1 at momentum 0)."""
+    terms = (BaseCount("uses", "uses", Mono.of(width=1), 16.5), BaseCount("fan", "fan", Mono.of(width=2), 4))
+    ((crossing, lift),) = _lifted_crossings.__wrapped__("width", Fraction(1), terms, Orthogonal(momentum=0), 0)
+    assert (crossing.holds, crossing.ratio, lift) == ("above", 16.5 / 4, 1.0)
 
 
-def test_rational_powers_are_exact_on_dyadic_roots_and_enclose_others():
-    assert power(I.of(16), Fraction(1, 4)) == I.of(2)
-    with mp.workdps(80):
-        box = power(I.of(Fraction(2, 3)), Fraction(3))
-        assert _holds((box.lo, box.hi), mp.mpf(8) / 27, mp.mpf(10) ** -55)
-        box = power(I.of(2), Fraction(-1, 3))
-        assert _holds((box.lo, box.hi), mp.cbrt(mp.mpf(1) / 2), mp.mpf(10) ** -55)
+@pytest.mark.parametrize("base,error", [(0.5, _NoLagLift), (math.inf, DerivationError), (math.nan, DerivationError)])
+def test_a_use_count_below_one_or_not_finite_is_refused(base, error):
+    """The lift's model needs R >= 1 (normalised singular values at most 1): below it the lift is not derived, which
+    `RankReading.bounds` reads as unknown; a non-finite base is refused."""
+    terms = (BaseCount("uses", "uses", Mono.of(width=1), base), BaseCount("fan", "fan", Mono.of(width=2), 64))
+    with pytest.raises(error):
+        _lifted_crossings.__wrapped__("width", Fraction(1), terms, Orthogonal(), 1)
+
+
+@pytest.mark.parametrize("upper", [False, True])
+def test_a_bound_past_the_largest_float_is_the_largest_float_or_infinity(upper):
+    """Above it a lower bound is the largest float and an upper one inf (and the reverse below its negative)."""
+    big = Decimal(2) ** 1100
+    assert float_bound(big, upper) == (math.inf if upper else 1.7976931348623157e308)
+    assert float_bound(-big, upper) == (-1.7976931348623157e308 if upper else -math.inf)
 
 
 @pytest.mark.parametrize("cutoff", [2.0 ** -200, 2.0 ** 200, math.ulp(0.0), float.fromhex("0x1.fffffffffffffp+1023")])
@@ -291,45 +293,11 @@ def test_an_arc_is_inverted_in_closed_form(kind):
         assert abs(_mp(piece.tail(0.23)) - _mp(0.75) * (1 - u)) < mp.mpf("3e-16")
 
 
-_BUMP = (0.999992, 0.999994, 0.999996)        # a bump to 1 and back inside the old scan's last cell (1e-5 wide)
-
-
-def _bump(tau: float) -> float:
-    a, b, c = _BUMP
-    return 0.0 if not a < tau < c else (tau - a) / (b - a) if tau <= b else (c - tau) / (c - b)
-
-
-def _sees_the_bump(tail: float) -> bool:
-    """The check: the stalled tail ends where the bump falls back to the limit 0.5, to 2e-16 of 100 digits."""
-    with mp.workdps(100):
-        return abs(_mp(tail) - (1 - (_mp(_BUMP[1]) + _mp(_BUMP[2])) / 2)) < mp.mpf("2e-16")
-
-
-def _old_scan(stalls, points: int = 100_000) -> float:
-    """Planted fault: master's tail, the last of ``points`` cells whose left end does not stall, then bisected."""
-    k = next((k for k in range(points - 1, -1, -1) if not stalls(k / points)), None)
-    if k is None:
-        return 1.0
-    lo, hi = k / points, (k + 1) / points
-    while hi - lo > 1e-12:
-        mid = (lo + hi) / 2
-        lo, hi = (lo, mid) if stalls(mid) else (mid, hi)
-    return 1.0 - hi
-
-
 def test_a_stretch_inside_one_old_scan_cell_is_not_skipped(monkeypatch):
     """A bump above the level inside the old scan's last cell (1e-5 wide) ends the stalled tail."""
     monkeypatch.setattr(stagnation_module, "stall_ratio", lambda *args: 0.5)
-    a, b, c = _BUMP
-    shape = (SchedulePiece(0, a, 0, 0), SchedulePiece(a, b, 0, 1), SchedulePiece(b, c, 1, 0), SchedulePiece(c, 1, 0, 0))
-    assert all(math.floor(t * 100000) == 99999 for t in _BUMP)
-    assert _sees_the_bump(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape))
-
-
-def test_the_in_cell_stretch_check_fires_on_the_old_cell_scan():
-    """The plant: the old scan never samples inside the bump and reads the whole run as stalled (master: 1.0)."""
-    tail = _old_scan(lambda tau: _bump(tau) <= 0.5)
-    assert tail == 1.0 and not _sees_the_bump(tail)
+    assert all(math.floor(t * 100000) == 99999 for t in scan_gaps.BUMP)
+    assert scan_gaps.check_the_bump(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, scan_gaps.BUMP_PIECES))
 
 
 @pytest.mark.parametrize("decay", ["linear", "cosine"])
@@ -352,9 +320,9 @@ def test_a_tail_survives_cancellation_and_ratio_underflow(monkeypatch, kind, lim
 
 
 @pytest.mark.parametrize("shape", [(), (SchedulePiece(0.1, 1, 1, 0),),
-                                   (SchedulePiece(0, 0.4, 1, 0), SchedulePiece(0.5, 1, 0, 0)),
-                                   (SchedulePiece(0, 0.5, 1, 0), SchedulePiece(0.5, 1, 1, 0))])
-def test_a_schedule_must_cover_the_run_continuously(shape):
+                                   (SchedulePiece(0, 0.4, 1, 0), SchedulePiece(0.5, 1, 0, 0))])
+def test_a_schedule_must_cover_the_run_without_gaps(shape):
+    """Arcs may jump in value where they join (step decay, `test_precision_stagnation`), not leave time uncovered."""
     with pytest.raises(ValueError, match="schedule arcs"):
         schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape)
 

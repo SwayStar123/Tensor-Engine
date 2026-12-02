@@ -104,29 +104,3 @@ def divide(a: I, b: I) -> I:
         raise ValueError("interval denominator contains zero")
     return a * I(DOWN.divide(ONE, b.hi), UP.divide(ONE, b.lo))
 
-
-def _sqrt(a: I) -> I:
-    """sqrt over a >= 0: `Decimal.sqrt` rounds to nearest, so an end is kept only where its square is exactly the end
-    (decided in Fraction), else widened one unit."""
-    lo, hi = DOWN.sqrt(a.lo), UP.sqrt(a.hi)
-
-    def exact(root: Decimal, end: Decimal) -> bool:
-        return root.is_finite() and Fraction(root) ** 2 == Fraction(end)
-    return I(lo if exact(lo, a.lo) else max(ZERO, DOWN.next_minus(lo)), hi if exact(hi, a.hi) else UP.next_plus(hi))
-
-
-def power(a: I, exponent: Fraction) -> I:
-    """a^exponent for a >= 0: repeated squaring, square roots for a power-of-two denominator, else exp / ln."""
-    if exponent == 0:
-        return I(ONE, ONE)
-    if exponent < 0:
-        return divide(I(ONE, ONE), power(a, -exponent))
-    if exponent.denominator & (exponent.denominator - 1) == 0:
-        for _ in range(exponent.denominator.bit_length() - 1):
-            a = _sqrt(a)
-        out, n = I(ONE, ONE), exponent.numerator
-        while n:
-            out, a, n = (out * a if n % 2 else out), a * a, n // 2
-        return out
-    return I(ZERO if a.lo == 0 else exp(ln_bounds(a.lo) * I.of(exponent)).lo,
-             ZERO if a.hi == 0 else exp(ln_bounds(a.hi) * I.of(exponent)).hi)

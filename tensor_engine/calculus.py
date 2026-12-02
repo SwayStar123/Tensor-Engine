@@ -58,7 +58,7 @@ from .errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupported
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
-from .intervals import INF, ONE as DECIMAL_ONE, I, power
+from .intervals import INF, ONE as DECIMAL_ONE, I
 from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
@@ -1728,9 +1728,10 @@ LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_lift`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts; each side's crossing is the "
-    "more conservative end's, from certified enclosures of every meeting on the whole ray (for the filter's float "
-    "coefficients). Premise: the lags bring fresh directions while L R is below the term it meets. Without a lag lift "
-    "L is undetermined and each crossing R could move is unknown.",
+    "more conservative end's, from enclosures of every meeting on the whole ray, in real arithmetic for the filter's "
+    "and the Newton-Schulz coefficients as given float64 reals (not at the executed precision). Premise: the lags "
+    "bring fresh directions while L R is below the term it meets. Without a lag lift L is undetermined and each "
+    "crossing R could move is unknown.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
@@ -1832,7 +1833,7 @@ class RankReading:
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives"): the lifted ones from
-        certified enclosures (for the filter's float coefficients), step one's from `_crossings`."""
+        `LAG_LIFT`'s enclosures, step one's from `_crossings`."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
@@ -1864,6 +1865,17 @@ class _NoLagLift(Exception):
     """A crossover search reaches a count with no derived lag lift."""
 
 
+def _scaled(base, ratios: I, exponent: Fraction) -> I:
+    """base ratio^exponent over ``ratios`` (finite, positive), enclosed outward (`certified.bound`)."""
+    ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios for up in (0, 1)]
+    return I(Decimal(min(ends)), Decimal(max(ends)))
+
+
+def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
+    """`_meets` enclosed outward."""
+    return I(Decimal(_meeting(a, b, axis, False)), Decimal(_meeting(a, b, axis, True)))
+
+
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
                       transform: Transform, which: int) -> tuple[tuple[RankCrossing, float], ...]:
@@ -1871,22 +1883,26 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_lift`; each with its
     constant (L at it where R is one of its terms, else 1). Every meeting is enclosed in a ratio box (`meetings`, closed
     form between fixed terms); a box ends a stretch on its safe side. The first stretch of ``derived`` ends in a "below"
-    crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). Refused where
-    the lift is not derived over R's range."""
+    crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). A term of R's
+    own exponent is no meeting: a crossing's counts are the mins at the middles of the stretches beside it, which may
+    name R where that term is the smaller at the crossing (or the reverse). Refused where the lift is not derived over
+    R's range: R below one direction per lag (the lift's model needs R >= 1) or no lift."""
+    if not all(math.isfinite(term.base) for term in terms):
+        raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
     uses, lift = terms[0], transform.lag_lift
     exponents = [Fraction(term.size.get(axis)) for term in terms]
     e_r = exponents[0]
-    if lift is None or lift.single_direction and (e_r > 0 or uses.base != 1):
+    if lift is None or uses.base < 1 or lift.single_direction and (e_r > 0 or uses.base != 1):
         raise _NoLagLift
     if e_r >= 0 and all(e == derived for e in exponents):
         return ()
-    r_one = power(I.of(uses.base), -1 / e_r) if e_r < 0 else None         # where R = 1
+    r_one = _met(uses, _ONE_TERM, axis) if e_r < 0 else None         # where R = 1
     boxes = [box for other, e in zip(terms[1:], exponents[1:]) if e != e_r      # a tie in exponent changes no exponent
              for box in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
     for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
         for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):
             if e_a != e_b and a.base != b.base:
-                box = power(I.of(Fraction(b.base, a.base)), 1 / (e_a - e_b))
+                box = _met(a, b, axis)
                 if box.hi >= 1 and (r_one is None or box.lo <= r_one.hi):
                     boxes.append(box)
     top = r_one.lo if r_one is not None else INF
@@ -1894,7 +1910,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
                     | ({top} if r_one is not None else set()))
 
     def lifted(ratios: I) -> I:        # L over ``ratios``
-        q = power(ratios, -e_r) * I.of(Fraction(1, uses.base))
+        q = _scaled(Fraction(1) / Fraction(uses.base), ratios, -e_r)
         ends = lift.enclose(float_bound(q.lo, False), float_bound(q.hi, True))
         value = ends.high if which == 1 else ends.low
         return I(Decimal(value[0]), Decimal(value[1]))
@@ -1903,7 +1919,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     for lo, hi in zip(points, points[1:] + ([] if r_one is not None else [INF])):
         uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
         ratios = I(lo, hi) if uncertain else (I.of((Fraction(lo) + Fraction(hi)) / 2) if hi < INF else I.of(2 * lo))
-        values = [I.of(term.base) * power(ratios, e) * (lifted(ratios) if term is uses else I(DECIMAL_ONE, DECIMAL_ONE))
+        values = [_scaled(term.base, ratios, e) * (lifted(ratios) if term is uses else I(DECIMAL_ONE, DECIMAL_ONE))
                   for term, e in zip(terms, exponents)]
         ceiling = min(value.hi for value in values)
         possible = [(term, e) for term, e, value in zip(terms, exponents, values) if value.lo <= ceiling]

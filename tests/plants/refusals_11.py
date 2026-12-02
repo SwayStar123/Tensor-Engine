@@ -119,13 +119,13 @@ def _read_under(inputs: int, index: int | None):
         return read_under(LATENT_QUADRATURE, over=N)
 
 
-COUNTS = (BaseCount("uses", "uses", Mono.of(width=1), 2 ** 20),
-          BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12))
+FAN = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
 
 
-def _lift(transform):
-    """Uncached: a cached call runs no lift."""
-    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), COUNTS, transform, 1)
+def _lift(transform, uses=2 ** 20):
+    """Uncached (a cached call runs no lift), R = ``uses`` n against `FAN`."""
+    counts = (BaseCount("uses", "uses", Mono.of(width=1), uses), FAN)
+    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), counts, transform, 1)
 
 
 def _meet(case: str):
@@ -163,8 +163,9 @@ HELPERS = {
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), [("vanishing energy",), ("unbounded range",),
                                                                      ("cell budget",)], DerivationError),
-    "tensor_engine.calculus:_lifted_crossings": guards(_lift, (Orthogonal(),),
-                                                       [(Identity(),), (SignOrthogonal(momentum=0),)], _NoLagLift),
+    "tensor_engine.calculus:_lifted_crossings": guards(
+        _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
+                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError}),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],

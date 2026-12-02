@@ -253,7 +253,8 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
 
 
 class Arc(Choice):
-    """The shape of a monotone schedule arc between its endpoint values."""
+    """The shape of a monotone schedule arc between its endpoint values; an inverse-sqrt or exponential arc is no
+    declared shape (no shipped schedule kind) and is refused."""
     LINEAR = "linear"
     COSINE = "cosine"       # a half cosine
 
@@ -284,13 +285,14 @@ class SchedulePiece:
 
 def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLaw, level: float,
                   shape: tuple[SchedulePiece, ...]) -> float:
-    """The final stalled fraction of a continuous piecewise monotone schedule, inverted arc by arc."""
+    """The final stalled fraction of a piecewise monotone schedule (a value may jump where arcs join: step decay),
+    inverted arc by arc."""
     if not math.isfinite(peak_ratio) or peak_ratio <= 0:
         raise ValueError("peak ratio must be positive and finite")
     if not shape or shape[0].start != 0 or shape[-1].end != 1:
         raise ValueError("schedule arcs must cover [0, 1]")
-    if any(a.end != b.start or a.last != b.first for a, b in zip(shape, shape[1:])):
-        raise ValueError("schedule arcs must join continuously without gaps")
+    if any(a.end != b.start for a, b in zip(shape, shape[1:])):
+        raise ValueError("schedule arcs must join without gaps")
     limit = Fraction(stall_ratio(fmt, weight_rms, law, level)) / Fraction(peak_ratio)
     # Each arc is monotone, so endpoint comparisons exclude every hidden excursion before analytic inversion.
     for piece in reversed(shape):

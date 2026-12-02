@@ -37,7 +37,7 @@ from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("tensor_engine", "experiments", "tests/branch_coverage.py", "tests/primcheck_audit.py",
-           "tests/copy_deviation_audit.py")
+           "tests/copy_deviation_audit.py", "tests/scan_gaps.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
          "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
          "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
