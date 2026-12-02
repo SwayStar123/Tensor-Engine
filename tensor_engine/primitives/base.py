@@ -1743,16 +1743,17 @@ def declared_base(t: Tensor, graph=None) -> Base | None:
     return _bases(t, graph)[0]
 
 
-def premised_base(t: Tensor, graph) -> Base | None:
+def premised_base(t: Tensor, graph, cut: frozenset = frozenset()) -> Base | None:
     """``t``'s base value read under premises (`Base.premises`, `AT_LEAST` or `EXACT`): `declared_base`'s where it
     bounds ``t`` from below or holds a lower bound of its own (`Base.premised`), else its producer's rule on its
     inputs' premised readings, resting on those it needs; None: none derived (a side that is no lower bound:
-    `declared_base`'s)."""
-    return _bases(t, graph)[1]
+    `declared_base`'s). ``cut``: parameters whose ops give no base value, so a reading kept under it reads their init
+    law at most through the sign symmetry of a fresh draw (`centred_write`)."""
+    return _bases(t, graph, cut)[1]
 
 
-def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
-    """``t``'s `declared_base` and `premised_base`, upstream tensors first."""
+def _bases(t: Tensor, graph, cut: frozenset = frozenset()) -> tuple[Base | None, Base | None]:
+    """``t``'s `declared_base` and `premised_base` (``cut`` as there), upstream tensors first."""
     from . import of
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
@@ -1766,10 +1767,11 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
         elif missing := [x for x in op.inputs if x not in plain]:
             pending += missing
         else:
-            rule = of(op)          # an op without a base-value rule (`BaseValue`): not derived
+            rule = of(op)          # an op without a base-value rule (`BaseValue`), or a cut one: not derived
+            ruled = isinstance(rule, BaseValue) and (op.param is None or op.param.name not in cut)
 
             def value(bases):
-                found = rule.base_value(op, bases, graph) if isinstance(rule, BaseValue) else None
+                found = rule.base_value(op, bases, graph) if ruled else None
                 return None if found is None else found.scaled(abs(op.attrs.get("base_factor", 1.0)))
             found = value([plain[x] for x in op.inputs])
             plain[pending.pop()] = None if found is None or found.side == PREMISED else found

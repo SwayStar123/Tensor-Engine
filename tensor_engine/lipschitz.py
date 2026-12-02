@@ -545,7 +545,8 @@ class Certificate:
     range M (`Activation.on_range`; none on a nonpositive input, which reads no M), its input's max-norm bound: a
     constant where the graph caps it (1 after a tanh), else an expression in the weight and input symbols, finite only
     at measured ones and not uniform in size where the derivation reads the input sub-Gaussian
-    (`assumptions.subgaussian_input`), which reads no M."""
+    (`assumptions.subgaussian_input`), which reads no M. ``layers``: every tensor's state at each layer it is
+    computed at, in order."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
@@ -555,6 +556,7 @@ class Certificate:
     folded: Mapping[str, Measured] = field(default_factory=dict)
     unfolded: str = ""
     ranges: Mapping[str, Bound] = field(default_factory=dict)
+    layers: Mapping[str, tuple[Measured, ...]] = field(default_factory=dict)
 
     @property
     def premises(self) -> dict[str, str]:
@@ -635,7 +637,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
             states[t] = Measured(norm, size, extent(ctx, t.dims), sources={f"input:{t.name}": UNIT_BOUND})
         return states
 
-    def runner(states):
+    def runner(states, layers=None):
         def run(op, layer):
             operands = [states[t] for t in op.inputs]
             weight = None
@@ -654,17 +656,20 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
             also = {n: b * scale for n, b in bound.also.items()}
             states[op.output] = Measured(bound.norm, bound.size * scale, extent(ctx, op.output.dims), bound.keys,
                                          LIPSCHITZ_COMPOSITION.formula(terms), also)
+            if layers is not None:
+                layers.setdefault(op.output.name, []).append(states[op.output])
         return run
 
-    states = entry()
-    model._walk(runner(states), states)
+    states, layers = entry(), {}
+    model._walk(runner(states, layers), states)
     collapsed = entry()
     stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
     from .primitives.act import nonpositive_read
     ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
               if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None and not nonpositive_read(op)}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
-                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges,
+                       {name: tuple(found) for name, found in layers.items()})
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
@@ -683,14 +688,17 @@ def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
     return certify(engine, seq_len, inputs, dtype), engine
 
 
-def weight_norms(certificate: Certificate, model) -> dict[str, float]:
-    """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them,
-    and every premise symbol (`Certificate.premises`) at inf, i.e. none stated (`Certificate.explain` names the floors
-    where a bound is then infinite): set ``1/rms|<op>`` to 1/rho to state that the op's normalised groups have RMS at
-    least rho at both points compared, ``spread|<op>`` to s to state its heads' RMS ratio."""
+def weight_norms(certificate: Certificate, model, bounds=None) -> dict[str, float]:
+    """Every weight symbol ``bounds`` read (default: the outputs' bounds), measured at the model's current parameters
+    as the ops use them, and every premise symbol (`Certificate.premises`) at inf, i.e. none stated
+    (`Certificate.explain` names the floors where a bound is then infinite): set ``1/rms|<op>`` to 1/rho to state that
+    the op's normalised groups have RMS at least rho at both points compared, ``spread|<op>`` to s to state its heads'
+    RMS ratio."""
     from .primitives import of
     ctx = model.ctx
-    used = set().union(*(b.symbols() for m in certificate.outputs.values() for b in (m.size, *m.sources.values())))
+    if bounds is None:
+        bounds = [b for m in certificate.outputs.values() for b in (m.size, *m.sources.values())]
+    used = set().union(*(b.symbols() for b in bounds))
     out = dict.fromkeys(certificate.premises, math.inf)
     for name, (key, op, layer) in certificate.weights.items():
         if name not in used:

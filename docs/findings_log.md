@@ -23,6 +23,14 @@ Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which th
   global-kv norm's own location (2^22) is cut to unknown by c_norm's (its compressor pool has no base rule); the
   decoder's stream starts from the encoder's output, not exact copies, so its norms get no base. Executed |Z|
   0.004-0.024 against H* 0.545.
+- **Confirmation (#531 review).** A sample cannot confirm an almost-sure premise (a Gaussian logit passes any H*):
+  `validate.sinkhorn_logit_bound` reads the Lipschitz certificate's bound on |Z| over every input at the base build's
+  drawn weights theta. Within H*, the premise holds almost surely given that event, which reads theta through norms
+  only: the data's and other parameters' laws and each draw's sign symmetry survive, and the location must derive
+  unchanged with theta's base values cut (`premised_base(cut=)`). The sampled range is a diagnostic. DeepSeek's
+  bounds are 0.117 and 0.119 (each mixing's projection, alpha_res, base_res), so `_evidenced` and the release setup
+  (`arms.base_evidence`) carry it; the release still refuses widths for the floored rows (unchecked there) and
+  c_norm. Training is not covered: trainable logit parameters under Adam have no radius.
 
 ## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
 

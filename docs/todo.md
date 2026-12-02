@@ -280,7 +280,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stochastic mixing, and under a checked logit bound for the executed Sinkhorn (findings 2026-12-01). Open: (a)
     DeepSeek-V4.1's c norm and the global-kv norm below it stay unlocated: a base rule for its compressor pool on the
     positions it keeps; its decoder stream starts from the encoder's output, whose spread no rule bounds (the retention
-    needs exact copies); the measured runs' evidence (`validate._evidenced`) reads no Sinkhorn premise; (b) a norm's
+    needs exact copies); the release setup checks no floored rows on its target build; (b) a norm's
     lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 /
     (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which retires `upstream floored
     rows above eps`.

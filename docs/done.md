@@ -2252,3 +2252,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O26a, executed Sinkhorn (2026-12-01).** A copy-started mHC stream keeps sqrt(1/2) of its start's RMS under every
   logit within a derived H* (claims.SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION; `validate.sinkhorn_logit_range`);
   `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
+- **O26a, #531 review (2026-12-02).** The Sinkhorn premise is confirmed by a uniform logit bound on the base build
+  (`validate.sinkhorn_logit_bound`), carried by `_evidenced` and the release setup; the sampled range is a diagnostic.
