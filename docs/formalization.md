@@ -1,7 +1,8 @@
 # Formalization checklist
 
-What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, one-sided, conditional, TP, named, cited, research), is
-in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
+What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, per-use, one-sided, conditional, TP, named, cited, research), is
+in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). A per-use
+claim is credited for a derivation whose every read decided its per-use premises at that use (`Claim.per_use`). This file
 says what is proved; the map says what the proofs are for.
 
 Goal: what the engine implements is what is formally verified. Mechanism:

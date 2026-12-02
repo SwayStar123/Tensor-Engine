@@ -34,6 +34,11 @@ _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
 _REQUIRING: ContextVar[bool] = ContextVar("requiring", default=False)
 _ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
+# the use whose rule is evaluated, (op, direction) (`reading_at`), and the (claim name, use) reads of `Claim.per_use`
+# claims (`per_use_reads`)
+_USE: ContextVar[tuple | None] = ContextVar("claim_use", default=None)
+_PER_USE: ContextVar[set | None] = ContextVar("per_use_reads", default=None)
+RELATIVE = ("relative",)    # a recorded computation's use: the one it is replayed under (`relative_uses`)
 
 
 @contextmanager
@@ -101,6 +106,51 @@ def claims_computed():
 
 def _computed(claim) -> None:
     log_computed((claim.name,))
+    if claim.per_use and (log := _PER_USE.get()) is not None:
+        log.add((claim.name, _USE.get()))
+
+
+@contextmanager
+def reading_at(op, direction: str):
+    """The claim reads inside are ``op``'s ``direction`` rule's ("forward", "delta", "backward", "param_activation")."""
+    token = _USE.set((op, direction))
+    try:
+        yield
+    finally:
+        _USE.reset(token)
+
+
+@contextmanager
+def per_use_reads():
+    """The (claim name, use) of every computing read of a claim declaring `Claim.per_use` inside, the use the
+    (op, direction) of the rule read in (`reading_at`; None: outside any), also logged in an enclosing block."""
+    log: set = set()
+    token = _PER_USE.set(log)
+    try:
+        yield log
+    finally:
+        _PER_USE.reset(token)
+        log_per_use(log)
+
+
+@contextmanager
+def relative_uses():
+    """`per_use_reads` of a recorded computation: reads outside any rule it evaluates are logged `RELATIVE`, re-logged
+    under the use it is replayed in (`log_per_use`). Not logged in an enclosing block."""
+    log: set = set()
+    tokens = _PER_USE.set(log), _USE.set(RELATIVE)
+    try:
+        yield log
+    finally:
+        for var, token in zip((_USE, _PER_USE), reversed(tokens)):
+            var.reset(token)
+
+
+def log_per_use(reads) -> None:
+    """Log per-use reads made elsewhere in the enclosing `per_use_reads`, a `RELATIVE` one under the current use."""
+    if (log := _PER_USE.get()) is not None:
+        here = _USE.get()
+        log.update((name, here if use is RELATIVE else use) for name, use in reads)
 
 
 def log_computed(names) -> None:
@@ -148,8 +198,7 @@ def log_claim_reads(used, inputs) -> None:
     for log, reads in ((state and state[0], used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
-    for claim in used:
-        _computed(claim)
+    log_computed(claim.name for claim in used)      # their per-use reads are the recording's (`log_per_use`)
 
 
 @contextmanager
@@ -392,7 +441,7 @@ class Claim:
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
-    its `premises`.
+    its `premises`. ``per_use``: premises (naming it in ``consequence``) decided or stated per use (`per_use_reads`).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -422,6 +471,7 @@ class Claim:
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
     discharges: tuple[str, ...] = ()
+    per_use: tuple[Stated, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -448,6 +498,8 @@ class Claim:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
         if self.exact_terms is not None:
             self._check_exact_terms()
+        if unlinked := [s for s in self.per_use if not isinstance(s, Stated) or self.name not in s.consequence]:
+            raise ValueError(f"claim {self.name}: per-use premises {unlinked} are not Stateds naming it in consequence")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 

@@ -2295,3 +2295,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   equation); undeclared claims keep the per-claim rule. `linear_lookup_rows`: Lean proves the one-use floor exact for
   a row held once (injective ids corollary), the two-holder cancellation, and the scaling reading about the row; the
   floor rows read conditional on `use-sum noncancellation` (findings 2026-12-01), so the claim is conditional.
+- **Per-use credit (O6, 2026-12-01).** `Claim.per_use` premises are decided or stated at each use; a derivation
+  credits the claim where every read is a forward rule's at a use deciding them (fail closed, `NotDerived` where
+  neither). `linear_init_forward` takes the per-use bridge, tied to `AbsInt.linear_init_forward_of_sources`; lookups
+  now state the forward premises; share-None propagation reads `propagation_split`'s CLT term.

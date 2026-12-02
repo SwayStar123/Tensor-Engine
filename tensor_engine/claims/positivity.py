@@ -1119,12 +1119,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'delta', 'independent_update_action', 0, 'factor+gain+mu+x0'):
         ("upper_only: own update dW x (the step acting on the layer's input): "
          + _OWN),
-    ('linear', 'delta', 'linear_init_forward', 0, 'dx0+factor+gain+sigma'):
-        ('upper_only: W_random @ dx with dx independent of W (no part built through W^T) is exact only'
-         ' under that independence, which training breaks (an assumption)'),
-    ('linear', 'delta', 'linear_init_forward', 0, 'emit local: dx0+factor+gain+sigma'):
-        ('upper_only: W_random @ dx with dx independent of W (no part built through W^T) is exact only'
-         ' under that independence, which training breaks (an assumption)'),
     ('linear', 'delta', 'sign_update_coherence', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: its coherent part rests on the P_eff "
          'assumption; '
@@ -1399,8 +1393,7 @@ _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_upda
 LINEAR_EMITTED = {
     "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
-    "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
-                                         ("propagation_split", 1)),
+    "emit prop: dx0+factor+gain+sigma": (("propagation_split", 0), ("propagation_split", 1)),
 }
 # a broadcast stack's shared emission (its stacked rows, `grouped.PROPAGATION_FAN_OUT`) returns both PROPAGATION_SPLIT terms
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),

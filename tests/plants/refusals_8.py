@@ -205,7 +205,7 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)}, {"per_use": (PREMISE,)})
 EXACT = {"bounds": Bounds.UPPER, "exact_terms": (0,), "facts": {"exact_term_0": "True"}}
 # one fault per refusal of `Claim._check_exact_terms`, in its order
 EXACT_FAULTS = ({"bounds": None}, {"exact_terms": (0, 0)}, {"exact_terms": (1,), "facts": {"exact_term_1": "True"}},

@@ -4,7 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
+from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
@@ -15,8 +15,9 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
     bounds=Bounds.EXACT,
-    used_by=("rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot "
-             "stated; selecting the noncoherent branch does not discharge either premise"),
+    per_use=(RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT),
+    used_by=("rules.forward (linear, random init): row-input independence and vanishing Z-dot are decided at each use "
+             "(`measurable.independent_of_weight`) or stated there"),
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
                "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
                "uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with "
@@ -27,7 +28,9 @@ LINEAR_INIT_FORWARD = Claim(
                "structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the round-1 statement, fixed "
                "x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With "
                "n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is "
-               "sigma + f/2 + x + factor."),
+               "sigma + f/2 + x + factor. At a use the engine decides, `AbsInt.linear_init_forward_of_sources` gives "
+               "the independence from the use's sources under two model premises: the init draws and the data are "
+               "mutually independent (`Sources`), and the input has finite second moments."),
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),

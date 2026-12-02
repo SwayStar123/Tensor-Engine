@@ -21,7 +21,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
-from .claims.core import claims_computed
+from .claims.core import claims_computed, per_use_reads
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
 from .graph import Tensor
@@ -409,9 +409,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
-    with claims_computed() as read:
+    with claims_computed() as read, per_use_reads() as uses:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
-    for name, found in statuses(d, rules, read).items():
+    for name, found in statuses(d, rules, read, uses).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)

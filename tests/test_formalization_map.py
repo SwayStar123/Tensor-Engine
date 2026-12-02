@@ -76,7 +76,7 @@ def test_claims_read_by_rules_are_rule_bridged():
     from dataclasses import replace
     readers = claim_readers.readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
-    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear", per_use=())
     assert fm.claim_category(exact, "Linear", readers[LINEAR_INIT_FORWARD.name], total=NO_TOTAL) == "rule"
     noise = readers.get(GRADIENT_NOISE_SCALE.name, ())
     assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise, total=NO_TOTAL) == "research"
@@ -104,7 +104,7 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     from tensor_engine.claims import LINEAR_INIT_FORWARD, RULE_MODEL_MLP2_REAL as claim
     from tensor_engine.claims.core import GRADIENT_INDEPENDENCE, Bounds, History
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
+    assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", per_use=(), bounds=Bounds.UPPER),
                              "Linear", read, total=NO_TOTAL) == "one-sided"
     # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
     from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
@@ -259,8 +259,6 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
 
 
 @pytest.mark.parametrize("python_name,area,premise,bounds", [
-    ("LINEAR_INIT_FORWARD", "Linear", "random forward independence", Bounds.EXACT),
-    ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
     ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
@@ -285,6 +283,23 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert all(fm.demoted_roots(NO_TOTAL)[t] == fm.CONDITIONAL for t in model_roots)
 
 
+@pytest.mark.parametrize("premise", ["random forward independence", "vanishing Z-dot"])
+def test_per_use_premises_take_the_per_use_bridge(premise):
+    """A claim whose only conditions are its per-use premises takes the per-use bridge (credited per derivation,
+    `verification.credited`); another condition keeps it conditional, a one-sided or undeclared one stays so."""
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_INIT_FORWARD as claim
+    assert premise in fm.conditions(claim) and premise in {s.name for s in claim.per_use}
+    assert claim.name in fm.stated_sites()[0][premise]["consequence"]
+    assert fm.claim_category(claim, "Linear", claim_readers.readers()[claim.name], total=NO_TOTAL) == fm.PER_USE
+    model_roots = {f"TensorEngine.{t}" for t in claim.theorems()}
+    uses = fm.Uses({t: ("P", 1, ["rule"]) for t in model_roots}, {}, {"P": "Linear"})
+    assert fm.claim_bridge(claim, "Linear", (), model_roots, uses, total=NO_TOTAL)[0] == fm.PER_USE
+    assert fm._demoted(replace(claim, conditional_on=("another hypothesis",)), "rule", NO_TOTAL) == fm.CONDITIONAL
+    assert fm._demoted(replace(claim, bounds=Bounds.UPPER), "rule", NO_TOTAL) == fm.ONE_SIDED
+    assert fm._demoted(replace(claim, bounds=None), "rule", NO_TOTAL) == fm.UNDECLARED
+
+
 def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
     from dataclasses import replace
     from tensor_engine.claims import WEIGHTED_SUM_COHERENT
@@ -296,7 +311,7 @@ def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
 def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):
     from dataclasses import replace
     from tensor_engine.claims import LINEAR_INIT_FORWARD
-    claim = replace(LINEAR_INIT_FORWARD, bounds=None)
+    claim = replace(LINEAR_INIT_FORWARD, bounds=None, per_use=())      # its premises stated, not per use
     assert claim.bounds is None and not claim.one_sided
     for bridge in fm.ENGINE:
         assert fm._demoted(claim, bridge, NO_TOTAL) == fm.UNDECLARED
@@ -441,7 +456,7 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     # evidence never downgrades a better bridge
     from tensor_engine.claims import LINEAR_INIT_FORWARD
     readers = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear", per_use=())
     all_roots = {f"TensorEngine.{t}" for t in exact.theorems()}
     assert fm.claim_bridge(exact, "Linear", readers, all_roots, total=NO_TOTAL) == ("rule", False)
 
@@ -449,7 +464,7 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
     from types import SimpleNamespace
     claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: ["A.t", "A.s"],   # research
-                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, per_use=())
     areas = {"P": "A", "Q": "A", "C": "Common"}
 
     def credit(theorems, applies=None):
@@ -767,7 +782,7 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
 
     def bridge(holds):
         claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: [f"Rules.{holds}"],
-                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, per_use=())
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses, total=NO_TOTAL)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it

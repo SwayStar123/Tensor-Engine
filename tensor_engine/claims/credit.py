@@ -101,7 +101,7 @@ BRIDGES = {
     'linear_backward_aligned': 'conditional',
     'linear_backward_random': 'conditional',
     'linear_init_coherent': 'conditional',
-    'linear_init_forward': 'conditional',
+    'linear_init_forward': 'per-use',
     'linear_lookup': 'rule',
     'linear_lookup_rows': 'conditional',
     'linear_zero_init_grown': 'conditional',

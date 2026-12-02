@@ -174,6 +174,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+    `linear_init_forward` is credited per use (`Claim.per_use`). Open there: `measurable` reads a module buffer
+    computed from a parameter as independent of it (empty atoms; no executed counterexample: `init_` redraws, the
+    frontend refuses a weight-view buffer); Lean confirms the decider (`test_absint_deps`) except downstream of a dropout
+    mask (noise untracked) and only on the representative layer (no `name@` copies); `Sources` and finite second
+    moments are documented, not declared; `drawn` ignores `pretrained` (no `UNDRAWN_INIT_READING` for a checkpoint);
+    the map's `serves demoted` does not count per-use roots.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

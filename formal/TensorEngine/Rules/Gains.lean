@@ -4,7 +4,6 @@ import TensorEngine.Rules.Claims.AlignedUpdateAction
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
 import TensorEngine.Rules.Claims.IndependentUpdateAction
-import TensorEngine.Rules.Claims.LinearInitForward
 import TensorEngine.Rules.Claims.PropagationSplit
 import TensorEngine.Rules.Claims.SignUpdateCoherence
 import TensorEngine.Rules.Claims.SumOfMeanPlusNoise
@@ -64,11 +63,11 @@ def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank 
   sumGains fi how positions
 
 /-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
-    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)
-    when no part of the change is built through W^T (`none`). -/
+    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or its CLT term alone when no part of the change
+    is built through W^T (`none`). -/
 def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   match share with
-  | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
+  | none => return fi.smul (PROPAGATION_SPLIT.coef 1 "fan_in")
   | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                                    ("factor", Exp.one), ("share", t)])
 
@@ -92,7 +91,7 @@ def propagationGainPart (fi fo : Exp) (share : Option Exp) (part : String) : Rul
   match share with
   | none =>
     if part == "built" then throw "no part of the change is built through W^T (share None)"
-    return [fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")]
+    return [fi.smul (PROPAGATION_SPLIT.coef 1 "fan_in")]
   | some t =>
     let terms ← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                            ("factor", Exp.one), ("share", t)]

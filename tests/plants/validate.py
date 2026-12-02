@@ -16,11 +16,13 @@ import torch
 from tensor_engine import ADAM, SGD, derive_for, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
+from tensor_engine.claims import LINEAR_INIT_FORWARD
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.fused_reference import sdpa
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.linear import MatrixUse
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
@@ -198,9 +200,25 @@ def _sgd_mlp():
 def _credited():
     """`_sgd_mlp` with every link proved: credited claims only, nothing stated, assumed or unresolved."""
     d, rules = _sgd_mlp()
-    return (replace(d, claims_read=frozenset(filter(verification.credited, d.claims_read)), stated=(),
+    return (replace(d, claims_read=frozenset(c for c in d.claims_read if verification.credited(c, d)), stated=(),
                     param_stated={}, issues=[]),
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
+
+
+@cache
+def dropped_premise(drop: bool):
+    """A tied readout's derivation (its use does not decide `LINEAR_INIT_FORWARD`'s per-use premises) whose matrix uses
+    state none of them (``drop``): the per-use guard's planted fault (`verification.per_use_withheld`)."""
+    own = MatrixUse.own_stated
+
+    def without(self, op, assumptions=None):
+        return tuple(s for s in own(self, op, assumptions) if s not in LINEAR_INIT_FORWARD.per_use)
+    with mock.patch.object(MatrixUse, "own_stated", without) if drop else nullcontext():
+        return derive_for(M.lookup_mlp(tied=True), ADAM)
+
+
+def _guard_fired(v: Verification) -> bool:
+    return any("neither decided at this use nor stated" in issue for issue in v.issues)
 
 
 class Silent(ShippedModel):
@@ -423,8 +441,11 @@ PLANTS = {
               lambda: use_sum_noncancellation(_module("repeated"))),
         Plant(*(lambda seeds=seeds: use_sum_noncancellation(_module("repeated"), seeds=seeds) for seeds in (0, 1)),
               raises=ValueError)),
-    "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
-                                                 fired=lambda v: v.level is not Level.PROVED),
+    "tensor_engine.verification:verified": (
+        Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
+              fired=lambda v: v.level is not Level.PROVED),
+        Plant(lambda: verified(dropped_premise(True)), lambda: verified(dropped_premise(False)), fired=_guard_fired,
+              silent=lambda v: not _guard_fired(v))),
     "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), ()), lambda: statuses(*_credited(), ()),
                                                  fired=_unproved),
     "tensor_engine.verification:follows": Plant(lambda: _follows(True), lambda: _follows(False)),

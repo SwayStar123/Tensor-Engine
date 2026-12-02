@@ -113,8 +113,8 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
        for role in _QUERY_ROLES},
-    **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
-       for claim in ('linear_init_forward', 'propagation_split') for role in _SIGMA_ROLES},
+    **{('depth_read', 'delta', 'propagation_split', term, role): _RANDOM_QUERY
+       for term in (0, 1) for role in _SIGMA_ROLES},
     # the weights' change, a factor of the query's update terms: read at its bound
     **{('depth_read', 'delta', 'depthmix_spread_weights', 0, role):
        ("upper_only: the weights' change is read at its bound (depthmix_spread_weights (2): |d alpha_s| <= "
