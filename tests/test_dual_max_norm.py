@@ -479,7 +479,7 @@ def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows,
 
 def test_the_correlation_map_is_the_governing_use_s_and_raises_only_for_the_admm_solve():
     """The rescaled step has its governing use's correlations (a positive rescale), so its map is that use's, and it
-    vmaps (`step_correlation.shape_map` samples it); `solve` raises where it solves instead of returning a wrong
+    vmaps (`experiments.step_correlation.MeasuredMap` samples it); `solve` raises where it solves instead of returning a wrong
     map."""
     spectral = Dual(kind="spectral", flipped=True)
     for rows in (4, 16):
