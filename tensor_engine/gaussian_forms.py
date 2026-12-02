@@ -3,7 +3,8 @@
 An activation may declare one of three forms (`Activation.gaussian_form`): exp(a x); a piecewise polynomial; or
 P(x) + Q(x) Phi(s x) + R(x) phi(s x) on the whole line (Phi, phi the standard normal CDF and density). The last two are
 closed under differentiation, and the Hermite coefficients I_n = E[f(rZ) He_n(Z)] and E f(rZ)^2 have closed forms in
-Phi, phi, exp, sqrt and asin, evaluated in arb ball arithmetic (python-flint), so every enclosure is rigorous:
+Phi, phi, exp, sqrt and asin, evaluated in arb ball arithmetic (python-flint): each enclosure holds for the declared
+form (that the form is the executed function is checked on a grid by tests/test_o17_constants.py, not proved):
 
 * piecewise: integrating by parts with He_n phi = -(He_{n-1} phi)',
   I_n = Sum_edges phi(z) Sum_j r^j [P^(j)] He_{n-1-j}(z) for n above the degree ([P^(j)]: the jump across the
