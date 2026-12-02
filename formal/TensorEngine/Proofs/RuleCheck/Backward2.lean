@@ -66,9 +66,9 @@ theorem run_ite_pure {α : Type} (c : Prop) [Decidable c] (x y : α) (s : Effect
 theorem condK (c3 c4 : Bool) : (if c3 = true then pure c4 else pure false : RuleM Bool) = pure (c3 && c4) := by
   cases c3 <;> cases c4 <;> rfl
 
-/-- A bound Boolean tested again is itself. -/
-theorem condT (b : Bool) : (if b = true then pure true else pure false : RuleM Bool) = pure b := by
-  cases b <;> rfl
+/-- A test with a pure fallback: no effect, a disjunction. -/
+theorem condD (c b : Bool) : (if c = true then pure true else pure b : RuleM Bool) = pure (c || b) := by
+  cases c <;> rfl
 
 /-- One backward output of a sum read aligned (`s`) or as two terms, as `backward` folds it with `Exp.max`. -/
 theorem upper_backward_out (hr : ∀ a, 0 ≤ r a) (s : Bool) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp}
@@ -117,7 +117,7 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
   · simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
       Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
       CONTRACT_BACKWARD_QUERIES_ALIGNED, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condK, condT, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, condD, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (one.le kc && (effK.le one && (one.le effK && (op.outputSize.le one && op.wholePairs)))) hbk hnk hmb' hy
       ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring))) (aligned_facts _)
@@ -151,13 +151,13 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   have hbp : Upper A r qg (one.add g) := upper_mono hr hg fun _ => le_of_eq (by simp)
   have hbw : Upper A r qw (one.add w) := upper_mono hr hw fun _ => le_of_eq (by simp)
   obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0
-  obtain ⟨ep, e1', u1⟩ := upper_backward_out hr (one.le (op.outputSize.sub ps) && (e1.le one && (one.le e1 && ps.le one))) hbp hD
+  obtain ⟨ep, e1', u1⟩ := upper_backward_out hr (one.le (op.outputSize.sub ps) && (e1.le one && (one.le e1 && (ps.le one && op.axesMatch)))) hbp hD
     hvm' hv ⟨ng, nvm, nv⟩ K (fun N hN => (hidp N hN).trans (le_of_eq (by ring))) (aligned_facts _)
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
   · simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED,
       Gen.attendSummed, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condK, condT, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, condD, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (one.le qc && (e2.le one && (one.le e2 && (ps.le one && op.wholePairs)))) hbw hT hgm' hg
       ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring))) (aligned_facts _)

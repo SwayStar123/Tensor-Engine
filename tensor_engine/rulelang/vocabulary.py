@@ -263,6 +263,8 @@ FLAGS: dict[str, Callable] = {
     "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
     # contract / attend: its pair counts are its unrestricted scores' own (`primitives.base.whole_pairs`)
     "whole_pairs": _whole_pairs,
+    # contract / attend: no operand is broadcast over an axis it contracts (`primitives.base.executed`)
+    "axes_match": lambda env: bool(env.op.attrs.get("axes_match")),
     # the step's top-k selections are held (`Assumptions.held_selection`)
     "held_selection": lambda env: env.a.held_selection,
     # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)

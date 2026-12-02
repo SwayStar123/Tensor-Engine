@@ -32,11 +32,10 @@ from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
-from tensor_engine.primitives.base import own_counts, per_entry_support
+from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.primitives.softmax import causal_narrows
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
@@ -47,6 +46,7 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
+from tests.test_claims_attention import _one_key_attention, _sequence_attention
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -587,20 +587,11 @@ def _stacked_support():
     return per_entry_support(y.producer, frozenset(y.producer.attrs))
 
 
-def _causal_narrows(seq: Mono, queries: Mono | None = None, mask: str = "causal"):
-    """`causal_narrows` of a softmax under ``mask`` over a contraction of ``seq`` keys and ``queries`` (default: as
-    many)."""
-    g = Graph(seq=seq)
-    x, head = g.input("x", g.dim("width"), encoding="dense"), g.dim("head")
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
-    return causal_narrows(g.softmax(scores, "probs", mask=mask, queries=queries).producer, own_counts(scores.producer))
-
-
 PRIMITIVE_CHECKS = {
-    "tensor_engine.primitives.softmax:causal_narrows": (
-        Plant(lambda: _causal_narrows(Mono.of(seq=1)), lambda: _causal_narrows(ONE)),
-        Plant(lambda: _causal_narrows(Mono.of(seq=1), queries=ONE),
-              lambda: _causal_narrows(Mono.of(seq=1), mask="none"))),
+    # an attend broadcasting its values over the weights' keys, or its weights over the values'
+    "tensor_engine.primitives.base:contracted_axes": (
+        Plant(lambda: _sequence_attention(one_value="split"), _sequence_attention, raises=DerivationError),
+        Plant(_one_key_attention, _sequence_attention, raises=DerivationError)),
     "tensor_engine.primitives.base:per_entry_support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
@@ -886,8 +877,6 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",
     "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
     "tensor_engine.primitives.base:Primitive.law": "an output's init law label (gaussian, steady, or none known)",
-    "tensor_engine.primitives.base:Primitive.narrows": "the conservative base default, constant: a normaliser without "
-                                                       "its own rule hides pairs; `softmax.causal_narrows` decides",
     "tensor_engine.primitives.base:Primitive.role_path": "an operand's structural path label",
     "tensor_engine.primitives.base:Primitive.variant": "the default: no variant",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",

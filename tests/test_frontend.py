@@ -4433,10 +4433,10 @@ class GrowingCausal(nn.Module):
 
 
 @pytest.mark.parametrize("route", ["is_causal", "bool", "float", "masked_fill"])
-def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_whole_tensor_reading(route):
+def test_a_traced_causal_attention_over_growing_keys_withholds_the_whole_tensor_readings(route):
     """Every traced route to a triangular mask gives the causal softmax: over keys that grow its first rows are short,
-    so the contraction is not whole (`base.whole_pairs`; the executed counterexample:
-    `tests/test_claims_attention.py`), while its attend is. Over a fixed number of positions both are."""
+    so neither the contraction nor its attend is whole (`base.whole_pairs`; the executed counterexamples:
+    `tests/test_claims_attention.py`). Over a fixed number of positions both are."""
     from tensor_engine.primitives.base import whole_pairs
 
     def attention(traced):
@@ -4445,7 +4445,7 @@ def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_
                     (8, 16), {"idx": "BT"})
     (contract,), (softmax,), (attend,) = attention(growing)
     assert softmax.attrs["mask"] == "causal" and softmax.attrs["keys"] == contract.attrs["keys"] != ONE
-    assert contract.attrs["short_rows"] and not whole_pairs(contract) and whole_pairs(attend)
+    assert contract.attrs["narrowed"] and not whole_pairs(contract) and not whole_pairs(attend)
     (contract,), (softmax,), (attend,) = attention(trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"}))
     assert softmax.attrs["mask"] == "causal" and contract.attrs["keys"] == ONE
     assert whole_pairs(contract) and whole_pairs(attend)

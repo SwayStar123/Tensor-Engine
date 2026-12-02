@@ -688,6 +688,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
          "whole_pairs": "1" if vocabulary.FLAGS["whole_pairs"](SimpleNamespace(op=op)) else "0",
+         "axes_match": "1" if at.get("axes_match") else "0",
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",

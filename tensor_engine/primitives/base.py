@@ -71,7 +71,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
                            beside, floor_attained, floor_branch)
 from ..capture import Law
-from ..counts import position_scale
+from ..counts import axis_scale, position_scale
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
@@ -1053,16 +1053,15 @@ class Primitive:
     # a pairwise contraction: its backward sums over the pairs read
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
-    def narrows(self, op: Op, own: "PairCounts") -> str | None:
-        """How ``op``'s own mask narrows the pairs of the contraction behind its logits, ``own`` counts: `HIDES_PAIRS`
-        where it shows its readers fewer of them (the default: a normaliser says where it does not), `SHORT_ROWS` where
-        some rows normalise over fewer keys than the ``own.keys`` its backward rule divides the cotangent by, else None
-        (`softmax.causal_narrows`).
-        Top: pairs hidden, `whole_pairs` then holds for no reader."""
-        return HIDES_PAIRS
+    def narrows(self, op: Op, own: "PairCounts") -> bool:
+        """Whether ``op``'s own mask leaves some row of the contraction behind its logits, ``own`` counts, fewer keys
+        than the ``own.keys`` its rules read (`softmax.causal_narrows`).
+        Top: narrowed, `whole_pairs` then holds for no reader."""
+        return True
 
-    # (input, own count's field): the inputs whose exact derived position count the op declares (`positions_match`)
-    positioned: tuple[tuple[int, str], ...] = ()    # Top: none, the op records no ``positions_match``: never whole
+    # (input, own count, pairwise): the inputs whose contracted axis's exact derived extent the op declares that
+    # count for (`executed`): a positioned tensor's first position axis, a pairwise one's key or query axis
+    positioned: tuple[tuple[int, str, bool], ...] = ()      # Top: none, the op records no match: never whole
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2486,9 +2485,6 @@ def backward_cuts(op) -> tuple[list[bool], bool | None]:
     return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
 
 
-HIDES_PAIRS, SHORT_ROWS = "pairs", "rows"       # how a normaliser's mask narrows a contraction (`Primitive.narrows`)
-
-
 def own_counts(op) -> PairCounts:
     """A contraction's own pair counts (before any read narrowed them)."""
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
@@ -2556,11 +2552,10 @@ def contracted_pairs(t) -> PairCounts | None:
 
 def whole_pairs(op) -> bool:
     """Whether ``op`` sums over all the pairs of its scores' contractions, at the whole-tensor scales its rule reads:
-    its own positions are the derived ones (``positions_match``: a contraction's operands', an attend's values'), each
-    contraction has them, every consumer of its scores left them whole (`consume`'s ``narrowed``), and ``op``'s declared
-    counts are the contraction's own. ``op`` is a contraction whose score gradient no short row carries (`consume`'s
-    ``short_rows``), or every input it does not carry (`Primitive.carried`), i.e. its weights, is what a normaliser
-    makes of contractions' scores directly (`Primitive.normalises`); False for anything else."""
+    its own executed axes are its declared counts (``positions_match``), every consumer of each contraction's scores
+    left them whole (`consume`'s ``narrowed``), and ``op``'s declared counts are the contraction's own. ``op`` is the
+    contraction, or every input it does not carry (`Primitive.carried`), i.e. its weights, is what a normaliser makes
+    of contractions' scores directly (`Primitive.normalises`); False for anything else."""
     from . import of
 
     def behind(t):          # the contractions a normaliser makes ``t`` of; None in place of anything else
@@ -2568,12 +2563,12 @@ def whole_pairs(op) -> bool:
         return [c if c is not None and of(c).contracts_pairs else None
                 for c in (t.producer.inputs[i].producer for i in logits or ())] or [None]
     if of(op).contracts_pairs:
-        contractions = [] if op.attrs.get("short_rows") else [op]
+        contractions = [op]
     else:
         carried = {id(x) for x in of(op).carried(op)}
         contractions = [c for x in op.inputs if id(x) not in carried for c in behind(x)]
     return bool(contractions) and bool(op.attrs.get("positions_match")) and all(
-        c is not None and c.attrs.get("positions_match") and not c.attrs.get("narrowed")
+        c is not None and (c is op or c.attrs.get("positions_match")) and not c.attrs.get("narrowed")
         and (op.attrs.get("keys"), op.attrs.get("queries")) == own_counts(c)[:2] for c in contractions)
 
 
@@ -2612,11 +2607,9 @@ def read_by(op) -> None:
 
 
 def consume(t, reader=None, index: int | None = None) -> None:
-    """Mark ``narrowed`` (never reset) the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes
-    them as input ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask hiding
-    none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs. Such
-    a normaliser with rows shorter than those counts marks it ``short_rows``: the score gradient it returns is not
-    bounded at the scale its rule reads."""
+    """Mark ``narrowed`` the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes them as input
+    ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask leaving every row all
+    its keys (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs."""
     from . import of
     c = t.producer
     if c is None or not of(c).contracts_pairs:
@@ -2625,31 +2618,73 @@ def consume(t, reader=None, index: int | None = None) -> None:
     primitive = None if reader is None else of(reader)
     normalised = primitive is not None and index in ((primitive.normalises or (None, None))[1] or ()) and (
         reader.attrs.get("keys"), reader.attrs.get("queries")) == own[:2]
-    how = primitive.narrows(reader, own) if normalised else HIDES_PAIRS
-    if how is not None:
-        c.attrs["narrowed" if how == HIDES_PAIRS else "short_rows"] = True
+    if not normalised or primitive.narrows(reader, own):
+        c.attrs["narrowed"] = True
 
 
-def positions_match(positioned, graph: Graph, inputs, counts: PairCounts, building: bool = False) -> bool:
-    """Whether ``counts`` are the exact derived position counts (`counts.position_scale`) of the ``inputs`` an op
-    declares them for (its `Primitive.positioned`)."""
-    return all(position_scale(graph, inputs[i], building) == getattr(counts, field) for i, field in positioned)
+def pair_scale(graph: Graph, t, count: str, building: bool = False) -> Mono | None:
+    """The scale of the exact extent of pairwise ``t``'s key or query axis (``count``): that of the operand axis the
+    contractions behind it contract for that count (`Primitive.positioned`, `axis_scale`), through ops that read
+    every pair at its own position (an identity `index_map`); None where not derived or they differ."""
+    from . import of
+    found, seen, stack = set(), set(), [t]
+    while stack:
+        op = stack.pop().producer
+        if op is None:
+            return None
+        if id(op) in seen:
+            continue
+        seen.add(id(op))
+        primitive = of(op)
+        if primitive.contracts_pairs:
+            found.update(axis_scale(graph, op.inputs[i], building)
+                         for i, field, _ in primitive.positioned if field == count)
+            continue
+        kept, maps = primitive.pairwise_key_inputs(op), primitive.index_map(op).inputs
+        if not kept or any(maps[i].kind != "identity" for i in kept):
+            return None
+        stack.extend(op.inputs[i] for i in kept)
+    return found.pop() if len(found) == 1 else None
 
 
-def rematch(graph: Graph) -> None:
-    """Every ``positions_match`` a builder recorded kept only where it holds on the finished ``graph``'s own scales:
-    an extent recorded after the op, or (after `Graph.along`) a derived count's dominant term, may differ."""
+def contracted_axes(positioned, graph: Graph, inputs, building: bool = False) -> dict:
+    """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`: a
+    positioned input's first position axis, `axis_scale`; a pairwise input's key or query axis, `pair_scale`); None
+    where one is not derived. Refuses axes derived at two scales: the kernel broadcasts one over the other, and no
+    rule reads the sum that adds."""
+    axes: dict = {}
+    for i, field, pairwise in positioned:
+        scale = pair_scale(graph, inputs[i], field, building) if pairwise else axis_scale(graph, inputs[i], building)
+        axes.setdefault(field, {})[inputs[i].name] = scale
+    for field, found in axes.items():
+        if len({scale for scale in found.values() if scale is not None}) > 1:
+            raise DerivationError(f"the {field} axes {found} have different extents: one is broadcast over the "
+                                  "other, and no rule reads the sum over it")
+    return {field: None if None in found.values() else next(iter(found.values())) for field, found in axes.items()}
+
+
+def executed(positioned, graph: Graph, inputs, counts: PairCounts, building: bool = False) -> dict:
+    """The records of what an op's kernel sums: ``axes_match``, every axis it contracts is derived, those of one
+    count at one scale (`contracted_axes`: no operand broadcast over another's); ``positions_match``, those scales
+    are ``counts`` and each positioned input has its whole position count on that axis (`counts.position_scale`)."""
+    axes = contracted_axes(positioned, graph, inputs, building)
+    whole = all(position_scale(graph, inputs[i], building) == getattr(counts, field)
+                for i, field, pairwise in positioned if not pairwise)
+    return {"axes_match": None not in axes.values(),
+            "positions_match": whole and all(scale == getattr(counts, field) for field, scale in axes.items())}
+
+
+def retake(graph: Graph) -> None:
+    """The records `whole_pairs` reads, taken again on the finished ``graph``'s own scales: every op's `executed`
+    and every consumer's ``narrowed`` mark, as a graph built at those scales has them. A builder's record can differ
+    either way: an extent recorded after the op, or (after `Graph.along`) a count comparison."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from . import of
     with rule_memo.scope():
         for op in graph.ops:
-            if op.attrs.get("positions_match"):
-                op.attrs["positions_match"] = positions_match(of(op).positioned, graph, op.inputs, own_counts(op))
-
-
-def reconsume(graph: Graph) -> None:
-    """Every consumer's marks (`consume`) taken again on ``graph``'s own scales (after `Graph.along`: a mask's count
-    comparisons may differ); marks are only added."""
+            op.attrs.pop("narrowed", None)
+            if of(op).positioned:
+                op.attrs.update(executed(of(op).positioned, graph, op.inputs, own_counts(op)))
     for op in graph.ops:
         for i, x in enumerate(op.inputs):
             consume(x, op, i)

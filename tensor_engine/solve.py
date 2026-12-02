@@ -74,7 +74,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .crossover import Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
                               backward_cuts, loss_key_count, pairwise_contractions,
-                              positions_stated, rematch, unknown_value, use_positions)
+                              positions_stated, retake, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
@@ -5242,7 +5242,7 @@ def unstepped_graph(graph: Graph, init: dict | None
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
-    rematch(reached)
+    retake(reached)
     unreached = frozenset(graph.params.keys() - reached.params.keys())
     graph = reached
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]

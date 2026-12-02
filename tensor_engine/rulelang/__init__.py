@@ -454,19 +454,19 @@ def trained_common(size: Expr, init) -> Expr:
     return If(TRAINING, common_part(size, "aligned"), common_part(size, init))
 
 
-def aligned_reading(aligned: Expr, two_term: Expr, size: Expr, how, slices: Expr, positions: bool,
+def aligned_reading(aligned: Expr, two_term: Expr, size: Expr, how, slices: Expr, executed: Cond,
                     trained: bool = False) -> Expr:
     """``aligned`` (the one-term `_ALIGNED` claim) where K_eff is one (`common_part(size, how)` zero, with ``trained``
-    `trained_common`), ``size`` shrinks along no axis, the ``slices`` the operands share do not grow, and a sum over
-    ``positions`` has them all (`whole_pairs`): the whole-tensor Cauchy-Schwarz bound is the reading. Else
-    ``two_term``, resting on `NO_LOCAL_CONCENTRATION` wherever K_eff is one: its aligned term wins on some ray."""
+    `trained_common`), ``size`` shrinks along no axis, the ``slices`` the operands share do not grow, and the kernel
+    sums what the rule reads (``executed``): the whole-tensor Cauchy-Schwarz bound is the reading. Else ``two_term``,
+    resting on `NO_LOCAL_CONCENTRATION` wherever K_eff is one (its aligned term wins on some ray) and, at any K_eff,
+    wherever ``executed`` fails (a gradient concentrated in the rows or positions the reading does not see)."""
     def one(coherence) -> Cond:
         effective = EffectiveCount(size, coherence)
         return And(Le(effective, ONE_), Le(ONE_, effective))
     aligned_read = Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how))) if trained else one(how)
-    whole = And(Le(slices, ONE_), Flag("whole_pairs")) if positions else Le(slices, ONE_)
-    return If(And(And(Le(ONE_, size), aligned_read), whole), aligned,
-              If(aligned_read, Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
+    return If(And(And(Le(ONE_, size), aligned_read), And(Le(slices, ONE_), executed)), aligned,
+              If(Or(aligned_read, Not(executed)), Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
 
 
 def aligned_gain(size: Expr, how) -> Expr:

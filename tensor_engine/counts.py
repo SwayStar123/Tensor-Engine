@@ -278,10 +278,27 @@ def _exact_positions(t) -> bool:
     return True
 
 
+def axis_scale(graph: Graph, t, building: bool = False) -> Mono | None:
+    """The scale of the exact extent of ``t``'s first position axis, the one a pairwise kernel contracts
+    (`index_maps.extents`: the sequence's for a tensor on it; one position's for a tensor with no position axis or
+    with an extent a fixed count bounds); None where not derived."""
+    from .index_maps import FREE, extents
+    found = extents(graph, building)[graph.tensors[t.name]]
+    if found.sequence:
+        return graph.seq
+    if found.axis is FREE:
+        return ONE
+    if found.axis is None:
+        return None
+    analysis = CountAnalysis(graph)
+    return ONE if analysis.raw(found.axis) == (ONE,) else attained_scale(found.axis, analysis)
+
+
 def position_scale(graph: Graph, t, building: bool = False) -> Mono | None:
-    """The scale of ``t``'s exact per-example position count, as `index_maps.extents` derives it from the layouts of
-    the inputs it is computed from and the ops between (never from a count declared for it); None where not derived,
-    where the derived count is a bound (`_exact_positions`), or where a recorded extent of those inputs
+    """The scale of ``t``'s exact per-example position count where its first position axis holds them all
+    (`axis_scale`), as `index_maps.extents` derives it from the layouts of the inputs it is computed from and the ops
+    between (never from a count declared for it). None where not derived, where the derived count is a bound
+    (`_exact_positions`), where the positions lie along a later axis too, or where a recorded extent of those inputs
     (`Graph.position_extents`, which a default layout does not read) has another scale."""
     from .index_maps import extents
     found = extents(graph, building)[graph.tensors[t.name]]
@@ -290,6 +307,8 @@ def position_scale(graph: Graph, t, building: bool = False) -> Mono | None:
     else:
         count = absolute(found.count) if _exact_positions(graph.tensors[t.name]) else None
         scale = None if count is None or count.source is not None else count.scale
+        if scale != axis_scale(graph, t, building):
+            scale = None
     sources = _source_inputs(graph.tensors[t.name])
     recorded = (key for key in graph.position_extents if key[0] in sources)
     return scale if all(graph.position_extents[key][1] == scale for key in recorded) else None
@@ -320,6 +339,13 @@ def layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     lead = layout_lead(t)
     if lead == ("mul",):
         return POSITION_FREE
-    scale = None if lead is None else analysis.positive(lead)
+    scale = None if lead is None else attained_scale(lead, analysis)
+    return None if scale is None else Positions(None, scale)
+
+
+def attained_scale(count, analysis: CountAnalysis) -> Mono | None:
+    """The largest term of count expression ``count``'s attained scale (`positive_count_scale`); None where none is
+    certified or none dominates."""
+    scale = analysis.positive(count)
     top = [] if scale is None else [term for term in scale if all(_dominates(term, other) for other in scale)]
-    return Positions(None, top[0]) if top else None
+    return top[0] if top else None

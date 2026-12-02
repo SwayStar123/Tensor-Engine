@@ -19,13 +19,13 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
-from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, Flag, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, aligned_reading, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, positions_match, rescaled, same_axes, shown_values, weights_logits)
+                   executed, forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -51,7 +51,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    positioned = ((1, "keys"),)
+    positioned = ((1, "keys", False), (0, "keys", True), (0, "queries", True))
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
@@ -144,13 +144,13 @@ class Attend(Primitive):
                queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
         default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
-        trailing dims. ``positions_match`` records whether the keys are the values' derived position count
-        (`counts.position_scale`, `base.whole_pairs`): values of another count are broadcast over the keys."""
+        trailing dims. Records what the kernel sums (`base.executed`, over the values' positions and the weights' keys
+        and queries); values and weights whose key axes differ are refused there."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
-                         positions_match=positions_match(Attend.positioned, graph, (probs, v), shown, building=True),
+                         **executed(Attend.positioned, graph, (probs, v), shown, building=True),
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -177,14 +177,14 @@ class Attend(Primitive):
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): read aligned (K_eff one at
             # gradient_coherence, aligned in training; count shrinking along no axis, probability slices not
-            # growing) it takes the whole-tensor `_ALIGNED` claim, else independent terms (read aligned without that
-            # guard: resting on `NO_LOCAL_CONCENTRATION`)
+            # growing, no operand broadcast over the keys) it takes the whole-tensor `_ALIGNED` claim, else
+            # independent terms (`aligned_reading`)
             Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
                   aligned_reading(
                       claim("ATTEND_BACKWARD_PROBS_ALIGNED", grad=G, count=SUMMED, values=Input(1)),
                       claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
                             mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))),
-                      SUMMED, Str("gradient_coherence"), Var("input_size"), False), SUMMED),
+                      SUMMED, Str("gradient_coherence"), Var("input_size"), Flag("axes_match")), SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): read aligned
             # (K_eff one: training's, or value_independence's; same, over whole positions) it takes the
             # whole-tensor `_ALIGNED` claim, else a common part of relative size T^-beta/2 (value_independence)
@@ -193,7 +193,8 @@ class Attend(Primitive):
                       claim("ATTEND_BACKWARD_VALUES_ALIGNED", weight=X, count=softmax.ATTENDING, grad=G),
                       claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
                             mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
-                      softmax.ATTENDING, Str("value_independence"), Var("input_size"), True, trained=True),
+                      softmax.ATTENDING, Str("value_independence"), Var("input_size"), Flag("whole_pairs"),
+                      trained=True),
                   softmax.ATTENDING)),
         reads_logits=True)
     # the averaging's claims (`averaging`)

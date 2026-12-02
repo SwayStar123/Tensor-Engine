@@ -331,7 +331,7 @@ def test_contract_backward_drives_rule(monkeypatch):
 
 # needs rule integration
 def test_attend_backward_drives_rule(monkeypatch):
-    op = _op(_block(), "attend")
+    op = _op(_block(mask="none"), "attend")
     probs, v = op.inputs
     queries, summed = op.attrs["queries"], v.size - probs.size
     init = rules.Assumptions(gradient_scale="init")
@@ -451,10 +451,9 @@ def test_backward_reads_the_two_term_claim_where_the_whole_tensor_bound_is_not_l
             (index, NO_LOCAL_CONCENTRATION) for o, index in expected if o is op}
 
 
-def _assert_whole(graph, contract: bool, attend: bool | None = None) -> None:
-    """Whether the block's contraction and its attend (default: alike) are whole."""
-    whole = (whole_pairs(_op(graph, "contract")), whole_pairs(_op(graph, "attend")))
-    assert whole == (contract, contract if attend is None else attend)
+def _assert_whole(graph, whole: bool) -> None:
+    """Whether the block's contraction and its attend are whole."""
+    assert (whole_pairs(_op(graph, "contract")), whole_pairs(_op(graph, "attend"))) == (whole, whole)
 
 
 def _two_reads(second: str) -> Graph:
@@ -478,14 +477,13 @@ def _two_reads(second: str) -> Graph:
 
 def test_whole_pairs_holds_where_no_mask_or_read_narrowed_the_pairs():
     """An unmasked attention, a causal one over a fixed count and a fixed-source cross attention show every pair; a
-    causal one over growing keys leaves its attend whole but not its contraction (short rows); a key window, a
-    contraction read through masks, or one a masked reader narrowed and another reads in full (the record is sticky),
-    leaves neither."""
+    causal one over growing keys (short first rows), a key window, a contraction read through masks, or one a masked
+    reader narrowed and another reads in full (the record is sticky) leaves neither op whole."""
     from tensor_engine.model_zoo.models import attention_block
     _assert_whole(_block(mask="none"), True)
     _assert_whole(_block(positions="fixed"), True)
     for causal in (attention_block(), _block()):
-        _assert_whole(causal, False, True)
+        _assert_whole(causal, False)
     _assert_whole(_block(window=2), False)
     for second in ("mask", "plain"):
         ops = [op for op in _two_reads(second).ops if op.kind in ("contract", "attend")]
@@ -677,17 +675,18 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
 
 
 def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False,
-                 between: str | None = None) -> Graph:
-    """Two fixed query positions (recorded in the queries' layout) over the sequence's keys, softmax ``mask`` (its
-    counts declared as the contraction's unless ``counts`` is False, which leaves them at the graph's sequence);
+                 between: str | None = None, queries: Mono = ONE) -> Graph:
+    """``queries`` query positions (default: two fixed ones; recorded in the queries' layout) over the sequence's keys,
+    softmax ``mask`` (its counts declared as the contraction's unless ``counts`` is False, which leaves them at the
+    graph's sequence);
     ``extra_reader``: a second, unmasked softmax and attend of the same scores; ``between``: an op the softmax reads
     the scores through ("stop_gradient", or "norm" over the heads)."""
     g = Graph(seq=Mono.of(seq=1))
     width, heads, head, classes = g.dim("width"), g.dim("heads", base_size=4), g.dim("head"), g.dim("classes")
     x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
-    g.position_extents[("query", 1)] = (2, Mono())
+    g.position_extents[("query", 1)] = (2, queries)
     x.layout = ("batch", ("input", "query", 1), *x.dims)
-    given = dict(queries=ONE)
+    given = dict(queries=queries)
     scores = g.contract(g.linear(x, (heads, head), "W_q"), g.linear(memory, (heads, head), "W_k"), over=head,
                         name="scores", **given)
     values = g.linear(memory, (heads, head), "W_v")
@@ -704,9 +703,9 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
 def _sequence_attention(softmax_keys: Mono | None = None, mask: str = "none", sink: bool = False,
                         seq: Mono = Mono.of(seq=1), one_value: str | None = None) -> Graph:
     """Self-attention over ``seq`` positions whose softmax (``sink``: sink softmax) under ``mask`` declares
-    ``softmax_keys`` keys per query (default: the sequence's); ``one_value``: the values have one position, which the
-    attend broadcasts over the keys: of a separate "input" recording it, or the sequence's first as a "slice" or a
-    "pick"."""
+    ``softmax_keys`` keys per query (default: the sequence's); ``one_value``: the values' first position axis has one
+    position, which the attend broadcasts over the keys: of a separate "input" recording it, of one laid out "split"
+    (one position, then the sequence's), or the sequence's first as a "slice" or a "pick"."""
     g = Graph(seq=seq)
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = source = g.input("tokens", width, encoding="dense")
@@ -714,6 +713,9 @@ def _sequence_attention(softmax_keys: Mono | None = None, mask: str = "none", si
         source = g.input("value", width, encoding="dense")
         g.position_extents[("value", 1)] = (1, Mono())
         source.layout = ("batch", ("input", "value", 1), *source.dims)
+    elif one_value == "split":
+        source = g.input("value", width, encoding="dense")
+        source.layout = ("batch", 1, seq, *source.dims)
     elif one_value is not None:
         source = g.slice(x, x.dims, "first", position_index=(1, {"slice": slice(0, 1), "pick": 0}[one_value]))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
@@ -814,7 +816,7 @@ def test_an_op_between_the_scores_and_their_causal_softmax_still_narrows_the_con
 
 
 def test_an_attend_is_whole_only_through_weights_a_normaliser_makes_of_the_scores_directly():
-    """An op between the normaliser and the attend (here a dropout of causal weights) leaves the attend not whole, even
+    """An op between the normaliser and the attend (here a dropout of the weights) leaves the attend not whole, even
     where its values are themselves a whole normaliser's weights: every input the attend does not carry must be one."""
     g = Graph(seq=Mono.of(seq=1))
     width, head = g.dim("width"), g.dim("head")
@@ -822,8 +824,8 @@ def test_an_attend_is_whole_only_through_weights_a_normaliser_makes_of_the_score
     scores, other = (g.contract(g.linear(x, head, f"W_q{i}"), g.linear(x, head, f"W_k{i}"), over=head,
                                 name=f"scores{i}") for i in (1, 2))
     values = g.softmax(other, "values", mask="none")
-    direct = g.attend(g.softmax(scores, "probs", mask="causal"), values, "direct").producer
-    dropped = g.attend(g.dropout(g.softmax(scores, "again", mask="causal"), 0.1, "dropped"), values, "through").producer
+    direct = g.attend(g.softmax(scores, "probs", mask="none"), values, "direct").producer
+    dropped = g.attend(g.dropout(g.softmax(scores, "again", mask="none"), 0.1, "dropped"), values, "through").producer
     assert whole_pairs(direct) and not whole_pairs(dropped)
 
 
@@ -853,95 +855,170 @@ def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term
     _assert_credit_given(_sequence_attention())
 
 
-def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_one_term_reading_of_the_queries_gradient():
-    """Negative control of `CONTRACT_BACKWARD_KEYS_ALIGNED` behind a square causal softmax: T queries and keys, zero
-    logits, alternating values, a unit output gradient at query 2 only, keys 1 and -1 at the first two positions,
-    through the shipped contract, causal softmax and attend under autograd. The weights' gradient has RMS T^-1/2,
-    query 2's two visible score gradients are +-1/2, and the executed query gradient RMS is T^-1/2, against the
-    reading count (T) * rms(dP) / T * rms(keys) = sqrt 2 / T: short by sqrt(T / 2), slope 1/2. The whole-tensor bound
-    holds, attained, at the executed score gradient, which the softmax rule's 1 / T reads low by the same factor. The
-    engine marks the contraction ``short_rows`` behind a causal softmax or sink softmax over growing keys: it is not
-    whole, reads the two-term claims and states `no local concentration`; its attend stays whole. Unmasked, or causal
-    over a fixed count, the contraction is whole. The attend's kept reading is executed too: the causal weights at
-    zero logits (row q uniform over its q keys) have operator norm below 2 (Hardy's inequality), so rms(dv) is within
-    twice the reading T * (1 / T) * rms(g) for any gradient. The mark follows the graph's own scales: keys that shrink
-    and grow only along a `Graph.along` ray are marked there."""
+def _first_rows_gradient(T: int, keys):
+    """Square causal attention of T positions through the shipped contract, causal softmax and attend under autograd:
+    zero queries, ``keys``, alternating values, a unit output gradient at query 2 alone. The gradients of the queries,
+    the scores and the weights."""
     import torch
     from tensor_engine import torch_ops
     from tensor_engine.primitives.softmax import softmax
-    sizes, ratios = [16, 64, 256, 1024], []
-    for T in sizes:
-        q = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
+    q = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
+    values = torch.tensor([(-1.0) ** k for k in range(T)], dtype=torch.float64).reshape(1, T, 1)
+    scores = torch_ops.contract(q, keys, 1, 1.0)
+    probs = softmax(scores, "causal")
+    out = attend(probs, values)
+    incoming = torch.zeros_like(out)
+    incoming[0, 1] = 1
+    return torch.autograd.grad(out, (q, scores, probs), incoming)
+
+
+SIZES = [16, 64, 256, 1024]
+
+
+def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_one_term_reading_of_the_queries_gradient():
+    """Negative control of `CONTRACT_BACKWARD_KEYS_ALIGNED` behind a square causal softmax (`_first_rows_gradient`,
+    keys 1 and -1 at the first two positions): the query gradient is short of the reading count (T) * rms(dP) / T *
+    rms(keys) by sqrt(T / 2). The engine marks the contraction narrowed behind a causal softmax or sink softmax over
+    growing keys, on the graph's own scales (`Graph.along` included): neither it nor its attend is whole."""
+    import torch
+    ratios = []
+    for T in SIZES:
         keys = torch.zeros(1, T, 1, dtype=torch.float64)
         keys[0, 0, 0], keys[0, 1, 0] = 1, -1
-        values = torch.tensor([(-1.0) ** k for k in range(T)], dtype=torch.float64).reshape(1, T, 1)
-        scores = torch_ops.contract(q, keys, 1, 1.0)
-        probs = softmax(scores, "causal")
-        out = attend(probs, values)
-        incoming = torch.zeros_like(out)
-        incoming[0, 1] = 1
-        dq, dscores, dprobs = torch.autograd.grad(out, (q, scores, probs), incoming)
-        assert _rms(dprobs) == pytest.approx(T ** -0.5, rel=1e-12)
+        dq, dscores, dprobs = _first_rows_gradient(T, keys)
         assert dscores[0, 1, :2].tolist() == [0.5, -0.5] and float(dscores.abs().sum()) == 1
-        assert _rms(dq) == pytest.approx(T ** -0.5, rel=1e-12)
         ratios.append(_rms(dq) / (T * (_rms(dprobs) / T) * _rms(keys)))
         assert ratios[-1] == pytest.approx((T / 2) ** 0.5, rel=1e-12)
-        assert _rms(dscores) / (_rms(dprobs) / T) == pytest.approx((T / 2) ** 0.5, rel=1e-12)
         assert _rms(dq) ** 2 == pytest.approx(T ** 2 * _rms(dscores) ** 2 * _rms(keys) ** 2, rel=1e-12)
-    assert _slope(sizes, ratios) == pytest.approx(0.5, rel=1e-12)
-    for T in sizes:
-        probs = softmax(torch.zeros(1, T, T, dtype=torch.float64), "causal")
-        values = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
-        out = attend(probs, values)
-        (dv,) = torch.autograd.grad(out, values, torch.ones_like(out))
-        assert 1 < _rms(dv) < float(torch.linalg.matrix_norm(probs[0], 2)) < 2
-    a, contract_claims = rules.Assumptions(), {CONTRACT_BACKWARD_KEYS_ALIGNED.name,
-                                               CONTRACT_BACKWARD_QUERIES_ALIGNED.name}
+    assert _slope(SIZES, ratios) == pytest.approx(0.5, rel=1e-12)
+    a = rules.Assumptions()
     for sink in (False, True):
         graph = _sequence_attention(mask="causal", sink=sink)
-        contract, attend_op = _op(graph, "contract"), _op(graph, "attend")
-        assert contract.attrs["short_rows"] and not whole_pairs(contract) and whole_pairs(attend_op)
-        read = _reads(contract, a, [X_A, X_B])[1]
-        assert not read & contract_claims and {CONTRACT_BACKWARD_KEYS.name, CONTRACT_BACKWARD_QUERIES.name} <= read
+        contract = _op(graph, "contract")
+        assert contract.attrs["narrowed"]
+        _assert_credit_withheld(graph)
         assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(contract, a)
-        assert ATTEND_BACKWARD_VALUES_ALIGNED.name in _reads(attend_op, a, [X_A, X_B])[1]
-        fixed = _op(_sequence_attention(mask="causal", sink=sink, seq=ONE), "contract")
-        assert "short_rows" not in fixed.attrs and whole_pairs(fixed)
+        _assert_credit_given(_sequence_attention(mask="causal", sink=sink, seq=ONE))
         _assert_credit_given(_sequence_attention(sink=sink))
         shrinking = _sequence_attention(mask="causal", sink=sink, seq=Mono.of(seq=-1))
-        assert whole_pairs(_op(shrinking, "contract"))
-        grown = _op(shrinking.along({"seq": F(-1)}), "contract")
-        assert grown.attrs["keys"] == Mono.of(t=1) and grown.attrs["short_rows"] and not whole_pairs(grown)
+        assert whole_pairs(_op(shrinking, "contract")) and whole_pairs(_op(shrinking, "attend"))
+        grown = shrinking.along({"seq": F(-1)})
+        assert _op(grown, "contract").attrs["keys"] == Mono.of(t=1)
+        _assert_credit_withheld(grown)
 
 
-def test_values_broadcast_over_the_keys_break_the_one_term_reading_of_the_values_gradient():
-    """Negative control of `ATTEND_BACKWARD_VALUES_ALIGNED` over values of one position, which the shipped attend
-    broadcasts over the T keys (weights (1, T, T), values (1, 1, D)): uniform weights and unit gradients give the
-    value gradient T per coordinate, against the reading count (T) * 1/T * 1 = 1: short by T, exactly. The engine
-    compares the values' exact derived position count with the attend's keys: one from an input's recorded layout, not
-    derived behind a slice or a pick of the sequence (their count is the sequence's as a bound,
-    `counts.position_scale`). ``positions_match`` is false, the attend is not whole and reads no aligned position-sum
-    claim, while the contraction, whose operands are the sequence's, stays whole. Values of the sequence's positions
-    match."""
+def test_a_gradient_on_a_causal_masks_first_rows_is_read_low_at_init_as_in_training():
+    """Negative control of the two-term reading at init (independent keys, `value_independence` 1) behind a square
+    causal softmax (`_first_rows_gradient`): query 2's two visible score gradients are +-1/2 whatever the keys, so
+    over independent unit keys (exactly: the four signs of the two visible ones) the query gradient's mean square is
+    1 / 2T, against the reading count^1/2 (sqrt T) * rms(dP) / T * rms(keys) = 1 / T: short by sqrt(T / 2). The engine
+    reads that two-term claim and states `no local concentration` on every position sum of the narrowed contraction
+    and its attend, at init as in training; unmasked, on none."""
+    import itertools
     import torch
-    sizes, ratios = [16, 64, 256, 1024], []
+    ratios = []
+    for T in SIZES:
+        squares = []
+        for signs in itertools.product((1.0, -1.0), repeat=2):
+            keys = torch.ones(1, T, 1, dtype=torch.float64)
+            keys[0, 0, 0], keys[0, 1, 0] = signs
+            dq, dscores, dprobs = _first_rows_gradient(T, keys)
+            assert dscores[0, 1, :2].tolist() == [0.5, -0.5] and _rms(keys) == 1
+            squares.append(_rms(dq) ** 2)
+        assert sum(squares) / 4 == pytest.approx(1 / (2 * T), rel=1e-12)
+        ratios.append((sum(squares) / 4) ** 0.5 / (T ** 0.5 * (_rms(dprobs) / T) * 1))
+        assert ratios[-1] == pytest.approx((T / 2) ** 0.5, rel=1e-12)
+    assert _slope(SIZES, ratios) == pytest.approx(0.5, rel=1e-12)
+    init = rules.Assumptions(gradient_scale="init", value_independence="1")
+    sums = {"contract": {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)},
+            "attend": {(1, NO_LOCAL_CONCENTRATION)}}
+    for sink in (False, True):
+        graph = _sequence_attention(mask="causal", sink=sink)
+        contract = _op(graph, "contract")
+        keys = contract.attrs["keys"]
+        out, read = _reads(contract, init, [X_A, X_B])
+        assert out[0] == G + FACTOR + keys * F(1, 2) + X_B and CONTRACT_BACKWARD_KEYS.name in read
+        for a in (init, rules.Assumptions()):
+            for kind, stated in sums.items():
+                found = {pair for pair in _stated(_op(graph, kind), a) if pair[1] is NO_LOCAL_CONCENTRATION}
+                assert found == stated, (kind, a.gradient_scale)
+                unmasked = _stated(_op(_sequence_attention(sink=sink), kind), a)
+                assert NO_LOCAL_CONCENTRATION not in {regime for _, regime in unmasked}
+
+
+def test_a_causal_mask_over_growing_keys_withholds_the_attends_whole_tensor_reading():
+    """The values' gradient behind a causal softmax over growing keys is not proved at the softmax rule's weight
+    scale 1 / keys. Executed (shipped causal softmax, zero logits): square, the weights' mean square is H_T / T^2, the
+    harmonic number above the rule's, so Cauchy-Schwarz over the whole tensors does not give the reading; T^2 queries
+    over T keys have operator norm above sqrt(T - 1), so no norm bound uniform in the shape does either. The engine
+    marks the contraction narrowed in both shapes: neither it nor its attend is whole; over a fixed count both are."""
+    import torch
+    from tensor_engine.primitives.softmax import softmax
+    for T in SIZES:
+        probs = softmax(torch.zeros(1, T, T, dtype=torch.float64), "causal")
+        assert T ** 2 * _rms(probs) ** 2 == pytest.approx(sum(1 / q for q in range(1, T + 1)), rel=1e-12)
+    sizes, norms = [4, 8, 16, 32], []
     for T in sizes:
+        probs = softmax(torch.zeros(1, T * T, T, dtype=torch.float64), "causal")
+        norms.append(float(torch.linalg.matrix_norm(probs[0], 2)))
+        assert (T - 1) ** 0.5 < norms[-1] < (T + 1) ** 0.5
+    assert _slope(sizes, norms) == pytest.approx(0.5, abs=0.05)
+    for graph in (_sequence_attention(mask="causal"), _rectangular(queries=Mono.of(seq=2))):
+        contract = _op(graph, "contract")
+        assert contract.attrs["narrowed"] and contract.attrs["keys"].le(contract.attrs["queries"])
+        _assert_credit_withheld(graph)
+    _assert_credit_given(_sequence_attention(mask="causal", seq=ONE))
+
+
+def _one_key_attention() -> Graph:
+    """The sequence's queries over a memory input of one position (recorded in its layout) through a sink softmax,
+    attended over the sequence's values: weights of one key, which the attend broadcasts over the values' positions."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head = g.dim("width"), g.dim("head")
+    x, memory = g.input("tokens", width, encoding="dense"), g.input("memory", width, encoding="dense")
+    g.position_extents[("memory", 1)] = (1, Mono())
+    memory.layout = ("batch", ("input", "memory", 1), *memory.dims)
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", keys=ONE)
+    g.attend(g.sink_softmax(scores, "probs", mask="none", keys=ONE), g.linear(x, head, "W_v"), "attended", keys=ONE)
+    return g
+
+
+def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
+    """Negative controls of the attend's backward readings where the shipped kernel broadcasts one operand over the
+    other's keys, executed under autograd with unit gradients. Values whose first position axis has one position
+    (uniform weights (1, T, T), values (1, 1, T, 3) laid out one position then the sequence's): the values' gradient
+    is T per coordinate against the reading count (T) * 1/T * 1 = 1. Weights of one key (a one-key sink softmax's
+    1/2, (1, T, 1)) over T unit values: the weights' gradient is T against the reading count (1) * 1 * 1 = 1. The
+    engine compares the scales of the exact derived extents of the two key axes (`base.contracted_axes`) and refuses
+    either broadcast, whichever claim would be read; behind a pick, which leaves the values no derived axis, no
+    aligned claim is read and `no local concentration` is stated."""
+    import torch
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    for T in (8, 16, 32, 64):
         probs = torch.full((1, T, T), 1 / T, dtype=torch.float64)
-        v = torch.zeros(1, 1, 3, dtype=torch.float64, requires_grad=True)
+        v = torch.zeros(1, 1, T, 3, dtype=torch.float64, requires_grad=True)
         out = attend(probs, v)
         (dv,) = torch.autograd.grad(out, v, torch.ones_like(out))
-        assert out.shape == (1, T, 3) and torch.equal(dv, torch.full_like(v, T))
-        ratios.append(_rms(dv) / (T * _rms(probs) * 1))
-        assert ratios[-1] == pytest.approx(T, rel=1e-12)
-    assert _slope(sizes, ratios) == pytest.approx(1, rel=1e-12)
-    for one_value in ("input", "slice", "pick"):
-        graph = _sequence_attention(one_value=one_value)
-        contract, attend_op = _op(graph, "contract"), _op(graph, "attend")
-        assert attend_op.attrs["keys"] == Mono.of(seq=1) and attend_op.attrs["positions_match"] is False
-        assert whole_pairs(contract) and not whole_pairs(attend_op)
-        read = _reads(attend_op, rules.Assumptions(), [X_A, X_B])[1]
-        assert ATTEND_BACKWARD_VALUES.name in read and not read & POSITION_SUMS
-    assert _op(_sequence_attention(), "attend").attrs["positions_match"] is True
+        assert out.shape == (1, T, T, 3) and torch.equal(dv, torch.full_like(v, T))
+        assert _rms(dv) / (T * _rms(probs) * 1) == pytest.approx(T, rel=1e-12)
+        one_key = sink_softmax(torch.zeros(1, T, 1, dtype=torch.float64), torch.zeros((), dtype=torch.float64))
+        one_key.requires_grad_()
+        out = attend(one_key, torch.ones(1, T, 1, dtype=torch.float64))
+        (dp,) = torch.autograd.grad(out, one_key, torch.ones_like(out))
+        assert torch.equal(one_key, torch.full_like(one_key, 0.5)) and torch.equal(dp, torch.full_like(dp, T))
+    for one_value in ("input", "split", "slice"):
+        with pytest.raises(DerivationError, match="keys axes .* have different extents"):
+            _sequence_attention(one_value=one_value)
+    with pytest.raises(DerivationError, match="keys axes .* have different extents"):
+        _one_key_attention()
+    picked = _op(_sequence_attention(one_value="pick"), "attend")
+    assert not picked.attrs["axes_match"] and not picked.attrs["positions_match"]
+    for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
+        assert not _reads(picked, a, [X_A, X_B])[1] & ALIGNED_CLAIMS
+        assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(picked, a)
+    whole = _op(_sequence_attention(), "attend")
+    assert whole.attrs["axes_match"] and whole.attrs["positions_match"]
 
 
 def _prefixed_attention(prefix: Mono, seq: Mono) -> Graph:
@@ -958,14 +1035,35 @@ def _prefixed_attention(prefix: Mono, seq: Mono) -> Graph:
     return g
 
 
-def test_a_count_outgrown_along_a_ray_breaks_the_one_term_reading():
-    """Negative control of ``positions_match`` under `Graph.along`: a tokens of the sequence joined with a / b prefix
-    positions have a positions, the declared count, until the ray a = t, b = 1 / t, where they have t + t^2 against
-    the declared t. Executed through the shipped contract (n + n^2 positions, unit queries and score gradients): the
-    keys' gradient is n + n^2 per entry against the reading count (n) * 1 * 1: short by n + 1. The mapped graph
-    re-derives the match, as a graph built on the ray has it: nothing is whole there; on rays where the tokens still
-    dominate the credit stays. An extent recorded after the ops (the tokens' as seq^2) is read where a derivation
-    starts (`solve.unstepped_graph`)."""
+def _memory_attention() -> Graph:
+    """The sequence's queries over the m positions of a memory input whose layout names its position axis; its extent
+    is not recorded."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x, memory = g.input("tokens", width, encoding="dense"), g.input("memory", width, encoding="dense")
+    memory.layout = ("batch", ("input", "memory", 1), *memory.dims)
+    given = dict(keys=Mono.of(m=1))
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", **given)
+    out = g.attend(g.softmax(scores, "probs", mask="none", **given), g.linear(memory, head, "W_v"), "attended", **given)
+    g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _records(graph: Graph) -> dict:
+    """Per contract and attend: its `base.executed` records, its ``narrowed`` mark and whether it is whole."""
+    return {op.output.name: (op.attrs["axes_match"], op.attrs["positions_match"], bool(op.attrs.get("narrowed")),
+                             whole_pairs(op)) for op in graph.ops if op.kind in ("contract", "attend")}
+
+
+def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
+    """`Graph.along` and the start of a derivation (`solve.unstepped_graph`) take the records `whole_pairs` reads again
+    (`base.retake`), so a mapped graph has those of the same graph built on its ray, lost or gained. Lost: a tokens
+    joined with a / b prefix positions have the declared a positions until the ray a = t, b = 1 / t, where they have
+    t + t^2 (executed through the shipped contract, n + n^2 positions, unit queries and score gradients: the keys'
+    gradient is n + n^2 per entry against the reading count (n) * 1 * 1, short by n + 1). Gained, on a ray fixing b
+    or a: a prefix of a * b positions no longer outgrows the tokens, a softmax's declared a * b keys become the
+    contraction's a, a causal mask's keys stop growing. An extent recorded after the ops is read where a derivation
+    starts, whether it breaks a match (the tokens' as seq^2) or makes one (a memory input's, not derived before)."""
     import torch
     from tensor_engine import torch_ops
     for n in (4, 16, 64):
@@ -975,17 +1073,29 @@ def test_a_count_outgrown_along_a_ray_breaks_the_one_term_reading():
         scores = torch_ops.contract(queries, keys, 1, 1.0)
         (dkeys,) = torch.autograd.grad(scores, keys, torch.ones_like(scores))
         assert _rms(dkeys) / (n * 1 * _rms(queries)) == n + 1
-    graph = _prefixed_attention(Mono.of(a=1, b=-1), Mono.of(a=1))
-    _assert_credit_given(graph)
-    _assert_credit_given(graph.along({"a": F(1), "b": F(1)}))
-    for outgrown in (graph.along({"a": F(1), "b": F(-1)}), _prefixed_attention(Mono.of(t=2), Mono.of(t=1))):
-        assert not any(op.attrs["positions_match"] or whole_pairs(op)
-                       for op in outgrown.ops if op.kind in ("contract", "attend"))
-        assert not _position_sums_read(outgrown)
+    a, ab, t = Mono.of(a=1), Mono.of(a=1, b=1), Mono.of(t=1)
+    lost = _prefixed_attention(Mono.of(a=1, b=-1), a)
+    _assert_credit_given(lost)
+    _assert_credit_given(lost.along({"a": F(1), "b": F(1)}))
+    outgrown = lost.along({"a": F(1), "b": F(-1)})
+    assert _records(outgrown) == _records(_prefixed_attention(Mono.of(t=2), t))
+    _assert_credit_withheld(outgrown)
+    for graph, rates, built in ((_prefixed_attention(ab, a), {"a": F(1), "b": F(0)}, _prefixed_attention(t, t)),
+                                (_sequence_attention(ab, seq=a), {"a": F(1), "b": F(0)}, _sequence_attention(t, seq=t)),
+                                (_sequence_attention(mask="causal", seq=a), {"a": F(0)},
+                                 _sequence_attention(mask="causal", seq=ONE))):
+        _assert_credit_withheld(graph)
+        gained = graph.along(rates)
+        assert _records(gained) == _records(built)
+        _assert_credit_given(gained)
     late = _sequence_attention()
     late.position_extents[("tokens", 1)] = (4, Mono.of(seq=2))
     _assert_credit_given(late)
     _assert_credit_withheld(unstepped_graph(late, None)[0])
+    late = _memory_attention()
+    _assert_credit_withheld(late)
+    late.position_extents[("memory", 1)] = (4, Mono.of(m=1))
+    _assert_credit_given(unstepped_graph(late, None)[0])
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():
@@ -1045,21 +1155,21 @@ def _reads(op, a, scales):
 
 def _rows(graph, a):
     """Each backward sum of the block's contract and attend: (op, gradient index, count, how it is read aligned, whether
-    it sums over positions, the slices its operands share)."""
+    the kernel sums what its rule reads, the slices its operands share)."""
     contract, attend = _op(graph, "contract"), _op(graph, "attend")
     probs, v = attend.inputs
-    return ((contract, 0, contract.attrs["keys"], a.value_independence, True, contract.output.size),
-            (contract, 1, contract.attrs["queries"], a.value_independence, True, contract.output.size),
-            (attend, 0, v.size - probs.size, "independent", False, probs.size),
-            (attend, 1, attend.attrs["queries"], a.value_independence, True, probs.size))
+    return ((contract, 0, contract.attrs["keys"], a.value_independence, whole_pairs(contract), contract.output.size),
+            (contract, 1, contract.attrs["queries"], a.value_independence, whole_pairs(contract), contract.output.size),
+            (attend, 0, v.size - probs.size, "independent", attend.attrs["axes_match"], probs.size),
+            (attend, 1, attend.attrs["queries"], a.value_independence, whole_pairs(attend), probs.size))
 
 
 def _no_concentration(rows, a) -> set:
-    """The (op, index) whose sum has K_eff one (a zero common part) without the whole-tensor guard (a count shrinking
-    along no axis, slices not growing, whole pairs for a position sum): what rests on `NO_LOCAL_CONCENTRATION`."""
-    return {(op, index) for op, index, count, how, positions, slices in rows
-            if _common(count, a, how) == ONE
-            and not (ONE.le(count) and slices.le(ONE) and (not positions or whole_pairs(op)))}
+    """The (op, index) whose kernel does not sum what the rule reads, or whose sum has K_eff one (a zero common part)
+    without the whole-tensor guard (a count shrinking along no axis, slices not growing): what rests on
+    `NO_LOCAL_CONCENTRATION`."""
+    return {(op, index) for op, index, count, how, executed, slices in rows
+            if not executed or _common(count, a, how) == ONE and not (ONE.le(count) and slices.le(ONE))}
 
 
 def _stated(op, a) -> set:
@@ -1075,12 +1185,12 @@ def _stated(op, a) -> set:
 def test_backward_reads_only_the_aligned_claim_where_the_sum_is_aligned(a, positions, mask):
     """Where a sum's common part is zero (training, a count that does not grow, beta = 0) and, over positions, its
     pairs are whole, the rule reads the `_ALIGNED` claim alone, else the two-term claim alone: unmasked, every such
-    sum; behind a causal mask over growing keys, not the contraction's."""
+    sum; behind a causal mask over growing keys, only the weights' gradient, which sums no positions."""
     graph = _block(positions=positions, mask=mask)
     contract, attend = _op(graph, "contract"), _op(graph, "attend")
     probs, v = attend.inputs
-    whole = {contract: mask == "none" or positions == "fixed", attend: True}
-    assert {op: whole_pairs(op) for op in whole} == whole
+    whole = dict.fromkeys((contract, attend), mask == "none" or positions == "fixed")
+    assert {op: whole_pairs(op) for op in whole} == whole and attend.attrs["axes_match"]
     rows = ((contract, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_KEYS_ALIGNED, contract.attrs["keys"],
              a.value_independence, True),
             (contract, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_QUERIES_ALIGNED, contract.attrs["queries"],
