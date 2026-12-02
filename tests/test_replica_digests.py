@@ -148,7 +148,8 @@ def test_a_hybrid_host_reads_memory_from_the_hierarchy_that_holds_it(monkeypatch
     import os
     from tests import coverage_replica
     monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 25}.__getitem__)
-    assert coverage_replica.memory_gb(_cgroups(tmp_path, membership, mounts, files)) == pytest.approx(16 * 2 ** 30 / 1e9)
+    root = _cgroups(tmp_path, membership, mounts, files)
+    assert coverage_replica.memory_gb(root) == pytest.approx(16 * 2 ** 30 / 1e9)
 
 
 @pytest.mark.parametrize("membership, mounts, files, why", [
