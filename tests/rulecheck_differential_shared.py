@@ -1928,9 +1928,9 @@ WIRING_BUGS = {
 @requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     name, value = WIRING_BUGS[bug]
-    if value is None:      # the claim without the sum: count's coefficient dropped from its first (coherent) term
+    if value is None:      # the claim without the sum: count's coefficient zeroed in its first (coherent) term
         original = getattr(claims, name)
-        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
+        value = replace(original, terms=(tuple((k, c * (k != "count")) for k, c in original.terms[0]),)
                         + original.terms[1:])
     else:
         original = getattr(rules, name)
