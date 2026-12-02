@@ -3612,8 +3612,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA with dropout,
     nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the result's
     ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the random
-    parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``.
-    ``seq_len``: a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the derivation's reading the gradients are
+    parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``:
+    a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the derivation's reading the gradients are
     compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured

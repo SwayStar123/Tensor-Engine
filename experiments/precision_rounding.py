@@ -192,7 +192,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     graph = mlp(act="tanh")
     d = derive_for(graph, ADAM)
     scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    rules = parameterize(d, ADAM, training=scale, base_betas=DEFAULT_BETAS, base_eps=BASE_EPS)
+    rules = parameterize(d, ADAM, training=scale)
     names = [n for n, r in d.params.items() if r.mu is not None]
     max_batch = max(batches)
     rows, records = [], {}

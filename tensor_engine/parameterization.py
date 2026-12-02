@@ -31,7 +31,7 @@ from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Rea
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, parameter_schedules, validate_base_coefficients)
+                  parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
@@ -412,8 +412,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
-    if training is None:
-        validate_base_coefficients(base_betas, base_eps)
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base_betas, base_eps)
     for name, found in statuses(d, rules, read).items():

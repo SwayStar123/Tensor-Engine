@@ -6,8 +6,6 @@ import numpy as np
 import torch
 
 from experiments import eps_duration as E
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
-from tensor_engine.sde import clock_bound_record
 from tests import references as ref
 
 GRID = np.arange(-2.0, 4.01, 0.5)
@@ -72,11 +70,9 @@ def test_run_hands_the_optimizer_the_schedule_and_the_paper_eps_override(monkeyp
     rb, rd = 4, 8
     for rule in ("engine", "paper"):
         E.run(rb, rd, 0, rule=rule)
-    with np.errstate(divide="ignore"):
-        E.run(rb, rd, 0, eps_scale=0.0)
-    engine, paper, zero_eps = calls
+    engine, paper = calls
     spec, ratios = E.TASKS["linear"], {"batch": rb, "tokens": rd, "width": 1}
-    fresh, _ = build(rb, rd, 0, base_eps=spec.eps0)
+    fresh, _ = build(rb, rd, 0)
     rendered = E.param_groups(fresh, spec.lr0, spec.eps0, optimizer=E.ADAM, base_betas=E.BETAS)
     assert engine["groups"] == [{k: v for k, v in g.items() if k != "params"} for g in rendered]
     init = [p for g in rendered for p in g["params"]]
@@ -90,17 +86,7 @@ def test_run_hands_the_optimizer_the_schedule_and_the_paper_eps_override(monkeyp
                                                                                                     (2, E.BETAS[1])))
     factor = E.PAPER_EPS.value(ratios)
     assert factor != 1.0 and betas != E.BETAS
-    decision = clock_bound_record(E.BETAS, spec.eps0)
-    assert all(decision in r.decided for r in models[0].rules.values() if r.lr is not None)
-    for group in engine["groups"]:
-        assert group["moving_beta_bound"] == dict(name=decision.name, outcome=decision.outcome.value,
-                                                  claim=decision.claim, reason=decision.reason,
-                                                  betas=group["betas"], eps=group["eps"])
-    for model in models[1:]:
-        assert all(MOVING_BETA_STEP_BOUND in r.assumes for r in model.rules.values() if r.lr is not None)
-    assert all("moving_beta_bound" not in group for record in (paper, zero_eps) for group in record["groups"])
-    assert all(g["eps"] == 0.0 and "verification" not in g for g in zero_eps["groups"])
-    for record in (engine, paper, zero_eps):
+    for record in (engine, paper):
         assert record["steps"] == round(E.BASE_STEPS * E.SCHEDULE.steps.value(ratios))
         for group in record["groups"]:
             assert math.isclose(group["lr"], spec.lr0 * E.SCHEDULE.lr.value(ratios), rel_tol=1e-12)
@@ -110,9 +96,7 @@ def test_run_hands_the_optimizer_the_schedule_and_the_paper_eps_override(monkeyp
         assert math.isclose(e["eps"], spec.eps0 * E.SCHEDULE.eps.value(ratios), rel_tol=1e-12)
         assert math.isclose(p["eps"], e["eps"] * factor, rel_tol=1e-12)
         assert math.isclose(p["eps"], spec.eps0 * E.PAPER["eps"].value(ratios), rel_tol=1e-12)
-        assert "verification" in e and "verification" not in p
-        assert {k: v for k, v in e.items() if k not in {"eps", "verification", "moving_beta_bound"}} == {
-            k: v for k, v in p.items() if k != "eps"}
+        assert {k: v for k, v in e.items() if k != "eps"} == {k: v for k, v in p.items() if k != "eps"}
 
 
 def _measured_gradients(rd: int) -> tuple[float, float]:

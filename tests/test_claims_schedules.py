@@ -244,17 +244,15 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
     assert proved(Elementwise(), betas=(0.9, 0.95), eps=1e-8)        # one clock, b2 slower: adam_clock_bound (e)
     assert stated(Elementwise(), betas=(0.9, 0.85))                  # kappa = 3/2 and no eps: outside both bounds
-    assert stated(Elementwise(), betas=(0.9, 1.0))                   # b2 = 1: outside (e)
-    assert stated(Elementwise(), betas=(-0.5, 0.9))                  # b1 < 0: h > 1, outside (e)
-    assert stated(AdEMAMix(), betas=(0.9, 0.95))                     # not Adam's step: the slow term
-    assert stated(Corrected(Elementwise()), betas=(0.9, 0.95))       # Adam on the corrected gradient
-    assert stated(Elementwise(moment="rows"), betas=(0.9, 0.95))     # not Adam's per-entry step
-    assert stated(clocked(-2, -1), betas=(0.9, 0.95))                # different clocks: kappa -> 0
+    assert stated(Elementwise(), betas=(0.9, 1.0), eps=1e-8)                   # b2 = 1: outside (e)
+    assert stated(Elementwise(), betas=(-0.5, 0.9), eps=1e-8)                  # b1 < 0: h > 1, outside (e)
+    assert stated(AdEMAMix(), betas=(0.9, 0.95), eps=1e-8)                     # not Adam's step: the slow term
+    assert stated(Corrected(Elementwise()), betas=(0.9, 0.95), eps=1e-8)       # Adam on the corrected gradient
+    assert stated(Elementwise(moment="rows"), betas=(0.9, 0.95), eps=1e-8)     # not Adam's per-entry step
+    assert stated(clocked(-2, -1), betas=(0.9, 0.95), eps=1e-8)                # different clocks: kappa -> 0
     assert not stated(Elementwise(), betas=(0.9, 0.9), eps=1e-8)     # proved: adam_direction_bound (c)
-    for other in (AdEMAMix(), Corrected(Elementwise()), Elementwise(moment="rows"), Elementwise(power=2)):
-        assert stated(other, betas=(0.9, 0.9), eps=1e-8)
     assert stated(Elementwise(), betas=(0.9, 0.9))                   # no eps given: 0/0 at a zero state
-    assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
+    assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9), eps=1e-8)   # b1 fixed, b2 moving: a spike after zeros
     assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
     assert stated(clocked(-2, -1), betas=(0.9, 0.9))                 # equal base betas, different clocks
     assert not stated(clocked(-2, -2), betas=(0.9, 0.9), eps=1e-8)   # equal clocks and base betas

@@ -19,7 +19,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono, is_mono
+from .exponents import Mono, Scale, is_mono
 from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -71,21 +71,13 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
     return result
 
 
-def validate_base_coefficients(base_betas: tuple[float, float] | None, base_eps: float | None) -> None:
-    if base_betas is not None and len(base_betas) != 2:
-        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
-    if base_eps is not None and not math.isfinite(base_eps):
-        raise ValueError(f"base_eps must be finite, got {base_eps}")
-
-
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None, *,
                         base_betas: tuple[float, float] | None = None,
                         base_eps: float | None = None) -> dict[str, ScheduleExponents]:
-    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale or one per parameter);
+    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
-    `BATCH_COUPLED_STATISTICS` where the derivation states it. Base betas and eps only decide the moving-beta bound."""
-    validate_base_coefficients(base_betas, base_eps)
+    `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
@@ -1031,25 +1023,34 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 @dataclass(frozen=True)
 class MovingBetaBound(Decided):
-    """An Adam direction bound with its claim and the base coefficients it requires."""
     claim: str
     base_betas: tuple[float, float]
     base_eps: float
+    name: str = field(init=False, default=MOVING_BETA_STEP_BOUND.name)
+    outcome: Decision = field(init=False, default=Decision.DERIVED)
+    reason: str = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "reason", self.claim)
 
 
-def clock_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
-    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "ordered betas on one clock",
-                           ADAM_CLOCK_BOUND.name, tuple(betas), eps)
-
-
-def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
-    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "unit bound at equal betas",
-                           ADAM_DIRECTION_BOUND.name, tuple(betas), eps)
-
-
-def horizon_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
-    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "reversed betas through the D/B horizon",
-                           ADAM_HORIZON_BOUND.name, tuple(betas), eps)
+def moving_beta_bound(form: StepForm | None, clocks: tuple[Scale, Scale],
+                      betas: tuple[float, float] | None, eps: float | None) -> MovingBetaBound | None:
+    """Select the Lean direction bound for a moving Adam clock at these coefficients."""
+    first, second = clocks
+    if (form is not StepForm.ADAM or first != second or second == Mono()
+            or betas is None or len(betas) != 2 or eps is None or not 0 < eps < math.inf):
+        return None
+    a, b = betas
+    if 0 <= a < b < 1:
+        claim = ADAM_CLOCK_BOUND.name
+    elif 0 <= a == b < 1:
+        claim = ADAM_DIRECTION_BOUND.name
+    elif second == H and 0.5 <= b < a < 1:
+        claim = ADAM_HORIZON_BOUND.name
+    else:
+        return None
+    return MovingBetaBound(claim, tuple(betas), eps)
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
@@ -1129,23 +1130,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
     if data.second_moment_sized and second_moves:
-        bound = None
-        bound_betas, bound_eps = (betas, eps) if bound_coefficients is None else bound_coefficients
-        if (data.transform.step_form is StepForm.ADAM and beta1 == beta2 and bound_betas is not None
-                and bound_eps is not None and bound_eps > 0):
-            a, b = bound_betas
-            if 0 <= a == b < 1:
-                bound = equal_beta_bound_record(bound_betas, bound_eps)
-            elif 0 <= a < b < 1:
-                bound = clock_bound_record(bound_betas, bound_eps)
-            elif beta1 == horizon and 0.5 <= b < a < 1:
-                bound = horizon_bound_record(bound_betas, bound_eps)
-                assumptions.append(RUN_WITHIN_STEPS)
+        coefficients = (betas, eps) if bound_coefficients is None else bound_coefficients
+        bound = moving_beta_bound(data.transform.step_form, (beta1, beta2), *coefficients)
         if bound is None:
             assumptions.append(MOVING_BETA_STEP_BOUND)
         else:
             decided.append(bound)
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
+            if bound.claim == ADAM_HORIZON_BOUND.name:
+                assumptions.append(RUN_WITHIN_STEPS)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
     stays_stated = None         # why a stated law leaves this response with claims stated

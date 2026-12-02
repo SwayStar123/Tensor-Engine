@@ -34,7 +34,7 @@ import torch
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
                        group_transform, no_unit_ball, with_settings)
 from .contract import describes, item
-from .damped import REUSED, Recording, positive_eps_in_dtype, recording
+from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -130,8 +130,7 @@ def layout_item(group) -> str:
     return item("layout", stored_layout(group))
 
 
-ENGINE_OBJECT_KEYS = ("transform", "optimizer")
-KEPT_GROUP_KEYS = (*ENGINE_OBJECT_KEYS, "moving_beta_bound")    # kept from the destination when loading state
+ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -150,8 +149,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     contract records (`_validate_contract`): derive for another update instead.
 
     ``load_state_dict`` resumes a group only from a saved group of the same ``contract`` whose saved settings pass the
-    same validation as an added group. A group with a moving-beta decision keeps its rendered betas and eps.
-    Hand-built groups load into each other.
+    same validation as an added group; hand-built groups (no contract: no derived coefficients to check) load only
+    into each other.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -215,7 +214,6 @@ class EngineOptimizer(torch.optim.Optimizer):
         self._validate_constraint(group)
         if group.get("contract") is not None:
             self._validate_contract(group)
-        self._validate_moving_beta_coefficients(group)
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -224,47 +222,6 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
-
-    @staticmethod
-    def _validate_moving_beta_coefficients(group):
-        if (bound := group.get("moving_beta_bound")) is not None:
-            betas, eps = bound["betas"], bound["eps"]
-            if group.get("betas") != betas or group.get("eps") != eps:
-                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs rendered "
-                                 f"betas {betas} and eps {eps} ({bound['reason']})")
-
-    @staticmethod
-    def _moment_states(group, state):
-        if group.get("group_ndim", 0) or "member_shape" in group:
-            return state.get("members", ({},))
-        return (state,)
-
-    @staticmethod
-    def _validate_moving_beta_steps(group, bound, count):
-        if (steps := bound.get("steps")) is not None and count > steps:
-            raise ValueError(f"param group {group.get('name', '')!r}: moving-beta step bound covers {steps} steps, "
-                             f"got step {count}")
-
-    @staticmethod
-    def _validate_moving_beta_history(group, saved, states):
-        if (bound := group.get("moving_beta_bound")) is None:
-            return
-        for parameter in saved["params"]:
-            for member in EngineOptimizer._moment_states(group, states.get(parameter, {})):
-                history = (member.get("m_constant_beta"), member.get("v_constant_beta"))
-                if member and history != bound["betas"]:
-                    raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs "
-                                     f"constant checkpoint beta history at {bound['betas']}, got {history}")
-                EngineOptimizer._validate_moving_beta_steps(group, bound, member.get("t", 0))
-
-    def _validate_moving_beta_step(self, group, p, bound):
-        for member in self._moment_states(group, self.state.get(p, {})):
-            v = member.get("v")
-            dtype = p.grad.dtype if v is None else v.dtype
-            if not positive_eps_in_dtype(bound["eps"], dtype):
-                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs positive "
-                                 f"eps in the step's denominator dtype {dtype}, got {bound['eps']}")
-            self._validate_moving_beta_steps(group, bound, member.get("t", 0) + 1)
 
     @staticmethod
     def _validate_contract(group):
@@ -338,10 +295,10 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "its radius replaces decay, so it must be 0")
 
     def state_dict(self):
-        """torch's, with the groups' engine objects and moving-beta decisions kept on the optimizer."""
+        """torch's without the groups' transform and descriptor objects, so it is plain data."""
         state = super().state_dict()
         for group in state["param_groups"]:
-            for key in KEPT_GROUP_KEYS:
+            for key in ENGINE_OBJECT_KEYS:
                 group.pop(key, None)
         return state
 
@@ -367,16 +324,11 @@ class EngineOptimizer(torch.optim.Optimizer):
                 raise ValueError(f"param group {group.get('name', index)!r}: {why}; a saved state resumes only groups "
                                  "of its own optimizer contract (its lr, betas, eps and geometry are that contract's "
                                  "coefficients)")
-            kept = {key: group[key] for key in KEPT_GROUP_KEYS if key in group}
-            settings = {key: value for key, value in saved.items() if key not in KEPT_GROUP_KEYS}
-            loaded.append({**copy.deepcopy(settings), "params": group["params"], **kept})
+            kept = {key: group[key] for key in ENGINE_OBJECT_KEYS if key in group}
+            loaded.append({**copy.deepcopy(saved), "params": group["params"], **kept})   # the group as loaded
             self._validate(loaded[-1])
-            self._validate_moving_beta_history(loaded[-1], saved, state_dict["state"])
         super().load_state_dict(state_dict)
         for group, valid in zip(self.param_groups, loaded):
-            for key in KEPT_GROUP_KEYS:
-                if key not in valid:
-                    group.pop(key, None)
             group.update(valid)
 
     @staticmethod
@@ -411,17 +363,12 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @torch.no_grad()
     def step(self):
-        """Advance the optimizer. Scheduled betas or eps are refused for decided moving-beta bounds."""
         for group in self.param_groups:
-            self._validate_moving_beta_coefficients(group)
-            bound = group.get("moving_beta_bound")
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
                     raise UnsupportedMeasurementError(f"parameter group {name!r}: sparse gradients have no "
                                                       "EngineOptimizer update rule")
-                if bound is not None and p.grad is not None:
-                    self._validate_moving_beta_step(group, p, bound)
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

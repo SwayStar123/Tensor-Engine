@@ -126,23 +126,19 @@ def _load_stated(item, where: str) -> Stated:
 
 
 def _decided(item: Decided) -> dict:
-    data = {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
     if isinstance(item, MovingBetaBound):
-        data.update(claim=item.claim, base_betas=list(item.base_betas), base_eps=item.base_eps)
-    return data
+        return {"name": item.name, "claim": item.claim, "base_betas": list(item.base_betas), "base_eps": item.base_eps}
+    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
 
 
 def _load_decided(item, where: str) -> Decided:
-    keys = {"name", "outcome", "reason"}
-    moving_beta = isinstance(item, Mapping) and item.get("name") == MOVING_BETA_STEP_BOUND.name
-    if moving_beta:
-        keys |= {"claim", "base_betas", "base_eps"}
-    if not isinstance(item, Mapping) or set(item) != keys:
-        raise ValueError(f"{where}: each decided obligation needs {', '.join(sorted(keys))}")
-    if moving_beta:
-        return MovingBetaBound(item["name"], item["outcome"], item["reason"],
-                               item["claim"], tuple(item["base_betas"]), item["base_eps"])
-    return Decided(**item)
+    if isinstance(item, Mapping):
+        if item.get("name") == MOVING_BETA_STEP_BOUND.name:
+            if set(item) == {"name", "claim", "base_betas", "base_eps"}:
+                return MovingBetaBound(item["claim"], tuple(item["base_betas"]), item["base_eps"])
+        elif set(item) == {"name", "outcome", "reason"}:
+            return Decided(**item)
+    raise ValueError(f"{where}: invalid decided obligation")
 
 
 def _rational(value, field: str) -> Fraction:
@@ -443,8 +439,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | Mapping[str, TrainingScale] | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None, base_betas: tuple[float, float] | None, base_eps: float | None) -> tuple[dict, dict]:
+                training: TrainingScale | None, decay_radius: DecayRadius | str,
+                run: DecayRun | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -471,8 +467,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run,
-                               base_betas=base_betas, base_eps=base_eps)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -532,7 +527,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius, run, base_betas, base_eps)
+            derivation, rules, optimizer, gauge, training, decay_radius, run)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}

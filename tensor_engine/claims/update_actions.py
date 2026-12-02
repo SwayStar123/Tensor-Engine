@@ -118,10 +118,8 @@ MUON_OPERATOR_NORM = Claim(
 ADAM_DIRECTION_BOUND = Claim(
     name="adam_direction_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
-             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
-             "`sde.schedule` selects (c) for Adam at equal betas in [0, 1) and positive eps. EngineOptimizer binds "
-             "the rendered coefficients under `representable second moment`"),
+    used_by=("`adam_actions`, `lion_actions` and `sgd_actions` use the directions. "
+             "`sde.moving_beta_bound` selects (c) at equal betas and positive eps"),
     statement=("The real-arithmetic directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1, "
@@ -156,8 +154,8 @@ ADAM_DIRECTION_BOUND = Claim(
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.schedule` selects (e) at ordered base betas on one clock and positive eps. Rounded equal betas "
-             "use the unit bound. EngineOptimizer binds the rendered coefficients under `representable second moment`"),
+    used_by=("`sde.moving_beta_bound` selects (e) at ordered betas on one clock and positive eps. "
+             "Rendering preserves its bound"),
     statement=("Adam's real-arithmetic direction with per-step betas a_i, b_i, one entry, every gradient sequence, "
                "eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` equals `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
@@ -214,10 +212,8 @@ ADAM_CLOCK_BOUND = Claim(
 ADAM_HORIZON_BOUND = Claim(
     name="adam_horizon_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.schedule` selects (b) at reversed betas in [1/2, 1) on B/D and positive eps. Rendering checks "
-             "the effective betas and declared D/B transfer. EngineOptimizer binds available step budgets and the "
-             "rendered coefficients under `representable second moment`. An unknown budget keeps "
-             "`run within its declared steps` stated"),
+    used_by=("`sde.moving_beta_bound` selects (b) at reversed betas in [1/2, 1) on B/D and positive eps. "
+             "Rendering checks declared step budgets"),
     statement=("Adam's real-arithmetic direction (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
                "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "

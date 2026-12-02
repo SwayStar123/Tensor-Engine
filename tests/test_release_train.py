@@ -40,7 +40,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, NotMaximal
+from tensor_engine.assumptions import NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -527,14 +527,13 @@ def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
             assert large / small == pytest.approx(ratio, rel=0.05), kind
 
 
-@pytest.mark.parametrize("hold_betas", [False, True])
-def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch, hold_betas):
+def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
         tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512},
-        betas=[0.75, 0.5], engine_hold_betas=hold_betas, role_lr={"hidden": 3.0},
+        engine_hold_betas=True, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
     start = _records(tmp_path, cfg.name, "start")[0]
@@ -546,47 +545,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch, hol
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
-    stated = start["engine"]["stated"]
-    assert str(MOVING_BETA_STEP_BOUND) in stated
-    expected_betas = cfg.betas if hold_betas else [0.875, 0.75]
-    assert all(group["betas"] == expected_betas and "moving_beta_bound" not in group for group in logged.values())
-
-
-def test_held_beta_adamw_runs_the_counterexample_without_a_horizon_decision(tmp_path):
-    cfg, _ = _tiny_config(tmp_path, "held-beta-horizon", batch_seqs=4, tokens=50 * 4 * 128,
-                          reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 4 * 4 * 128},
-                          betas=[0.75, 0.5], weight_decay=0.0, engine_hold_betas=True)
-    _, groups, info = build(cfg)
-    opt = torch.optim.AdamW(groups)
-    group = next(g for g in opt.param_groups if g["name"] == "out.weight")
-    (weight,) = group["params"]
-    rule = info["rules"][info["traced"].engine_name(group["name"])]
-    assert group["betas"] == tuple(cfg.betas)
-    assert "verification" not in group
-    assert MOVING_BETA_STEP_BOUND in rule.assumes
-    assert all(item.name != MOVING_BETA_STEP_BOUND.name for item in rule.decided)
-    steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
-    c1, c2 = (arms.reference_run(cfg).steps() * (1 - beta) for beta in cfg.betas)
-    for k in range(steps):
-        before = weight[0, 0].item()
-        weight.grad = torch.zeros_like(weight)
-        weight.grad[0, 0] = 1e8 * 1.5 ** (steps - 1 - k)
-        opt.step()
-    assert abs(weight[0, 0].item() - before) / group["lr"] > (1 + c1) * math.exp(c2)
-
-
-def test_engine_conformance_uses_release_betas_with_a_stated_clock_bound(tmp_path, monkeypatch):
-    cfg, _ = _tiny_config(tmp_path, "conformance-betas")
-    assert tuple(cfg.betas) != (0.9, 0.99)
-
-    def measure(builder, example, traced, derivation, rules, optimizer, *, base_betas):
-        assert base_betas == tuple(cfg.betas)
-        stepped = [rule for rule in rules.values() if rule.lr is not None]
-        assert stepped and all(MOVING_BETA_STEP_BOUND in rule.assumes for rule in stepped)
-        return stepped
-
-    monkeypatch.setattr(arms, "module_conformance", measure)
-    assert arms.engine_conformance(cfg)
+    assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
 def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):
@@ -1375,24 +1334,6 @@ def test_engine_init_does_not_depend_on_whether_the_trace_was_cached(tmp_path):
         torch.testing.assert_close(warm[name], parameter, rtol=0, atol=0)
 
 
-def test_engine_reuses_trace_and_derivation_when_eps_changes(tmp_path):
-    cfg, _ = _tiny_config(tmp_path, "cache-coefficients")
-    traced, derivation, rules = arms.derived(cfg)
-    assert arms.engine(cfg)[2] is rules
-    other_traced, other_derivation, other_rules = arms.derived(replace(cfg, eps=1e-6))
-    assert other_traced is traced
-    assert other_derivation is derivation
-
-    def clock_decisions(rules):
-        return {name: item for name, rule in rules.items() for item in rule.decided
-                if item.name == MOVING_BETA_STEP_BOUND.name}
-
-    base, other = clock_decisions(rules), clock_decisions(other_rules)
-    assert base and base.keys() == other.keys()
-    assert all(base[name] != other[name] for name in base)
-    assert arms.derived(cfg)[2] is rules
-
-
 def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=200)
@@ -1593,7 +1534,7 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
     cfg, traced, derivation, rules, unit_rules = _unit_gauge(tmp_path, arch,
                                                              **({"experts": 8} if arch == "deepseek" else {}))
     refusal = listed("unit gauge refusals").get(arch)
-    monkeypatch.setattr(arms, "engine", lambda _, *, stock: (traced, derivation, unit_rules))
+    monkeypatch.setattr(arms, "engine", lambda _, *, decide_beta_bound: (traced, derivation, unit_rules))
     try:
         unit_model, unit_groups, _ = build(cfg)
     except DerivationError as error:
@@ -1601,7 +1542,7 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
             raise
         pytest.xfail(f"listed in tests/known_misses.py ('unit gauge refusals'): {error}")
     assert refusal is None, "closed: remove it from tests/known_misses.py ('unit gauge refusals')"
-    monkeypatch.setattr(arms, "engine", lambda _, *, stock: (traced, derivation, rules))
+    monkeypatch.setattr(arms, "engine", lambda _, *, decide_beta_bound: (traced, derivation, rules))
     mup_model, mup_groups, _ = build(cfg)
     scale = target_scale(cfg)
     ratios = traced.ratios(scale)

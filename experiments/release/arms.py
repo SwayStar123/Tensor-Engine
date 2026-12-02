@@ -79,7 +79,7 @@ def initialize(cfg, model):
             nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
-        traced, derivation, rules = engine(cfg, stock=True)
+        traced, derivation, rules = engine(cfg, decide_beta_bound=not cfg.engine_hold_betas)
     scale = target_scale(cfg)
     with reference_executors(model):
         traced.init_(model, rules, scale)
@@ -87,6 +87,7 @@ def initialize(cfg, model):
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
+        "stated": [str(item) for item in derivation.stated],
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
@@ -118,9 +119,6 @@ def make_groups(cfg, model, info):
     if cfg.arm in {"sp", "mup"}:
         return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
-    if cfg.engine_hold_betas:
-        rules = {name: replace(rule, one_minus_beta1=ONE, one_minus_beta2=ONE, verification=None)
-                 if rule.lr is not None else rule for name, rule in rules.items()}
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
@@ -133,9 +131,9 @@ def make_groups(cfg, model, info):
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     apply_role_lr(traced, groups, roles, cfg.role_lr)
     apply_group_lr(traced, groups, rules, cfg.group_lr)
-    stepped = (rules[traced.engine_name(group["name"])] for group in groups)
-    stated = dict.fromkeys([*info["derivation"].stated, *(item for rule in stepped for item in rule.assumes)])
-    info["stated"] = [str(item) for item in stated]
+    if cfg.engine_hold_betas:
+        for group in groups:
+            group["betas"] = tuple(cfg.betas)
     info["groups"] = [
         {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
@@ -281,27 +279,24 @@ def _engine_key(cfg):
     )
 
 
-def derived(cfg, *, stock=False):
+def derived(cfg):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
-    included (`engine` refuses them). Stock execution keeps the moving-beta bound stated."""
-    traced, derivation, rules_at = _cached_engine(_engine_key(cfg))
-    betas = None if stock or cfg.engine_hold_betas else tuple(cfg.betas)
-    return traced, derivation, rules_at(betas, None if stock else cfg.eps)
+    included (`engine` refuses them)."""
+    return _cached_engine(_engine_key(cfg))
 
 
-def engine(cfg, *, stock=False):
-    traced, derivation, rules = derived(cfg, stock=stock)
-    _validate_engine_rules(derivation, rules)
-    return traced, derivation, rules
-
-
-def _validate_engine_rules(derivation, rules):
+def engine(cfg, *, decide_beta_bound=False):
+    traced, derivation, rules = derived(cfg)
+    if decide_beta_bound:
+        rules = parameterize(derivation, ADAM, training=engine_training(derivation),
+                             base_betas=tuple(cfg.betas), base_eps=cfg.eps)
     if derivation.unresolved:
         raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
     for name, rule in rules.items():
         for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
             if isinstance(getattr(rule, coefficient), Undetermined):
                 raise EngineRefusal(f"{name}: {coefficient} is undetermined")
+    return traced, derivation, rules
 
 
 TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
@@ -406,13 +401,9 @@ def _update_entry(optimizer, param, geometry):
 
 
 def engine_conformance(cfg, **options):
-    """Exponent checks at the config's betas by default, using ``base_eps / T`` at the first executed sequence length T."""
-    key = _engine_key(cfg)
-    builder, example = _builders(key)
-    traced, derivation, rules_at = _cached_engine(key)
-    rules = rules_at(None, None)
-    options.setdefault("base_betas", tuple(cfg.betas))
-    _validate_engine_rules(derivation, rules)
+    """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
+    builder, example = _builders(_engine_key(cfg))
+    traced, derivation, rules = engine(cfg)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 
@@ -428,13 +419,7 @@ def _cached_engine(key):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
-    training = engine_training(derivation)
-
-    @lru_cache(maxsize=None)
-    def rules_at(betas, eps):
-        return parameterize(derivation, ADAM, MultiplierFree(), training=training, base_betas=betas, base_eps=eps)
-
-    return traced, derivation, rules_at
+    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
 
 
 def engine_training(derivation):

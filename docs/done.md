@@ -2290,3 +2290,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Moving-beta follow-up (2026-12-02).** `parameterize(base_betas=, base_eps=)` now reaches the Adam decision.
+  Rendering checks the rounded coefficients and declared horizon for both engine and stock groups.

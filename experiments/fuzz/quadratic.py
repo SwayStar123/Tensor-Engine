@@ -179,9 +179,6 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
     (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
     quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
-    if base_betas is None:
-        base_betas = class_betas(chain, quad, base.steps)
-    # The sweep may vary eps or betas after rendering.
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
     if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
@@ -191,7 +188,8 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
         rules = parameterize(d, chain)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
-    groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=base_betas)
+    groups = param_groups(model, 1.0, base_eps, optimizer=chain,
+                          base_betas=base_betas or class_betas(chain, quad, base.steps))
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))
@@ -199,19 +197,14 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
 
 
 def _scaled(group: dict, quantity: str, factor: float) -> dict:
-    group = group.copy()
-    if factor != 1.0:
-        group.pop("verification", None)
     if quantity in ("lr", "eps"):
         if quantity not in group:
             raise ValueError(f"group has no {quantity} to scale")
-        group[quantity] *= factor
-    else:
-        betas = list(group["betas"])
-        for index in BETAS[quantity]:
-            betas[index] = 1 - (1 - betas[index]) * factor
-        group["betas"] = tuple(betas)
-    return group
+        return {**group, quantity: group[quantity] * factor}
+    betas = list(group["betas"])
+    for index in BETAS[quantity]:
+        betas[index] = 1 - (1 - betas[index]) * factor
+    return {**group, "betas": tuple(betas)}
 
 
 def rule_value(rule, quantity: str):

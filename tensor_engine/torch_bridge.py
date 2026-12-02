@@ -13,14 +13,13 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
-from .claims import ADAM_HORIZON_BOUND
+from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, stock_class, stock_of
+from .claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from .contract import mismatch, stock_mismatch
-from .damped import positive_eps_in_dtype
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import H, MovingBetaBound, Undetermined, equal_beta_bound_record, validate_base_coefficients
+from .sde import MovingBetaBound, Undetermined, moving_beta_bound
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -48,7 +47,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``nesterov``; AdamW: ``betas``). The class is the descriptor's (`calculus.stock_class`) where one is given, which
     `Rule.stock` must match (a loaded rule's otherwise); an update no class executes exactly, or groups needing two,
     are refused. A descriptor given is checked against each rule's optimizer contract (`contract.mismatch`).
-    The moving-beta step bound stays stated for stock groups.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -64,8 +62,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     run chose (`decay_reading.DecayRun`): base lr, weight decay and steps must be that run's, and the sizes within the
     reading's range; and to transfer an eps resting on a located selection tail across moving counts
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
-    this build's) gives them as run). For a decided Adam horizon, a pair must follow D/B exactly. A `Run` supplies
-    its rounding rule, and a lone count binds the horizon only at unchanged D/B.
+    this build's) gives them as run). A decided Adam horizon checks the gaps against these budgets when both
+    are known. A lone count gives both budgets at unchanged D/B.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
@@ -78,7 +76,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                          "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
-    validate_base_coefficients(base_betas, base_eps)
+    if len(base_betas) != 2:
+        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
@@ -118,11 +117,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {run_steps} are not")
         if base_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
-        bound = None if stock else next((o for o in rule.decided if isinstance(o, MovingBetaBound)), None)
-        if bound is not None and (tuple(base_betas), base_eps) != (bound.base_betas, bound.base_eps):
-            raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
-                             f"({bound.base_betas}, {bound.base_eps}) than the groups' base_betas {base_betas} and "
-                             f"base_eps {base_eps}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
@@ -147,30 +141,27 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
-        rendered_eps = group.get("eps")
-        if bound is not None:
-            horizon = None
-            if bound.claim == ADAM_HORIZON_BOUND.name:
-                if clocks != (H, H):
-                    raise DerivationError(f"{name}: its moving-beta step bound needs both beta clocks on the run's "
-                                          f"step clock {H}, got {clocks}")
-                if betas[0] != betas[1] and min(betas) < 0.5:
-                    raise DerivationError(f"{name}: its moving-beta step bound needs rendered betas >= 1/2, got {betas}")
-                horizon = _horizon_steps(base_steps, ratios)
-            elif clocks[0] != clocks[1]:
-                raise DerivationError(f"{name}: its moving-beta step bound ({bound.reason}) needs one clock, "
-                                      f"got {clocks}")
-            if not positive_eps_in_dtype(rendered_eps, p.dtype):
-                raise DerivationError(f"{name}: its moving-beta step bound needs positive rendered eps in {p.dtype}'s "
-                                      f"finite range, got {rendered_eps}")
-            if betas[0] == betas[1]:
-                bound = equal_beta_bound_record(betas, rendered_eps)
-                horizon = None
-            record = dict(name=bound.name, outcome=bound.outcome.value, claim=bound.claim,
-                          reason=bound.reason, betas=betas, eps=rendered_eps)
-            if horizon is not None:
-                record.update(base_steps=horizon[0], steps=horizon[1])
-            group["moving_beta_bound"] = record
+        for bound in (item for item in rule.decided if isinstance(item, MovingBetaBound)):
+            transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None else
+                         next(t for t in STOCK_TRANSFORMS if t.stock == group["stock"]))
+            base_clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
+            if moving_beta_bound(transform.step_form, base_clocks, base_betas, base_eps) != bound:
+                raise ValueError(f"{name}: moving-beta step bound does not match its base coefficients and clocks")
+            rendered_eps = group.get("eps")
+            rendered = moving_beta_bound(transform.step_form, clocks, betas, rendered_eps)
+            if rendered is None or rendered.claim != bound.claim:
+                raise DerivationError(f"{name}: rendered clocks and coefficients do not select {bound.claim}")
+            if not 0 < torch.tensor(rendered_eps, dtype=torch.float64, device="cpu").to(p.dtype).item() < float("inf"):
+                raise DerivationError(f"{name}: moving-beta step bound needs positive finite eps in {p.dtype}")
+            # The ordered bound squared is gap1 / gap2. The horizon bound increases in both c_i.
+            ref1, ref2 = (1 - Fraction(b) for b in bound.base_betas)
+            gap1, gap2 = (1 - Fraction(b) for b in betas)
+            if bound.claim == ADAM_CLOCK_BOUND.name and gap1 * ref2 > ref1 * gap2:
+                raise DerivationError(f"{name}: rendered betas raise the moving-beta step bound")
+            if bound.claim == ADAM_HORIZON_BOUND.name and (budgets := _horizon_steps(base_steps, ratios)) is not None:
+                base, target = budgets
+                if target * gap1 > base * ref1 or target * gap2 > base * ref2:
+                    raise DerivationError(f"{name}: rendered beta gaps exceed the moving-beta horizon budget")
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
@@ -214,8 +205,6 @@ def _horizon_steps(base_steps, ratios) -> tuple[int, int] | None:
         base, target = base_steps.steps(), base_steps.steps(transfer)
     elif isinstance(base_steps, tuple):
         base, target = map(Fraction, base_steps)
-        if target != base * transfer:
-            raise DerivationError(f"moving-beta step bound needs target steps {base * transfer} from D/B, got {target}")
     else:
         base = Fraction(base_steps)
         target = base if transfer == 1 else None

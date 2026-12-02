@@ -11,6 +11,7 @@ import torch
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -19,7 +20,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import TrainingScale, clock_bound_record, horizon_bound_record
+from tensor_engine.sde import MovingBetaBound, TrainingScale
 from tensor_engine.torch_bridge import _horizon_steps, param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
@@ -72,7 +73,8 @@ def _ranged(optimizer):
     return graph, parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
 
 
-HORIZON_BOUND = horizon_bound_record((0.9, 0.85), 1e-8)
+HORIZON_BOUND = MovingBetaBound(ADAM_HORIZON_BOUND.name, (0.9, 0.85), 1e-8)
+ORDERED_BOUND = MovingBetaBound(ADAM_CLOCK_BOUND.name, (0.75, 0.875), 1e-8)
 
 
 def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
@@ -80,7 +82,7 @@ def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
     graph, rule = _ranged(HORIZON)
     rule = replace(rule, decided=() if bound is None else (bound,), **(rule_change or {}))
     coefficients = HORIZON_BOUND if bound is None else bound
-    call = {"ratios": {"width": 2, "batch": 2, "tokens": 1},
+    call = {"ratios": {"width": 2, "batch": 1, "tokens": 1},
             "base_eps": coefficients.base_eps, "base_betas": coefficients.base_betas,
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
@@ -100,16 +102,20 @@ GROUP_FAULTS = {
     "rules without an optimizer contract": ({"contract": None}, {}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "one base beta": ({}, {"bound": None, "base_betas": (0.9,)}, ValueError),
-    "a non-finite base eps": ({}, {"bound": None, "base_eps": float("inf")}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
-    "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
+    "different rendered clocks": (
+        {}, {"moving": lambda scale, ratios, field: Mono() if field.endswith(".one_minus_beta1") else scale},
+        DerivationError),
     "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
-    "a fixed beta1 under the ordered bound": (
-        {"one_minus_beta1": Mono()}, {"bound": clock_bound_record((0.85, 0.9), 1e-8)}, DerivationError),
-    "a rendered eps below the dtype range": (
-        {}, {"bound": horizon_bound_record((0.9, 0.85), 1e-50)}, DerivationError),
+    "an edited reference below 1/2": (
+        {}, {"bound": replace(HORIZON_BOUND, base_betas=(0.75, 0.375)),
+             "ratios": {"width": 2, "batch": 1, "tokens": 2}}, ValueError),
+    "an eps below the dtype range": ({}, {"bound": replace(HORIZON_BOUND, base_eps=1e-50)}, DerivationError),
+    "a larger rounded bound": (
+        {}, {"bound": ORDERED_BOUND, "ratios": {"width": 2, "batch": 1, "tokens": 3}}, DerivationError),
+    "an exceeded step budget": ({}, {"base_steps": (4, 5)}, DerivationError),
 }
 
 
@@ -261,10 +267,8 @@ PLANTS = {
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.torch_bridge:_horizon_steps": (
-        Plant(lambda: _horizon_steps((4, 50), {"batch": 1, "tokens": 1}),
-              lambda: _horizon_steps((4, 8), {"batch": 1, "tokens": 2}), raises=DerivationError),
         Plant(lambda: _horizon_steps(0, {"batch": 1, "tokens": 1}),
-              lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError)),
+              lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),

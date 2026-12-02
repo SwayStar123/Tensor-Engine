@@ -2451,9 +2451,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    covers `parameterize(base_betas=, base_eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0.
-    `adam_horizon_bound` covers reversed betas in [½, 1) on the step clock within the run's D/B step budget.
-    These decisions bind EngineOptimizer groups. Stock groups retain the premise;
+    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
+    step clock from betas in [½, 1));
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
@@ -3070,3 +3069,6 @@ Spike done 2026-10-04 (findings "Noise-scale claim ... (PR #3)", part E; done.md
 machine** (its `dynlibs` C library needs a `cc` that Lake finds); it needs Linux / WSL: re-run the spike there with
 `lake build NN`, which may also hit `warningAsError` deprecations on v4.34.1. First step stated: a scratch-directory
 spike checking that FloatLib (then TorchLean) builds as a dependency of `formal/` on this machine.
+
+**Moving-beta follow-up (2026-12-02).** `parameterize(base_betas=, base_eps=)` now selects the guarded Adam bound.
+Rendering checks the rounded coefficients and declared horizon. Numerical accuracy remains stated.

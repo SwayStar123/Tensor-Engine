@@ -237,11 +237,8 @@ ASSUMPTION_DISPOSITIONS = {
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
-    "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
-                              "moves; decided in real arithmetic for Adam on one clock at ordered betas (adam_clock_bound) or equal "
-                              "betas in [0, 1) (adam_direction_bound), or through the declared steps on the run clock at "
-                              "reversed betas in [1/2, 1) (adam_horizon_bound); EngineOptimizer binds the rendered "
-                              "coefficients and stock groups keep the premise stated",
+    "moving-beta step bound": "conditional modelling assumption — a step sized by a running second moment stays O(1) "
+                              "as beta2 moves. Rendering checks the Adam decision at base betas and eps",
     "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
                                     "independent of its inputs at the first step, as the Gaussian sign response "
                                     "(`effective_positions.SIGN_LAW`) reads them",
@@ -251,10 +248,9 @@ ASSUMPTION_DISPOSITIONS = {
     "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
-    "run within its declared steps": "run-shape premise — at most D/B steps at constant betas for adam_horizon_bound; "
-                                     "EngineOptimizer enforces the declared budget when the run shape is supplied",
-    "representable second moment": "numerical premise — the executed moments, bias correction and direction stay "
-                                    "within relative rounding error, with representable positive eps",
+    "run within its declared steps": "run-shape premise — the executed steps and rendered beta gaps fit the reference horizon",
+    "representable second moment": "numerical premise — the executed moments, bias corrections and direction stay "
+                                    "within small relative rounding error at representable positive eps",
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
                                               "(`primitives.base.entry_tail`): "
                                               "an on-range activation's input lies a.s. in an O(1) range; its "
@@ -2201,8 +2197,8 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 
 def release_rules() -> dict[str, dict]:
-    """The release models' stock Adam rules at the engine arm's training scale, with listed misses
-    applied (`verification.failed`): the demos' dense Llama and its
+    """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), at the engine arm's training scale
+    (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
     GDN / KDA hybrids at the proxy (as their predictions trace them), and the DeepSeek-V4.1 replica along its trace
     axes. Expensive (minutes, gigabytes)."""
     import torch
@@ -2216,14 +2212,14 @@ def release_rules() -> dict[str, dict]:
     from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
     for variant in VARIANTS:
-        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ), stock=True)[2]
+        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
         arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
     rep = REPLICAS["deepseek_v41"]
     torch.manual_seed(0)
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                    axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
     d = derive_for(traced.graph, ADAM)
-    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))
+    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
     if set(out) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
     return {model: failed(rules, model_misses(model)) for model, rules in out.items()}

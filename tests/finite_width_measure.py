@@ -9,8 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from experiments.release.arms import engine_training
-from tensor_engine import ADAM, parameterize
+from tensor_engine import ADAM
 from tensor_engine import validate as V
 from tensor_engine.effective_positions import EffectivePositions, from_kernels
 from tensor_engine.finite_width import SignAction
@@ -69,10 +68,8 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
                 eps: float = DEFAULT_EPS, nulls: int = 0) -> dict[str, Step]:
     """Each matrix in ``names`` stepped alone (`EngineOptimizer` given only its `param_groups` group, base eps
     ``eps``) from one seeded init and batch, built as `validate._model_and_inputs` builds it but with the released
-    schedule at the probe's betas and eps, with ``nulls`` `null_step` draws (seeded by ``seed``)."""
-    graph = release.traced.graph
-    rules = parameterize(release.derivation, ADAM, training=engine_training(release.derivation),
-                         base_betas=DEFAULT_BETAS, base_eps=eps)
+    rules, with ``nulls`` `null_step` draws (seeded by ``seed``)."""
+    graph, rules = release.traced.graph, release.rules
     ratios = V._ratios_of({"width": ratio})
     torch.default_generator.manual_seed(seed)
     model = GraphModel(graph, release.derivation, rules, Shape(release.traced.base_sizes, ratios, graph.base_depths))

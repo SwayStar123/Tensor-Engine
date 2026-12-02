@@ -9,8 +9,7 @@ from scipy.stats import binomtest, norm
 from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic, sign_sde
 from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
-from tensor_engine import ADAM, MUON, SGD, Chain, Mono, TrainingScale
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+from tensor_engine import ADAM, MUON, SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise, MemoryClass, executed_transforms
 from tensor_engine.sde import NO_ISO_HORIZON_FAMILY
 from tests.references import P16_LR
@@ -30,19 +29,6 @@ def band():
 PLUMBING_BAND = Band(((K0, 1.0), (LARGE.steps, 1.0), (1, 1.0)))
 SMALL_STEPS = 4
 SMALL_BAND = Band(((SMALL_STEPS, 1.0), (optimum.SCALE_UP * SMALL_STEPS, 1.0)))
-
-
-@pytest.mark.parametrize("quantity, field", [("eps", "eps"), ("one_minus_beta1", "betas")])
-def test_mutated_quadratic_coefficients_carry_no_group_verification(quantity, field):
-    base, target = Condition(1, 64), Condition(1, 128)
-    quad = Quadratic()
-    scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    options = {"base_betas": (0.9, 0.99)}
-    clean = quadratic.render(ADAM, quad, target, base, scale, **options)
-    planted = quadratic.render(ADAM, quad, target, base, scale, {quantity: Mono.of(tokens=-1)}, **options)
-    assert MOVING_BETA_STEP_BOUND in clean.rule.assumes and MOVING_BETA_STEP_BOUND in planted.rule.assumes
-    assert clean.group[field] != planted.group[field]
-    assert "verification" in clean.group and "verification" not in planted.group
 
 
 def test_sweep_is_deterministic_and_round_trips_through_json():

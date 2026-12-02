@@ -1362,31 +1362,23 @@ def bounded_data(name: str) -> Stated:
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
-    "duration rules, for the gradients training produces. Lean bounds Adam's real-arithmetic direction per entry. "
-    "On one clock, `adam_clock_bound` covers ordered betas 0 <= b1 < b2 < 1 and `adam_direction_bound` gives a "
-    "unit bound at constant equal betas in [0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D "
-    "in [1/2, 1), under `run within its declared steps`. EngineOptimizer binds the rendered coefficients and checks "
-    "eps in the denominator dtype at each update. Stock groups keep this premise stated. Transfer to execution retains "
-    "`representable second moment`. Elsewhere the worst case can be unbounded (b1^2 >= b2 past the run's steps, "
-    "different clocks, b1 fixed, a warmup moving b2 alone).",
+    "A step sized by a running second moment stays O(1) as beta2 moves, for the gradients training produces. "
+    "The decided bound holds for the declared optimizer executing the rendered constant betas and eps from zero "
+    "moments, under the separate numerical premise and, for the horizon bound, the run's step premise.",
     special_cases=("adam_clock_bound", "adam_direction_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
-    "At each step the executed second moment, its bias correction and the corrected moment stay within small "
-    "relative rounding error of their real-arithmetic values at the rendered coefficients. Eps stays finite and "
-    "positive in the denominator dtype, which is the second moment's dtype (the incoming gradient's at initialization). "
-    "The corrected first moment and the final direction arithmetic obey "
-    "the same accuracy, preserving zeros. This transfers the real bound up to rounding.",
+    "At the rendered coefficients, the executed moments, bias corrections and direction have small relative "
+    "rounding error and preserve zeros, and eps is positive and finite in the denominator dtype. "
+    "This transfers the real-arithmetic bound up to rounding."
 )
 
 RUN_WITHIN_STEPS = Stated(
     "run within its declared steps",
-    "The run stays within its declared D/B step budget including resumed updates. EngineOptimizer enforces "
-    "the step budget per parameter's moment history when rendering supplies it. `adam_horizon_bound` requires "
-    "constant betas throughout, and the step can be unbounded past the declared count when b2 <= b1^2.",
+    "The run takes at most its declared D/B steps. The executed count times each rendered beta gap is at most "
+    "the reference step budget times its corresponding reference gap, as required by adam_horizon_bound."
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

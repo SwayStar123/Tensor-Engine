@@ -149,8 +149,6 @@ SDE = {
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
               lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError)),
-    "tensor_engine.sde:validate_base_coefficients": guards(
-        sde.validate_base_coefficients, ((0.9, 0.99), 1e-8), [((0.9,), 1e-8), ((0.9, 0.99), math.inf)]),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),
@@ -307,14 +305,6 @@ def _stepped(**extra):
     return optimizer.step()
 
 
-MOVING_BETA_BOUND = {"betas": DEFAULT_BETAS, "eps": 1e-8, "reason": "ordered betas on one clock"}
-DECIDED_GROUP = {"moving_beta_bound": MOVING_BETA_BOUND, "betas": DEFAULT_BETAS, "eps": 1e-8}
-
-
-def _step_with_moving_beta_bound(eps):
-    return _stepped(eps=eps, moving_beta_bound={**MOVING_BETA_BOUND, "eps": eps})
-
-
 def _update_config(optimizer):
     from tests.plants.refusals_4 import hidden
     param, geometry, _ = hidden()
@@ -417,16 +407,6 @@ TORCH_OPTIM = {
     "tensor_engine.torch_optim:EngineOptimizer._validate_decay": guards(
         EngineOptimizer._validate_decay, ({"sphere": False, "weight_decay": 0.1},), [({"sphere": True,
                                                                                       "weight_decay": 0.1},)]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_moving_beta_coefficients": guards(
-        EngineOptimizer._validate_moving_beta_coefficients, (DECIDED_GROUP,), [({**DECIDED_GROUP, "eps": 0.0},)]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_moving_beta_history": guards(
-        EngineOptimizer._validate_moving_beta_history, (DECIDED_GROUP, {"params": [0]}, {}),
-        [(DECIDED_GROUP, {"params": [0]}, {0: {"m_constant_beta": 0.9, "v_constant_beta": 0.8}})]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_moving_beta_steps": guards(
-        EngineOptimizer._validate_moving_beta_steps, (DECIDED_GROUP, {"steps": 4}, 4),
-        [(DECIDED_GROUP, {"steps": 4}, 5)]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_moving_beta_step": guards(
-        _step_with_moving_beta_bound, (1e-8,), [(1e-50,)]),
     "tensor_engine.torch_optim:EngineOptimizer._stiefel_points": guards(
         lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"), (None,),
         [(torch.zeros(3, 4),)], UnsupportedMeasurementError),

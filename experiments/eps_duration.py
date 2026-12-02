@@ -241,13 +241,8 @@ TASKS = {
 @lru_cache(maxsize=None)
 def _engine(task: str):
     g = TASKS[task].graph()
-    return g, derive_for(g, ADAM)
-
-
-@lru_cache
-def _engine_rules(task: str, base_eps: float | None):
-    _, d = _engine(task)
-    return parameterize(d, ADAM, training=WEAK, base_betas=BETAS, base_eps=base_eps)
+    d = derive_for(g, ADAM)
+    return g, d, parameterize(d, ADAM, training=WEAK)
 
 
 def _scales() -> torch.Tensor:
@@ -265,10 +260,9 @@ def _family(ratios: dict, fixed: bool, spec: Task) -> tuple[float, float]:
     return c, spec.sigma * WEAK.token_noise.value(ratios) / c
 
 
-def _model(rb: int, rd: int, seed: int, task: str = "linear", *, base_eps: float | None = None):
+def _model(rb: int, rd: int, seed: int, task: str = "linear"):
     torch.manual_seed(seed)
-    g, d = _engine(task)
-    rules = _engine_rules(task, base_eps)
+    g, d, rules = _engine(task)
     ratios = {"batch": rb, "tokens": rd, "width": 1}
     return GraphModel(g, d, rules, Shape(TASKS[task].dims, ratios, {})).to(torch.float64), ratios
 
@@ -286,11 +280,8 @@ def _batch(spec: Task, teacher, c: float, noise: float, n: int, gen: torch.Gener
 def _groups(model, ratios: dict, lr: float, eps: float, rule: str, eps_scale: float = 1.0) -> list[dict]:
     """The engine's rendered groups; the paper rule multiplies every eps by PAPER_EPS."""
     groups = param_groups(model, lr, eps, optimizer=ADAM, base_betas=BETAS)
-    factor = eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
-    if factor != 1.0:
-        for group in groups:
-            group["eps"] *= factor
-            group.pop("verification", None)
+    for group in groups:
+        group["eps"] *= eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
     return groups
 
 
@@ -300,10 +291,9 @@ def run(rb: int, rd: int, seed: int, lr: float | None = None, eps: float | None 
     """One run of ``task`` at batch B_0 rb, duration D_0 rd from base ``lr`` / ``eps`` (default: the task's)."""
     torch.set_num_threads(1)
     spec = TASKS[task]
-    base_eps = spec.eps0 if eps is None else eps
-    model, ratios = _model(rb, rd, seed, task, base_eps=base_eps if rule != "paper" and eps_scale == 1.0 else None)
+    model, ratios = _model(rb, rd, seed, task)
     teacher = spec.teacher(model, seed)
-    groups = _groups(model, ratios, spec.lr0 if lr is None else lr, base_eps, rule, eps_scale)
+    groups = _groups(model, ratios, spec.lr0 if lr is None else lr, spec.eps0 if eps is None else eps, rule, eps_scale)
     params = [p for group in groups for (p,) in [group["params"]]]   # one parameter per group (`param_groups`)
     opt = EngineOptimizer(groups)
     c, noise = _family(ratios, fixed, spec)
@@ -690,7 +680,7 @@ def stage_design_nonlinear(workers: int, seeds=DESIGN_SEEDS_R4) -> dict:
         mean = np.log([r["loss"].mean() for r in grid]).reshape(shape).mean(-1)
         rho = np.array([r["group_log2_rho"][0] for r in grid]).reshape(*shape, -1).mean(2)
         i, j = np.unravel_index(np.argmin(mean), mean.shape)
-        names = [g["name"] for g in _groups(*_model(1, 1, seeds[0], task, base_eps=1.0), 1.0, 1.0, "engine")]
+        names = [g["name"] for g in _groups(*_model(1, 1, seeds[0], task), 1.0, 1.0, "engine")]
         print(f"{task} (sigma {spec.sigma}): groups {names}; init excess {init:.4f}; {ms:.2f} ms per step per worker")
         print("  scan at eps 1e-12: log2 lr, mean log loss, per-group mean log2 sqrt(v_hat)")
         for a, l, v in zip(DESIGN_LRS, scan_loss, scan_v):
@@ -841,7 +831,7 @@ def stage_nonlinear(workers: int, seeds=SEEDS_R4) -> dict:
     verdicts, out = {}, {}
     for task in tasks:
         noisy = TASKS[task].sigma > 0
-        names = [g["name"] for g in _groups(*_model(1, 1, s0, task, base_eps=1.0), 1.0, 1.0, "engine")]
+        names = [g["name"] for g in _groups(*_model(1, 1, s0, task), 1.0, 1.0, "engine")]
         for gi, name in enumerate(names):
             for rule in rules:
                 for rb in (1, 4):
