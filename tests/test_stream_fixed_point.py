@@ -583,9 +583,10 @@ def test_an_oscillating_sweep_is_refused_as_not_monotone_in_finite_time():
     iterate there (0) is below its sweep (1), so the solve's monotonicity check is what refuses: the reason names it,
     the state returned is that iterate and the sweeps run are those and the solve's one free pass."""
     sweep, calls = _counted(_flip)
-    results, state, why = solve.least_swept(sweep, {"s": {"c": Mono()}})
+    results, state, (why, kind) = solve.least_swept(sweep, {"s": {"c": Mono()}})
     assert state == results[-1] == {"s": {"c": Mono()}}
-    assert why.startswith("are refused: no exact least fixed point: ") and "is not monotone" in why
+    assert kind == solve.REFUSED and why.startswith("are refused: no exact least fixed point: ")
+    assert "is not monotone" in why
     assert calls == [True] * solve.SOLVE_AFTER + [False]
 
 
@@ -598,10 +599,11 @@ def test_a_sweep_whose_live_leaves_oscillate_is_refused_in_finite_time():
             "a": n(width=1), "b": None if state["b"] is not None else n(width=1)}
 
     sweep, calls = _counted(oscillating)
-    results, state, why = solve.least_swept(sweep, {"a": n(width=1), "b": None})
+    results, state, (why, kind) = solve.least_swept(sweep, {"a": n(width=1), "b": None})
     leaves = 2
     assert calls.count(True) == solve.SOLVE_AFTER + 1 <= solve.SOLVE_AFTER * (leaves + 1)
     assert calls == [True] * (solve.SOLVE_AFTER + 1) + [False]
+    assert kind == solve.REFUSED
     assert why.startswith("are refused: no exact least fixed point: the swept map changes which channels carry a "
                           "change")
     assert state == results[-1] and state["b"] is not None
@@ -625,9 +627,9 @@ def test_a_sweep_outgrowing_the_scale_cap_raises_first_and_goes_to_the_solve_aft
         solve.least_swept(sweep, {"s": {"c": Mono()}})
     assert calls == [True]
     sweep, calls = outgrown(1)
-    results, state, why = solve.least_swept(sweep, {"s": {"c": Mono()}})
+    results, state, (why, kind) = solve.least_swept(sweep, {"s": {"c": Mono()}})
     assert state == {"s": {"c": n(width=1)}} and results[-1] == state
-    assert why.startswith("are refused: no exact least fixed point: ")
+    assert kind == solve.REFUSED and why.startswith("are refused: no exact least fixed point: ")
     assert why.count("(a sweep outgrew the scale cap: planted") == 1
     assert calls == [True, True, False]
 

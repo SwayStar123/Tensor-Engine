@@ -508,9 +508,9 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
         target.certified_map = bool(freed())     # rule sets and this module's rules (reviewed, as `copy_backward`)
         return target, parts, {t.name: dict(zip(("init", "trained"), part)) for t, part in parts.items()}
 
-    (_, parts, _), _, why = least_swept(sweep, {})
-    if why is not None:
-        ctx.unsettle(f"copy deviations along {flow.axis} {why}")
+    (_, parts, _), _, unreached = least_swept(sweep, {})
+    if unreached is not None:
+        ctx.unsettle(f"copy deviations along {flow.axis} {unreached.why}", unreached.kind)
     return parts
 
 

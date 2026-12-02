@@ -227,14 +227,13 @@ CROSSOVER_PROBE = Stated(
     "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
     "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
-    "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
-    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
-    "the coefficient is not derived.")
+    "coefficient; a raised sweep derived to diverge is hopped (`CYCLE_RATE`). Where the two small probes move a row "
+    "by different amounts (a breakpoint), the coefficient is not derived.")
 CYCLE_RATE = Stated(
     "crossover cycle rate",
-    "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
-    "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
-    "(`PATH_MIX`), whose law reads the gaps, not mu.")
+    "A raised probe lifting a cycle of gain 1 has no fixed point (derived: `fixpoint.Diverges`); hopped from the "
+    "unprobed one, a row on the cycle grows by mu per hop, recorded by convention as its coefficient. The row sums its "
+    "passes through the cycle (`PATH_MIX`), whose law reads the gaps, not mu.")
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -358,14 +357,12 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
     return shifted
 
 
-def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
+def reach(target: Crossover, base, lowered, raised, far) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
-    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve._reach`) nor
-    its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
-    not derived."""
+    does not describe), it is not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
@@ -374,9 +371,7 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    why = (f"the raised probe's sweep does not settle and its hops do not grow periodically, so its response {up} "
-           "gives the sign only" if diverging
-           else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
+    why = (f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
            if down and up and down != up else None)
     coefficient = None if why else down or up
     tied = coefficient is not None and (down == 0) != (up == 0)
