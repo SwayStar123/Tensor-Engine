@@ -986,7 +986,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
         mean, error = (sign > 0, None) if sign or ratio is None else (None, "filtered first moment: A and noise meet")
     points = all(low == high for _, low, high in scale.axis_ranges)
     compared = ("at the base point only (the ranges are one point: the transferred run's filtered side is not "
-                "stated)" if points else "exactly at the corners of the stated ranges")
+                "stated)" if points else "exactly at the corners of the stated ranges (a one-point range states no "
+                                         "transfer along its axis)")
     return mean, Stated(FILTERED_DOMINANCE, (
         f"{head}: averaging S1^2 / S2 = {float(s1 * s1 / s2):.4g} steps lifts the per-step A/sigma by |S1| / sqrt(S2) "
         f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}{base}, compared {compared}.")), lift, error
@@ -1297,18 +1298,19 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     deterministic = bool(first_mean) and reads_side
     weak = weak and not deterministic
     # a fixed step mean-dominated only through its filter says so
-    lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by {lift:.4g}, above 1 "
-              f"(`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
+    lifted = (f": the per-step noise dominates, but its fixed filter multiplies A/sigma by {lift:.4g}, so its filtered "
+              f"mean dominates (`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
     if deterministic and not off_family:
         if scale.stationary_response in (StationaryResponse.CENTRED, StationaryResponse.SKEWED):
             moment_error = moment_error or (
                 f"transform {name}: the stated {scale.stationary_response.value} stationary response is a "
                 f"noise-dominated filtered state's linear response, and its filtered first moment is mean-dominated"
                 f"{lifted}")
-        elif lifted and all(low == high for _, low, high in scale.axis_ranges):
+        elif lifted and any(low == high and (scale.mean_gradient - step_noise).get(axis)
+                            for axis, low, high in scale.axis_ranges):
             moment_error = moment_error or (
-                f"transform {name}: its mean-dominated step is a finite-range reading and the ranges are one point"
-                f"{lifted}")
+                f"transform {name}: its mean-dominated step is a finite-range reading, and an axis its A/sigma moves "
+                f"along has a one-point range (state `axis_ranges`){lifted}")
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)

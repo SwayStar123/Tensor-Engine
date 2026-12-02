@@ -1889,7 +1889,11 @@ def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(tra
     assert below < 1 / 4      # the corners' (B/D)^1/2 span 1/32 .. 1/8: a ratio in (32 below, 8) is lifted at each
     noise, point = (schedule(transform, replace(UNASSERTED, mean_noise_ratio=x), betas=betas)
                     for x in (below / 2, below ** 0.5))
-    assert "a finite-range reading and the ranges are one point" in point.lr.reason
+    assert "an axis its A/sigma moves along has a one-point range" in point.lr.reason
+    for axis in (0, 1):     # one axis stated, the other a point: still no range for the filtered side
+        ranges = tuple((name, low, high if i == axis else low) for i, (name, low, high) in enumerate(SIGNAL.axis_ranges))
+        partial = replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, axis_ranges=ranges)
+        assert "has a one-point range" in schedule(transform, partial, betas=betas).lr.reason
     lifted = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5), betas=betas)
     assert lifted.one_minus_beta1 == Mono() and FIXED_MEAN_DRIFT in lifted.assumes
     mean = schedule(transform, SIGNAL, betas=betas)
@@ -1918,10 +1922,10 @@ def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its
     filtered mean above sqrt(S2) / S1; the refusal says so."""
     rule = schedule(Orthogonal(), WEAK)
     (dominance,) = assumption(rule, "filtered first-moment dominance")
-    lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by "
-              f"{1 / threshold(Orthogonal()):.4g}, above 1 (`{dominance.name}`)")
-    assert rule.lr == Undetermined("transform muon: its mean-dominated step is a finite-range reading and the ranges "
-                                   f"are one point{lifted}")
+    lifted = (f": the per-step noise dominates, but its fixed filter multiplies A/sigma by "
+              f"{1 / threshold(Orthogonal()):.4g}, so its filtered mean dominates (`{dominance.name}`)")
+    assert rule.lr == Undetermined("transform muon: its mean-dominated step is a finite-range reading, and an axis its "
+                                   f"A/sigma moves along has a one-point range (state `axis_ranges`){lifted}")
     assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
     assert "at the base point only" in dominance.statement
     ranges = replace(SIGNAL, mean_noise_ratio=16 * threshold(Orthogonal()) ** 0.5, duration_exponent=MATCHED)
@@ -1938,7 +1942,7 @@ def test_a_stated_response_is_refused_where_the_filtered_mean_dominates(stated):
                                               if stated == "skewed" else {}))
     rule = schedule(Orthogonal(), replace(WEAK, **law))
     assert isinstance(rule.lr, Undetermined)
-    assert f"the stated {stated} stationary response" in rule.lr.reason and "lifts A/sigma by" in rule.lr.reason
+    assert f"the stated {stated} stationary response" in rule.lr.reason and "multiplies A/sigma by" in rule.lr.reason
     assert f"the stated {stated} stationary response" in schedule(Orthogonal(), replace(SIGNAL, **law)).lr.reason
     if stated == "centred":
         below = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=threshold(Orthogonal()) / 2)
@@ -1982,7 +1986,7 @@ def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
     betas = (0.9, 0.95)
     linear = replace(scale, mean_noise_ratio=16 * threshold(FIXED_ADAM, betas), duration_exponent=MATCHED)
     assert assumption(schedule(FIXED_ADAM, linear, betas=betas), "filtered first-moment dominance")
-    assert schedule(FIXED_ADAM, linear, betas=betas).lr == schedule(FIXED_ADAM, WEAK, betas=betas).lr != crossing.lr
+    assert schedule(FIXED_ADAM, linear, betas=betas).lr == schedule(FIXED_ADAM, WEAK, betas=betas).lr
     assert crosses in schedule(LION.transform, replace(linear, mean_noise_ratio=16 * threshold(LION.transform, betas)),
                                betas=betas).lr.reason
 

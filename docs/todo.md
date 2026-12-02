@@ -203,7 +203,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     threshold sqrt(S2) / |S1| (findings 2026-12-01). Open:
     - the crossover (no single power between the sides) and a margin on the side (drift efficiency moves 1.35x over
       filtered ratios 1 .. 8); the grid's `noise_dominated` Muon rows sit above momentum 0.95's threshold (A/sigma =
-      1/2 against 0.174), so they are refused (1059 lines; 1058 stated-centred lines as contradicted);
+      1/2 against 0.174), so they are refused (1061 lines; 1058 stated-centred lines as contradicted);
     - the mean side's optimum is a cusp: its slope is 0.08 / 0.04 / 0.015 off at 128 / 512 / 2048 base steps, outside
       the SGD band (needs a cusp-calibrated estimator); momentum 0.95 is unexecuted (base runs >= 2048 steps, a null
       at its own beta);

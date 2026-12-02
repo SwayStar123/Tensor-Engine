@@ -15,21 +15,19 @@ mean-dominated above A/sigma = 0.174). Master compared per step and refused both
 - **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
   the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading: a filter-lifted mean at one
   point, a filter without DC gain and a stated centred response it contradicts are refused.
-- **Executed** (`tests/test_fixed_memory_optimum.py`; shipped optimizer, momentum 0.5, 8x8, three seed sets). Noise
-  side: optimal-lr slope within 0.06 of the rule at 128 base steps (sd 0.03 - 0.05); planted exponents of 1/5 and of
-  the other rule flagged. Mean side at A/sigma = 300: log-loss differences along doubling step counts 0.020, 0.009,
-  0.003; a planted 1/160 keeps them >= 0.034. At A/sigma = 30 they grow (0.001, 0.020, 0.068): the K^1/2 above. chi
-  through the shipped quintic and polar matches the Marchenko-Pastur quadrature within 4 standard errors (64x64,
-  32x96); a break-it pass found chi I at seven shapes (|z| <= 3.0), and chi diag(r_i) for per-row radii.
+- **Executed** (`tests/test_fixed_memory_optimum.py`; shipped optimizer, momentum 0.5, three seed sets). Noise side:
+  the optimal-lr slope follows the rule, planted exponents flagged. Mean side at A/sigma = 300: the outcome converges
+  along doubling step counts (differences 0.020, 0.009, 0.003), a planted 1/160 does not; at A/sigma = 30 the
+  differences grow (the K^1/2 above). chi through the shipped maps matches the Marchenko-Pastur quadrature.
 - **Not confirmed.** The mean side's optimal-lr slope is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 / 512 / 2048 base
   steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015): the optimum arrives where the mean vanishes, a cusp outside the
   premise. Drift efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
-- **Golden.** 1126 underived and all 572 violating lines derive; 1059 `noise_dominated` Muon / MuonH lines are
-  refused (A/sigma = 1/2 is above the threshold, at one point), 1058 stated-centred lines as contradicted, 68 with a
-  second moment of their own (AdamH on a sphere, NorMuon, AdaMuon).
-- **Literature** (`tests/references.py`). Scion's uSCG step 1/sqrt(n) agrees in the batch power; SCG's beta ~ 1/K now
-  agrees for quintic Muon; HyperP's MuonH fits B^0.558 and T^-0.32, nuGPT T^-1/3, against the asserted gamma_D = -1/2;
-  Malladi et al. note fixed betas tend to deterministic SignGD (`adaptive_sde.md` [sde:18-26]), the mean side.
+- **Golden.** Of 2254 underived lines 1126 derive, 1059 are refused at one point (`noise_dominated`'s A/sigma = 1/2
+  is above momentum 0.95's threshold), 68 keep a second moment of their own (AdamH on a sphere, NorMuon, AdaMuon), 1
+  is off the family; all 572 violating lines derive; 1058 stated-centred lines and 2 weak-force lines (exact polar,
+  `Dual` rows) lose their rule to the same threshold.
+- **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
+  quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
