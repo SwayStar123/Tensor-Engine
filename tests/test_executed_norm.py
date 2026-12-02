@@ -102,7 +102,8 @@ def draws(case, held_out: bool = False) -> Draws:
     expected = math.sqrt(gradient_law(*case).grad_f2())
     scale = expected / math.sqrt(rows * cols * uses)
     gen = torch.Generator().manual_seed(((uses * SEED_BASE + rows) * SEED_BASE + cols) * 2 + held_out)
-    columns = {name: np.empty(DRAWS) for name in ("gain", "square", "norm", "fault_gain", "capped_gain", "capped_square")}
+    names = ("gain", "square", "norm", "fault_gain", "capped_gain", "capped_square")
+    columns = {name: np.empty(DRAWS) for name in names}
     s = np.empty((DRAWS, min(case[1:])))
     with np.errstate(all="ignore"):         # the fault's quintic diverges on singular values past ~1.15
         for i in range(DRAWS):

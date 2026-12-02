@@ -115,8 +115,7 @@ def finite_step(transform, g: np.ndarray, u: np.ndarray) -> np.ndarray:
     return np.nan_to_num(u, nan=0.0)
 
 
-@pytest.mark.parametrize("name", ["rows", "columns", "entry", "factored", "balanced", "polar_rows", "polar_entry",
-                                  "newton_schulz_columns"])
+@pytest.mark.parametrize("name", TRANSFORMS)
 def test_finite_step_reads_only_the_steps_own_zero_denominators(name):
     """On a matrix with a zero row, a zero column and a zero entry elsewhere, each step's NaNs lie on its own vanished
     moments (a columns step's on the zero column, not the zero row; the sign step's on every zero entry; a balance's
@@ -380,7 +379,8 @@ def test_row_and_entry_actions_read_the_signals_form_at_its_law(block):
     """Rademacher signals with Gaussian inputs on uses of unequal strengths, shaped rows and columns: the action
     ratio's exact formula at the signals' fixed form against the executed step; planted: their Gaussian reading."""
     mc = executed(block, 24, 40, "unequal", 2000, True, CONSTANT_SIGNALS)["action"]
-    read = functools.partial(use_limit.normalised_action, spaces("unequal"), profile(24, True), profile(40, True), block)
+    rows, cols = profile(24, True), profile(40, True)
+    read = functools.partial(use_limit.normalised_action, spaces("unequal"), rows, cols, block)
     assert within(mc, read(laws=CONSTANT_SIGNALS)) and not within(mc, read())
 
 
