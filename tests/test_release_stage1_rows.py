@@ -194,7 +194,9 @@ def _unsettled_raise(monkeypatch):
 
     def unsettled(along, probe):
         found = probed(along, probe)
-        return found if probe is None or probe[1] > 0 else (None, {"planted: a derived divergence": solve.DIVERGES})
+        if probe is None or probe[1] > 0:
+            return found
+        return None, {"planted: a derived divergence": solve.DIVERGES}, found[2]
 
     monkeypatch.setattr(solve, "_probed_rows", unsettled)
 
@@ -233,7 +235,7 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
             return found
         if failure == "fails":
             raise DerivationError("a test failure")
-        return None, {"a test refusal": solve.REFUSED}
+        return None, {"a test refusal": solve.REFUSED}, found[2]
 
     monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
     derivation = _fresh_derivation("mup")

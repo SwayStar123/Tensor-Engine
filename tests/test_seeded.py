@@ -304,9 +304,9 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     stays Theta(1): lambda then hangs on the curvature's sign. Without a curved op there is no such block."""
     d = curved.derived("tanh")[1]
     rules = parameterize(d, SGD)
-    assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
+    assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono(), ())
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono())
+    assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono(), ())
     with pytest.raises(DerivationError, match="curvature block y ~ 1 outgrows the cross block"):
         coupling(d, SGD, "W_1", "W_2", slow)
     with pytest.raises(DerivationError, match="curvature block"):
@@ -314,7 +314,7 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     linear = derive_for(_copied_pair(), SGD)
     rules = parameterize(linear, SGD)
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None)
+    assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None, ())
     for between in ("dropout", "rope"):          # linear in the path input, though not affine: no curvature block
         assert blocks(derive_for(_curved_pair(between), SGD), SGD, "W_1", "W_2")[1] is None, between
 
@@ -337,7 +337,7 @@ def test_coupling_exponents_follow_the_derivation():
     with pytest.raises(DerivationError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
-    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
+    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono(), ())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
     assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
@@ -388,7 +388,7 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
     (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
-    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}))    # the state holds no parameter gradient
+    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}, ()))    # the state holds no parameter gradient
     with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
 
@@ -789,7 +789,7 @@ def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never
     `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width as the
     engine's blocks say (cross and curvature both Theta(1)), within about one step: measured, the curved escapes run
     systematically about one step late (findings 2026-10-29), inside the derived tolerance."""
-    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono())
+    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono(), ())
     seeds, widths = range(10), (64, 256, 1024)
     for width in widths:
         assert curved.run(curved.saddle("tanh", width, 0), 60) == (None, True)

@@ -231,8 +231,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     master swept on to 200 (gradients) or 8 (probes). Open: copy deviations through an op with a deviation rule are
     not extractable (`copies.init_meets_own` reads which terms coincide), so mHC's rest on their sweeps (every graph
     in the suite settles within 3): the rule language should emit the cross terms. Mutual waits (below). A free pass
-    has no size bound (a pathological map can be slow, not wrong). A joint solve of the rounds states an unchecked premise
-    (`solve.JOINT_ROUNDS`). No real graph past the old free-pass budget is known (tested on a seam).
+    has no size bound (a pathological map can be slow, not wrong). A joint solve of the rounds rests on
+    `solve.JOINT_ROUNDS` (both nested least fixed points monotone in what they read: unproved; its falsifiers are
+    checked), carried to every reading (`solve.swept_premises`). No real graph past the old free-pass budget is known
+    (seams; multi_stream cut to one round).
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source

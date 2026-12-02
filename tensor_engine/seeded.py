@@ -186,10 +186,10 @@ def _curved(op: Op, i: int) -> bool:
 
 
 def blocks(d: Derivation, optimizer, left: str, right: str,
-           rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
+           rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None, tuple[Stated, ...]]:
     """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
-    statement). x = (lr_L + lr_R) / 2 + ||C||; y = left schedule + max rho_o over the curved path ops (None: none
-    curved, `PATH_CURVATURE`)."""
+    statement) and the premises its sweeps rest on (`solve.swept_premises`). x = (lr_L + lr_R) / 2 + ||C||; y = left
+    schedule + max rho_o over the curved path ops (None: none curved, `PATH_CURVATURE`)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
@@ -203,12 +203,12 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
             raise DerivationError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
     try:
-        change = path_change(d, left, path)
+        change, swept = path_change(d, left, path)
     except DerivationError as error:
         raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
-        _, _, grads, _ = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+        _, _, grads, _, premises = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     except DerivationError as error:
         raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
@@ -230,7 +230,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     norm = grads[right] + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
     cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
     curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
-    return cross, (scheduled[left] + mono_max(curved) if curved else None)
+    return cross, (scheduled[left] + mono_max(curved) if curved else None), tuple(dict.fromkeys((*swept, *premises)))
 
 
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:
@@ -244,8 +244,12 @@ def _dominated(cross: Mono, diagonal: Mono | None) -> None:
 def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None) -> Mono:
     """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)) at its symmetric saddle (`blocks`, which does
     not check the saddle): the cross block's, the unstable eigenvalue of [[y, x], [x, 0]] being Theta(x) wherever
-    y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
-    cross, diagonal = blocks(d, optimizer, left, right, rules)
+    y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign). Refused where
+    the blocks rest on a premise (`blocks`), which a bare exponent cannot state: `escape_scaling` states it."""
+    cross, diagonal, premises = blocks(d, optimizer, left, right, rules)
+    if premises:
+        raise DerivationError(f"lambda is undetermined as a bare exponent: it rests on "
+                              f"{', '.join(s.name for s in premises)} (`escape_scaling` states it)")
     _dominated(cross, diagonal)
     return cross
 
@@ -385,6 +389,7 @@ class EscapeScaling:
     decay: Mono | None = None
     curvature: Mono | None = None
     gradient_regimes: tuple[Stated, ...] = field(kw_only=True)
+    swept: tuple[Stated, ...] = field(kw_only=True, default=())     # its blocks' sweeps' premises (`blocks`)
 
     def __post_init__(self):
         _dominated(self.coupling, self.curvature)
@@ -401,7 +406,8 @@ class EscapeScaling:
     @property
     def stated(self) -> tuple[Stated, ...]:
         return tuple(dict.fromkeys((PAIR_SADDLE, ROUNDING_POSITION)
-                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes))
+                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes
+                                   + self.swept))
 
     @property
     def growth(self) -> Scale:
@@ -459,7 +465,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
         raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
-    cross, curvature = blocks(d, optimizer, left, right, rules)
+    cross, curvature, premises = blocks(d, optimizer, left, right, rules)
     regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
-                         gradient_regimes=regimes.flat)
+                         gradient_regimes=regimes.flat, swept=premises)

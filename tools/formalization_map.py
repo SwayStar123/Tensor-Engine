@@ -564,8 +564,9 @@ ASSUMPTION_DISPOSITIONS = {
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "
                                         "keeps the CLT sqrt L at init; eps sized there may read up to L^-1/2 low",
     "monotone copy rounds": "conditional modelling assumption — copy deviations solved with the streams as one "
-                            "system are their rounds' limit only if the streams' fixed point from no change rises "
-                            "with the deviations (checked above the rounds' last iterate, not below it)",
+                            "system are their rounds' limit only if the streams' least fixed point rises with the "
+                            "deviations and the deviations' with the streams' changes (unchecked; the rounds' rise, "
+                            "the solution above them and a round reproducing it are checked)",
     "earliest-layer reading": "conditional modelling assumption — a stream block's layers between its earliest and "
                               "representative read between those two readings (each monotone in the blocks so far, "
                               "a coherent sum over the layers within a log)",
