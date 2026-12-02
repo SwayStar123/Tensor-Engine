@@ -715,7 +715,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def reshape : RuleSet where
   forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
   delta := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true)
-  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.ite (.flag .repeatedSelection) (.claim Claims.RESHAPE_BACKWARD_REPEATED (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false)) (.fail "{name}: the scatter backward reads each input entry selected a fixed number of times, but the output outgrows the input"))]
+  backward := .inputs [(.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed scatter cardinality ratio is undetermined") (.ite (.flag .repeatedSelection) (.claim Claims.RESHAPE_BACKWARD_REPEATED (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false)))]
   paramActivation := none
 
 /-- `residual` -/

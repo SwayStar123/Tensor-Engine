@@ -150,7 +150,7 @@ def floor_bound_graph() -> Graph:
 def repeated_selection_graph() -> Graph:
     """Two position selections, one table distinct and one naming a position twice: the backward reads the scatter's
     identity and the repeated table's bound (`graph.repeats_positions`)."""
-    g = Graph()
+    g = Graph(seq=Mono.of(width=1))
     width = g.dim("hidden", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     picked = [g.slice(h, (width,), name, position_index=(1, index))
@@ -712,6 +712,9 @@ def _op_fields(op, a: Assumptions) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
+    if op.kind == "reshape":
+        for key in ("scatter_output_size", "scatter_input_size"):
+            f[key] = _o(vocabulary.VARS[key](env))
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
         f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
@@ -2893,6 +2896,8 @@ def _attribute_accesses(active_reads):
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "repeated_selection"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
+        for name in ("scatter_output_size", "scatter_input_size"):
+            patch.setitem(vocabulary.VARS, name, unrecorded(vocabulary.VARS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 

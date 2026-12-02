@@ -10,21 +10,20 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
-from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, repeats_positions, total_size
+from ..exponents import ONE, Mono, is_mono
+from ..graph import Dim, Graph, Tensor, count_value, exact_count, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
-from ..rulelang import DX, G, X, Fail, Flag, If, Le, Var, claim, present
+from ..rulelang import DX, G, X, Absent, Fail, Flag, If, Or, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
-OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+SCATTER_OUTPUT, SCATTER_INPUT = Var("scatter_output_size"), Var("scatter_input_size")
 REPEATS = Flag("repeated_selection")       # `repeats_positions`
 
 
@@ -302,24 +301,19 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
             attrs["position_index"] = position_index
+            attrs["selection_batch"] = graph.batch
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    # the backward scatters the output gradient: an identity for an injective selection (a slice, a permutation, a
-    # regrouping), an upper bound where the table repeats a position (`repeats_positions`). Both read each input
-    # entry's multiplicity as fixed: r copies give m <= r n, so an output outgrowing its input has no fixed r
+    # The scatter uses the executed cardinality ratio. A literal table bounds multiplicity by its own length.
     rule_set = rulelang.RuleSet(
         "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
-        backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=OUTPUT_SIZE,
-                                       input_size=INPUT_SIZE),
-                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
-                     Fail("{name}: the scatter backward reads each input entry selected a fixed number of times, "
-                          "but the output outgrows the input")),))
+        backward=(If(Or(Absent(SCATTER_OUTPUT), Absent(SCATTER_INPUT)),
+                     Fail("{name}: the executed scatter cardinality ratio is undetermined"),
+                     If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=SCATTER_OUTPUT,
+                                       input_size=SCATTER_INPUT),
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=SCATTER_OUTPUT, input_size=SCATTER_INPUT))),))
     claims = rule_set.claims()
-
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
@@ -742,6 +736,93 @@ def _feature_axis(x, axis: int) -> int | None:
 
 def _is_integer(index) -> bool:
     return isinstance(index, Integral) and not isinstance(index, bool)
+
+
+def scatter_sizes(op) -> tuple[Mono, Mono] | None:
+    """Scales of the output and input cardinalities after cancelling axes kept whole; None if unverified."""
+    x, y, attrs = op.inputs[0], op.output, op.attrs
+    if attrs.get("physical_identity") or {"order", "physical_shape"} & attrs.keys():
+        return ONE, ONE
+    physical = attrs.get("physical_index")
+    index = physical if physical is not None else attrs.get("position_index")
+    select = {} if physical is not None else attrs.get("select") or {}
+    if any(not _is_integer(k) or not 0 <= k < len(x.dims) or not 0 <= lo < hi <= 1
+           for k, (lo, hi) in select.items()):
+        return None
+    if index is None and x.size != y.size:
+        return None   # a regroup or a positive fixed fraction preserves feature growth
+    selected_features = {k: x.dims[k] for k in select}
+    for k, (lo, hi) in select.items():
+        fixed = selected_features[k].extent
+        if fixed is not None and round(lo * fixed) >= round(hi * fixed):
+            return None
+    if index is None or (physical is None and isinstance(index, tuple) and len(index) == 2
+                         and isinstance(index[1], slice) and index[1].start in (None, 0)
+                         and index[1].stop is None and index[1].step in (None, 1)):
+        size = total_size(tuple(selected_features.values()))
+        return size, size
+    layout = x.physical_layout
+    if layout is None or not isinstance(index, tuple) or len(index) != 2:
+        return None
+    axis, selector = index
+    if not _is_integer(axis) or not -len(layout) <= axis < len(layout):
+        return None
+    axis %= len(layout)
+    extent = layout[axis]
+    feature = axis - (len(layout) - len(x.dims))
+    if select and layout[len(layout) - len(x.dims):] != x.dims:
+        return None
+    if extent == "batch":
+        extent = attrs.get("selection_batch")
+        if extent is None:
+            return None
+    parts = factors(extent)
+    exact = exact_count(("mul", *parts))
+    if exact is not None:
+        if exact <= 0:
+            return None
+        source = ONE
+    else:
+        if any(not (isinstance(p, Dim) or is_mono(p)) for p in parts):
+            return None
+        scales = [p.size if isinstance(p, Dim) else p for p in parts]
+        if not all(ONE.le(size) for size in scales):
+            return None
+        source = sum(scales, ONE)
+    if feature in selected_features:
+        del selected_features[feature]
+        if exact is not None:
+            lo, hi = select[feature]
+            exact = round(hi * exact) - round(lo * exact)
+    target = _selected_size(selector, source, exact)
+    shared = total_size(tuple(selected_features.values()))
+    return None if target is None else (shared + target, shared + source)
+
+
+def _selected_size(index, source: Mono, exact: int | None) -> Mono | None:
+    """Scale of a nonempty selection from an extent of known scale, with PyTorch's slice clamping."""
+    if _is_integer(index):
+        return ONE if exact is None or -exact <= index < exact else None
+    if isinstance(index, slice):
+        start, stop, step = index.start, index.stop, index.step
+        if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
+            return None
+        if exact is not None:
+            return ONE if range(exact)[index] else None
+        if stop == 0 or (start is not None and stop is not None and (start < 0) == (stop < 0) and stop <= start):
+            return None
+        return source if (start is None or start >= 0) and (stop is None or stop < 0) else ONE
+    try:
+        table = np.asarray(index)
+    except (TypeError, ValueError):
+        return None
+    if table.ndim != 1 or not table.size:
+        return None
+    if table.dtype == bool:
+        return ONE if table.any() and source == ONE and exact in (None, table.size) else None
+    if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
+        return None
+    return ONE
 
 
 def _base_count(dims) -> int | None:

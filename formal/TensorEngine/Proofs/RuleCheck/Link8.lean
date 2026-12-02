@@ -300,98 +300,85 @@ theorem bwdHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn :
     EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
       (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2))
 
-/-- An injective selection's backward scatter has mean square diluted by the selected-support ratio.  The two
-    `SizeTheta` hypotheses connect the concrete cardinalities to the logical sizes read by the executable rule. -/
-theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
-    (hin : op.inputSizes = [xin]) {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
-    (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Injective (σ N))
-    (hmTheta : SizeTheta A r m op.outputSize) (hnTheta : SizeTheta A r n xin)
-    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) :
-    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
+/-- The executed ratio of two positive cardinalities with declared two-sided scales has the corresponding upper
+    power. Its prefactor is strictly positive and independent of the gradient and of the scaling size. -/
+private theorem scatter_size_ratio_upper {m n : ℝ → ℕ} {yout xin : Exp}
+    (hmTheta : SizeTheta A r m yout) (hnTheta : SizeTheta A r n xin) :
+    ∃ C : ℝ, 0 < C ∧ ∀ N : ℝ, 1 ≤ N → (m N : ℝ) / n N ≤ C * N ^ val A r (yout.sub xin) := by
   obtain ⟨cm, hcm, hm⟩ := hmTheta.le_rpow
   obtain ⟨cn, hcn, hn⟩ := hnTheta.rpow_le
-  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (op.outputSize.sub xin)) hk hin
-    (fun N _ => rfl) (EQ_nonneg m Gy) (cm * cn) (fun N hN => ?_)
+  refine ⟨cm * cn, mul_pos hcm hcn, fun N hN => ?_⟩
   have hN0 : 0 < N := by linarith
-  have hn0 : (0 : ℝ) < n N := count_pos_c hnTheta N hN
+  have hn0 := count_pos_c hnTheta N hN
+  have hx : 0 < N ^ val A r xin := Real.rpow_pos_of_pos hN0 _
+  have hi : (1 : ℝ) / n N ≤ cn / N ^ val A r xin :=
+    (div_le_div_iff₀ hn0 hx).2 (by simpa only [one_mul] using hn N hN)
+  calc
+    (m N : ℝ) / n N = (m N : ℝ) * (1 / n N) := by rw [div_eq_mul_one_div]
+    _ ≤ (cm * N ^ val A r yout) * (cn / N ^ val A r xin) :=
+      mul_le_mul (hm N hN) hi (by positivity) (by positivity)
+    _ = cm * cn * N ^ val A r (yout.sub xin) := by
+      rw [val_sub, Real.rpow_sub hN0]
+      simp only [div_eq_mul_inv]
+      ring
+
+/-- For an injective table the scatter preserves energy, so the expected whole-tensor mean square is multiplied
+    by the executed count ratio. `hcount` cancels shared axes and `SizeTheta` certifies positive reduced counts.
+    The exact identity includes zero signals at init or in training. -/
+theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {yout xin : Exp}
+    (hout : op.scatterOutputSize = some yout) (hin : op.scatterInputSize = some xin)
+    {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+    (m n m' n' : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Injective (σ N))
+    (hn : ∀ N : ℝ, 1 ≤ N → (0 : ℝ) < n N)
+    (hcount : ∀ N : ℝ, 1 ≤ N → (m N : ℝ) / n N = (m' N : ℝ) / n' N)
+    (hmTheta : SizeTheta A r m' yout) (hnTheta : SizeTheta A r n' xin)
+    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) :
+    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
+  obtain ⟨C, _, hC⟩ := scatter_size_ratio_upper hmTheta hnTheta
+  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (yout.sub xin)) hk hout hin
+    (fun N _ => rfl) (EQ_nonneg m Gy) C (fun N hN => ?_)
   have heq : EQ Ω n (fun N ω => Ops.scatter (σ N) (Gy N ω)) N =
       (m N : ℝ) / n N * EQ Ω m Gy N := by
     apply EQ_eq_mul
     intro ω
     beta_reduce
     have hid := reshape_backward_scatter_identity_holds (m N) (n N) (σ N) (Gy N ω) (hσ N)
-    rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, eq_div_iff hn0.ne']
+    rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, eq_div_iff (hn N hN).ne']
     linarith
-  rw [heq]
-  have hp : N ^ val A r (op.outputSize.sub xin) =
-      N ^ val A r op.outputSize / N ^ val A r xin := by
-    rw [val_sub, Real.rpow_sub hN0]
-  beta_reduce
-  rw [hp]
-  have hmN := hm N hN
-  have hnN := hn N hN
-  have hq := EQ_nonneg m Gy N hN
-  rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, div_le_iff₀ hn0]
-  calc
-    (m N : ℝ) * EQ Ω m Gy N ≤ cm * N ^ val A r op.outputSize * EQ Ω m Gy N :=
-      mul_le_mul_of_nonneg_right hmN hq
-    _ ≤ cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N := by
-      have hx : 0 < N ^ val A r xin := Real.rpow_pos_of_pos hN0 _
-      calc
-        cm * N ^ val A r op.outputSize * EQ Ω m Gy N
-            = cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) *
-                N ^ val A r xin := by field_simp <;> ring
-        _ ≤ cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * (cn * n N) :=
-          mul_le_mul_of_nonneg_left hnN (mul_nonneg hcm.le (mul_nonneg
-            (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
-        _ = _ := by ring
+  rw [heq, hcount N hN]
+  simpa only [mul_assoc] using mul_le_mul_of_nonneg_right (hC N hN) (EQ_nonneg m Gy N hN)
 
-/-- A repeated table's backward scatter (`op.repeatedSelection`): every input named at most `rep` times, a fixed count
-    (`hσ`, decided by the table), accumulates its copies, so its mean square is at most `rep` times the support ratio
-    (claims.RESHAPE_BACKWARD_REPEATED); `hGy`: the output gradient's mean square is integrable. -/
-theorem bwdHyp_reshape_repeated_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
-    (hin : op.inputSizes = [xin]) {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
-    (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (rep : ℕ)
+/-- For a repeated table the expected whole-tensor scatter mean square is at most its executed count ratio times
+    the table's uniform multiplicity cap `rep` times the incoming mean square. The reduced counts are positive,
+    and the incoming mean square must be integrable at init or in training. A nonzero constant gradient supported
+    on a maximum fibre attains the finite bound when `rep` is that fibre's size. -/
+theorem bwdHyp_reshape_repeated_of_claim {op : OpInfo} (hk : op.kind = "reshape") {yout xin : Exp}
+    (hout : op.scatterOutputSize = some yout) (hin : op.scatterInputSize = some xin)
+    {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+    (m n m' n' : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (rep : ℕ)
     (hσ : ∀ N j, (Finset.univ.filter fun i => σ N i = j).card ≤ rep)
-    (hmTheta : SizeTheta A r m op.outputSize) (hnTheta : SizeTheta A r n xin)
+    (hn : ∀ N : ℝ, 1 ≤ N → (0 : ℝ) < n N)
+    (hcount : ∀ N : ℝ, 1 ≤ N → (m N : ℝ) / n N = (m' N : ℝ) / n' N)
+    (hmTheta : SizeTheta A r m' yout) (hnTheta : SizeTheta A r n' xin)
     (Gy : ∀ N, Ω N → Fin (m N) → ℝ) (hGy : MsInt Ω m Gy) :
     BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
-  obtain ⟨cm, hcm, hm⟩ := hmTheta.le_rpow
-  obtain ⟨cn, hcn, hn⟩ := hnTheta.rpow_le
-  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (op.outputSize.sub xin)) hk hin
-    (fun N _ => rfl) (EQ_nonneg m Gy) (rep * (cm * cn)) (fun N hN => ?_)
-  have hN0 : 0 < N := by linarith
-  have hn0 : (0 : ℝ) < n N := count_pos_c hnTheta N hN
+  obtain ⟨C, _, hC⟩ := scatter_size_ratio_upper hmTheta hnTheta
+  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (yout.sub xin)) hk hout hin
+    (fun N _ => rfl) (EQ_nonneg m Gy) (rep * C) (fun N hN => ?_)
   have hle : EQ Ω n (fun N ω => Ops.scatter (σ N) (Gy N ω)) N ≤
       ((rep : ℝ) * m N / n N) * EQ Ω m Gy N := by
     refine EQ_le_one _ Gy hGy _ N fun ω => ?_
     have hid := reshape_backward_repeated_identity_holds.1 (m N) (n N) rep (σ N) (Gy N ω) (hσ N)
-    rw [div_mul_eq_mul_div ((rep : ℝ) * m N) (n N : ℝ), le_div_iff₀ hn0]
+    rw [div_mul_eq_mul_div ((rep : ℝ) * m N) (n N : ℝ), le_div_iff₀ (hn N hN)]
     linarith
-  have hp : N ^ val A r (op.outputSize.sub xin) =
-      N ^ val A r op.outputSize / N ^ val A r xin := by
-    rw [val_sub, Real.rpow_sub hN0]
-  rw [hp]
-  have hmN := hm N hN
-  have hnN := hn N hN
-  have hq := EQ_nonneg m Gy N hN
-  have hx : 0 < N ^ val A r xin := Real.rpow_pos_of_pos hN0 _
-  have key : (m N : ℝ) * EQ Ω m Gy N ≤
-      cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N :=
-    calc
-      (m N : ℝ) * EQ Ω m Gy N ≤ cm * N ^ val A r op.outputSize * EQ Ω m Gy N :=
-        mul_le_mul_of_nonneg_right hmN hq
-      _ = cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * N ^ val A r xin := by
-        field_simp
-      _ ≤ cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * (cn * n N) :=
-        mul_le_mul_of_nonneg_left hnN (mul_nonneg hcm.le (mul_nonneg
-          (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
-      _ = _ := by ring
-  refine hle.trans ?_
-  rw [div_mul_eq_mul_div ((rep : ℝ) * m N) (n N : ℝ), div_le_iff₀ hn0]
-  calc (rep : ℝ) * m N * EQ Ω m Gy N = rep * ((m N : ℝ) * EQ Ω m Gy N) := by ring
-    _ ≤ rep * (cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N) :=
-      mul_le_mul_of_nonneg_left key (Nat.cast_nonneg _)
+  have hratio : (m N : ℝ) / n N ≤ C * N ^ val A r (yout.sub xin) := by
+    rw [hcount N hN]
+    exact hC N hN
+  calc
+    _ ≤ ((rep : ℝ) * m N / n N) * EQ Ω m Gy N := hle
+    _ = (rep : ℝ) * ((m N : ℝ) / n N * EQ Ω m Gy N) := by simp only [div_eq_mul_inv]; ring
+    _ ≤ (rep : ℝ) * ((C * N ^ val A r (yout.sub xin)) * EQ Ω m Gy N) :=
+      mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hratio (EQ_nonneg m Gy N hN)) (Nat.cast_nonneg _)
     _ = _ := by ring
 
 /-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every

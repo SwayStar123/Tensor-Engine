@@ -349,7 +349,7 @@ def test_a_profiled_gradient_needs_its_primitives_declared_map():
 
 
 @pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])
-def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index):
+def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index, monkeypatch):
     """`RESHAPE_BACKWARD_SCATTER` is the identity of an injective selection; a table naming a position twice
     accumulates the copies' gradients there (as executed, checked on `GraphModel`): the backward reads that bound
     (`RESHAPE_BACKWARD_REPEATED`) and the derivation states its attainment (`REPEATED_SELECTION`), read off the
@@ -358,6 +358,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
 
     from tensor_engine import derive_for, parameterize
     from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.claims import attainment, positivity
     from tensor_engine.torch_model import GraphModel, Shape
     graph = Graph()
     width, out = graph.dim("width", width=1), graph.dim("out")
@@ -373,7 +374,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     model = GraphModel(graph, d, parameterize(d, SGD), Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
     x = torch.randn(2, 3, 4, requires_grad=True)
     gate = torch.randn(2, 3, 4)
-    (PRIMITIVES["reshape"].run(picked.producer, [x], None, model.ctx) * gate).sum().backward()
+    (model.execute(picked.producer, [x], 0) * gate).sum().backward()
     expected = torch.zeros_like(x).index_add_(1, torch.tensor(index) % 3, gate)
     torch.testing.assert_close(x.grad, expected)
     # the claim read, on the executed gradient: n ms(scatter) = m ms(dy) injective, <= r m ms(dy) for r repeats
@@ -383,5 +384,55 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
         assert energy == pytest.approx(bound)
     else:
         assert energy <= r * bound
-    picked.producer.attrs["position_index"] = (1, [0, 2, 1])
-    assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves
+    if not distinct:
+        monkeypatch.delitem(attainment.READINGS, positivity.REPEATED_KEY)
+        without_reading = derive_for(graph, SGD)
+        assert "reshape_backward_repeated" in without_reading.claims_read
+        assert REPEATED_SELECTION not in without_reading.stated
+
+
+@pytest.mark.parametrize("axis, growth", [(1, "width"), (0, "batch")], ids=["position", "batch"])
+@pytest.mark.parametrize("index", [[0, 0], [0, 1]], ids=["repeated", "injective"])
+def test_scatter_backward_reads_executed_cardinality(axis, growth, index):
+    """Aligned gates attain the fixed table's scatter scale, including two copies of a one-entry axis."""
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1) if axis == 1 else ONE)
+    d = graph.dim("d", base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.slice(x, (d,), "picked", position_index=(axis, index)).producer
+    model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}))
+    read, = rules.backward(op, [ONE], ONE, None, None, Assumptions())
+    base = 1 if index[0] == index[1] else 2
+    ratios = []
+    for n in (base, 8, 32):
+        shape = [1, 1, 3]
+        shape[axis] = n
+        value = torch.zeros(shape, dtype=torch.float64, requires_grad=True)
+        selected = model.execute(op, [value], 0)
+        gate = torch.ones_like(selected)
+        grad, = torch.autograd.grad(selected, value, gate)
+        ratio = (grad.square().mean() / gate.square().mean()).sqrt().item()
+        assert ratio == pytest.approx((2 if base == 1 else math.sqrt(2)) / math.sqrt(n))
+        ratios.append(ratio)
+        assert ratio / ratios[0] == pytest.approx(read.value({growth: n / base}))
+
+
+def test_scatter_backward_refuses_unrecorded_axis_cardinality():
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    x.layout = None
+    op = graph.slice(x, (d,), "picked", position_index=(1, [0, 0])).producer
+    with pytest.raises(DerivationError, match="executed scatter cardinality ratio is undetermined"):
+        rules.backward(op, [ONE], ONE, None, None, Assumptions())

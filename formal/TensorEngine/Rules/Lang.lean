@@ -20,7 +20,7 @@ inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
-  | coherentSize
+  | coherentSize | scatterOutputSize | scatterInputSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -164,6 +164,8 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .paramFanOut => pure [env.op.paramFanOut]
   | .outputSize => pure [env.op.outputSize]
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
+  | .scatterOutputSize => pure env.op.scatterOutputSize.toList
+  | .scatterInputSize => pure env.op.scatterInputSize.toList
   | .overSize => do return [← need env.op.over "attrs[over]"]
   | .blockSize => do return [← need env.op.block "attrs[block].size"]
   | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]

@@ -62,8 +62,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     exact slots1 (backward_gain_sound op hk _ g _ _ _ _ a {} out s' h _ qg _ hg hw h0 K hid)
   | lerp hk hw h0 K hida hidb =>
     exact slots2 (backward_lerp_sound hr op hk _ g _ _ _ _ a {} out s' h _ _ qg _ hg hw h0 K hida hidb)
-  | reshape hk hin hratio h0 K hid =>
-    exact slots1 (backward_reshape_sound op hk _ hin _ g _ _ a {} out s' h _ qg _ hg hratio h0 K hid)
+  | reshape hk hout hin hratio h0 K hid =>
+    exact slots1 (backward_reshape_sound op hk _ _ hout hin _ g _ _ a {} out s' h _ qg _ hg hratio h0 K hid)
   | passthrough hk h0 K hid =>
     rcases hk with hk | hk | hk | hk | hk
     · exact slots1 (backward_passthrough_sound op (Or.inl hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)

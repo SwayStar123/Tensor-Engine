@@ -269,9 +269,8 @@ UNEXERCISED_RULE_ARMS: dict = {
     ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
     ("linear", "delta", "(.flag .privateInput)", "true"): _PRIVATE,
     ("linear", "delta", "(.flag .privateInput) #2", "true"): _PRIVATE,
-    ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
-        "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
-        "the model's `fail` throws the same way",
+    ("reshape", "backward", "(.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize)))", "true"):
+        "the rule fails when the executed scatter count ratio is undetermined; failing calls are not recorded",
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

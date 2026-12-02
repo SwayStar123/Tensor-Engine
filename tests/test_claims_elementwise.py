@@ -545,26 +545,14 @@ def test_structural_claims_drive_the_rule(monkeypatch):
                 _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
     graph = Graph()
     source = graph.input("source", graph.dim("source_width", width=1))
-    selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    selection = graph.slice(source, (graph.dim("selected", width=1),), "selected", select={0: (0, 0.5)}).producer
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]
     # a table repeating a position reads its own bound (claims.RESHAPE_BACKWARD_REPEATED), not the injective identity
-    picked = graph.slice(source, (graph.dim("picked"),), "picked", position_index=(1, [0, 0])).producer
+    picked = graph.slice(source, source.dims, "picked", position_index=(1, [0, 0])).producer
     patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_REPEATED", _scaled(RESHAPE_BACKWARD_REPEATED, 0, "g", 3))
     assert rules.backward(picked, [X], G, None, None, TRAINING) == [
         G * 3 + (picked.output.size - picked.inputs[0].size) / 2]
-
-
-def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
-    graph = Graph()
-    source = graph.input("source", graph.dim("source_width"))
-    grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
-    with pytest.raises(DerivationError, match="selected a fixed number of times"):
-        rules.backward(grown, [X], G, None, None, TRAINING)
-    # a repeated table too: its copies' count would grow, not the fixed r claims.RESHAPE_BACKWARD_REPEATED reads
-    repeated = graph.slice(source, (graph.dims["grown_width"],), "repeated", position_index=(1, [0, 0])).producer
-    with pytest.raises(DerivationError, match="selected a fixed number of times"):
-        rules.backward(repeated, [X], G, None, None, TRAINING)
 
 
 @pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])

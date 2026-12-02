@@ -125,25 +125,20 @@ theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residu
 
 /-! ### softmax delta; shape-op backward -/
 
-/-- `backward` of a selection scatters into the input, diluting mean square by the support ratio;
-    `bwdHyp_reshape_of_claim` (injective) and `bwdHyp_reshape_repeated_of_claim` (a repeated table) derive `hid`
-    from the concrete scatter's claim and cardinality scales. -/
-theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : Exp)
-    (hin : op.inputSizes = [xin])
+/-- A successful reshape backward rule bounds the whole-tensor gradient mean square using the executed cardinality
+    ratio. `hid` comes from the scatter with an injective table or a uniform cap on its repetitions. This upper
+    bound allows zero gradients and cancellation, at init and during training. -/
+theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (yout xin : Exp)
+    (hout : op.scatterOutputSize = some yout) (hin : op.scatterInputSize = some xin)
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
     (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qgx qg ratio : ℝ → ℝ) (hg : Upper A r qg g)
-    (hratio : ∀ N : ℝ, 1 ≤ N → ratio N = N ^ val A r (op.outputSize.sub xin))
+    (hratio : ∀ N : ℝ, 1 ≤ N → ratio N = N ^ val A r (yout.sub xin))
     (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (ratio N * qg N)) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have nr : Nonneg ratio := count_nonneg hratio
-  by_cases hle : op.outputSize.le xin = true
-  swap
-  · simp [backward, hk, hin, hle, nth, need] at h
-    cases h
-  -- a repeated table reads RESHAPE_BACKWARD_REPEATED, whose term is the scatter's
   cases hrep : op.repeatedSelection <;>
-  · simp [backward, hk, hin, hle, hrep, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER,
+  · simp [backward, hk, hout, hin, hrep, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER,
       RESHAPE_BACKWARD_REPEATED] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid

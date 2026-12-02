@@ -167,6 +167,12 @@ def _floor_bound(env) -> bool:
     return floor_bound(env.op)
 
 
+def _scatter_size(env, index):
+    from ..primitives.reshape import scatter_sizes
+    sizes = scatter_sizes(env.op)
+    return None if sizes is None else sizes[index]
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
@@ -184,6 +190,8 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
+    "scatter_output_size": lambda env: _scatter_size(env, 0),
+    "scatter_input_size": lambda env: _scatter_size(env, 1),
     "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
