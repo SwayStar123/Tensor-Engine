@@ -326,6 +326,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     inconclusive; (d) a Lean checker for `NarrowingCertificate`: rational λ ≥ 0, ν with Gᵀλ + Hᵀν = e,
     hᵀλ + uᵀν ≤ v_j per stage and world (`Proofs/Solver/Check.lean`'s `combine` / `dualBound`), primal witnesses at
     the box vertices, and the convexity lemma that vertex witnesses attain the whole box.
+    (e) The module-checked level (#552, draft) waits for its first producer: a premise check yielding a two-sided
+    confidence region for a premise some coefficient is charged with (none of today's checks does).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
