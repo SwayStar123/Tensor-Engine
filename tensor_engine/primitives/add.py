@@ -9,9 +9,9 @@ from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE)
+                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, broadcast_axes, centred_write,
+                   equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   union_restrictions, visible_keys, zero_write, NONPOSITIVE)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -124,6 +124,13 @@ class Add(BaseValue, InitRows, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
+
+    def shifted_operand(self, op, kinds):
+        # a + b with b a broadcast along every feature (`broadcast_axes`): a plus one value per position
+        whole = frozenset(range(len(op.output.dims)))
+        if FEATURES not in kinds or not whole or op.has_factor:
+            return None
+        return next((1 - j for j, t in enumerate(op.inputs) if broadcast_axes(t) == whole), None)
 
     def forward_zero(self, op, z, pz):
         return all(z)

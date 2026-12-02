@@ -976,6 +976,19 @@ class Primitive:
         Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
         return None
 
+    def shift_invariant(self, op: Op) -> list[frozenset]:
+        """Per input, the shifts (`SHIFTS`, `FEATURES`) the output is exactly invariant to, which its rules read past
+        (`rules.read_inputs`). Only `Norm` declares it: the exact shift invariances `invariance` lists (softmax, scores)
+        are not wired here. Probed by `soundness.check_shift_invariant`.
+        Top: none."""
+        return [frozenset()] * len(op.inputs)
+
+    def shifted_operand(self, op: Op, kinds: frozenset) -> int | None:
+        """An input the output equals plus a shift of one of ``kinds``, if any (`rules.shift_source`). Probed by
+        `soundness.check_shifted_operand`.
+        Top: none."""
+        return None
+
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.
@@ -1701,8 +1714,8 @@ def declared_base(t: Tensor, graph=None) -> Base | None:
             pending += missing
         else:
             rule = of(op)          # an op without a base-value rule (`BaseValue`): not derived
-            value = rule.base_value(op, [found[x] for x in op.inputs], graph) if isinstance(rule, BaseValue) \
-                else None
+            read = [found[x] for x in rules.read_inputs(op)]
+            value = rule.base_value(op, read, graph) if isinstance(rule, BaseValue) else None
             found[pending.pop()] = None if value is None else value.scaled(abs(op.attrs.get("base_factor", 1.0)))
     return found[t]
 
@@ -1721,7 +1734,7 @@ def floor_bound(op: Op) -> bool:
     read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
     (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
     from . import of
-    found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+    found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in rules.read_inputs(op)])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
 
 
@@ -1753,8 +1766,7 @@ def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
     level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
     if level is None:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                              [declared_base(t, d.graph) for t in op.inputs])
+    found = input_moment(op, d)
     onset = provenance.count_grows(found[0]) and not above_floor(found)
     return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
             + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
@@ -1784,6 +1796,14 @@ def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bo
     return False
 
 
+def input_moment(op: Op, d: Derivation) -> tuple | None:
+    """``op``'s `Primitive.eps_moment` at ``d``'s scales and the declared base values of what it reads
+    (`rules.read_inputs`)."""
+    from . import of
+    read = rules.read_inputs(op)
+    return of(op).eps_moment(op, [d.forward[t.name] for t in read], [declared_base(t, d.graph) for t in read])
+
+
 def floor_ratio(eps: float, base: Base | None) -> float | None:
     """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
     return None if base is None else eps / base.value ** 2 if base.value else math.inf
@@ -1791,13 +1811,12 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
     """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
-    from . import of
-    bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
+    bases = [(t.name, declared_base(t, d.graph)) for t in rules.read_inputs(op)]
+    found = input_moment(op, d)
     if found is None or not found[0].axes:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
-                     for name, base in bases.items())
+                     for name, base in bases)
     eps = default_eps(op) if found[2] != UNIT else None
     default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
     return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
@@ -1817,12 +1836,10 @@ def default_eps(op: Op, dtype=None) -> float | None:
 def other_eps(op: Op, d: Derivation, dtype) -> str | None:
     """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
     another default epsilon than the one the base moment was read against. None: the same, or none was read."""
-    from . import of
     read = default_eps(op)
     if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
         return None
-    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                              [declared_base(t, d.graph) for t in op.inputs])
+    found = input_moment(op, d)
     if found[2] == UNIT:
         return None
     return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
@@ -2021,6 +2038,27 @@ def zero_write(b: Tensor) -> bool:
     from . import of
     op, _ = _write_source(b)
     return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+
+
+def broadcast_axes(t: Tensor) -> frozenset[int]:
+    """The axes (positions) along which ``t``'s slices are identical at every input and parameter value: a
+    broadcast's (`Primitive.copy_flow`, no parameter read as shared); none for a stream's tensors (later blocks write
+    them) or a graph input's."""
+    from . import of
+    found: dict[int, frozenset[int]] = {}
+    pending = [t]
+    while pending:
+        x = pending[-1]
+        op = x.producer
+        if op is None or of(op).stream_role is not None:
+            found[id(x)] = frozenset()
+        elif missing := [i for i in op.inputs if id(i) not in found]:
+            pending += missing
+            continue
+        else:
+            found[id(x)] = of(op).copy_flow(op, [found[id(i)] for i in op.inputs], False)
+        pending.pop()
+    return found[id(t)]
 
 
 def _upstream_params(t: Tensor) -> set[str]:

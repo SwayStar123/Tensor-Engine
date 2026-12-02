@@ -14,10 +14,11 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import NONPOSITIVE, POSITIVE, Primitive, rescaled
+from tensor_engine.primitives.base import FEATURES, NONPOSITIVE, POSITIVE, Primitive, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
+from tests.test_centred_shift import shifted
 from tests.first_step_mhc_cases import _gated_mix
 
 # graphs the oracle cannot execute, and why (reported, so no skip is silent)
@@ -191,6 +192,8 @@ def _corpus():
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
     yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
+    for how in ("offset", "broadcast"):        # a centred norm read past an exact shift (`rules.read_inputs`)
+        yield f"shifted norm {how}", functools.partial(shifted, 1e-5, how), {"din": 8, "d": 16, "e": 4, "one": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
 
@@ -370,6 +373,8 @@ PLANTED = [
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
+    ("shifted_operand", "act", "shifted_operand", _plant(0)),
+    ("shift_invariant", "act", "shift_invariant", _plant(lambda op: [frozenset({FEATURES})] * len(op.inputs))),
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
@@ -484,6 +489,11 @@ def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monk
     monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
     found = soundness.check(site, ("added_table",))["added_table"]
     assert isinstance(found, list) and found
+
+
+def test_the_shifts_a_centred_norm_reads_past_are_probed_and_hold():
+    held = {(site.op.kind, fact) for site, found in results() for fact, refuted in found.items() if refuted == []}
+    assert {("offset", "shifted_operand"), ("add", "shifted_operand"), ("norm", "shift_invariant")} <= held
 
 
 def test_controls_cover_every_probe():

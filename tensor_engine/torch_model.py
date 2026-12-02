@@ -34,7 +34,7 @@ from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
-from . import roles
+from . import roles, rules
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
@@ -330,7 +330,7 @@ class GraphModel(torch.nn.Module):
         out: dict[str, list] = {}
 
         def run(op, layer):
-            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
+            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in rules.read_inputs(op)]
             if op.output.name in self.unpredicted:
                 raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)

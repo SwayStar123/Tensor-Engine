@@ -45,7 +45,7 @@ from scipy import stats
 
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+                          FIRST_STEP_ALIGNMENT, LAYER_NORM_UNCORRELATED, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -68,7 +68,7 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
+from .primitives.base import branch_stated, floor_bound, floored_sources, input_moment, other_eps, weights_logits
 from .primitives.softmax import plain_rows
 from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
@@ -1859,7 +1859,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
         name = op.output.name
         why = [f"{name}: its executed rows left the {FLOORED_DIVISOR}'s branch its rule reads"] if name in measured else []
         if branch_stated(op, d) in d.stated and (other := other_eps(op, d, dtype)) is not None:
-            moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
+            moment = input_moment(op, d)[0]
             if moment.get(axis) != 0:
                 why.append(f"{name}: {other}")
         if why:
@@ -4236,8 +4236,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     normalising moment to its epsilon (at least 1: every sampled row is above its floor, attenuated by at most
     1/2)."""
     d = model.derivation
-    return _row_margins(model, {op: None for op in d.graph.ops if of(op).eps_moment(
-        op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
+    return _row_margins(model, {op: None for op in d.graph.ops if input_moment(op, d) is not None}, seeds, first_seed)
 
 
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -4477,6 +4476,69 @@ def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | Non
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
+
+
+def _read_values(model, op, seed: int) -> list | str:
+    """Per execution of ``op`` at ``seed``: its input and the tensor its rules read for it (`rules.read_inputs`), the
+    latter by rerunning its producer's executions; or why they are not read."""
+    from . import rules
+    (read,) = rules.read_inputs(op)
+    producers = [op] if read is op.inputs[0] else [op, read.producer]
+    if read is not op.inputs[0] and read.producer is None:
+        return f"it reads the graph input {read.name}, which is not recorded"
+    try:
+        executed = model.executions(producers, seed)
+    except UnsupportedMeasurementError as error:
+        return str(error)
+    if why := next((runs for runs in executed.values() if isinstance(runs, str)), None):
+        return why
+    inputs = [xs[0] for xs, _, _ in executed[op]]
+    if len(producers) == 1:
+        return [(x, x) for x in inputs]
+    runs = executed[read.producer]
+    if len(runs) != len(inputs) or any(ctx is None or w is None and read.producer.param is not None
+                                       for _, w, ctx in runs):
+        return f"its read tensor {read.name}'s producer is not rerun one to one with its uses"
+    return [(x, of(read.producer).run(read.producer, list(xs), w, ctx)) for x, (xs, w, ctx) in zip(inputs, runs)]
+
+
+def _share_margin(shares: np.ndarray, level: float) -> float:
+    """The one-sided Student-t upper bound at ``level`` on the mean of the seeds' ``shares``: at least 1 where
+    E[share] >= 1 is not rejected."""
+    return float(shares.mean() + t_isf(level, len(shares) - 1) * shares.std(ddof=1) / math.sqrt(len(shares)))
+
+
+def layer_norm_uncorrelated(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
+    """`assumptions.LAYER_NORM_UNCORRELATED` checked at init: per op stating it, each seed's pooled centred share
+    (`Norm.centred_share`: the mean square centring keeps over (1 - 1/n) of the read tensor's, 1 in expectation under
+    the premise) against 1 across seeds (`_share_margin`), `ERROR_RATE` split over the ops: the seeds' own spread is
+    the noise. A part the entries share (a common mean, a shift the graph does not separate) lowers it; a statistic
+    over one entry or an exactly zero read tensor is unmeasured. Read where the inputs are evidence about the user's
+    data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"layer_norm_uncorrelated compares the seeds' spread: at least 2 seeds, not {seeds}")
+    d = model.derivation
+    stating = [op for op in d.graph.ops if LAYER_NORM_UNCORRELATED in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
+    ops = [op for op in stating if op.output.name not in unmeasured]
+    shares: dict = {op: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        for op in ops:
+            found = _read_values(model, op, seed)
+            if isinstance(found, str) or not found:
+                unmeasured.setdefault(op.output.name, found or "not executed")
+                continue
+            seen = [of(op).centred_share(op, x, read) for x, read in found]
+            if why := next((s for s in seen if isinstance(s, str)), None):
+                unmeasured.setdefault(op.output.name, why)
+            else:
+                shares[op].append(float(np.mean(seen)))
+    level = ERROR_RATE / max(len(ops), 1)
+    return CheckReading({op.output.name: (_share_margin(np.array(found), level),) for op, found in shares.items()
+                         if op.output.name not in unmeasured}, unmeasured)
+
+
+layer_norm_uncorrelated.checks = CHECKS[layer_norm_uncorrelated.__name__]
 
 
 def radial_floor(entries: int, dtype: torch.dtype) -> float:

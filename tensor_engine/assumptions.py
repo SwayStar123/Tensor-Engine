@@ -172,7 +172,8 @@ CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_supp
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
-          "first_step_alignment": ("first-step alignment",)}
+          "first_step_alignment": ("first-step alignment",),
+          "layer_norm_uncorrelated": ("LayerNorm uncorrelated coordinates",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -2058,14 +2059,22 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "cancel each other (write/erasure path noncancellation)",
     consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
+LAYER_NORM_UNCORRELATED_BEYOND_SAMPLE = Stated(
+    "LayerNorm uncorrelated coordinates beyond the sample",
+    "the read tensor keeps no common part or correlation (including one created by an earlier LayerNorm) that "
+    "dominates its deviation at any size or in training: a non-odd map of a shifted input, act(x + c), whose shift "
+    "outgrows the deviation is refused where the graph shows it, else it changes the exponents. The shift removal is "
+    "exact in exact arithmetic: in the executed dtype a deviation far below the shift is lost to rounding first")
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
-    "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
-    "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
-    "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
-    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
-    consequence=("centred_mean_square",))
+    "at init, on the statistics sampled at the base build, the tensor a LayerNorm's rules read (its input past the "
+    "shifts centring removes exactly, `rules.read_inputs`) has feature coordinates whose off-diagonal products sum to "
+    "zero in expectation (sum_{i != j} E[x_i x_j] = 0; for a statistic over batch / position entries the coordinates "
+    "are those entries), so centring multiplies its expected mean square by 1 - 1/n. The first-step rule plugs this "
+    "into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does its "
+    "backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
+    consequence=("centred_mean_square",), check="layer_norm_uncorrelated",
+    remainder=LAYER_NORM_UNCORRELATED_BEYOND_SAMPLE)
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(

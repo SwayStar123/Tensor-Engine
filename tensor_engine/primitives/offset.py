@@ -111,6 +111,10 @@ class Offset(Primitive):
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
 
+    def shifted_operand(self, op, kinds):
+        # x + c, c the same at every entry: a shift of every kind
+        return 0 if kinds and "value" in op.attrs and not op.has_factor else None
+
     def jet(self, op, xs):
         from ..jets import Jet
         return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly

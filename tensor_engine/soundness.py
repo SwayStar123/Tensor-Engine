@@ -20,7 +20,7 @@ from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .primitives.base import NONNEGATIVE, PARAM, entry_ceiling, entry_floor
+from .primitives.base import FEATURES, NONNEGATIVE, PARAM, SHIFTS, entry_ceiling, entry_floor
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -1008,6 +1008,46 @@ def check_added_table(site: Site):
         refute(site, "added_table", "at zero inputs its entries differ, an added table undeclared")]
 
 
+def _shift(t, x, kind: str, generator) -> torch.Tensor:
+    """A random shift of ``x`` (tensor ``t``'s value) of ``kind``: one value per position along every feature axis
+    (`FEATURES`), else one per feature along every other axis (`POSITION`, `KEYS`: probed as the stronger shift)."""
+    features = {x.dim() + a for a in feature_axes(t)}
+    shape = [1 if (k in features) == (kind == FEATURES) else n for k, n in enumerate(x.shape)]
+    return torch.randn(shape, dtype=x.dtype, generator=generator).expand_as(x) * (x.abs().max().item() or 1.0)
+
+
+def check_shifted_operand(site: Site):
+    """`Primitive.shifted_operand`: the output minus the operand it names, for each shift kind alone, is such a shift
+    (`_shift`'s axes)."""
+    op, found, checked = site.op, [], False
+    out = site.run()
+    features = {out.dim() + a for a in feature_axes(op.output)}
+    for kind in sorted(SHIFTS | {FEATURES}):
+        i = of(op).shifted_operand(op, frozenset({kind}))
+        axes = [k for k in range(out.dim()) if (k in features) == (kind == FEATURES)]
+        if i is None or not axes:
+            continue
+        checked = True
+        rest = out - site.xs[i]
+        if not same(rest, rest.amax(axes, keepdim=True).expand_as(rest)):
+            found.append(refute(site, "shifted_operand", f"the output less input {i} varies along a {kind} shift"))
+    return found if checked else None
+
+
+def check_shift_invariant(site: Site):
+    """`Primitive.shift_invariant`: a random shift of each declared kind added to the input leaves the output."""
+    op, found, checked = site.op, [], False
+    g = torch.Generator().manual_seed(23)
+    out = site.run()
+    for i, kinds in enumerate(of(op).shift_invariant(op)):
+        for kind in sorted(kinds):
+            checked = True
+            xs = tuple(x + _shift(t, x, kind, g) if j == i else x for j, (t, x) in enumerate(zip(op.inputs, site.xs)))
+            if not same(site.run(xs), out):
+                found.append(refute(site, "shift_invariant", f"a {kind} shift of input {i} moves the output"))
+    return found if checked else None
+
+
 def check_noise_channel(site: Site):
     """`Primitive.noise_channel` None (deterministic): the output does not depend on the random state."""
     if of(site.op).noise_channel(site.op) is not None:
@@ -1111,7 +1151,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
+    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_shifted_operand,
+    check_shift_invariant)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:
