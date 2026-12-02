@@ -98,7 +98,8 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
       = γ ^ 2 * (MoN act dact dl (sN ε) η γ T Ws (muI T t) / (MoN act dact dl (sN ε) η γ T Ws (muI T t) + ε)) := by
     intro n Ws
     have h := (rms_norm_output_identity_holds n ε γ
-      (netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0]) hε.le).1
+      (netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0]) hε.le
+      (add_pos_of_nonneg_of_pos (Ops.meanSquare_nonneg _ _) hε)).1
     rw [e_mu] at h
     exact h
   have e_up : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), Ops.meanSquare n (fun j => γ *

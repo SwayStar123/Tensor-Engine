@@ -27,17 +27,20 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- RMS norm with a uniform gain, from claims.RMS_NORM_OUTPUT: ms(rmsnormGain eps g x) ≤ g² for every input. -/
+/-- RMS norm with a uniform gain, from claims.RMS_NORM_OUTPUT: ms(rmsnormGain eps g x) ≤ g² at a positive group divisor. -/
 theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
     (hl : op.normKind ≠ "l2") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (xv : ∀ N, Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
+    (hpos : ∀ N : ℝ, 1 ≤ N → 0 < Ops.meanSquare (n N) (xv N) + eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     ∃ m, maxList ts = some m ∧
       Upper A r (fun N => Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (xv N))) m :=
   forward_norm_rms_sound op hk hfb hl x σ rest μ g ctx s ts s' h _ (fun N => gv N ^ 2) hg (fun N _ => sq_nonneg _) 1
-    (fun N _ => by rw [one_mul]; exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N)).2.1)
+    (fun N hN => by
+      rw [one_mul]
+      exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N) (hpos N hN)).2.1)
 
 /-- ReLU of a Gaussian pre-activation N(0, v), from claims.ACT_RELU_FORWARD: E[relu(z)²] = v/2. -/
 theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)

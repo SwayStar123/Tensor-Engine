@@ -1,13 +1,8 @@
 """Norms: RMSNorm / unit-L2 output scale, non-uniform gains, backward (RMS, centred, L2), and the nGPT normalised
 residual.
 
-The identities hold for every eps >= 0 and the `*_scaling` Props are power identities of the eps-free reading, an
-upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the other
-bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch read
-is attained is stated per op (`assumptions.floor_attained`). For the rms kind the identities also give the bounds that
-branch rests on (eps > 0): m / eps above for every input, a constant times it below per draw with ms(x) <= eps (the
-branch's premise is E m <= eps at the base build: rows with m > eps are not covered). The branch's exponent arithmetic
-(nominal + x) is the rule's own, not read from a claim.
+The Lean identities bound individual statistic groups. The tensor-level backward reads their divisor at the
+whole-tensor moment under the stated group-divisor premise. The RMS floor cap also holds after averaging.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
@@ -24,21 +19,16 @@ RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
     bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (norm: output scale, and the saturation bound of its change)",
-    statement=("RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 "
-               "inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where "
-               "the gain is all ones; a non-uniform gain is `rms_norm_output_nonuniform`), for every input x: "
-               "mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is "
-               "the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, "
-               "and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). "
-               "Exponent: gain, an upper bound at every eps. For eps > 0, g^2 ms / (2 eps) <= mean_i out_i^2 <= "
-               "g^2 ms / eps, the lower bound per draw with ms <= eps (the branch's premise is E m <= eps at the "
-               "base build; off such draws attainment stays `assumptions.floor_attained`): the bounds the "
-               "floor-bound branch of `primitives.norm.through_floor` (exponent gain + x, the rule's own "
-               "arithmetic) rests on. All per statistic group, linear in its moment: they lift to the whole "
-               "tensor's RMS by averaging (the lower one where every group has ms <= eps)."),
+    statement=("Per nonempty statistic group with a uniform gain g, eps >= 0 and m = ms(x) with m + eps > 0, "
+               "the RMSNorm output has ms = g^2 m / (m + eps) <= g^2. At fixed gain the difference of two outputs "
+               "has RMS at most 2 |g|, attained by opposite nonzero rows at eps = 0. For eps > 0 the squared "
+               "output is bounded by g^2 m / eps, and by that quantity divided by 2 from below if m <= eps. "
+               "The upper bounds average across groups. The lower bound needs m <= eps on each group, whereas "
+               "the engine selects its branch at E m. At zero eps a zero row is singular, and a learned nonuniform "
+               "gain needs the stated entrywise scale premise. A nonzero row with m = eps and g != 0 attains the floor lower bound."),
     terms=((("gain", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
   Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)
       = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
     Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 ∧
@@ -67,7 +57,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
                "upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 "
                "(not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few "
                "large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform "
-               "case is `rms_norm_output`. The exponent is an upper bound at every eps, as there."),
+               "case is `rms_norm_output`. An upper bound at the gain RMS needs the stated entrywise scale premise."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
@@ -95,38 +85,14 @@ RMS_NORM_BACKWARD = Claim(
     terms_kind="bound",
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
-    statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
-               "/ (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: "
-               "gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of "
-               "`torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it "
-               "is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every "
-               "u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: "
-               "mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence "
-               "mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to "
-               "the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the "
-               "output gradient's, gain the gain's entry scale, x the input RMS). For eps > 0, mean(u^2) / (8 eps) <= "
-               "mean(dx^2) <= mean(u^2) / eps, the lower bound per draw with ms <= eps (as for `rms_norm_output`) and "
-               "for every radial share (its ATTAINS entry, conditional on the share, is conservative there): "
-               "the bounds the floor-bound branch of `primitives.norm.through_floor` (exponent g + gain, the rule's "
-               "own arithmetic) rests on. Per statistic group: the bounds by mean(u^2) / eps lift to the whole "
-               "tensor by averaging; mean(u^2) / (ms + eps) does not (a mean of per-group ratios), read at the "
-               "tensor's mean moment under `floored divisor gradient at its mean moment` for a floored norm, under "
-               "no stated assumption at eps = 0. With "
-               "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
-               "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
-               "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
-               "assumes the radial share stays below a constant c < 1; then it is exact in exponent, "
-               "two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u "
-               "need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the "
-               "share can be Theta(1) (`radial_share_bound`). A consumer "
-               "reading the output's magnitude at a higher order than its direction (a loss on the norm output) "
-               "gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). "
-               "In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 "
-               "measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final "
-               "norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: "
-               "width-constant or a small exponent, open). A purely radial "
-               "gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no "
-               "gradient reaches the norm's input."),
+    statement=("For one nonempty RMSNorm group, m = ms(x), D^2 = m + eps > 0, eps >= 0 and u = gain * dy, "
+               "the VJP has mean square at most ms(u) / D^2 and attains it for a nonzero tangential u. "
+               "Its radial multiplier relative to the tangential one is eps / D^2. For eps > 0 the mean square lies "
+               "between ms(u) eps^2 / D^6 and ms(u) / eps. The lower bound is sharp for a nonzero radial u, "
+               "giving ms(u) / (8 eps) at m = eps. The floor cap averages across groups, and the latter lower "
+               "bound averages if every group has m <= eps. The engine instead reads the whole-tensor moment "
+               "and the gain RMS. The divisor and gain premises can fail at init or in training through small "
+               "groups or gain spikes. Attainment also needs retained cotangent energy at the read order."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
@@ -146,6 +112,8 @@ RMS_NORM_BACKWARD = Claim(
       (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x)) ∧
     (0 < eps →
       Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / eps ∧
+      Ops.meanSquare n u * eps ^ 2 / (Ops.meanSquare n x + eps) ^ 3
+        ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x) ∧
       (Ops.meanSquare n x ≤ eps →
         Ops.meanSquare n u / (8 * eps) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x)))
 """,
@@ -181,18 +149,13 @@ LAYER_NORM_BACKWARD = Claim(
     terms_kind="bound",
     unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
-    statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
-               "as executed "
-               "(`Ops.layernormVjp` = centre (rmsnormVjp u (centre x)), centre z = z - mean z: the chain rule through "
-               "`Ops.layernorm` = rmsnorm (centre x); checked against torch autograd of `torch_ops.norm(kind='layer')` "
-               "by tests/test_lean_differential_norm.py, the adjoint is `layer_norm_backward_adjoint`). With z = "
-               "centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, T = sum_j u_j z_j, n > 0, eps >= 0, for every u: "
-               "mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the "
-               "entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, "
-               "then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x "
-               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), g + gain where ms(z) is "
-               "at most eps at the base build, and exact in exponent while that share stays below c < 1 (`bounded "
-               "centred share`). Deterministic."),
+    statement=("For one nonempty centred group, z = centre(x), D^2 = ms(z) + eps > 0 and eps >= 0, "
+               "the VJP of u = gain * dy has mean square at most ms(u) / D^2. A nonzero u orthogonal to "
+               "the constant and z attains the cap. The VJP erases constants and attenuates the z direction by "
+               "eps / D^2 relative to the tangential multiplier. A share at most c in span{1, z} gives "
+               "a lower factor 1 - c. The engine reads the tensor input RMS using LayerNorm uncorrelated "
+               "coordinates, plus the stated group-divisor and gain premises. Unequal group moments, "
+               "gain spikes and a vanishing retained share can break these readings at init or in training."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
@@ -236,14 +199,10 @@ L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
     bounds=Bounds.EXACT,
     used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
-    statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
-               "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
-               "g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = "
-               "g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the "
-               "factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS "
-               "|g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the "
-               "normalised dims), an upper bound at every eps; where S is at most eps at the base build the rule "
-               "reads gain + x (S / (S + eps) <= S / eps)."),
+    statement=("For additive-eps L2 normalisation, the output sum of squares with uniform gain g is "
+               "g^2 S / (S + eps) <= g^2, where S is the group sum of squares. At zero eps execution "
+               "requires S > 0. The size shift is -size/2 for the RMS of a group of unit L2 norm. "
+               "A clamp instead uses max(S, eps^2); its floor reading is conditional on the clamped divisor premise."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -266,21 +225,13 @@ L2_NORM_BACKWARD = Claim(
     terms_kind="bound",
     unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
-    statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
-               "(sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the "
-               "vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by "
-               "tests/test_lean_differential_norm.py; adjoint of the derivative: `l2_norm_backward_adjoint`). "
-               "For every u and x with n > 0, eps >= 0 and S + eps > 0, with T = sum_j u_j x_j: "
-               "mean(dx^2) = mean(u^2) / (S + eps) - T^2 (2 - S/(S+eps)) / (n (S+eps)^2). Hence "
-               "mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the "
-               "size of the normalised dims, ms the input's mean square) the rule reads the bound as the "
-               "gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm "
-               "rule's g + gain - x), g + gain where S is at most eps at the base build. "
-               "With cos^2(u, x) = T^2 / (n mean(u^2) S) and "
-               "r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c "
-               "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as "
-               "`rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: see there; "
-               "trained: see there); a purely radial gradient would be an over-estimate."),
+    statement=("For one nonempty additive-eps L2 group, S = sum(x^2), D^2 = S + eps > 0, eps >= 0 and "
+               "u = gain * dy, the VJP has mean square at most ms(u) / D^2. A nonzero tangential u "
+               "attains it. The radial multiplier relative to the tangential one is eps / D^2. "
+               "The tensor-level exponent uses the stated group-divisor and gain premises, and attainment "
+               "requires retained cotangent energy. Unequal group moments or gain spikes can break these "
+               "readings at init or in training. The clamped L2 route uses max(S, eps^2) and its own "
+               "stated divisor premise."),
     terms=((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
@@ -309,7 +260,7 @@ L2_NORM_BACKWARD_ADJOINT = Claim(
     name="l2_norm_backward_adjoint",
     used_by="rules.backward (norm, l2 kind: `Ops.l2normGainVjp` / `Ops.l2normVjp` are the true backward maps)",
     statement=("`Ops.l2normGainVjp eps g dy x` (without a gain, `Ops.l2normVjp eps dy x`) is the "
-               "vector-Jacobian product of the executed unit-L2 norm: for every direction v the derivative "
+               "vector-Jacobian product of the additive-eps unit-L2 norm: for every direction v the derivative "
                "at t = 0 of t -> <dy, l2normGain eps g (x + t v)> is <l2normGainVjp eps g dy x, v> "
                "(HasDerivAt; likewise for `Ops.l2norm`). Hypothesis: S + eps > 0. Deterministic. No exponent "
                "reading."),
@@ -355,23 +306,14 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
     bounds=Bounds.UPPER,
-    # read as an upper bound everywhere; attainment is `positivity.ATTAINS` (upper_only)
-    terms_kind="bound",
-    used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
-    statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
-               "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "
-               "tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: with u = "
-               "`Ops.rmsnormVjp eps dy h` the gradient at the pre-norm mix h (the RMS norm's backward, "
-               "`rms_norm_backward_adjoint`), dx_i = u_i (1 - c_i), dbranch_i = u_i c_i, "
-               "dstep_i = u_i factor (branch_i - x_i), c_i = factor step_i; the derivatives at t = 0 of "
-               "t -> <dy, normResidual (x + t v) ..> etc. are <dx, v> (HasDerivAt; needs ms(h) + eps > 0). "
-               "And ms(dbranch) = (sum_i c_i^2 u_i^2) / n <= hi ms(u) for c_i^2 <= hi, with "
-               "ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): so the branch's gradient is "
-               "factor * step times the incoming one up to the factor 1 / (ms(h) + eps) ~ 1 for a stream at "
-               "unit scale (the rule's g + factor + step, with the step's scale added to the factor); the "
-               "stream's gradient is (1 - c_i) u_i, of the incoming scale for small c_i (the rule's g). "
-               "Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed "
-               "factor times the step's scale)."),
+    used_by="rules.backward (residual, normalized: [g, g + factor + step])",
+    statement=("For one group let c = factor * step and h = (1 - c) * x + c * branch entrywise. "
+               "When ms(h) + eps > 0 the backward first sends dy through the RMS norm to u, then gives "
+               "dx = (1 - c) * u, dbranch = c * u and dstep = factor * (branch - x) * u. "
+               "If every c_i^2 <= hi, ms(dbranch) <= hi ms(u), attained at a uniform nonzero c with "
+               "hi = c^2 and a nonzero tangential cotangent. An RMS reading of step supplies no entrywise cap. "
+               "Transport from dy to u also depends on the group's divisor and retained energy. "
+               "Spiky steps or a nearly cancelled mix can break the scaling reading at init or in training."),
     terms=((("g", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),

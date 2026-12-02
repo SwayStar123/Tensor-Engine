@@ -1874,30 +1874,48 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# The lower side of the rule of a divisor D = sqrt(m + eps) or max(sqrt(m), eps) (`primitives.norm.through_floor`,
-# P402 1c, 2c), stated per op where a consumer reads that side (`primitives.base.floor_read`); the eps crossovers
-# (`solve._eps_crossovers`) place where the branch the rule reads ends.
+# Divisor readings stated per op by `primitives.base.floor_read`.
 _FLOOR_OUTPUT = (
-    "each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on "
-    "the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at or below. Each is an "
-    "upper bound under every row law (E A <= min(1, E m / eps): averaging keeps it), attained iff E A is of the "
-    "order min(1, E m / eps), which E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as "
+    "each group is attenuated by A = m / D^2 <= min(1, m / f), where m is its moment and f is the floor on D^2 "
+    "(eps for addition, eps^2 for a clamp). The branch reads the eps-free scale above E m = f and "
+    "(E m / f)^1/2 of it at or below. Each bounds the attenuation's RMS from above by averaging. "
+    "Attainment needs E A of order min(1, E m / f), which E m does not give "
+    "(for f = 1 and m = N with probability 1/N, E m = 1 and E A ~ 1/N). Read as "
     "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m")
 _FLOOR_GRADIENT = (
-    "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
-    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch. "
-    "Under the rows' joint law of "
-    "(u, m) that is no upper bound (the cotangent may weight rows of small m: m = N^a Z^2 gives E 1/(m + eps) ~ "
-    "N^(-a/2), not N^-a), nor given by a floor on most rows' output (two floored factors need E[s_q^2 s_k^2], not "
-    "their marginals); where eps dominates a radial cotangent passes at the full 1 / D even with no tangential part. "
-    "Read as the gradient's order: E[(|u_perp|^2 + rho^2 |u_par|^2) / (m + eps)] is of the order "
-    "E |u|^2 / (E m + eps)")
+    "each executed group's squared divisor D^2 is positive. The backward and input-change rules replace it by "
+    "the tensor-level divisor read at the mean group moment E m (or at the floor on the floor-bound branch). "
+    "Under the joint law of the group moments and the signal u entering the divisor, E[|u|^2 / D^2] is at most "
+    "a scale-independent multiple of E|u|^2 divided by the read divisor squared. This holds when group divisors "
+    "are comparable to the read divisor. Small-moment groups can violate it even for fully tangential u. "
+    "Attainment also requires the energy that survives the norm's projection, weighted by 1 / D^2, to stay of "
+    "the read order. The same premise applies at zero epsilon")
+NORM_POSITIVE_DIVISOR = Stated(
+    "positive norm divisor",
+    "at zero epsilon every executed group has positive normalising moment at init and in training (positive "
+    "centred moment for a centred norm). A zero or constant group, respectively, makes the divisor singular.",
+    consequence=("rms_norm_output", "l2_norm_output"))
+CLAMPED_NORM_DIVISOR = Stated(
+    "clamped norm divisor reading",
+    "for a clamped L2 norm, the rule reads the same exponent as an additive floor with eps squared. The executed "
+    "squared divisor is max(S, eps^2), where S is the group's sum of squares. The cap on squared backward gain "
+    "is 1 / eps^2. Below the clamp the radial part passes too. At the threshold the reading needs the executed "
+    "clamp derivative; for an exact exponent its retained cotangent energy must stay of the read order.",
+    consequence=("l2_norm_output", "l2_norm_backward"))
 FLOOR_SIDES = ("output", "gradient")
 
 
+def norm_gain_scale(at_init: bool) -> Stated:
+    phase = "at init and whenever read in training" if at_init else "in training"
+    return Stated("norm gain entrywise scale",
+                  f"{phase}, each gain magnitude lies between fixed positive multiples of its nonzero RMS. "
+                  "A spike can amplify a supported activation or cotangent above the RMS reading; a zero entry "
+                  "can erase it. A uniform nonzero gain supplies these bounds directly.",
+                  consequence=("rms_norm_output", "rms_norm_backward", "l2_norm_backward", "layer_norm_backward"))
+
+
 def floor_attained(side: str, name: str) -> Stated:
-    """What reading op ``name``'s floored divisor on ``side`` (`FLOOR_SIDES`) as attained rests on at init; its
-    `Stated.remainder`: in training."""
+    """What reading op ``name``'s divisor on ``side`` rests on at init; its `Stated.remainder` covers training."""
     init, training = "on the rows of the init law.", "on the rows of every training step."
     if side == "output":
         trained = Stated("floored divisor attenuation attained in training", f"{name}: {_FLOOR_OUTPUT}, {training}")
@@ -1905,8 +1923,10 @@ def floor_attained(side: str, name: str) -> Stated:
                       remainder=trained)
     if side == "gradient":
         trained = Stated("floored divisor gradient at its mean moment in training",
-                         f"{name}: {_FLOOR_GRADIENT}, {training}")
+                         f"{name}: {_FLOOR_GRADIENT}, {training}",
+                         consequence=("rms_norm_backward", "l2_norm_backward", "layer_norm_backward"))
         return Stated("floored divisor gradient at its mean moment at init", f"{name}: {_FLOOR_GRADIENT}, {init}",
+                      consequence=("rms_norm_backward", "l2_norm_backward", "layer_norm_backward"),
                       remainder=trained)
     raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
 

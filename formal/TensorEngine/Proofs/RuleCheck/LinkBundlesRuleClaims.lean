@@ -70,7 +70,7 @@ theorem normClaims_of_real {σ μ : Exp} {n : ℝ → ℕ} (eps gv dg xlow : ℝ
   refine ⟨fun N => gv N ^ 2, fun N => 2 * dg N ^ 2, fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N, 1,
     8 * |Cx|, 8, hg, ?_, ⟨fun N _ => sq_nonneg _, fun N _ => by positivity, fun c => ⟨fun N hN => by
       have := EQ_nonneg n (normRel n eps gv X DX c) N hN; linarith, CQ_nonneg n X DX c⟩⟩,
-    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => ?_, fun c N hN => by
+    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N hN => ?_, fun c N hN => by
       simpa [chq_CQ, CQ_fst] using hb1 c N hN, fun c N hN => hb2 c N hN, fun c N hN => by
       simpa [chq_CQ, CQ_fst] using hb3 c N hN⟩
   · obtain ⟨C, hC⟩ := hmu
@@ -78,6 +78,9 @@ theorem normClaims_of_real {σ μ : Exp} {n : ℝ → ℕ} (eps gv dg xlow : ℝ
   · rw [one_mul]
     simp only [CQ]
     exact EQ_le_const (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) _ N
-      (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)).2.1)
+      (fun ω => by
+        have hpos : 0 < Ops.meanSquare (n N) (X N ω) + eps N := by
+          linarith [hxpos N hN, hxlow N ω, heps N]
+        exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N) hpos).2.1)
 
 end TensorEngine.Rules

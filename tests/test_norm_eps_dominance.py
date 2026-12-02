@@ -18,7 +18,8 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
+from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR,
+                                       Rung, floor_attained, norm_gain_scale)
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
@@ -106,6 +107,19 @@ def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
     h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", kind=kind, eps=eps, clamp=clamp)
     g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
+
+
+@pytest.mark.parametrize("kind,eps,clamp", [("rms", 0.0, False), ("rms", 0.01, False), ("layer", 0.0, False),
+                                            ("l2", 0.0, False), ("l2", 0.01, True)])
+def test_norm_backward_states_the_tensor_divisor_premise_for_the_claim_it_reads(kind, eps, clamp):
+    d = derive_for(_norm_mlp(kind, eps, clamp), ADAM)
+    divisor = floor_attained("gradient", "norm")
+    assert f"{kind}_norm_backward" in divisor.consequence
+    assert divisor in d.stated and divisor.remainder in d.stated
+    assert (NORM_POSITIVE_DIVISOR in d.stated) == (eps == 0)
+    assert (CLAMPED_NORM_DIVISOR in d.stated) == clamp
+    assert norm_gain_scale(at_init=False) in d.stated
+    assert norm_gain_scale(at_init=True) not in d.stated
 
 
 @pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)],

@@ -1291,7 +1291,8 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     Under `gradient_independence` (g independent of x's direction; not for a g built from W y, whose radial share can
     be Theta(1), `radial_share_bound`) the radial term is O(n^-1/2) against u_j / r (E T^2 = n^2 ... / n,
     `rms_norm_backward_lower_init`), so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
-    and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
+    and ms_hi(u) / (ms(x) + eps) in the limit. The per-draw upper bound from `rms_norm_backward` would need
+    those moment enclosures on the executed statistic group."""
     x = fwd[op.inputs[0].name]
     unsupported = _unsupported_norm(op)
     if unsupported is not None:

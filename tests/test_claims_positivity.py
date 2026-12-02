@@ -898,7 +898,11 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        from tools.formalization_map import stated_conditions
+        premises = stated_by_kind.get(kind, set()) | set(stated_conditions().get(source, ()))
+        premises |= set(positivity.STRUCTURAL.get(key, ()))
+        if key in positivity.READINGS:
+            premises.add(positivity.READINGS[key].name)
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
@@ -936,10 +940,12 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
-    # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
-    # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
+    # The tensor-level backward needs the divisor and gain premises as well as the retained cotangent share.
+    reading = "rms_norm_backward given bounded radial share; floored divisor gradient at its mean moment at init"
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
-        "conditional", "rms_norm_backward given bounded radial share")
+        "conditional", reading)
+    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g+sigma-x0") == (
+        "conditional", reading + "; norm gain entrywise scale")
 
 
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
@@ -1245,11 +1251,13 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
     d, sets = witnesses(lambda: derive_for(g, SGD))
     stated = {s.name for s in d.stated}
     rows = [row for found in sets for row in found.rows if row.op == "N"]
-    keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")]
+    keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")
+            and "sigma" not in key[4]]
     read = {attainment.gated(key, attains(*key), lambda: row.holds) for row in rows for key in keys}
     premise = BOUNDED_CENTRED_SHARE if kind == "layer" else BOUNDED_RADIAL_SHARE
     assert premise.name in stated
-    assert rows and read == {("conditional", f"{kind}_norm_backward given {premise.name}")}
+    assert rows and read == {("conditional", f"{kind}_norm_backward given {premise.name}; "
+                             "floored divisor gradient at its mean moment at init")}
     generator = torch.Generator().manual_seed(7)
     for width in (256, 4096):
         (a_low, a_high), (w_low, w_high) = _chi_square_band(width), _chi_square_band(width - (kind == "layer"))

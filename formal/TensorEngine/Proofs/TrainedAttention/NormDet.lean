@@ -141,7 +141,7 @@ theorem rmsnorm_change_le' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n
       funext i; rw [hNu i, zero_sub]
     have e2 : (fun i => u i - v i) = fun i => -v i := by funext i; rw [hu i, zero_sub]
     rw [e1, e2]
-    have hN := (rms_norm_output_identity_holds n eps 1 v heps).1
+    have hN := (rms_norm_output_identity_holds n eps 1 v heps hv).1
     have hgn : rmsnormGain eps (fun _ => (1 : ℝ)) v = rmsnorm eps v := by
       funext i; simp [rmsnormGain]
     rw [hgn, one_pow, one_mul] at hN

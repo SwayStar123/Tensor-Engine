@@ -1777,7 +1777,7 @@ def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
 
 
 def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:
-    """What reading ``side`` of ``op``'s floored divisor as attained rests on (`assumptions.floor_attained`): its init
+    """What reading ``side`` of ``op``'s divisor as attained rests on (`assumptions.floor_attained`): its init
     part derived where a certificate gives it (`floor_certificate`), stated otherwise; training's stated."""
     init = floor_attained(side, op.output.name)
     why = floor_certificate(op, d, side)
@@ -1847,7 +1847,7 @@ def other_eps(op: Op, d: Derivation, dtype) -> str | None:
 
 def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
                output: bool | None = None) -> tuple[Stated | Decided, ...]:
-    """What reading ``op``'s floored divisor rests on, per side read (`floor_premises`), with its branch
+    """What reading ``op``'s divisor rests on, per side read (`floor_premises`), with its branch
     (`branch_stated`): the output's scale (``output``; default `reads_scale`); the factor 1 / D where the backward
     forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change."""
     from ..solve import upstream_params     # cycle: solve imports the primitives

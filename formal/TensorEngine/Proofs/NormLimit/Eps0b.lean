@@ -122,8 +122,12 @@ theorem init_eps0_aux (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B
   · -- the norm's output: ms(x1) = γ² μ/μ = γ²
     refine cvp_of_good hBprob (Y := fun n Ws => γ ^ 2 * (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0)
         / (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0) + 0))) (fun n Ws hW => ?_) ?_
-    · have h := (rms_norm_output_identity_holds n 0 γ
-        (netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0]) le_rfl).1
+    · have hpos : 0 < Ops.meanSquare n
+          (netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0]) + 0 := by
+        rw [add_zero, (hid n Ws hW).2.2.2.2.2.2.2.2]
+        exact hmupos n Ws hW
+      have h := (rms_norm_output_identity_holds n 0 γ
+        (netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0]) le_rfl hpos).1
       rw [(hid n Ws hW).2.2.2.2.2.2.2.2] at h
       exact h
     · have := hμ.comp (fun x => γ ^ 2 * (x / (x + 0)))

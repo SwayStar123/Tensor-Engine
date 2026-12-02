@@ -6,7 +6,10 @@ claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets i
 """
 from fractions import Fraction
 
-from tensor_engine import Graph, Mono, rules
+import pytest
+import torch
+
+from tensor_engine import Graph, Mono, rules, torch_ops
 from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.model_zoo.models import hdit_graph, transformer
@@ -149,12 +152,105 @@ def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
     assert rules.forward(op, [X], None, _Ctx()) == [-size / 3]
 
 
+@pytest.mark.parametrize("kind,row_factor", [("rms", 1 / 3), ("l2", 1), ("layer", 2 / 9)])
+@pytest.mark.parametrize("eps", [0.0, 0.01])
+def test_tangential_norm_vjp_can_exceed_the_whole_tensor_divisor_reading(kind, row_factor, eps):
+    n = 64
+    small, large = (1, n) if eps else (1 / n, 1)
+    x = torch.tensor([[small, 0, 0], [large, 0, 0]], dtype=torch.float64, requires_grad=True)
+    dy = torch.tensor([[0.0, 1, -1], [0, 1, -1]], dtype=x.dtype)
+    (dx,) = torch.autograd.grad(torch_ops.norm(x, (-1,), eps=eps, kind=kind), x, dy)
+    row_moments = x[:, 0].square() * row_factor
+    torch.testing.assert_close(dx, dy / (row_moments[:, None] + eps).sqrt())
+    read_ms = dy.square().mean() / row_moments.mean()
+    assert dx.square().mean() / read_ms > n ** 2 / 8
+
+
+def test_clamped_l2_backward_uses_epsilon_squared_in_its_floor():
+    x = torch.tensor([0.005, 0.0], dtype=torch.float64, requires_grad=True)
+    dy = torch.tensor([0.0, 1.0], dtype=x.dtype)
+    eps = 0.01
+    clamped = torch_ops.norm(x, (-1,), eps=eps, kind="l2", clamp=True)
+    additive = torch_ops.norm(x, (-1,), eps=eps, kind="l2")
+    (dx_clamped,) = torch.autograd.grad(clamped, x, dy)
+    (dx_additive,) = torch.autograd.grad(additive, x, dy)
+    torch.testing.assert_close(dx_clamped, dy / eps)
+    torch.testing.assert_close(dx_additive, dy / (x.square().sum() + eps).sqrt())
+    assert dx_clamped.square().mean() > dy.square().mean() / eps
+
+
+@pytest.mark.parametrize("n", [16, 64])
+def test_rms_floor_gain_spike_can_exceed_forward_and_backward_rms_gain_caps(n):
+    eps = 0.25
+    gain = torch.ones(n, dtype=torch.float64)
+    gain[0] = n ** 0.5
+    forward_x = torch.zeros_like(gain)
+    forward_x[0] = (n * eps) ** 0.5
+    y = torch_ops.norm(forward_x, (-1,), gain, eps=eps)
+    assert y.square().mean().item() == pytest.approx(n / 2)
+    assert y.square().mean() / gain.square().mean() > n / 4
+
+    x = forward_x.roll(1).requires_grad_()
+    dy = torch.zeros_like(gain)
+    dy[0] = n ** 0.5
+    (dx,) = torch.autograd.grad(torch_ops.norm(x, (-1,), gain, eps=eps), x, dy)
+    assert dx.square().mean().item() == pytest.approx(n / (2 * eps))
+    read_ms = gain.square().mean() * dy.square().mean() / eps
+    assert dx.square().mean() / read_ms > n / 4
+
+
+def test_rms_norm_at_zero_epsilon_requires_every_group_to_be_nonsingular():
+    x = torch.tensor([[0.0, 0.0], [1.0, 0.0]], dtype=torch.float64)
+    y = torch_ops.norm(x, (-1,), eps=0.0)
+    assert x.square().mean() > 0
+    assert y[0].isnan().all() and y[1].isfinite().all()
+
+
+def test_rms_norm_output_difference_reaches_twice_the_saturation_scale():
+    x = torch.tensor([1.0, -1.0], dtype=torch.float64)
+    y = torch_ops.norm(x, (-1,), eps=0.0)
+    z = torch_ops.norm(-x, (-1,), eps=0.0)
+    assert (y - z).square().mean().sqrt().item() == pytest.approx(2.0)
+
+
+def test_normalized_residual_step_rms_does_not_bound_branch_vjp():
+    n, eps = 64, 0.01
+    x = torch.ones(n, dtype=torch.float64)
+    branch = x.clone().requires_grad_()
+    step = torch.zeros_like(x)
+    step[0] = n ** 0.5
+    dy = torch.zeros_like(x)
+    dy[0], dy[1] = (n / 2) ** 0.5, -(n / 2) ** 0.5
+    (db,) = torch.autograd.grad(torch_ops.normalized_residual(x, branch, step, eps=eps), branch, dy)
+    read_ms = step.square().mean() * dy.square().mean() / (1 + eps)
+    assert (db.square().mean() / read_ms).item() == pytest.approx(n / 2)
+
+
+def test_normalized_residual_unit_input_rms_does_not_bound_its_mix_divisor():
+    delta, eps = 1e-3, 1e-8
+    x = torch.ones(2, dtype=torch.float64)
+    branch = torch.full_like(x, -1 + 2 * delta, requires_grad=True)
+    step = torch.full_like(x, 0.5)
+    dy = torch.tensor([1.0, -1.0], dtype=x.dtype)
+    (db,) = torch.autograd.grad(torch_ops.normalized_residual(x, branch, step, eps=eps), branch, dy)
+    torch.testing.assert_close(db, 0.5 * dy / (delta ** 2 + eps) ** 0.5)
+    assert db.square().mean() > 100 * dy.square().mean()
+
+
+def test_normalized_residual_full_step_erases_stream_gradient():
+    x = torch.ones(2, dtype=torch.float64, requires_grad=True)
+    branch = torch.ones_like(x, requires_grad=True)
+    dy = torch.tensor([1.0, -1.0], dtype=x.dtype)
+    y = torch_ops.normalized_residual(x, branch, torch.ones_like(x), eps=0.0)
+    dx, db = torch.autograd.grad(y, (x, branch), dy)
+    torch.testing.assert_close(dx, torch.zeros_like(x))
+    torch.testing.assert_close(db, dy)
+
+
 def test_norm_backward_radial_share_form():
     """rms_norm_backward / l2_norm_backward: with cos^2 = (u.x)^2 / (|u|^2 |x|^2) and r = ms/(ms+eps) (S/(S+eps) for
     l2), torch autograd of the executed torch_ops.norm gives mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps)
     exactly, hence >= (1 - cos^2) mean(u^2)/(ms+eps); including a large eps (r well below 1) and a mostly radial u."""
-    import torch
-    from tensor_engine.torch_ops import norm
     torch.manual_seed(0)
     n = 29
     for kind in ("rms", "l2"):
@@ -162,7 +258,7 @@ def test_norm_backward_radial_share_form():
             x = torch.randn(1, n, dtype=torch.float64) * 0.5
             u = torch.randn(1, n, dtype=torch.float64) + radial * x
             xr = x.clone().requires_grad_(True)
-            (dx,) = torch.autograd.grad(norm(xr, (-1,), eps=eps, kind=kind), xr, u)
+            (dx,) = torch.autograd.grad(torch_ops.norm(xr, (-1,), eps=eps, kind=kind), xr, u)
             cos2 = ((u * x).sum() ** 2 / ((u * u).sum() * (x * x).sum())).item()
             base = (x * x).mean() if kind == "rms" else (x * x).sum()
             R = (base + eps).item()

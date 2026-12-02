@@ -302,8 +302,7 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
          split: tuple[int, int] | None = None) -> torch.Tensor:
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
-    ``eps`` (``F.normalize``) instead of ``eps`` added to its square; a norm equal to ``eps`` is clamped (``clamp_min``
-    passes no gradient at its threshold). ``channel_axis``: the gain lies along that axis;
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
     one not in ``dims`` is BatchNorm's (a layer norm over every other axis). ``split``: (axis, groups), the entries of
     that reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))

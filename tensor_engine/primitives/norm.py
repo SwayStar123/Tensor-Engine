@@ -8,11 +8,10 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE,
-                           NORMALISER_TAIL,
-                           SHARED_BATCH_MEAN,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, CLAMPED_NORM_DIVISOR,
+                          DELTA_RULE_ROWS, FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
+                          NORM_EPS_NEGLIGIBLE, NORM_POSITIVE_DIVISOR, NORMALISER_TAIL, SHARED_BATCH_MEAN,
+                          UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, norm_gain_scale)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -130,8 +129,8 @@ def through_floor(nominal):
     """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
     max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
     the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
-    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
+    (u_perp + rho u_par) / D); else ``nominal``. With uniform gain or the stated gain cap, the forward upper bound
+    averages over any row law. Attainment is `assumptions.floor_attained`. Past the crossover (`solve._eps_crossovers`) the
     coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
     not read."""
     return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
@@ -180,8 +179,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         "norm",
         forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), through_floor(OUTPUT)),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
-        # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
-        # output bounds any change of it): the relative change where it is below that on every axis, else the
+        # exactly, not just an upper bound. The change saturates at twice the output RMS cap:
+        # the relative change where it is below that on every axis, else the
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
@@ -191,9 +190,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
             through_floor(UPDATE)))),
-        # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
-        # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
-        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
+        # The tensor-level reading needs the stated group-divisor, gain and retained-energy premises.
         backward=(through_floor(If(
             L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
             If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
@@ -237,14 +234,24 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def own_stated(self, op, assumptions=None):
         centred = op.attrs["norm_kind"] == "layer"     # its backward also annihilates the constant exactly
-        return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+        stated = tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+        if centred:
+            stated += (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE)
+        if not self.floored(op):
+            stated += (NORM_POSITIVE_DIVISOR,)
+        elif op.attrs.get("clamp"):
+            stated += (CLAMPED_NORM_DIVISOR,)
+        if op.param is not None:
+            nonuniform_init = unknown_value(op) is not None
+            if nonuniform_init or op.param.trainable:
+                stated += (norm_gain_scale(nonuniform_init),)
+        return stated
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
-        return floor_read(op, d, readers) if self.floored(op) else ()
+        return floor_read(op, d, readers, output=None if self.floored(op) else False)
 
     def row_multiple(self, op, over):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
@@ -263,6 +270,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return op.attrs["over"].extents
 
     def unattained_inputs(self, op, claim, graph):
+        # Room for a tangential direction is structural; attainment still needs the stated divisor and gain readings.
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
             return frozenset() if backward_entries(op, graph) else frozenset({0})
         return super().unattained_inputs(op, claim, graph)
@@ -1177,8 +1185,9 @@ def reduction_count(op, ctx) -> int:
 
 
 def backward_entries(op, graph) -> bool:
-    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
-    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
+    """A gain that can pass a gradient and room for a tangential direction: three centred entries or two otherwise."""
+    if op.attrs.get("constant_gain", 1.0) == 0 or (op.param is not None and op.param.zero_init):
+        return False
     over = op.attrs["over"]
     if over.size.powers:
         # The statistic grows on some axis and shrinks on none.

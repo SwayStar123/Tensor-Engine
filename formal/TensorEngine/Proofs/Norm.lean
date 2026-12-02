@@ -25,10 +25,9 @@ theorem rms_norm_output_scaling_holds : rms_norm_output_scaling := by
   congr 1; ring
 
 theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
-  intro n eps g x heps
+  intro n eps g x heps hpos
   have hms := meanSquare_nonneg n x
-  have hpos : 0 ≤ meanSquare n x + eps := by linarith
-  have hR : Real.sqrt (meanSquare n x + eps) ^ 2 = meanSquare n x + eps := Real.sq_sqrt hpos
+  have hR : Real.sqrt (meanSquare n x + eps) ^ 2 = meanSquare n x + eps := Real.sq_sqrt hpos.le
   have hout : meanSquare n (rmsnormGain eps (fun _ => g) x)
       = g ^ 2 * (meanSquare n x / (meanSquare n x + eps)) := by
     have key : ∀ i, (rmsnormGain eps (fun _ => g) x i) ^ 2
@@ -41,7 +40,7 @@ theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
     ring
   rw [hout]
   -- the floor-bound branch: m / (m + eps) is at most m / eps, and at least m / (2 eps) where m ≤ eps
-  refine ⟨rfl, mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos), fun hpos' => ⟨?_, ?_⟩⟩
+  refine ⟨rfl, mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos.le), fun hpos' => ⟨?_, ?_⟩⟩
   · exact mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms hpos' (by linarith)) (sq_nonneg g)
   · exact fun hle => mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms (by linarith) (by linarith))
       (sq_nonneg g)
@@ -194,6 +193,7 @@ private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 
         - (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / (meanSquare n x + eps))
           / ((n : ℝ) ^ 2 * (meanSquare n x + eps) ^ 2)) :
     meanSquare n (rmsnormVjp eps u x) ≤ meanSquare n u / eps ∧
+      meanSquare n u * eps ^ 2 / (meanSquare n x + eps) ^ 3 ≤ meanSquare n (rmsnormVjp eps u x) ∧
       (meanSquare n x ≤ eps → meanSquare n u / (8 * eps) ≤ meanSquare n (rmsnormVjp eps u x)) := by
   have hms := meanSquare_nonneg n x
   have hmu := meanSquare_nonneg n u
@@ -208,15 +208,9 @@ private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 
   set R := meanSquare n x + eps with hRdef
   set m := meanSquare n x with hmdef
   set T := ∑ j, u j * x j with hTdef
-  have hr0 : 0 ≤ m / R := div_nonneg hms hR.le
   have hr1 : m / R ≤ 1 := div_le_one_of_le₀ (by linarith) hR.le
   have hE : 0 ≤ T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
     div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
-  refine ⟨?_, fun hle => ?_⟩
-  · rw [heq]
-    linarith [div_le_div_of_nonneg_left hmu heps (show eps ≤ R by linarith)]
-  have hr2 : m / R ≤ 1 / 2 := by
-    rw [div_le_iff₀ hR]; linarith
   have hsub : T ^ 2 * (2 - m / R) / ((n : ℝ) ^ 2 * R ^ 2)
       ≤ m / R * (2 - m / R) * (meanSquare n u / R) := by
     rw [div_le_iff₀ (by positivity)]
@@ -224,6 +218,21 @@ private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 
           mul_le_mul_of_nonneg_right hcs (by linarith)
       _ = m / R * (2 - m / R) * (meanSquare n u / R) * ((n : ℝ) ^ 2 * R ^ 2) := by
           field_simp
+  have hrho : 1 - m / R = eps / R := by
+    field_simp [hR.ne'] <;> linarith [hRdef, hmdef]
+  have hlower : meanSquare n u * eps ^ 2 / R ^ 3 ≤ meanSquare n (rmsnormVjp eps u x) := calc
+    _ = (1 - m / R) ^ 2 * (meanSquare n u / R) := by
+      rw [hrho]
+      field_simp [hR.ne'] <;> ring
+    _ = meanSquare n u / R - m / R * (2 - m / R) * (meanSquare n u / R) := by ring
+    _ ≤ _ := by
+      rw [heq]
+      exact sub_le_sub_left hsub _
+  refine ⟨?_, hlower, fun hle => ?_⟩
+  · rw [heq]
+    linarith [div_le_div_of_nonneg_left hmu heps (show eps ≤ R by linarith)]
+  have hr2 : m / R ≤ 1 / 2 := by
+    rw [div_le_iff₀ hR]; linarith
   have hq : m / R * (2 - m / R) ≤ 3 / 4 := by nlinarith
   have hmuR : 0 ≤ meanSquare n u / R := div_nonneg hmu hR.le
   have hfin : meanSquare n u / (8 * eps) ≤ meanSquare n u / R / 4 := by
