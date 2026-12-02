@@ -4773,10 +4773,24 @@ EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-f
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
-def _rounded_up(p: Fraction) -> float:
-    """``p`` as a float at least ``p`` and at least the smallest normal (a p-value of 0 would not bound its tail)."""
+class PValue(float):
+    """A p-value and the ``method`` that gave it: "exact tail", or "seed-0 draw of N"."""
+    method: str
+
+    def __new__(cls, p: float, method: str) -> "PValue":
+        value = super().__new__(cls, p)
+        value.method = method
+        return value
+
+    def __getnewargs__(self) -> tuple:
+        return float(self), self.method
+
+
+def _exact_p_value(p: Fraction) -> PValue:
+    """The exact rational tail ``p`` rounded up to a float, at least the smallest normal (a p-value of 0 would not
+    bound its tail)."""
     x = float(p)
-    return max(x if x >= p else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny))
+    return PValue(max(x if x >= p else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny)), "exact tail")
 
 
 class _TooLarge(Exception):
@@ -4827,30 +4841,38 @@ def _collisions(ids: np.ndarray) -> np.ndarray:
     return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
 
 
-def _p_values(observed: float, draw: Callable, units: int, draws: int, slack: float = 0.0) -> tuple[float, float]:
+def _p_values(observed: float, draw: Callable, units: int, draws: int, slack: float = 0.0,
+              seed: int = 0) -> tuple[PValue, PValue]:
     """The upper and lower one-sided p-values, (1 + #{null statistic >= observed}) / (1 + draws) and its mirror, over
     ``draws`` null statistics, ``draw(rng, n)`` giving n of them over ``units`` entries each, in chunks (``slack``:
-    float rounding allowed past ``observed``). Their level is exact for any draw count and data-independent seed:
-    under the null the observed statistic and the draws are exchangeable, so P(p <= k / (1 + draws)) <= k / (1 + draws)."""
-    rng, above, below = np.random.default_rng(0), 0, 0
+    float rounding allowed past ``observed``; ``seed``: the shipped callers' is 0). Under the null the observed
+    statistic and the draws are exchangeable, so over a uniformly random seed P(p <= k / (1 + draws)) <= k / (1 + draws)
+    for any draw count. A fixed seed gives a deterministic p-value of the data with no such guarantee conditional on
+    the seed."""
+    rng, above, below = np.random.default_rng(seed), 0, 0
     chunk = max(1, 2 ** 22 // max(units, 1))
     for start in range(0, draws, chunk):
         found = draw(rng, min(chunk, draws - start))
         above += int((found >= observed - slack).sum())
         below += int((found <= observed + slack).sum())
-    return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
+    method = f"seed-{seed} draw of {draws}"
+    return PValue((1 + above) / (1 + draws), method), PValue((1 + below) / (1 + draws), method)
 
 
-def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> float:
+def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> PValue:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
     uniform over ``size`` (or by ``law``, a probability per id): exact for the uniform law where the count is
     affordable (`_exact_collision_tail`), else drawn (`_p_values`' upper)."""
     ids = np.asarray(ids).ravel()
-    if not math.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+    try:
+        whole = size >= 1 and int(size) == size
+    except (OverflowError, ValueError):       # an infinite or NaN size
+        whole = False
+    if not whole or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     if law is None:
         try:
-            return _rounded_up(_exact_collision_tail(ids, int(size)))
+            return _exact_p_value(_exact_collision_tail(ids, int(size)))
         except _TooLarge:
             pass
     return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(int(size), (n, ids.size), p=law)),
@@ -4919,8 +4941,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
         p[t] = collision_p_value(ids, size, law)
         one = np.full_like(ids, 0 if law is None else int(law.argmax()))
         if (least := collision_p_value(one, size, law)) >= level:
-            unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
-                              f"below the level {level:.3g}")
+            unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g} "
+                              f"({least.method}), not below the level {level:.3g}")
     unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
     return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
                          if name not in unmeasured}, unmeasured)
@@ -5144,7 +5166,7 @@ def _exact_coherence_tails(grams: list[np.ndarray]) -> tuple[Fraction, Fraction]
             Fraction(sum(ways for value, ways in pooled.items() if value <= observed), total))
 
 
-def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float, float]:
+def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[PValue, PValue]:
     """The (aligned, cancelling) one-sided p-values of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of
     per-example Gram matrices ``grams`` under independent sign flips of every unit, the randomisation null of
     independent sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower
@@ -5153,7 +5175,7 @@ def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float,
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
     try:
-        return tuple(_rounded_up(tail) for tail in _exact_coherence_tails(grams))
+        return tuple(_exact_p_value(tail) for tail in _exact_coherence_tails(grams))
     except _TooLarge:
         def draw(rng, n) -> np.ndarray:
             return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
@@ -5206,11 +5228,11 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
         p, low = coherence_p_values(grams[name], draws)
         if low < level:
             margins[name] = (low / level,)
-            failures[name] = f"the uses cancel on {sample}: p = {low:.3g} below the level {level:.3g}"
+            failures[name] = f"the uses cancel on {sample}: p = {low:.3g} ({low.method}) below the level {level:.3g}"
             continue
         margins[name] = (max(level / p, 1.0),)
         if p > level:
-            partial[name] = f"alignment not shown on {sample}: p = {p:.3g} above the level {level:.3g}"
+            partial[name] = f"alignment not shown on {sample}: p = {p:.3g} ({p.method}) above the level {level:.3g}"
     return CheckReading(margins, unmeasured, partial, failures)
 
 

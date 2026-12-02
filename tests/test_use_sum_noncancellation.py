@@ -18,11 +18,26 @@ from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.param_geometry import sequence_uses
 from tensor_engine.solve import _grows_per_example, _use_counts
-from tests.null_level import level_excess
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _exact_coherence_tails, _TooLarge, _unit_axes,
                                     _unit_cotangents, coherence_p_values, use_sum_noncancellation)
+from tests.null_level import level_excess
 
+TRIALS = 1000
+EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
 MLP = {"in": 16, "hidden": 32, "out": 8}
+
+
+def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
+    """Per example, the Gram matrix of its units: independent Gaussian vectors at unequal scales plus ``shared``
+    times one common unit vector (0: sign-symmetric, the null)."""
+    common = rng.standard_normal(ENTRIES)
+    common /= np.linalg.norm(common)
+    out = []
+    for _ in range(EXAMPLES):
+        v = rng.standard_normal((UNITS, ENTRIES)) / math.sqrt(ENTRIES) * rng.uniform(0.2, 2.0, (UNITS, 1))
+        v += shared * common
+        out.append(v @ v.T)
+    return out
 
 
 def _sign_orbit(grams):
@@ -103,6 +118,24 @@ def test_beyond_the_exact_budget_the_drawn_p_values_match_the_exact_tails(monkey
             assert abs(drawn - q) <= 4 * math.sqrt(q * (1 - q) / draws) + 1 / draws
 
 
+@pytest.mark.slow
+def test_the_drawn_sign_flip_null_fires_at_the_level_at_the_operating_point():
+    """12 examples of 16 units, past the exact budget (seed-0 draws of 999): the false confirmation (aligned tail) and
+    false refutation (cancelling tail) rates under the null are each within three binomial sds of the level (or below
+    it: a randomisation test is conservative)."""
+    rng = np.random.default_rng(1)
+    found = [coherence_p_values(_grams(rng), draws=999) for _ in range(TRIALS)]
+    assert {p.method for pair in found for p in pair} == {"seed-0 draw of 999"}
+    fired = np.sum(np.array(found) <= ERROR_RATE, axis=0)
+    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+    assert all(ERROR_RATE / 2 <= rate <= ERROR_RATE + 3 * sd for rate in fired / TRIALS), fired
+
+
+def test_a_shared_part_a_fraction_of_one_units_is_detected_by_the_drawn_path():
+    p = coherence_p_values(_grams(np.random.default_rng(2), shared=0.5))[0]
+    assert p < ERROR_RATE / 100 and p.method == f"seed-0 draw of {validate.NULL_DRAWS}"
+
+
 def test_aligned_units_have_the_exact_extreme_tail_and_reject():
     upper, lower = _exact_coherence_tails([np.ones((8, 8))])
     assert upper == Fraction(1, 128) < Fraction(str(ERROR_RATE)) and lower == 1
@@ -160,6 +193,8 @@ def test_a_realistic_size_is_measured_by_draws_not_refused():
     tanh = use_sum_noncancellation(_shipped("tanh"))
     assert not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
     assert all(margin == (1.0,) for margin in tanh.margins.values()), "odd output: nothing shown through tanh"
+    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") and "(seed-0 draw of " in p
+               for p in tanh.partial.values())
 
 
 def test_undeclared_data_is_unmeasured_and_seeds_are_required():
