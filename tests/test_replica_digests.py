@@ -134,17 +134,21 @@ def test_every_mount_showing_the_group_is_read_whatever_their_order(monkeypatch,
     assert coverage_replica.memory_gb(root) == pytest.approx(16 * 2 ** 30 / 1e9)
 
 
-@pytest.mark.parametrize("v1, v2", [(32, 16), (16, 32)], ids=["v2 tighter", "v1 tighter"])
-def test_a_process_in_both_v1_and_v2_memory_groups_reads_the_least_limit(monkeypatch, tmp_path, v1, v2):
-    """Memberships in a v1 memory hierarchy and a v2 one carrying memory at once: the tighter limit, either way."""
+@pytest.mark.parametrize("membership, mounts, files", [
+    ("4:memory:/box\n0::/box\n", V1 + _mount("/", "/sys/fs/cgroup/unified", "cgroup2"),              # memory on v1
+     {"sys/fs/cgroup/memory/box/memory.limit_in_bytes": 16 * 2 ** 30,
+      "sys/fs/cgroup/unified/box/cgroup.controllers": "pids"}),
+    ("2:cpu:/box\n0::/box\n", _mount("/", "/sys/fs/cgroup/cpu", "cgroup", "rw,cpu")                  # memory on v2
+     + _mount("/", "/sys/fs/cgroup/unified", "cgroup2"),
+     {"sys/fs/cgroup/cpu/box/cpu.shares": 1024, "sys/fs/cgroup/unified/box/memory.max": 16 * 2 ** 30,
+      "sys/fs/cgroup/unified/box/cgroup.controllers": "io memory"})], ids=["memory on v1", "memory on v2"])
+def test_a_hybrid_host_reads_memory_from_the_hierarchy_that_holds_it(monkeypatch, tmp_path, membership, mounts, files):
+    """On a hybrid host the memory controller is in one hierarchy: v1 (v2's group lists no memory) or v2 (another
+    controller on v1); its limit is read either way."""
     import os
     from tests import coverage_replica
     monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 25}.__getitem__)
-    root = _cgroups(tmp_path, "4:memory:/box\n0::/box\n", V1 + _mount("/", "/sys/fs/cgroup/unified", "cgroup2"),
-                    {"sys/fs/cgroup/memory/box/memory.limit_in_bytes": v1 * 2 ** 30,
-                     "sys/fs/cgroup/unified/box/memory.max": v2 * 2 ** 30,
-                     "sys/fs/cgroup/unified/box/cgroup.controllers": "cpu memory"})
-    assert coverage_replica.memory_gb(root) == pytest.approx(16 * 2 ** 30 / 1e9)
+    assert coverage_replica.memory_gb(_cgroups(tmp_path, membership, mounts, files)) == pytest.approx(16 * 2 ** 30 / 1e9)
 
 
 @pytest.mark.parametrize("membership, mounts, files, why", [

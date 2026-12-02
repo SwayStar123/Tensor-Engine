@@ -2311,3 +2311,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.
 - **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
   class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
+- **Hybrid cgroup fixtures (2026-12-02).** The memory cap's tests hold memory on v1 or on v2 of a hybrid host; a limit
+  only an invisible ancestor enforces is stated as unseen (an OOM, never a wrong verdict).
