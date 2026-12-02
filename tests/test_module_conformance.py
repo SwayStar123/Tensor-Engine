@@ -692,7 +692,7 @@ SDPA_KEY = ("call_function", F.scaled_dot_product_attention)
 
 def _wrong_reference_on_check(monkeypatch, wrong, index):
     """Run ``wrong`` instead of the SDPA reference in its ``index``-th float64 equality check (every measured pass runs
-    one: probe, step, after-step); the list of checks run so far is returned."""
+    one: first, step, after-step); the list of checks run so far is returned."""
     checks = []
 
     def reference(query, *args, **kwargs):
@@ -716,7 +716,7 @@ def _sdpa_conformance(case, *, seeds):
     return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, *case, ADAM, seeds=seeds)
 
 
-@pytest.mark.parametrize("index", [0, 1, 2], ids=["probe", "step", "after-step"])
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["first", "step", "after-step"])
 def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pass(monkeypatch, sdpa_case, index):
     def perturbed(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)
@@ -731,13 +731,20 @@ def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pa
 def test_each_build_checks_the_reference_on_its_measured_passes_not_on_its_class_probes(monkeypatch, sdpa_case):
     """The float64 reference check runs on each build's first pass (the eval graph, with gradients), its step (the
     training graph) and its after-step pass (the eval graph, no gradients); the class probes rerun the eval graph at one
-    class's first step each, unchecked."""
+    class's first step each, unchecked. (SDPA is the module's one reference position; one step.)"""
     from tensor_engine import validate
     checked, builds, check, initialised = [], [], validate._ModuleRecorder.check_reference, validate._initialised
+    run, unchecked = validate._ModuleRecorder.run_reference, []
 
     def recording(self, *args):
         checked.append((self.module, torch.is_grad_enabled()))
         return check(self, *args)
+
+    def running(self, node):
+        if not self.checked:
+            unchecked.append(node)
+        return run(self, node)
+    monkeypatch.setattr(validate._ModuleRecorder, "run_reference", running)
 
     def counted(*args, **kwargs):
         builds.append(None)
@@ -745,7 +752,7 @@ def test_each_build_checks_the_reference_on_its_measured_passes_not_on_its_class
     monkeypatch.setattr(validate._ModuleRecorder, "check_reference", recording)
     monkeypatch.setattr(validate, "_initialised", counted)
     _sdpa_conformance(sdpa_case, seeds=1)
-    assert builds and len(checked) == 3 * len(builds)
+    assert builds and len(checked) == 3 * len(builds) and len(unchecked) > len(builds)     # the probes ran
     for (first, graded), (step, stepped), (after, after_graded) in zip(*[iter(checked)] * 3):
         assert (first is after is not step) and (graded, stepped, after_graded) == (True, True, False)
 

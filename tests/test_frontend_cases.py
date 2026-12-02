@@ -1,5 +1,8 @@
 """Constructs the frontend once crashed on (`tests/frontend_cases.py`) trace to the rules of an equivalent form it already
 traced, or are refused with their reason."""
+import gc
+import weakref
+
 import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
@@ -7,7 +10,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, node_block, stack_stream, stream_inputs, stream_positions
 from tensor_engine.exponents import mono_min
 from tensor_engine.parts import below_maximum, sliced, slices_of
-from tensor_engine.validate import _ModuleRecorder
+from tensor_engine.validate import _LAYOUTS, _ModuleRecorder
 from tests.cached import cache
 from tests.frontend_cases import (AXES, T5, T5_LAYOUTS, Carried, Mamba, NeoX, carried_example, mamba_example,
                                   neox_example, t5_example)
@@ -96,9 +99,23 @@ def test_measuring_a_users_stack_reads_its_stream_where_a_deeper_build_carries_i
     traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
     for depth in (1, 2):
         model = Carried(32, depth)
-        found = _ModuleRecorder(canonical_graph(model, carried_example(model))[0], traced).stream_inputs
-        assert found[("blocks", "0")].name == "embed"
-        assert all([block_of(user) for user in found[key].users] == [key] for key in found)
+        graph = canonical_graph(model, carried_example(model))[0]
+        found, nodes = _ModuleRecorder(graph, traced).stream_inputs, {node.name: node for node in graph.graph.nodes}
+        assert found[("blocks", "0")] == "embed"
+        assert all([block_of(user) for user in nodes[found[key]].users] == [key] for key in found)
+
+
+def test_a_recorders_layout_dies_with_its_graph():
+    """The layout every recorder of a graph shares (`validate._layout`) holds none of its nodes: a stacked graph's
+    entry goes with the graph."""
+    traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
+    model = Carried(32, 2)
+    graph = canonical_graph(model, carried_example(model))[0]
+    assert _ModuleRecorder(graph, traced).stream_inputs and graph in _LAYOUTS
+    held = weakref.ref(graph)
+    del graph
+    gc.collect()
+    assert held() is None
 
 
 def test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions():
