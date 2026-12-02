@@ -36,7 +36,8 @@ from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.dropout import Dropout, drop_path
 from tensor_engine.rulelang import MaxOf, Var, lean
-from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
+from tensor_engine.sde import (Exposure, TrainingScale, parameter_exposures, parameter_schedules,
+                               parameter_training, schedule)
 from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
@@ -154,6 +155,9 @@ SDE = {
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=ValueError),
         Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
+    "tensor_engine.sde:parameter_training": Plant(
+        lambda: parameter_training(mlp_derivation(), {}, "W_out"),
+        lambda: parameter_training(mlp_derivation(), {"W_out": TrainingScale()}, "W_out"), raises=ValueError),
     "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
         {"exposure": 1},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
