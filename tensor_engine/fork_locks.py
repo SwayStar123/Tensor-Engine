@@ -6,7 +6,8 @@ from threading import Lock
 
 
 def fork_held() -> Lock:
-    """A new lock no fork copies while held."""
+    """A new lock no fork copies while held. Module-level locks only (the fork hooks are never unregistered); a thread
+    holding one must not fork (its own hook would wait on it)."""
     lock = Lock()
     if hasattr(os, "register_at_fork"):
         os.register_at_fork(before=lock.acquire, after_in_parent=lock.release, after_in_child=lock.release)

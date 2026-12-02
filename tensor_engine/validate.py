@@ -2542,10 +2542,12 @@ def _own_rows(names: list[str], *args) -> dict:
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
     recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks
-    (a worker never resizes an inherited pool), the engine's locks free (`fork_locks`). A row whose worker the kernel kills for memory (SIGKILL with an
-    out-of-memory kill counted since the workers started, `_oom_kills`) is left to be read here, with a warning; the
-    first row in order that fails otherwise raises (a message that does not unpickle, or any other SIGKILL, fails its
-    row), the rows after it unread."""
+    (a worker never resizes an inherited pool) and the engine's locks free (`fork_locks`); assumed: no other thread is
+    inside torch, HiGHS or an import at the fork (a worker would wait there for good, and nothing times out). A row
+    whose worker the kernel kills for memory (SIGKILL, with more out-of-memory kills counted since the workers started
+    than already read so, `_oom_kills`) is left to be read here, with a warning; the first row in order that fails
+    otherwise raises (a message that does not unpickle, or any other SIGKILL, fails its row), the rows after it
+    unread."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
@@ -2577,7 +2579,9 @@ def _own_rows(names: list[str], *args) -> dict:
             workers[pipe][1] = None
         elif worker.exitcode == -signal.SIGKILL:
             fail(pipe, RuntimeError(f"own row {name}: its worker was killed (SIGKILL) with no out-of-memory kill "
-                                    "recorded since the workers started (/proc/vmstat oom_kill)"))
+                                    "counted for it (/proc/vmstat oom_kill)" if oom is not None else
+                                    f"own row {name}: its worker was killed (SIGKILL), and no out-of-memory kill count "
+                                    "says why (/proc/vmstat has no oom_kill)"))
         else:
             fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
 

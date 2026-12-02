@@ -37,13 +37,17 @@ class Unrebuilt(Exception):
         super().__init__(a)
 
 
-def _await(mark: Path) -> None:
-    """Wait (a minute at most) for ``mark`` to exist."""
+def _until(ready, what: str) -> None:
+    """Wait (a minute at most) until ``ready()``."""
     for _ in range(6000):
-        if mark.exists():
+        if ready():
             return
         time.sleep(0.01)
-    raise TimeoutError(f"no {mark.name}")
+    raise TimeoutError(what)
+
+
+def _await(mark: Path) -> None:
+    _until(mark.exists, f"no {mark.name}")
 
 
 @contextmanager
@@ -58,6 +62,11 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
     def row(name, *args):
         if os.getpid() != parent:
             if name == "killed":
+                os.kill(os.getpid(), signal.SIGKILL)
+            if name == "killed after the memory kill":     # once that worker is reaped: its kill read first
+                _until(lambda: any(marks.glob("oom *")), "no out-of-memory kill")
+                reaped = f"/proc/{next(marks.glob('oom *')).name.split()[1]}"
+                _until(lambda: not os.path.exists(reaped), "the worker killed for memory is not reaped")
                 os.kill(os.getpid(), signal.SIGKILL)
             if name == "killed for memory":
                 _await(marks / "received")
@@ -177,6 +186,17 @@ def test_a_row_failing_in_its_worker_raises_with_its_row(names, raised, match):
 
 
 @forking
+def test_one_out_of_memory_kill_counted_reads_one_killed_worker_so(monkeypatch):
+    """One worker is killed for memory (one kill counted), then, once it is reaped, another is killed otherwise: the
+    count is read for the first only, so the second fails its row."""
+    with reading([], workers=3) as marks:
+        _marking_reads(monkeypatch, marks)
+        with pytest.raises(RuntimeError, match="own row killed after the memory kill: its worker was killed "
+                                               r"\(SIGKILL\) with no out-of-memory kill counted"):
+            validate._own_rows(["a", "killed for memory", "killed after the memory kill"])
+
+
+@forking
 def test_a_later_message_failing_to_unpickle_first_leaves_the_earlier_rows_error_to_raise(monkeypatch):
     """"unrebuilt"'s message fails to unpickle here before the earlier row raises (it waits for that): the earlier
     row's error raises, as a serial reading's would."""
@@ -232,9 +252,16 @@ def test_a_fork_failing_partway_raises_its_error_and_leaves_no_worker():
     assert not multiprocessing.active_children() and started[0].exitcode is not None
 
 
+@pytest.mark.skipif(not os.path.exists("/proc/vmstat"), reason="no /proc/vmstat")
+def test_the_out_of_memory_kills_are_read_from_the_kernels_count():
+    with open("/proc/vmstat") as vmstat:
+        counted = any(line.startswith("oom_kill ") for line in vmstat)
+    assert isinstance(validate._oom_kills(), int) if counted else validate._oom_kills() is None
+
+
 def test_workers_forked_after_threaded_torch_while_a_thread_holds_the_empty_cone_lock_run():
-    """A process whose torch pool ran 4 threads forks the workers while another thread holds the empty-cone lock (for a
-    second); each worker runs an op large enough to go parallel and takes that lock (`exponents._positive_ray`): they
+    """A process whose torch pool ran 4 threads forks the workers while another thread holds the empty-cone lock (until
+    the first fork has begun); each worker runs an op large enough to go parallel and takes that lock (`exponents._positive_ray`): they
     finish within the timeout and the process's threads are restored. (A worker would hang on the inherited torch pool
     without one thread set on either side of the fork, or on a lock its parent's other thread held at the fork:
     `fork_locks.fork_held` takes it before.)"""
@@ -248,12 +275,14 @@ def test_workers_forked_after_threaded_torch_while_a_thread_holds_the_empty_cone
         torch.set_num_threads(4)
         x = torch.randn(4_000_000)
         x.exp().sum()       # the intra-op pool runs its threads
-        held = threading.Event()
+        held, forking = threading.Event(), threading.Event()
+        os.register_at_fork(before=forking.set)     # runs before the lock's own hook (the later registered first)
 
         def hold():
             with exponents._EMPTY_CONES_LOCK:
                 held.set()
-                time.sleep(1)
+                forking.wait()
+                time.sleep(0.2)
         threading.Thread(target=hold).start()
         held.wait()
         os.sched_getaffinity = lambda pid: {0, 1}
