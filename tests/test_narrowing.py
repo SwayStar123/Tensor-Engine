@@ -1,15 +1,19 @@
-"""Per-coefficient sufficient tag sets (`tensor_engine.narrowing`): the joint release keeps exactly the tags whose
-admitted failures could move a coefficient or empty the optimum, and `verify_narrowing` refuses unsound narrowings."""
+"""Per-coefficient sufficient tag sets (`tensor_engine.narrowing`): on these LPs the joint release keeps exactly the
+tags whose admitted failures could move a coefficient or empty the optimum (in general a sufficient set, not a minimal
+one), and `verify_narrowing` refuses unsound narrowings."""
 from dataclasses import replace
 from fractions import Fraction
 
-from tensor_engine.narrowing import (Contract, NarrowingCertificate, TaggedLP, TaggedRow, certify, components, exists,
-                                     release, released_family)
+import pytest
+
+from tensor_engine.errors import DerivationError
+from tensor_engine.narrowing import (Deletion, Interval, NarrowingCertificate, TaggedLP, TaggedRow, certify, components,
+                                     exists, release, released_family)
 from tensor_engine.parametric import Witness, WorldBounds
 from tensor_engine.parametric_verify import box_vertices, joint_system, verify_narrowing, worlds
 
 ONE, HALF, ZERO = Fraction(1), Fraction(1, 2), Fraction(0)
-DELETION = Contract(deletion=True)
+DELETION = Deletion()
 NO_ATTAINMENT = "failures (): no union branch attains the prefix at every box vertex"
 
 
@@ -31,13 +35,14 @@ def lifted(lp: TaggedLP, renderer, released) -> tuple[list[str], str]:
     n = len(family.names)
 
     def moved(proof, world, values):
-        old = joint_system(nominal_family, (), ((), ()), values)
+        old = joint_system(nominal_family, (), home, values)
         new = [({i: c for i, c in form.items() if i < n}, bound) for form, bound in
                joint_system(family, box, world, values)]
         return {new.index(old[row]): value for row, value in proof.items() if old[row] in new}
 
     bounds, witnesses = {}, []
-    base = nominal.bounds[((), ())]
+    home = nominal.witnesses[0].world
+    base = nominal.bounds[home]
     values = nominal.values
     for world in worlds(family):
         bounds[world] = WorldBounds(
@@ -75,7 +80,7 @@ def stream(moving: bool, depth: int = 3) -> TaggedLP:
     e + sum h <= 0 with h_i >= -θ_i, so e = sum θ_i rests on every T_i. Not moving: e <= 1 caps e, the stream
     s = e + sum h (maximised after e) only reads it, and 0 <= h_i <= 1 + θ_i stays feasible: no T_i can move e."""
     blocks = range(1, depth + 1)
-    contracts = {f"T{i}": Contract(-HALF, HALF) for i in blocks}
+    contracts = {f"T{i}": Interval(-HALF, HALF) for i in blocks}
     stream_form = {0: ONE, **{i: ONE for i in blocks}}
     if moving:
         rows = (TaggedRow(stream_form, ZERO), *(TaggedRow({i: -ONE}, ZERO, shifts={f"T{i}": ONE}) for i in blocks))
@@ -107,7 +112,7 @@ def test_stream_embedding_connected_to_blocks_releases_them_by_the_numbers():
 
 # c. maximise x <= 1 with x >= -θ (tag T, θ in [-2, 0]): T's row is off the optimal dual, yet θ = -2 empties the LP
 OFF_SUPPORT = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: -ONE}, ZERO, shifts={"T": ONE})), (0,),
-                       {"T": Contract(Fraction(-2), ZERO)})
+                       {"T": Interval(Fraction(-2), ZERO)})
 
 
 def test_dual_support_narrowing_is_unsound():
@@ -123,7 +128,7 @@ def test_dual_support_narrowing_is_unsound():
 # d. x <= 1 and, apart, y <= 1 + θ_U (U in [0, 1]: loosening) with y >= -θ_T (T in [-2, 0]: may empty y's component)
 APART = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, ONE, shifts={"U": ONE}),
                               TaggedRow({1: -ONE}, ZERO, shifts={"T": ONE})), (0, 1),
-                 {"T": Contract(Fraction(-2), ZERO), "U": Contract(ZERO, ONE)})
+                 {"T": Interval(Fraction(-2), ZERO), "U": Interval(ZERO, ONE)})
 
 
 def test_components_factor_the_value_from_the_existence_obligation():
@@ -162,7 +167,7 @@ def test_an_arbitrary_contract_is_never_released():
 # x <= 1 under x <= 2 + θ_T (T given G) and x <= 3 + θ_G, θ in [-1/2, 1/2]: each alone is harmless
 GIVEN = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),
                           TaggedRow({0: ONE}, Fraction(3), shifts={"G": ONE})), (0,),
-                 {"T": Contract(-HALF, HALF, given=("G",)), "G": Contract(-HALF, HALF)})
+                 {"T": Interval(-HALF, HALF, given=("G",)), "G": Interval(-HALF, HALF)})
 
 
 def test_a_contract_given_a_released_tag_is_arbitrary():
@@ -171,3 +176,58 @@ def test_a_contract_given_a_released_tag_is_arbitrary():
                                                   "released tag)")
     narrowed = release(GIVEN, x_of())
     assert (narrowed.kept, verified(narrowed)) == (frozenset({"T"}), [])
+    assert (narrowed.family.parameters, narrowed.certificate.value) == (("G",), ONE)
+
+
+def test_a_released_tag_keeps_the_tags_its_contract_is_given():
+    """No row carries G, so only the contract names it: releasing T rests on G holding."""
+    lp = TaggedLP(("x",), (TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE})), (0,),
+                  {"T": Interval(-HALF, HALF, given=("G",))})
+    value, existence = release(lp, x_of()), exists(lp)
+    assert (value.kept, existence.kept, value.family.parameters, verified(value), verified(existence)) == (
+        frozenset({"G"}), frozenset({"G"}), ("T",), [], [])
+
+
+# max x then y over a pinned z = 1/2 and x - z <= 1 + θ_T, in a union of {x <= 1, y <= 1} and {x <= 2, y <= 0}:
+# nominally the second branch wins (x = 3/2, y = 0); tightening by θ_T = -1/2 ties x = 1 and the first branch's y = 1
+# wins
+BRANCHES = TaggedLP(
+    ("x", "y", "z"), (TaggedRow({0: ONE, 2: -ONE}, ONE, shifts={"T": ONE}),), (0, 1), {"T": Interval(-HALF, ZERO)},
+    {2: HALF},
+    (((({0: ONE}, ONE), ({1: ONE}, ONE)), (({0: ONE}, Fraction(2)), ({1: ONE}, ZERO))),))
+
+
+def test_a_failure_that_moves_the_optimum_onto_another_branch_is_kept():
+    narrowed = release(BRANCHES, x_of(1))
+    assert (narrowed.kept, narrowed.certificate.values, narrowed.certificate.value, verified(narrowed)) == (
+        frozenset({"T"}), (Fraction(3, 2), ZERO), ZERO, [])
+    assert lifted(BRANCHES, x_of(1), {"T"}) == (
+        ["witness 0 (((), (0,)) at (-1/2)) is not a prefix point of a world at a box vertex",
+         "witness 1 (((), (0,)) at (0)) is not a prefix point of a world at a box vertex",
+         "witness 2 (((), (1,)) at (-1/2)) is not a prefix point of a world at a box vertex", NO_ATTAINMENT,
+         "world ((), (0,)): stage 0 may exceed 3/2", "world ((), (0,)): stage 1 may exceed 0",
+         "world ((), (1,)): stage 0 may exceed 3/2"], f"prefix 2: {NO_ATTAINMENT}")
+
+
+def tied(y_second: Fraction) -> TaggedLP:
+    """Max x over {x <= 1, y = 1} or {x <= 1, y = y_second}, both tied at x = 1, under the slack x <= 2 + θ_T."""
+    def branch(y):
+        return ({0: ONE}, ONE), ({1: ONE}, y), ({1: -ONE}, -y)
+    return TaggedLP(("x", "y"), (TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),), (0,),
+                    {"T": Interval(-HALF, HALF)}, disjunctions=((branch(ONE), branch(y_second)),))
+
+
+def test_tied_branches_must_render_alike():
+    narrowed = release(tied(ONE), x_of(1))
+    assert (narrowed.kept, narrowed.certificate.values, narrowed.certificate.value, verified(narrowed)) == (
+        frozenset(), (), ONE, [])     # y = 1 on both branches: pinned before any stage
+    with pytest.raises(DerivationError, match="no prefix pins the rendered value nominally"):
+        release(tied(Fraction(2)), x_of(1))
+
+
+def test_a_dominated_branch_unbounded_later_leaves_the_union_optimum():
+    """{x <= 0} or {x <= 1, y <= 0} under x <= 1 + θ_T: the first branch's unbounded y never reaches the optimum."""
+    lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE, shifts={"T": ONE}),), (0, 1), {"T": Interval(ZERO, HALF)},
+                  disjunctions=(((({0: ONE}, ZERO),), (({0: ONE}, ONE), ({1: ONE}, ZERO))),))
+    existence = exists(lp)
+    assert (existence.kept, existence.certificate.values, verified(existence)) == (frozenset(), (ONE,), [])

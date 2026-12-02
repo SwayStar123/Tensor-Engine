@@ -2,7 +2,7 @@
 the derivation's existence) survives every admitted failure of the released ones."""
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from fractions import Fraction
 
@@ -10,22 +10,30 @@ from .errors import DerivationError
 from .lp import Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational_point
 from .parametric import (NarrowingCertificate, ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
                          Witness, WorldBounds)
-from .parametric_verify import box_vertices, failure_sets, joint_system, verify_narrowing, worlds
+from .parametric_verify import (box_vertices, combined_bound, failure_sets, joint_system, verify_narrowing,
+                                worlds)
 
 Box = tuple[tuple[Fraction, Fraction], ...]
-ONE = Fraction(1)
 
 
 @dataclass(frozen=True)
-class Contract:
-    """How a tag may fail while every tag of ``given`` holds: each row it shifts moves by its coefficient times one
-    shared θ in [lo, hi] (``deletion``: each row it removes vanishes, all together). A tag without one, or whose
-    ``given`` tag is released with it, may fail arbitrarily."""
+class Interval:
+    """A tag failing while every tag of ``given`` holds moves each row it shifts by the row's coefficient times one
+    shared θ in [lo, hi], finite (an unbounded side needs recession directions, not expressible yet)."""
 
-    lo: Fraction = Fraction(0)
-    hi: Fraction = Fraction(0)
-    deletion: bool = False
+    lo: Fraction
+    hi: Fraction
     given: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Deletion:
+    """A tag failing while every tag of ``given`` holds removes every row it removes, all together."""
+
+    given: tuple[str, ...] = ()
+
+
+Contract = Interval | Deletion     # a tag without one, or released with a tag of its ``given``, fails arbitrarily
 
 
 @dataclass(frozen=True)
@@ -52,12 +60,12 @@ class TaggedLP:
     disjunctions: tuple[tuple[tuple[Row, ...], ...], ...] = ()
 
     def __post_init__(self):
-        against = sorted({tag for row in self.rows for tag in row.shifts if tag in self.contracts
-                          and self.contracts[tag].deletion}
-                         | {tag for row in self.rows for tag in row.removes if tag in self.contracts
-                            and not self.contracts[tag].deletion}
-                         | {tag for tag, contract in self.contracts.items() if not contract.lo <= 0 <= contract.hi
-                            or contract.deletion and (contract.lo or contract.hi)})
+        against = sorted({tag for row in self.rows for tag in row.shifts
+                          if isinstance(self.contracts.get(tag), Deletion)}
+                         | {tag for row in self.rows for tag in row.removes
+                            if isinstance(self.contracts.get(tag), Interval)}
+                         | {tag for tag, contract in self.contracts.items()
+                            if isinstance(contract, Interval) and not contract.lo <= 0 <= contract.hi})
         if against:
             raise ValueError(f"tags {against} act against their contracts")
 
@@ -68,8 +76,8 @@ class TaggedLP:
 
 @dataclass(frozen=True)
 class Narrowed:
-    """A checked sufficient tag set: ``certificate`` holds on every world of ``family`` over ``box`` (``kept``
-    holding, the released tags failing by their contracts)."""
+    """A checked sufficient tag set, not a minimal one: ``certificate`` holds on every world of ``family`` over ``box``
+    (``kept`` holding, the released tags failing by their contracts)."""
 
     kept: frozenset[str]
     family: ParametricFamily
@@ -99,8 +107,8 @@ def components(lp: TaggedLP) -> list[frozenset[int]]:
 def released_family(lp: TaggedLP, released: Collection[str]) -> tuple[ParametricFamily, Box]:
     """The worlds where the ``released`` tags fail by their contracts: one parameter per interval tag, one failure per
     deletion tag."""
-    interval = sorted(tag for tag in released if not lp.contracts[tag].deletion)
-    deletion = sorted(tag for tag in released if lp.contracts[tag].deletion)
+    interval = sorted(tag for tag in released if isinstance(lp.contracts[tag], Interval))
+    deletion = sorted(tag for tag in released if isinstance(lp.contracts[tag], Deletion))
     zeros = (Fraction(0),) * len(interval)
     rows = tuple(ParametricRow(row.form, (row.bound, tuple(row.shifts.get(tag, Fraction(0)) for tag in interval)))
                  for row in lp.rows)
@@ -111,10 +119,6 @@ def released_family(lp: TaggedLP, released: Collection[str]) -> tuple[Parametric
                               tuple(ParametricPin(i, (value, zeros)) for i, value in sorted(lp.pins.items())),
                               lp.order, branches, failures)
     return family, tuple((lp.contracts[tag].lo, lp.contracts[tag].hi) for tag in interval)
-
-
-def _value(rows: Sequence[Row], multipliers: dict[int, Fraction]) -> Fraction:
-    return sum((value * rows[row][1] for row, value in multipliers.items()), Fraction(0))
 
 
 def _bound(rows: list[Row], columns: int, objective: dict[int, Fraction],
@@ -130,7 +134,7 @@ def _bound(rows: list[Row], columns: int, objective: dict[int, Fraction],
         proof = exact_dual(rows, (), objective, result.dual)
     except ValueError as error:
         return f"inexact ({error})"
-    if limit is not None and _value(rows, proof) > limit:
+    if limit is not None and combined_bound(rows, proof) > limit:
         return f"may exceed {limit}"
     return proof
 
@@ -146,29 +150,36 @@ def _point(rows: list[Row], columns: int, fixed: dict[int, Fraction]) -> list[Fr
         return None
 
 
+def _maximum(rows: list[Row], columns: int, target: int) -> Fraction | str:
+    """The exact maximum of one variable over ``rows`` (a point attains the dual bound), else the solver's status or
+    why it is inexact."""
+    result = Polyhedron(rows, columns).maximize({target: Fraction(1)})
+    if not result.optimal:
+        return result.status
+    try:
+        proof = exact_dual(rows, (), {target: Fraction(1)}, result.dual)
+        point = rational_point(rows, {}, result.x)
+    except ValueError as error:
+        return f"inexact ({error})"
+    return point[target] if combined_bound(rows, proof) == point[target] else "inexact"
+
+
 def _nominal(family: ParametricFamily) -> tuple[Fraction, ...] | str:
-    """The nominal lexicographic optimum's exact stage values (the best union branch's), else why there is none."""
-    n, best = len(family.names), None
-    for world in worlds(family):
-        values: list[Fraction] = []
-        for target in family.order:
-            rows = joint_system(family, (), world, values)
-            result = Polyhedron(rows, n).maximize({target: ONE})
-            if result.status == "infeasible" and not values:
-                break
-            if not result.optimal:
-                return f"branch {world[1]}: stage {len(values)} is {result.status}"
-            proof = _bound(rows, n, {target: ONE}, None)
-            try:
-                point = rational_point(rows, {}, result.x)
-            except ValueError as error:
-                return f"branch {world[1]}: stage {len(values)} is inexact ({error})"
-            if isinstance(proof, str) or _value(rows, proof) != point[target]:
-                return f"branch {world[1]}: stage {len(values)} has no exact optimum"
-            values.append(point[target])
-        else:
-            best = tuple(values) if best is None else max(best, tuple(values))
-    return "the nominal LP is infeasible" if best is None else best
+    """The nominal union's lexicographic optimum's exact stage values, stage by stage over the branches still tied
+    with the best prefix (a dominated branch's later stages do not matter), else why none is certified."""
+    n, values, alive = len(family.names), [], worlds(family)
+    for stage, target in enumerate(family.order):
+        maxima = {world: _maximum(joint_system(family, (), world, values), n, target) for world in alive}
+        if not stage:
+            maxima = {world: found for world, found in maxima.items() if found != "infeasible"}
+        if wrong := [f"branch {world[1]}: stage {stage} is {found}" for world, found in maxima.items()
+                     if isinstance(found, str)]:
+            return wrong[0]
+        if not maxima:
+            return "the nominal LP is infeasible"
+        values.append(max(maxima.values()))
+        alive = [world for world, found in maxima.items() if found == values[-1]]
+    return tuple(values)
 
 
 def _test(family: ParametricFamily, box: Box, renderer: Row,
@@ -190,11 +201,11 @@ def _test(family: ParametricFamily, box: Box, renderer: Row,
     bounds, q = {}, len(values)
     for world in worlds(family):
         rows = joint_system(family, box, world, values)
-        asked = [(f"stage {stage}", joint_system(family, box, world, values[:stage]), {family.order[stage]: ONE},
-                  target) for stage, target in enumerate(values)]
+        asked = [(f"stage {stage}", joint_system(family, box, world, values[:stage]),
+                  {family.order[stage]: Fraction(1)}, target) for stage, target in enumerate(values)]
         asked += [(f"the rendered value times {sign}", rows, {i: sign * c for i, c in form.items()},
                    sign * (value - constant)) for sign in (1, -1)]
-        asked += [(f"later stage {stage}", rows, {family.order[stage]: ONE}, None)
+        asked += [(f"later stage {stage}", rows, {family.order[stage]: Fraction(1)}, None)
                   for stage in range(q, len(family.order))]
         proofs = []
         for label, system, objective, limit in asked:
@@ -208,46 +219,66 @@ def _test(family: ParametricFamily, box: Box, renderer: Row,
     return "; ".join(problems) if problems else certificate
 
 
-def certify(lp: TaggedLP, renderer: Row, released: Collection[str]) -> NarrowingCertificate | str:
-    """Test B for releasing ``released`` jointly, at the shortest prefix pinning the renderer nominally or a longer
-    one: a verified certificate, else why it is refused or inconclusive."""
-    released = frozenset(released)
-    if arbitrary := sorted(tag for tag in released
-                           if tag not in lp.contracts or released & set(lp.contracts[tag].given)):
-        return f"{arbitrary} may fail arbitrarily (no contract, or one given a released tag)"
+def _start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, NarrowingCertificate] | str:
+    """The nominal stage values, the shortest prefix pinning the renderer nominally and its certificate, else why
+    there is none."""
     nominal, _ = released_family(lp, ())
     values = _nominal(nominal)
     if isinstance(values, str):
         return values
+    for q in range(len(values) + 1):
+        found = _test(nominal, (), renderer, values[:q])
+        if isinstance(found, NarrowingCertificate):
+            return values, q, found
+    return "no prefix pins the rendered value nominally"
+
+
+def _certify(lp: TaggedLP, renderer: Row, released: frozenset[str], values: tuple[Fraction, ...],
+             shortest: int) -> NarrowingCertificate | str:
+    if arbitrary := sorted(tag for tag in released
+                           if tag not in lp.contracts or released & set(lp.contracts[tag].given)):
+        return f"{arbitrary} may fail arbitrarily (no contract, or one given a released tag)"
     family, box = released_family(lp, released)
     reasons = []
-    for q in range(len(values) + 1):
-        if not reasons and isinstance(_test(nominal, (), renderer, values[:q]), str):
-            continue
+    for q in range(shortest, len(values) + 1):   # a shorter prefix leaves the nominal world's renderer unpinned
         found = _test(family, box, renderer, values[:q])
         if isinstance(found, NarrowingCertificate):
             return found
         reasons.append(f"prefix {q}: {found}")
-    return " | ".join(reasons) or "no prefix pins the rendered value nominally"
+    return " | ".join(reasons)
+
+
+def certify(lp: TaggedLP, renderer: Row, released: Collection[str]) -> NarrowingCertificate | str:
+    """Test B for releasing ``released`` jointly, at the shortest prefix pinning the renderer nominally or a longer
+    one: a verified certificate, else why it is refused or inconclusive."""
+    start = _start(lp, renderer)
+    if isinstance(start, str):
+        return start
+    values, shortest, nominal = start
+    return _certify(lp, renderer, frozenset(released), values, shortest) if released else nominal
 
 
 def _release(lp: TaggedLP, renderer: Row) -> Narrowed:
-    """Release the tags one at a time in name order, each only if the joint release so far still passes test B."""
+    """Release the tags one at a time in name order (the result depends on it), each only if the joint release so far
+    still passes test B; the released tags' ``given`` tags stay kept, being premises of their contracts."""
+    start = _start(lp, renderer)
+    if isinstance(start, str):
+        raise DerivationError(f"the nominal LP has no certificate: {start}")
+    values, shortest, certificate = start
     released: frozenset[str] = frozenset()
-    certificate = certify(lp, renderer, released)
-    if isinstance(certificate, str):
-        raise DerivationError(f"the nominal LP has no certificate: {certificate}")
     for tag in sorted(lp.tags):
-        found = certify(lp, renderer, released | {tag})
+        found = _certify(lp, renderer, released | {tag}, values, shortest)
         if isinstance(found, NarrowingCertificate):
             released, certificate = released | {tag}, found
     family, box = released_family(lp, released)
-    return Narrowed(lp.tags - released, family, box, renderer, certificate)
+    premises = {given for tag in released for given in lp.contracts[tag].given}
+    return Narrowed(lp.tags - released | premises, family, box, renderer, certificate)
 
 
 def release(lp: TaggedLP, renderer: Row) -> Narrowed:
-    """The tags the rendered coefficient's value rests on given that the derivation exists (`exists`): those of its
-    component that test B cannot release jointly (every other component factors out of the lexicographic optimum)."""
+    """A sufficient tag set for the rendered coefficient's value given that the derivation exists: its component's
+    tags that test B cannot release jointly (every other component factors out of the lexicographic optimum). With
+    `exists`'s, a sufficient set for the coefficient."""
     component = frozenset().union(*(part for part in components(lp) if part & set(renderer[0])))
     local = TaggedLP(
         lp.names, tuple(row for row in lp.rows if set(row.form) & component),
@@ -259,6 +290,7 @@ def release(lp: TaggedLP, renderer: Row) -> Narrowed:
 
 
 def exists(lp: TaggedLP) -> Narrowed:
-    """The tags the derivation's existence rests on (every world has a lexicographic optimum): test B for the zero
-    renderer over the whole LP."""
+    """A sufficient tag set for the derivation's existence (every world has a lexicographic optimum): test B for the
+    zero renderer over the whole LP. It may over-keep a tag that only moves values, where no stage is bounded
+    jointly before the prefix that tag moves."""
     return _release(lp, ({}, Fraction(0)))

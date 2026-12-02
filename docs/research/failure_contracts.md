@@ -32,3 +32,6 @@ one-sided with an unbounded lower side: its L rows vanish, which removes exactly
 coefficient from below, and along batch / duration several are arbitrary. So even once rows carry their assumptions, a
 maximal coefficient keeps a tag whose rows bind, and narrowing releases a tag only where its rows are slack at the
 optimum and stay so under the shift.
+
+`tensor_engine.narrowing` takes only finite interval and deletion contracts: an unbounded side, like most above, needs
+recession directions and is not expressible yet.

@@ -526,6 +526,11 @@ def joint_system(family: ParametricFamily, box: Sequence[tuple[Fraction, Fractio
     return system
 
 
+def combined_bound(rows: Sequence[Row], multipliers: dict[int, Fraction]) -> Fraction:
+    """The multiplier-weighted sum of the rows' bounds."""
+    return sum((value * rows[row][1] for row, value in multipliers.items()), Fraction(0))
+
+
 def _proves(rows: Sequence[Row], objective: dict[int, Fraction], limit: Fraction | None,
             multipliers: dict[int, Fraction]) -> bool:
     """Whether nonnegative ``multipliers`` combine ``rows`` into ``objective`` <= ``limit`` (any bound when None), or
@@ -533,7 +538,7 @@ def _proves(rows: Sequence[Row], objective: dict[int, Fraction], limit: Fraction
     if any(type(row) is not int or row < 0 or row >= len(rows) or value < 0 for row, value in multipliers.items()):
         return False
     combined = {i: c for i, c in combination(rows, multipliers).items() if c}
-    bound = sum((value * rows[row][1] for row, value in multipliers.items()), Fraction(0))
+    bound = combined_bound(rows, multipliers)
     target = {i: c for i, c in objective.items() if c}
     return combined == target and (limit is None or bound <= limit) or not combined and bound < 0
 
@@ -560,7 +565,8 @@ def verify_narrowing(family: ParametricFamily, region_box: Sequence[tuple[Fracti
     vertices, every = box_vertices(region_box), worlds(family)
     covered: dict[World, set] = {}
     for index, witness in enumerate(certificate.witnesses):
-        if witness.world in every and witness.vertex in vertices and len(witness.point) == n and satisfies(
+        if witness.world in every and witness.vertex in vertices and type(witness.point) is tuple and len(
+                witness.point) == n and satisfies(
                 joint_system(family, region_box, witness.world, values), witness.point + witness.vertex):
             covered.setdefault(witness.world, set()).add(witness.vertex)
         else:
