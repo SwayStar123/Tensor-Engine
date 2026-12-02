@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale, step_degree
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -97,12 +97,21 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
     r = d.params["W_h1"]
     for gauge in (MultiplierFree(), UnitInit()):
         alpha = gauge.multiplier(r)
-        rule = parameterize(d, SGD_RELATIVE, gauge)["W_h1"]
-        assert rule.lr == r.mu - r.sigma - (alpha + r.grad_peak)
-        # the init reading's balance is lr wd = (step / radius)^2: lr^2 only where the stored gradient has exponent 0
+        assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
+
+
+@pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE, SGD_RELATIVE], ids=lambda o: o.name)
+def test_relative_decay_is_the_init_readings_balance(optimizer):
+    """`RELATIVE_WEIGHT_SCALE`: lr wd is the squared step-to-radius ratio (`weight_decay_equilibrium` at the init
+    radius), so wd is lr times the stored sizing gradient to twice the step's gradient degree: lr wd = lr^2 for a
+    degree-0 step (the trust ratio, relative Adam), not over SGD."""
+    d = derive_for(mlp(zero_bias=False), optimizer)
+    r = d.params["W_h1"]
+    degree = step_degree(optimizer.transform, None)
+    for gauge in (MultiplierFree(), UnitInit()):
+        rule = parameterize(d, optimizer, gauge)["W_h1"]
         assert rule.weight_decay == WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=r.mu - r.sigma, lr=rule.lr)[0]
-        assert rule.weight_decay + rule.lr == (r.mu - r.sigma) * 2
-        assert (rule.weight_decay == rule.lr) == (alpha + r.grad_peak == Mono())
+        assert rule.weight_decay == rule.lr + (gauge.multiplier(r) + optimizer.step_gradient(r)) * (2 * degree)
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)

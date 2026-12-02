@@ -30,10 +30,11 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
     "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction), and takes the init "
     "reading of `weight_decay_equilibrium` whatever the radius asked: lr wd at the squared step-to-radius ratio "
-    "(N^(mu - sigma))^2, the step's own relative growth of ||W||^2. Normalised, the step is lr RMS(W) whatever the "
-    "gradient, so lr wd = lr^2, and growth and decay are both in proportion to ||W||^2: no radius is restoring. "
-    "Unnormalised, the step also carries the gradient, lr wd is lr^2 times the stored gradient's square, and whether "
-    "a radius restores is not derived.",
+    "(exponent 2 (mu - sigma)), the step's own relative growth of ||W||^2. A step of gradient degree 0 (the trust "
+    "ratio, or an unnormalised Adam or clipped inner) is lr RMS(W) whatever the gradient, so lr wd = lr^2, and growth "
+    "and decay are both in proportion to ||W||^2: no radius is restoring (clamp not binding). Over an inner of "
+    "gradient degree d > 0 (SGD) the step carries the gradient it is sized by: lr wd is lr^2 times that stored "
+    "gradient to the power 2 d, and whether a radius restores is not derived.",
     consequence=("weight_decay_equilibrium",))
 
 
