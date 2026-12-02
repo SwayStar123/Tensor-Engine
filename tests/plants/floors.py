@@ -122,9 +122,9 @@ def _off_base(ratio: int):
 
 
 def _unconditioned(read: str):
-    """`validate._unconditioned` of `tests.test_norm_eps_dominance._raw_mixing`'s Sinkhorn, the drawn parameters its
-    tail bound reads from the base build's certificate (`validate._laws`)."""
-    from tensor_engine.validate import _laws, _premised, _unconditioned
+    """`validate._unconditioned` of `tests.test_norm_eps_dominance._raw_mixing`'s location, cut at the drawn
+    parameters its Sinkhorn's tail bound reads on the base build's certificate (`validate._laws`)."""
+    from tensor_engine.validate import _laws, _unconditioned
     d = eps._raw_mixing(read)
     model = ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4)
     certificate, built = model.certified()
@@ -132,7 +132,7 @@ def _unconditioned(read: str):
     sizes = [state.size_in("max") for state in certificate.layers[op.inputs[0].name]]
     drawn = frozenset(certificate.weights[symbol][1].param.name
                       for symbol, std in _laws(model, certificate, built, op, sizes).items() if std is not None)
-    return _unconditioned(d.graph, "aB", {"aB": drawn}, _premised(d))
+    return _unconditioned(d.graph, d.graph.tensors["out"].producer, drawn)
 
 
 def _unexecuted():

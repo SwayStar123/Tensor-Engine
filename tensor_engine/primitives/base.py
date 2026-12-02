@@ -1676,6 +1676,11 @@ class Premise(NamedTuple):
         """H(share): the largest h with prod_i rho_i(h)^blocks >= ``share`` (`largest_bound`)."""
         return largest_bound(self.rhos, self.blocks, share)
 
+    def site(self, location: str) -> str:
+        """What its check confirms for the crossover ``location`` rests on it: its source, or where it bounds a quantity
+        jointly with the shares' other sources (``rhos``), the location's premise group as one."""
+        return f"{self.check}@{location}" if self.rhos else self.source
+
 
 @functools.cache
 def largest_bound(rhos: tuple, blocks: int, share: float) -> float | None:

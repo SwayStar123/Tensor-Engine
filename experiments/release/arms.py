@@ -98,8 +98,8 @@ def initialize(cfg, model):
 
 
 def base_evidence(cfg, traced, derivation, rules):
-    """The premise sources the base build confirms for every build's setup (`parameterization.require_branch`): the
-    Sinkhorns whose logits its init law keeps within H* (`validate.sinkhorn_logit_bound`)."""
+    """The premise sites the base build confirms for every build's setup (`parameterization.require_branch`): the
+    locations' Sinkhorn groups whose logits its init law keeps within H* jointly (`validate.sinkhorn_logit_bound`)."""
     build, example = _builders(_engine_key(cfg))
     return sinkhorn_logit_bound(UserModule(build, example, traced, derivation, rules, seq_len=cfg.seq)).held
 

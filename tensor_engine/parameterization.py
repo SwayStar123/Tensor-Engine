@@ -87,9 +87,10 @@ class PastCrossover:
     "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
     attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
     (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
-    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the ops whose premises its location
-    rests on (`assumptions.lower_premise`: floored norms' rows above eps, Sinkhorn logits within their bound); a build
-    that has not confirmed them reads the location as not derived."""
+    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the sites its location's premises
+    are confirmed at (`primitives.base.Premise.site`, `assumptions.lower_premise`: floored norms' rows above eps, its
+    Sinkhorns' logits within their joint bound); a build that has not confirmed them reads the location as not
+    derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -159,9 +160,9 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
     def premise(c: Crossover) -> tuple[str, ...]:
         if not c.premised:
             return ()
-        sources = tuple(sorted({p.source for p in lower_premises(ops[c.tensor], d.graph)}))
-        assert sources, f"{c.tensor}: a premised location names no premised source"
-        return sources
+        sites = tuple(sorted({p.site(c.tensor) for p in lower_premises(ops[c.tensor], d.graph)}))
+        assert sites, f"{c.tensor}: a premised location names no premise"
+        return sites
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
@@ -200,10 +201,10 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
-    by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
-    Sinkhorns by `validate.sinkhorn_logit_bound` (on the base build, whose base value the location is placed from);
-    only these confirm a premised location (`PastCrossover.premise`)."""
+    ``confirmed``: the premise sites shown met (`CheckReading.held`), the caller's obligation: floored norms by
+    `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
+    locations' Sinkhorn groups by `validate.sinkhorn_logit_bound` (on the base build, whose base value the location is
+    placed from); only these confirm a premised location (`PastCrossover.premise`)."""
     off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")

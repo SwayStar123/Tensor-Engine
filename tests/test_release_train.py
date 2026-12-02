@@ -1629,6 +1629,7 @@ def deepseek_engine(tmp_path_factory):
 
 ENCODER_KV = "enc.0.attn.body.kv_norm.weight"
 ENCODER_FLOOR = "enc.0.attn.norm.weight"        # the source of its floored rows' premise
+ENCODER_LOGITS = f"sinkhorn_logit_bound@{ENCODER_KV}"     # its Sinkhorns' premise group (`Premise.site`)
 
 
 def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_are_unlocated(deepseek_engine):
@@ -1640,7 +1641,7 @@ def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_
     norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None}
     assert norms == {"enc.0.attn.body.c_norm.weight", "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     premises = {p.premise for rule in rules.values() for p in rule.past_crossover if p.tensor == ENCODER_KV}
-    assert premises == {(ENCODER_FLOOR, "sinkhorn", "sinkhorn_1")}
+    assert premises == {(ENCODER_FLOOR, ENCODER_LOGITS)}
     with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
         build(cfg)
 
@@ -1648,14 +1649,15 @@ def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_
 @pytest.mark.parametrize("evidence", ["bounded", "planted logit scale", "no seq_len", "unbounded"])
 def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bound(deepseek_engine, evidence,
                                                                                   monkeypatch):
-    """The encoder kv norm's location rests on both encoder mixings' logits within H*(delta): their tail bound from the
-    init law (`validate.sinkhorn_logit_bound`, the release's `base_evidence`) holds and bounds every executed logit,
-    so both gates (`_evidenced`, `PastCrossover.excludes`) keep it at twice the width. A planted alpha_res of 1
-    refutes it, no positions or no finite bound leave it unmeasured; either way both gates withhold it."""
+    """The encoder kv norm's location rests on both encoder mixings' logits within H*(delta) at once: their joint
+    tail bound from the init law (`validate.sinkhorn_logit_bound`, the release's `base_evidence`) holds and bounds
+    every executed logit, so both gates (`_evidenced`, `PastCrossover.excludes`) keep it at twice the width. A planted
+    alpha_res of 1 refutes it, no positions or no finite bound leave it unmeasured; either way both gates withhold
+    it."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.lipschitz import no_rule
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.validate import Executed, UserModule, _evidenced, sinkhorn_logit_bound
+    from tensor_engine.validate import Executed, UserModule, _evidenced, _tail_bounds, sinkhorn_logit_bound
     from tests.test_norm_eps_dominance import _assert_bounds_samples
     cfg, traced, derivation, rules = deepseek_engine
     if evidence == "planted logit scale":
@@ -1668,11 +1670,12 @@ def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bo
     reading = sinkhorn_logit_bound(base)
     bounded = evidence == "bounded"
     if bounded:
-        assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == {"sinkhorn", "sinkhorn_1"}
+        assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == {ENCODER_LOGITS}
+        assert [t.source for t in _tail_bounds(base)[ENCODER_LOGITS]] == ["sinkhorn", "sinkhorn_1"]
         assert reading.confirmed and all(margin >= 1 for found in reading.margins.values() for margin in found)
         _assert_bounds_samples(base)
     elif evidence == "planted logit scale":
-        assert reading.refuted == ("sinkhorn",) and reading.held == {"sinkhorn_1"}
+        assert reading.refuted == (ENCODER_LOGITS,) and not reading.held
     else:
         reason = "no seq_len" if evidence == "no seq_len" else "its logits have no magnitude bound"
         assert not reading.margins and all(reason in why for why in reading.unmeasured.values())

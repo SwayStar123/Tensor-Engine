@@ -1921,16 +1921,19 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
                      "a radius (`lipschitz.projected_norms`): the location is not claimed past init.")
     return Stated("sinkhorn logits within the retention bound",
                   f"{name}: at the base build at init, the parameters drawn by the init law it is initialised with, "
-                  f"every logit of {bounds} has |Z| <= H*(delta) on an event E of probability at least 1 - delta: "
-                  "the certificate's bound on |Z| over every input (`lipschitz.certify`, monotone in its weight norms) "
-                  "is within H*(delta) at norms that every Gaussian parameter's blocks stay below off probability "
-                  "delta (Gordon's E||G|| <= sigma (sqrt(rows) + sqrt(cols)), Gaussian concentration of the "
-                  "1-Lipschitz ||G||, a union bound over blocks), constant ones exact. H*(delta) is the largest h at "
-                  "which the stream's mean keeps 1/2 / (1 - delta) of its start's mean square over the base build's "
-                  "blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so E ms(mean) >= P(E) E[ms(mean)"
-                  " | E] >= 1/2 ms(start): E is even in each draw (the writes stay centred given it) and the start "
-                  "independent of the parameters it reads. It places this crossover's location only, which reads the "
-                  "base build's base value: confirmed on the base build, whatever build it is applied at.",
+                  "there is one delta in (0, 1/2) (0 with no drawn parameter) and an event E of probability at least "
+                  f"1 - delta on which every logit of every one of {bounds} has |Z| <= its H*(delta) at once: each "
+                  "certificate's bound on |Z| over every input (`lipschitz.certify`, monotone in its weight norms) is "
+                  "within H*(delta) at norms that all the group's Gaussian parameters' blocks stay below but with "
+                  "probability delta (Gordon's E||G|| <= sigma (sqrt(rows) + sqrt(cols)), Gaussian concentration of "
+                  "the 1-Lipschitz ||G||, a union bound with delta / N per block over all N blocks the group reads), "
+                  "constant parameters at their exact norms. H*(delta) is the largest h at which the stream's mean "
+                  "keeps 1/2 / (1 - delta) of its start's mean square over the base build's blocks "
+                  "(claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so E ms(mean) >= P(E) E[ms(mean) | E] "
+                  ">= 1/2 ms(start): E is even in each draw (the writes stay centred given it) and the start "
+                  "independent of the parameters it reads. It is confirmed for this location's group as one, and "
+                  "places this crossover's location only, which reads the base build's base value: confirmed on the "
+                  "base build, whatever build it is applied at.",
                   check=SINKHORN_RANGE_CHECK, remainder=trained)
 
 
