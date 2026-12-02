@@ -217,49 +217,93 @@ def deviation_above_scale(graph: Graph) -> Fired:
                for (name, _), v in d.deviation.items())
 
 
+def named_stream() -> Graph:
+    """A residual stream on W_a's output (f, vocab), whose fixed axis f is also the copy axis of an expand of it read
+    elsewhere: every tensor with an axis of that name joins its flow (`copies.flows`), the stream as a fully
+    deviating start. Uncapped, W_b's per-copy init part (its draws along f, at the stream's trained scale) bounds the
+    stream's init deviation above the stream's own scale: falsely infeasible ("stream stream's init deviation is
+    O(1)"); fuzz `ops` seed 120, shrunk."""
+    g = Graph()
+    vocab, h, f = g.dim("vocab", base_size=16), g.dim("h", width=1), g.dim("f", base_size=3)
+    a = g.linear(g.linear(g.input("tokens", vocab), h, "W_in"), (f, vocab), "W_a")
+    g.loss(g.linear(g.expand(a, (f, vocab, f), "copies", new=(2,)), g.dim("classes", base_size=8), "W_c"),
+           CROSS_ENTROPY)
+    X = g.stream(a, "stream", depth=Mono.of(depth=1))
+    out = g.residual(X, g.linear(X, (f, vocab), "W_b"), "res", scale=Mono.of(depth="-1/2"), free_axes=("depth",))
+    g.loss(g.linear(out, g.dim("labels", base_size=8), "W_s"), CROSS_ENTROPY)
+    return g
+
+
+def stream_deviation_refused() -> Fired:
+    """Whether `named_stream`'s derivation is refused on its stream's init deviation's O(1) row (any other refusal
+    raises)."""
+    try:
+        derive_for(named_stream(), ADAM)
+    except DerivationError as error:
+        if "stream stream's init deviation is O(1)" not in str(error):
+            raise
+        return True
+    return False
+
+
+# per audited graph: its tensor read, its copy axis, its base sizes, its width dim and its base blocks
+AUDITED = {detached_probe: ("R", "n", PROBE_BASE, "d", {}),
+           named_stream: ("res", "f", {"vocab": 16, "h": 32, "f": 3, "classes": 8, "labels": 8}, "h", {"stream": 2})}
+
+
 @cache
-def probe_readings() -> dict[str, float]:
-    """The copied `detached_probe`'s derived width exponents of R's output: its forward scale (``rms``), change, its
-    deviation at init and trained, and the trained one the copy pass reads uncapped at the same scales."""
-    g = detached_probe()
+def readings(build: Callable[[], Graph]) -> dict[str, float]:
+    """``build``'s derived width exponents of its `AUDITED` tensor: its forward scale (``rms``), change and its
+    deviation at init and trained."""
+    name, axis, *_ = AUDITED[build]
+    g = build()
     d = derive_for(g, ADAM)
     init = solve.evaluate(g, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
-    uncapped = _uncapped(solve.evaluate, g, d.scales, d.assumptions, d.evaluated_factors)
-    found = {"rms": d.forward["R"], "change": d.delta["R"], "init spread": init.deviation[("R", "n")],
-             "trained spread": d.deviation[("R", "n")], "uncapped": uncapped.deviation[("R", "n")]}
+    found = {"rms": d.forward[name], "change": d.delta[name], "init spread": init.deviation[(name, axis)],
+             "trained spread": d.deviation[(name, axis)]}
     return {key: float(value.get("width")) for key, value in found.items()}
 
 
+def uncapped_reading(build: Callable[[], Graph]) -> float:
+    """The trained deviation of ``build``'s `AUDITED` tensor the copy pass reads uncapped at its derived scales."""
+    name, axis, *_ = AUDITED[build]
+    g = build()
+    d = derive_for(g, ADAM)
+    return float(_uncapped(solve.evaluate, g, d.scales, d.assumptions, d.evaluated_factors).deviation[(name, axis)]
+                 .get("width"))
+
+
 @cache
-def probe_slopes() -> dict[str, Mean]:
-    """Executed width slopes over `SETS` seed sets at `WIDTHS` of the copied `detached_probe`'s output y = R(xf) under
-    its derived rules (`GraphModel`, `param_groups`, `EngineOptimizer`): its RMS and its copies' spread at init, one
-    Adam step's change and that change's spread."""
-    g = detached_probe()
+def slopes(build: Callable[[], Graph]) -> dict[str, Mean]:
+    """Executed width slopes over `SETS` seed sets at `WIDTHS` of ``build``'s `AUDITED` tensor y (its last layer)
+    under its derived rules (`GraphModel`, `param_groups`, `EngineOptimizer`): its RMS and its spread along the copy
+    axis (the one before last) at init, one Adam step's change and that change's spread."""
+    name, _, base, wide, blocks = AUDITED[build]
+    g = build()
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    slopes = {key: [] for key in ("rms", "change", "init spread", "trained spread")}
+    found = {key: [] for key in ("rms", "change", "init spread", "trained spread")}
     for k in range(SETS):
-        found = {key: [] for key in slopes}
+        sizes = {key: [] for key in found}
         for width in WIDTHS:
             torch.manual_seed(1000 * k + width)
-            model = GraphModel(g, d, rules, Shape(PROBE_BASE, AxisRatios({"width": width / PROBE_BASE["d"]}), {}))
-            tokens, read = (torch.randint(0, PROBE_BASE["vocab"], (16, 8)) for _ in range(2))
+            model = GraphModel(g, d, rules, Shape(base, AxisRatios({"width": width / base[wide]}), blocks))
+            tokens, read = (torch.randint(0, base["vocab"], (16, 8)) for _ in range(2))
             optimizer = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
             with torch.no_grad():
-                (before,) = model(read, record=True)[1]["R"]
+                before = model(read, record=True)[1][name][-1]
             logits, _ = model(tokens)
             mean_loss(g, logits, None, 16, model.shape.ratios).backward()
             optimizer.step()
             with torch.no_grad():
-                (after,) = model(read, record=True)[1]["R"]
+                after = model(read, record=True)[1][name][-1]
             for key, y in (("rms", before), ("change", after - before)):
-                found[key].append(y.square().mean().sqrt().item())
+                sizes[key].append(y.square().mean().sqrt().item())
             for key, y in (("init spread", before), ("trained spread", after - before)):
-                found[key].append(_spread(y.transpose(-1, -2)))
-        for key, values in found.items():
-            slopes[key].append(log_slope(WIDTHS, values))
-    return {key: Mean.of(values) for key, values in slopes.items()}
+                sizes[key].append(_spread(y.transpose(-1, -2)))
+        for key, values in sizes.items():
+            found[key].append(log_slope(WIDTHS, values))
+    return {key: Mean.of(values) for key, values in found.items()}
 
 
 def _read_out(g: Graph, t, n, vocab) -> None:

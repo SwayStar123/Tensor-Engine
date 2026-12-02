@@ -170,6 +170,10 @@ PLANTS = {
     "tests.copy_deviation_audit:deviation_above_scale": Plant(
         lambda: _uncapped_in(solve._EvalContext, audit.deviation_above_scale, audit.detached_probe()),
         lambda: audit.deviation_above_scale(audit.detached_probe()), slow=True),
+    # the LP's deviations uncapped: the stream's init deviation row bounds it above the stream's scale
+    "tests.copy_deviation_audit:stream_deviation_refused": Plant(
+        lambda: _uncapped_in(solve._LPContext, audit.stream_deviation_refused), audit.stream_deviation_refused,
+        slow=True),
     "tests.copy_deviation_audit:centered_readout_understated": Plant(
         lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
