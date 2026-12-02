@@ -78,22 +78,9 @@ def _logged_fits():
 
 
 _V._forks_fitting = _logged_fits
-INPUT_SEED = 1 << 40    # common inputs: each seed's example draws from seed INPUT_SEED + seed, apart from its init's
-
-
-if os.environ.get("COMMON_INPUTS") == "1":     # the example drawn alike at every ratio: a seed's own stream
-    import torch
-    _initialised = _V._initialised
-
-    def _common(model, example, *args, **kwargs):
-        seed = torch.initial_seed()     # the measured unit's `torch.manual_seed(seed)`
-
-        def drawn(m):
-            with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(INPUT_SEED + seed)
-                return example(m)
-        return _initialised(model, drawn, *args, **kwargs)
-    _V._initialised = _common
+if os.environ.get("COMMON_INPUTS") == "1":
+    from perf_harness.designs import common_inputs
+    common_inputs()
 if os.environ.get("DUMP_SEEDS"):        # per-seed values of every row, for the variance studies
     _fitted = _V._checks
 
