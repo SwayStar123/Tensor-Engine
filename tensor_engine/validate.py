@@ -2763,9 +2763,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     logits_bounded: frozenset[str] = frozenset()) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
-    `Executed` (``logits_bounded`` its, `sinkhorn_logit_bound`'s held sites), the rows left unchecked, the signal and
-    the unverified rows (`_unverified_rows`); a gradient row at the layer its reading at ``gradient_scale`` selects
-    (`earliest_on`)."""
+    `Executed`, whose ``logits_bounded`` are the given sites `sinkhorn_logit_bound` holds, the rows left unchecked, the
+    signal and the unverified rows (`_unverified_rows`); a gradient row at the layer its reading at ``gradient_scale``
+    selects (`earliest_on`)."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -3715,8 +3715,8 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
 
 @dataclass(frozen=True)
 class CheckReading:
-    """A check's reading of one assumption on one model: per site it covers (an op by its output, or a parameter by
-    name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
+    """A check's reading of one assumption on one model: per site it covers (an op by its output, a parameter by name,
+    or a premise group by its `Premise.site`), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
     least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
     whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says. Every
     site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
@@ -4116,9 +4116,10 @@ class UserModule:
 
     def init_std(self, built, key: str, op) -> float | None | str:
         """As `ShippedModel.init_std`, from the init plan's entries of the module parameters loaded into ``key``
-        (`frontend.loaded_names`), which the check graph reads unmultiplied: a multiplied one is refused."""
+        (`frontend.loaded_names` by the trace's stack members, as `lipschitz.certify_module` loads its check graph:
+        it passes no FX graph), which the check graph reads unmultiplied: a multiplied one is refused."""
         kinds = {self._init_plan[name] for name in loaded_names(self.traced, self._init_plan, key)}
-        assert kinds, f"{key}: no module parameter loaded (`frontend._load_check_parameters` refuses it first)"
+        assert kinds, f"{key}: no module parameter maps to it (`lipschitz.certify_module`'s load refuses it first)"
         if len(kinds) != 1:
             return f"its module parameters start differently: {sorted(map(str, kinds))}"
         ((kind, value, multiplier),) = kinds

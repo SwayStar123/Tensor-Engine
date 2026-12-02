@@ -172,7 +172,9 @@ PLANTS = {
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:sinkhorn_logit_bound": (
         Plant(lambda: eps._logit_bound(_scaled_mhc()), lambda: eps._logit_bound(_scaled_mhc(0.02))),
-        Plant(lambda: eps._logit_bound(_scaled_mhc(0.0358)), lambda: eps._logit_bound(_scaled_mhc(0.02)))),
+        Plant(lambda: eps._logit_bound(_scaled_mhc(0.0358)), lambda: eps._logit_bound(_scaled_mhc(0.02))),
+        Plant(lambda: eps._logit_bound(eps._raw_mixing("normed", (eps._joint_only_scale(),) * 2)),
+              lambda: eps._logit_bound(eps._raw_mixing("normed", (0.02, 0.02))))),
     "tensor_engine.validate:_off_base": Plant(lambda: _off_base(2), lambda: _off_base(1)),
     "tensor_engine.validate:_unconditioned": Plant(lambda: _unconditioned("raw"), lambda: _unconditioned("normed")),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
