@@ -161,14 +161,17 @@ def test_a_slice_no_kept_row_rests_on_is_dropped_and_left_unchecked(monkeypatch)
 def test_a_slice_only_unmeasured_rows_rest_on_is_dropped_before_any_pass():
     """Change rows the run does not measure (unobservable, or no recorded position) keep no slice alive: their slice
     is never read nor checked to cancel; an unrecorded slice unchecks the measured rows resting on it."""
-    flags = {("delta", "hidden"): (True, False), ("grad", "s1"): (True, False), ("delta", "seen"): (True, False),
-             ("grad", "s2"): (True, False), ("delta", "lost"): (True, False), ("grad", "s3"): (True, False)}
-    rests = {"hidden": frozenset({"s1"}), "seen": frozenset({"s2"}), "lost": frozenset({"s3"})}
+    null = (True, False)
+    flags = {("delta", "hidden"): null, ("grad", "s1"): null, ("delta", "unplaced"): null, ("grad", "s4"): null,
+             ("delta", "seen"): null, ("grad", "s2"): null, ("delta", "lost"): null, ("grad", "s3"): null,
+             ("delta", "masked"): null, ("grad", "s5"): null}
+    rests = {"hidden": frozenset({"s1"}), "unplaced": frozenset({"s4"}), "seen": frozenset({"s2"}),
+             "lost": frozenset({"s3"}), "masked": frozenset({"s5"})}
+    positions = dict.fromkeys(["hidden", "seen", "lost", "masked", "s1", "s2", "s4", "s5"], ())
     unchecked = {}
-    kept = validate._measured_changes(flags, rests, dict.fromkeys(["seen", "lost", "s1", "s2"], ()),
-                                      {("delta", "hidden")}, unchecked)
-    assert kept == {("delta", "seen"): (True, False), ("grad", "s2"): (True, False)}
-    assert set(unchecked) == {("delta", "lost")}
+    kept = validate._measured_changes(flags, rests, positions, {("delta", "hidden"), ("grad", "s5")}, unchecked)
+    assert kept == {("delta", "seen"): null, ("grad", "s2"): null}
+    assert set(unchecked) == {("delta", "lost"), ("delta", "masked")}
 
 
 def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):

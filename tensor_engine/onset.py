@@ -443,13 +443,13 @@ class NullChanges(NamedTuple):
 def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable[str] = ()) -> NullChanges:
     """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
     upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
-    a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero; its split
-    tree's every use in one of the tensor's streams' block, one copy per block), whose rows then take no step where
+    a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero; every use of
+    its split tree's parameters lies in one block of the tensor's streams), whose rows then take no step where
     ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no whole-matrix manifold);
-    a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed
-    as its "delta" row, per block as `null_blocks`; each row slice it rests on as its "grad" row, whose null blocks the
-    caller checks to cancel (`validate._cancellations`): the slice's invariance at copies is read as its zero gradient
-    on that check alone (a tensor's invariance at copies zeros only its tangent part in general)."""
+    a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed as its "delta" row,
+    per block as `null_blocks`; each row slice it rests on as its "grad" row, whose null blocks the caller checks to
+    cancel (`validate._cancellations`): the slice's invariance at copies is read as its zero gradient on that check
+    alone (a tensor's invariance at copies zeros only its tangent part in general)."""
     from .parts import row_slices       # cycle: parts imports solve, which imports this module's callers
     found, inside = _block_invariances(graph, zero), roles.containing(graph)
     homes: dict[str, frozenset[str]] = {}       # per parameter: the streams whose block holds its every use
