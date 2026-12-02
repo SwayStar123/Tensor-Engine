@@ -17,10 +17,19 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Callable
 
 _SINK: ContextVar[Recording | None] = ContextVar("damped", default=None)
 REUSED = "reused"       # an event's marker for a declared reuse
+
+
+@lru_cache(maxsize=64)
+def positive_eps_in_dtype(eps, dtype) -> bool:
+    """Whether epsilon rounds to a positive finite scalar in the operand's dtype."""
+    import torch
+
+    return eps is not None and 0 < torch.tensor(eps, dtype=torch.float64, device="cpu").to(dtype).item() < float("inf")
 
 
 @dataclass(frozen=True)

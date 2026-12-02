@@ -1643,7 +1643,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     end = PastCrossover(("multiplier", "init_std", "lr", "eps", "weight_decay"), "a norm", "width", "past", at,
                         "eps-free", Fraction(0), (("width", Fraction(1)),))
     edited = {**rules, name: replace(rules[name], past_crossover=(end,))}
-    monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, edited))
+    monkeypatch.setattr(arms, "engine", lambda _, *, stock: (traced, derivation, edited))
     model = arms.construct(cfg)
     if not refused:
         arms.make_groups(cfg, model, arms.initialize(cfg, model))

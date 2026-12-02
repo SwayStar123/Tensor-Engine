@@ -19,8 +19,8 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import TrainingScale, horizon_bound_record
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.sde import TrainingScale, clock_bound_record, horizon_bound_record
+from tensor_engine.torch_bridge import _horizon_steps, param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
@@ -72,12 +72,16 @@ def _ranged(optimizer):
     return graph, parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
 
 
-def _clocked(rule_change: dict | None = None, **change):
-    """Groups of W_h1 whose rule carries the moving-beta horizon bound decided at betas (0.9, 0.85) and eps 1e-8 (its
-    clocks 1 - beta = batch / tokens)."""
+HORIZON_BOUND = horizon_bound_record((0.9, 0.85), 1e-8)
+
+
+def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
+    """Groups of W_h1 on the step clock B/D, with the given moving-beta decision."""
     graph, rule = _ranged(HORIZON)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
-    call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
+    rule = replace(rule, decided=() if bound is None else (bound,), **(rule_change or {}))
+    coefficients = HORIZON_BOUND if bound is None else bound
+    call = {"ratios": {"width": 2, "batch": 2, "tokens": 1},
+            "base_eps": coefficients.base_eps, "base_betas": coefficients.base_betas,
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
@@ -95,11 +99,17 @@ GROUP_FAULTS = {
     "an optimizer descriptor without the graph": ({}, {"graph": None}, ValueError),
     "rules without an optimizer contract": ({"contract": None}, {}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
+    "one base beta": ({}, {"bound": None, "base_betas": (0.9,)}, ValueError),
+    "a non-finite base eps": ({}, {"bound": None, "base_eps": float("inf")}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
     "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
+    "a fixed beta1 under the ordered bound": (
+        {"one_minus_beta1": Mono()}, {"bound": clock_bound_record((0.85, 0.9), 1e-8)}, DerivationError),
+    "a rendered eps below the dtype range": (
+        {}, {"bound": horizon_bound_record((0.9, 0.85), 1e-50)}, DerivationError),
 }
 
 
@@ -250,6 +260,11 @@ PLANTS = {
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+    "tensor_engine.torch_bridge:_horizon_steps": (
+        Plant(lambda: _horizon_steps((4, 50), {"batch": 1, "tokens": 1}),
+              lambda: _horizon_steps((4, 8), {"batch": 1, "tokens": 2}), raises=DerivationError),
+        Plant(lambda: _horizon_steps(0, {"batch": 1, "tokens": 1}),
+              lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError)),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),

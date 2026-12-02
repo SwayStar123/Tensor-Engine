@@ -34,7 +34,7 @@ import torch
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
                        group_transform, no_unit_ball, with_settings)
 from .contract import describes, item
-from .damped import REUSED, Recording, recording
+from .damped import REUSED, Recording, positive_eps_in_dtype, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -234,18 +234,37 @@ class EngineOptimizer(torch.optim.Optimizer):
                                  f"betas {betas} and eps {eps} ({bound['reason']})")
 
     @staticmethod
+    def _moment_states(group, state):
+        if group.get("group_ndim", 0) or "member_shape" in group:
+            return state.get("members", ({},))
+        return (state,)
+
+    @staticmethod
+    def _validate_moving_beta_steps(group, bound, count):
+        if (steps := bound.get("steps")) is not None and count > steps:
+            raise ValueError(f"param group {group.get('name', '')!r}: moving-beta step bound covers {steps} steps, "
+                             f"got step {count}")
+
+    @staticmethod
     def _validate_moving_beta_history(group, saved, states):
         if (bound := group.get("moving_beta_bound")) is None:
             return
-        stacked = group.get("group_ndim", 0) != 0 or "member_shape" in group
         for parameter in saved["params"]:
-            state = states.get(parameter, {})
-            members = state.get("members", ()) if stacked else (state,)
-            for member in members:
+            for member in EngineOptimizer._moment_states(group, states.get(parameter, {})):
                 history = (member.get("m_constant_beta"), member.get("v_constant_beta"))
                 if member and history != bound["betas"]:
                     raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs "
                                      f"constant checkpoint beta history at {bound['betas']}, got {history}")
+                EngineOptimizer._validate_moving_beta_steps(group, bound, member.get("t", 0))
+
+    def _validate_moving_beta_step(self, group, p, bound):
+        for member in self._moment_states(group, self.state.get(p, {})):
+            v = member.get("v")
+            dtype = p.grad.dtype if v is None else v.dtype
+            if not positive_eps_in_dtype(bound["eps"], dtype):
+                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs positive "
+                                 f"eps in the step's denominator dtype {dtype}, got {bound['eps']}")
+            self._validate_moving_beta_steps(group, bound, member.get("t", 0) + 1)
 
     @staticmethod
     def _validate_contract(group):
@@ -392,13 +411,17 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @torch.no_grad()
     def step(self):
+        """Advance the optimizer. Scheduled betas or eps are refused for decided moving-beta bounds."""
         for group in self.param_groups:
             self._validate_moving_beta_coefficients(group)
+            bound = group.get("moving_beta_bound")
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")
                     raise UnsupportedMeasurementError(f"parameter group {name!r}: sparse gradients have no "
                                                       "EngineOptimizer update rule")
+                if bound is not None and p.grad is not None:
+                    self._validate_moving_beta_step(group, p, bound)
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

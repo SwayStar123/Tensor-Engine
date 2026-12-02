@@ -2451,8 +2451,9 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
-    step clock from betas in [½, 1));
+    covers `parameterize(base_betas=, base_eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0.
+    `adam_horizon_bound` covers reversed betas in [½, 1) on the step clock within the run's D/B step budget.
+    These decisions bind EngineOptimizer groups. Stock groups retain the premise;
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).

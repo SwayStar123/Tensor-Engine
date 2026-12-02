@@ -1029,31 +1029,27 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
-def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and ``eps`` (`adam_clock_bound`), which
-    `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_CLOCK_BOUND.name}: Adam's real-arithmetic direction on one clock from base betas "
-                   f"{betas[0]} < {betas[1]} and eps {eps} > 0, with kappa from the rendered betas")
+@dataclass(frozen=True)
+class MovingBetaBound(Decided):
+    """An Adam direction bound with its claim and the base coefficients it requires."""
+    claim: str
+    base_betas: tuple[float, float]
+    base_eps: float
 
 
-def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> Decided:
-    """Adam's unit direction bound at equal betas (`adam_direction_bound` (c))."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_DIRECTION_BOUND.name}: Adam's real-arithmetic |step| <= 1 at equal betas "
-                   f"{betas[0]} = {betas[1]} and eps {eps} > 0")
+def clock_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
+    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "ordered betas on one clock",
+                           ADAM_CLOCK_BOUND.name, tuple(betas), eps)
 
 
-def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
-    `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
-    to stay in [1/2, 1)."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_HORIZON_BOUND.name}: Adam's real-arithmetic direction through the run's D/B steps, "
-                   f"both betas on the step clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and "
-                   f"eps {eps} > 0: |step| <= (1 + c1) e^(c2), c_i = (1 - rendered beta_i) x declared steps. "
-                   "The exact clock keeps c_i fixed. The bound can be astronomical (at b2 <= b1^2 the worst "
-                   "case grows like e^((c2 - 2 c1)/2)), under `run within its declared steps`")
+def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
+    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "unit bound at equal betas",
+                           ADAM_DIRECTION_BOUND.name, tuple(betas), eps)
+
+
+def horizon_bound_record(betas: tuple[float, float], eps: float) -> MovingBetaBound:
+    return MovingBetaBound(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED, "reversed betas through the D/B horizon",
+                           ADAM_HORIZON_BOUND.name, tuple(betas), eps)
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
@@ -1074,8 +1070,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
-    ``betas``, ``eps``: the param group's base values. ``bound_coefficients`` supplies them for the moving-beta
-    direction bound alone, defaulting to ``(betas, eps)``.
+    ``betas``, ``eps``: the param group's base values.
+    ``bound_coefficients``: override ``(betas, eps)`` for the moving-beta direction bound alone.
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard

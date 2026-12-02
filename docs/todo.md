@@ -174,13 +174,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-    Release Adam rules carry the ordered-clock decision (`adam_clock_bound`). Equal positive betas on one clock use
-    `adam_direction_bound`. Reversed betas on B/D can use `adam_horizon_bound` under the declared run shape. All
-    retain representable second moments. Filtered step RMS, decay step stationarity, linear step-diffusion response,
-    and attained step magnitude stay stated.
-    Remaining Lean work (P45, task 114d) includes differentials for per-step `adamDirS`, `ademamixDir` and `slowDir`,
-    kappa in (1, 2) toward h -> 0, P45 R8's bounded-horizon certificate, R6's AdEMAMix warmup refutation, and P47's
-    stochastic L^p bound. The AdEMAMix slow-moment bound remains stated.
+    EngineOptimizer binds ordered betas on one clock (`adam_clock_bound`), equal betas in [0, 1)
+    (`adam_direction_bound`), and reversed betas on B/D within the run's horizon (`adam_horizon_bound`).
+    Each decided rule still states `representable second moment`. Stock Adam keeps the moving-beta bound stated.
+    Filtered step RMS needs moment laws, decay step stationarity needs a stationary update size, and linear
+    step-diffusion response needs a response in law. Attained step magnitude needs a lower bound on the damped update.
+    Remaining Lean work (P45, task 114d) covers per-step differentials, κ in (1, 2) as h → 0, the R8 horizon
+    certificate, the R6 AdEMAMix warmup refutation, and the P47 stochastic L^p bound. The AdEMAMix slow-moment bound
+    stays stated.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

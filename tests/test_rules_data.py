@@ -73,17 +73,23 @@ def test_rules_json_round_trip_hand_graphs(graph):
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
 
-def test_training_assumptions_reach_rules_export():
+@pytest.mark.parametrize("coefficients", [{}, {"base_betas": (0.75, 0.875), "base_eps": 1e-8}])
+def test_training_assumptions_reach_rules_export(coefficients):
     derivation = derive(_hand_graph())
     training = TrainingScale()
-    rules = parameterize(derivation, ADAM, training=training)
+    rules = parameterize(derivation, ADAM, training=training, **coefficients)
     assumptions = next(iter(rules.values())).assumes
     assert assumptions[0] == ISO_HORIZON
     assert assumptions[1].name == "two-moment dominance"
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
-                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024}, **coefficients)
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
+    if coefficients:
+        assert any(item.claim == "adam_clock_bound" and item.base_betas == coefficients["base_betas"]
+                   and item.base_eps == coefficients["base_eps"]
+                   for rule in loaded.rules.values() for item in rule.decided
+                   if item.name == "moving-beta step bound")
 
 
 def test_conformed_rules_round_trip():
@@ -479,7 +485,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

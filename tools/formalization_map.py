@@ -240,7 +240,8 @@ ASSUMPTION_DISPOSITIONS = {
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided in real arithmetic for Adam on one clock at ordered betas (adam_clock_bound) or equal "
                               "betas in [0, 1) (adam_direction_bound), or through the declared steps on the run clock at "
-                              "reversed betas in [1/2, 1) (adam_horizon_bound); the renderer checks the coefficients",
+                              "reversed betas in [1/2, 1) (adam_horizon_bound); EngineOptimizer binds the rendered "
+                              "coefficients and stock groups keep the premise stated",
     "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
                                     "independent of its inputs at the first step, as the Gaussian sign response "
                                     "(`effective_positions.SIGN_LAW`) reads them",
@@ -250,8 +251,8 @@ ASSUMPTION_DISPOSITIONS = {
     "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
-    "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
-                                     "steps at constant betas, which adam_horizon_bound's decision needs",
+    "run within its declared steps": "run-shape premise — at most D/B steps at constant betas for adam_horizon_bound; "
+                                     "EngineOptimizer enforces the declared budget when the run shape is supplied",
     "representable second moment": "numerical premise — the executed moments, bias correction and direction stay "
                                     "within relative rounding error, with representable positive eps",
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
@@ -2200,7 +2201,7 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 
 def release_rules() -> dict[str, dict]:
-    """The release models' Adam rules at the engine arm's training scale and base coefficients, with listed misses
+    """The release models' stock Adam rules at the engine arm's training scale, with listed misses
     applied (`verification.failed`): the demos' dense Llama and its
     GDN / KDA hybrids at the proxy (as their predictions trace them), and the DeepSeek-V4.1 replica along its trace
     axes. Expensive (minutes, gigabytes)."""
@@ -2208,23 +2209,21 @@ def release_rules() -> dict[str, dict]:
     from experiments.demos.predictions import TRACE_SEQ, proxy_config
     from experiments.demos.plan import VARIANTS
     from experiments.models.frontier import REPLICAS
-    from experiments.release import arms, sweep
+    from experiments.release import arms
     from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
     from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.verification import failed
     from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
     for variant in VARIANTS:
-        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
+        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ), stock=True)[2]
         arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
     rep = REPLICAS["deepseek_v41"]
     torch.manual_seed(0)
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                    axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
     d = derive_for(traced.graph, ADAM)
-    cfg = sweep.base_config("small", "P", "deepseek", "engine", *sweep.PROTOCOL["proxy"]["deepseek"], 0.0, 1)
-    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d),
-                                       base_betas=tuple(cfg["betas"]), base_eps=cfg["eps"])
+    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))
     if set(out) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
     return {model: failed(rules, model_misses(model)) for model, rules in out.items()}

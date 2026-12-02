@@ -8,7 +8,8 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
+from .assumptions import (DESIDERATA, INPUT_TYPES, MOVING_BETA_STEP_BOUND, Assumptions, Beta, Decided, Propagation,
+                          Stated, supplied)
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
@@ -18,7 +19,7 @@ from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, Exposure, MovingBetaBound, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
@@ -28,7 +29,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -125,13 +126,23 @@ def _load_stated(item, where: str) -> Stated:
 
 
 def _decided(item: Decided) -> dict:
-    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+    data = {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+    if isinstance(item, MovingBetaBound):
+        data.update(claim=item.claim, base_betas=list(item.base_betas), base_eps=item.base_eps)
+    return data
 
 
 def _load_decided(item, where: str) -> Decided:
-    if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
-        raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
-    return Decided(item["name"], item["outcome"], item["reason"])
+    keys = {"name", "outcome", "reason"}
+    moving_beta = isinstance(item, Mapping) and item.get("name") == MOVING_BETA_STEP_BOUND.name
+    if moving_beta:
+        keys |= {"claim", "base_betas", "base_eps"}
+    if not isinstance(item, Mapping) or set(item) != keys:
+        raise ValueError(f"{where}: each decided obligation needs {', '.join(sorted(keys))}")
+    if moving_beta:
+        return MovingBetaBound(item["name"], item["outcome"], item["reason"],
+                               item["claim"], tuple(item["base_betas"]), item["base_eps"])
+    return Decided(**item)
 
 
 def _rational(value, field: str) -> Fraction:

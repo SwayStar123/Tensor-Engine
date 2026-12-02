@@ -105,7 +105,7 @@ def test_ordered_beta_decision_refuses_changed_clock_expressions(batch):
     rule = decided.rules["W_in"]
     assert clock_bound_record(betas, eps) in rule.decided
     decided.rules["W_in"] = replace(rule, one_minus_beta1=Mono())
-    with pytest.raises(DerivationError, match="ordered moving-beta step bound needs one clock"):
+    with pytest.raises(DerivationError, match="moving-beta step bound .* needs one clock"):
         param_groups(decided, 1.0, eps, optimizer=ADAM, base_betas=betas)
 
     control = _mlp_model(None, eps, ratios={"batch": batch})
@@ -146,6 +146,8 @@ def test_horizon_bound_checks_the_clocks_returned_by_the_renderer():
     bound = 2 * math.exp(2)
     group = _render_input_group(decided, betas, eps, base_steps=run)
     assert group["betas"] == pytest.approx((0.98, 0.96))
+    record = group["moving_beta_bound"]
+    assert (record["base_steps"], record["steps"]) == (4, 50)
     assert 0 < _last_mlp_direction(group, _reversed_beta_history()) <= bound
     with pytest.raises(DerivationError, match="needs both beta clocks on the run's step clock"):
         _render_input_group(decided, betas, eps, base_steps=run, moving=hold_betas)
@@ -154,6 +156,61 @@ def test_horizon_bound_checks_the_clocks_returned_by_the_renderer():
     group = _render_input_group(control, betas, eps, base_steps=run, moving=hold_betas)
     assert group["betas"] == betas and "moving_beta_bound" not in group
     assert _last_mlp_direction(group, _reversed_beta_history()) > bound
+
+
+def test_declared_horizon_must_follow_the_step_clock():
+    betas, eps = (0.75, 0.5), 1e-8
+    model = _mlp_model(betas, eps)
+    assert RUN_WITHIN_STEPS in model.rules["W_in"].assumes
+    assert "steps" not in _render_input_group(model, betas, eps)["moving_beta_bound"]
+    with pytest.raises(DerivationError, match="needs target steps 4 from D/B, got 50"):
+        _render_input_group(model, betas, eps, base_steps=(4, 50))
+
+    group = _render_input_group(model, betas, eps, base_steps=(4, 4))
+    opt = EngineOptimizer([group])
+    for _ in range(4):
+        assert 0 < _entry_direction(opt, 1) <= 2 * math.exp(2)
+    resumed = EngineOptimizer([_render_input_group(model, betas, eps, base_steps=(4, 4))])
+    resumed.load_state_dict(opt.state_dict())
+    with pytest.raises(ValueError, match="covers 4 steps, got step 5"):
+        _entry_direction(resumed, 0)
+
+    control = _render_input_group(_mlp_model(None, eps), betas, eps, base_steps=(4, 50))
+    unbounded = EngineOptimizer([control])
+    for g in _reversed_beta_history():
+        direction = _entry_direction(unbounded, g)
+    assert direction > 2 * math.exp(2)
+    with pytest.raises(ValueError, match="covers 4 steps, got step 50"):
+        resumed.load_state_dict(unbounded.state_dict())
+
+
+def test_horizon_lower_endpoint_is_checked_on_the_rendered_pair():
+    betas, eps = (0.75, 0.5), 1e-8
+    model = _mlp_model(betas, eps, ratios={"batch": 1 + Fraction(1, 2**56)})
+    group = _render_input_group(model, betas, eps)
+    assert group["betas"] == betas
+    assert group["moving_beta_bound"]["claim"] == ADAM_HORIZON_BOUND.name
+    assert 0 < _last_mlp_direction(group, [1, 0, 0, 0]) <= 2 * math.exp(2)
+
+
+def test_stock_adamw_checkpoint_can_exceed_the_unit_bound():
+    betas, eps = (0.75, 0.75), 1e-8
+    model = _mlp_model(betas, eps)
+    assert equal_beta_bound_record(betas, eps) in model.rules["W_in"].decided
+    opt = torch.optim.AdamW([_render_input_group(model, betas, eps, stock=True)])
+    (group,) = opt.param_groups
+    assert "moving_beta_bound" not in group
+    group["betas"] = (0.75, 0.125)
+    for g in (1, 0, 0, 0, 0):
+        _entry_direction(opt, g)
+    group["betas"] = betas
+    _entry_direction(opt, 0)
+    fresh = _render_input_group(_mlp_model(betas, eps), betas, eps, stock=True)
+    resumed = torch.optim.AdamW([fresh])
+    resumed.load_state_dict(opt.state_dict())
+    assert resumed.param_groups[0]["betas"] == betas
+    assert "moving_beta_bound" not in resumed.param_groups[0]
+    assert _entry_direction(resumed, 0) == pytest.approx(4.36, abs=0.01)
 
 
 def test_equal_beta_decision_binds_the_groups_and_the_executed_direction():
@@ -229,7 +286,7 @@ def test_checkpoint_cannot_install_moments_from_a_different_beta_history(stacked
     assert _entry_direction(resumed, 0, entry) == pytest.approx(4.68, abs=0.01)
 
 
-@pytest.mark.parametrize(("field", "value"), [("betas", (0.75, 0.5)), ("eps", 0.0)])
+@pytest.mark.parametrize(("field", "value"), [("betas", (0.75, 0.5)), ("betas", (0.5, 0.5)), ("eps", 1e-6)])
 def test_step_refuses_live_changes_to_decided_coefficients(field, value):
     betas, eps = (0.75, 0.75), 1e-8
     opt = EngineOptimizer([_render_input_group(_mlp_model(betas, eps), betas, eps)])
@@ -252,7 +309,7 @@ def test_equal_beta_decision_needs_a_common_clock():
     rule = model.rules["W_in"]
     assert equal_beta_bound_record(betas, eps) in rule.decided
     model.rules["W_in"] = replace(rule, one_minus_beta1=Mono())
-    with pytest.raises(DerivationError, match="needs one clock and equal rendered betas"):
+    with pytest.raises(DerivationError, match="moving-beta step bound .* needs one clock"):
         param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)
 
 
@@ -296,15 +353,53 @@ def test_decided_adam_refuses_eps_that_overflows_the_denominator_dtype():
         param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)
 
 
+@pytest.mark.parametrize("storage", ["fresh", "restored", "moment"])
+def test_step_rejects_denominator_eps_underflow_after_a_dtype_change(storage):
+    betas, eps = (0.75, 0.75), 1e-8
+    for coefficients in (betas, None):
+        group = _render_input_group(_mlp_model(coefficients, eps), betas, eps)
+        opt = EngineOptimizer([group])
+        (weight,) = group["params"]
+        if storage != "fresh":
+            assert _entry_direction(opt, 0) == 0
+        if storage == "moment":
+            opt.state[weight]["v"] = opt.state[weight]["v"].half()
+        elif storage == "restored":
+            saved = opt.state_dict()
+            weight.data = weight.detach().half()
+            opt.load_state_dict(saved)
+            assert opt.state[weight]["v"].dtype == torch.float16
+        else:
+            weight.data = weight.detach().half()
+        if coefficients is None:
+            assert math.isnan(_entry_direction(opt, 0))
+        else:
+            before = weight.detach().clone()
+            with pytest.raises(ValueError, match="needs positive eps in the step's denominator dtype torch.float16"):
+                _entry_direction(opt, 0)
+            assert torch.equal(weight, before)
+            assert opt.state.get(weight, {}).get("t", 0) == int(storage != "fresh")
+
+
 @pytest.mark.parametrize("options, message", [
     ({"base_betas": (0.9,)}, "base_betas must contain beta1 and beta2"),
     ({"base_eps": float("inf")}, "base_eps must be finite"),
     ({"base_eps": float("nan")}, "base_eps must be finite"),
 ])
-def test_parameterize_validates_base_optimizer_coefficients(options, message):
+@pytest.mark.parametrize("training", [None, MATCHED_SCALE], ids=["no-training", "scheduled"])
+def test_parameterize_validates_base_optimizer_coefficients(options, message, training):
     derivation = derive_for(mlp(depth=1, biases=False), ADAM)
     with pytest.raises(ValueError, match=message):
-        parameterize(derivation, ADAM, training=MATCHED_SCALE, **options)
+        parameterize(derivation, ADAM, training=training, **options)
+
+
+@pytest.mark.parametrize("betas, eps, message", [
+    ((0.9,), 1e-8, "base_betas must contain beta1 and beta2"),
+    ((0.9, 0.99), float("inf"), "base_eps must be finite"),
+])
+def test_rendering_validates_base_coefficients_without_a_bound(betas, eps, message):
+    with pytest.raises(ValueError, match=message):
+        _render_input_group(_mlp_model(None, None), betas, eps)
 
 
 def test_parameterize_does_not_use_bound_coefficients_to_certify_a_filter_sign():
@@ -339,7 +434,7 @@ def _clock(scheduled) -> str:
     if not records:
         return "stated" if stated else ""
     return {ADAM_CLOCK_BOUND.name: "decided", ADAM_DIRECTION_BOUND.name: "equal",
-            ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
+            ADAM_HORIZON_BOUND.name: "horizon"}[records[0].claim]
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""

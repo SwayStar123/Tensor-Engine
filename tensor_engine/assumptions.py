@@ -1366,8 +1366,8 @@ MOVING_BETA_STEP_BOUND = Stated(
     "duration rules, for the gradients training produces. Lean bounds Adam's real-arithmetic direction per entry. "
     "On one clock, `adam_clock_bound` covers ordered betas 0 <= b1 < b2 < 1 and `adam_direction_bound` gives a "
     "unit bound at constant equal betas in [0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D "
-    "in [1/2, 1), under `run within its declared steps`. Rendering checks the bound's base coefficients, clocks "
-    "and rendered betas, and requires finite positive eps in the denominator dtype. Transfer to execution retains "
+    "in [1/2, 1), under `run within its declared steps`. EngineOptimizer binds the rendered coefficients and checks "
+    "eps in the denominator dtype at each update. Stock groups keep this premise stated. Transfer to execution retains "
     "`representable second moment`. Elsewhere the worst case can be unbounded (b1^2 >= b2 past the run's steps, "
     "different clocks, b1 fixed, a warmup moving b2 alone).",
     special_cases=("adam_clock_bound", "adam_direction_bound", "adam_horizon_bound"),
@@ -1376,16 +1376,17 @@ MOVING_BETA_STEP_BOUND = Stated(
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
     "At each step the executed second moment, its bias correction and the corrected moment stay within small "
-    "relative rounding error of their real-arithmetic values at the rendered coefficients. Eps is representable "
-    "and positive in the denominator dtype. The corrected first moment and the final direction arithmetic obey "
+    "relative rounding error of their real-arithmetic values at the rendered coefficients. Eps stays finite and "
+    "positive in the denominator dtype, which is the second moment's dtype (the incoming gradient's at initialization). "
+    "The corrected first moment and the final direction arithmetic obey "
     "the same accuracy, preserving zeros. This transfers the real bound up to rounding.",
 )
 
 RUN_WITHIN_STEPS = Stated(
     "run within its declared steps",
-    "The run takes at most its declared D/B optimizer steps, counting any steps taken before resuming. "
-    "`adam_horizon_bound` requires constant betas throughout and the step can be unbounded past the declared "
-    "count when b2 <= b1^2. The schedule and renderer leave the executed count to the trainer.",
+    "The run stays within its declared D/B step budget including resumed updates. EngineOptimizer enforces "
+    "the step budget per parameter's moment history when rendering supplies it. `adam_horizon_bound` requires "
+    "constant betas throughout, and the step can be unbounded past the declared count when b2 <= b1^2.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

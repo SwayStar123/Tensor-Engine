@@ -40,7 +40,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, NotMaximal
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -547,16 +547,9 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch, hol
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
     stated = start["engine"]["stated"]
-    if hold_betas:
-        assert str(MOVING_BETA_STEP_BOUND) in stated
-        assert all(group["betas"] == cfg.betas and "moving_beta_bound" not in group for group in logged.values())
-    else:
-        assert str(REPRESENTABLE_SECOND_MOMENT) in stated and str(RUN_WITHIN_STEPS) in stated
-        for group in logged.values():
-            assert group["betas"] == [0.875, 0.75]
-            record = group["moving_beta_bound"]
-            assert record["outcome"] == "derived" and record["reason"].startswith("adam_horizon_bound:")
-            assert record["betas"] == group["betas"] and record["eps"] == group["eps"]
+    assert str(MOVING_BETA_STEP_BOUND) in stated
+    expected_betas = cfg.betas if hold_betas else [0.875, 0.75]
+    assert all(group["betas"] == expected_betas and "moving_beta_bound" not in group for group in logged.values())
 
 
 def test_held_beta_adamw_runs_the_counterexample_without_a_horizon_decision(tmp_path):
@@ -1385,6 +1378,7 @@ def test_engine_init_does_not_depend_on_whether_the_trace_was_cached(tmp_path):
 def test_engine_reuses_trace_and_derivation_when_eps_changes(tmp_path):
     cfg, _ = _tiny_config(tmp_path, "cache-coefficients")
     traced, derivation, rules = arms.derived(cfg)
+    assert arms.engine(cfg)[2] is rules
     other_traced, other_derivation, other_rules = arms.derived(replace(cfg, eps=1e-6))
     assert other_traced is traced
     assert other_derivation is derivation
@@ -1396,6 +1390,7 @@ def test_engine_reuses_trace_and_derivation_when_eps_changes(tmp_path):
     base, other = clock_decisions(rules), clock_decisions(other_rules)
     assert base and base.keys() == other.keys()
     assert all(base[name] != other[name] for name in base)
+    assert arms.derived(cfg)[2] is rules
 
 
 def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatch):
@@ -1598,7 +1593,7 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
     cfg, traced, derivation, rules, unit_rules = _unit_gauge(tmp_path, arch,
                                                              **({"experts": 8} if arch == "deepseek" else {}))
     refusal = listed("unit gauge refusals").get(arch)
-    monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
+    monkeypatch.setattr(arms, "engine", lambda _, *, stock: (traced, derivation, unit_rules))
     try:
         unit_model, unit_groups, _ = build(cfg)
     except DerivationError as error:
@@ -1606,7 +1601,7 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
             raise
         pytest.xfail(f"listed in tests/known_misses.py ('unit gauge refusals'): {error}")
     assert refusal is None, "closed: remove it from tests/known_misses.py ('unit gauge refusals')"
-    monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, rules))
+    monkeypatch.setattr(arms, "engine", lambda _, *, stock: (traced, derivation, rules))
     mup_model, mup_groups, _ = build(cfg)
     scale = target_scale(cfg)
     ratios = traced.ratios(scale)

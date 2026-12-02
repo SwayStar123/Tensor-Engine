@@ -94,7 +94,8 @@ def test_run_hands_the_optimizer_the_schedule_and_the_paper_eps_override(monkeyp
     assert all(decision in r.decided for r in models[0].rules.values() if r.lr is not None)
     for group in engine["groups"]:
         assert group["moving_beta_bound"] == dict(name=decision.name, outcome=decision.outcome.value,
-                                                  reason=decision.reason, betas=group["betas"], eps=group["eps"])
+                                                  claim=decision.claim, reason=decision.reason,
+                                                  betas=group["betas"], eps=group["eps"])
     for model in models[1:]:
         assert all(MOVING_BETA_STEP_BOUND in r.assumes for r in model.rules.values() if r.lr is not None)
     assert all("moving_beta_bound" not in group for record in (paper, zero_eps) for group in record["groups"])

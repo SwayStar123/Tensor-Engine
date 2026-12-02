@@ -145,17 +145,21 @@ theorem adamCS_self {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ 
   simp only [this, sum_adamW hb0 hb1 ht, Real.sqrt_one]
 
 /-- With constant equal betas in [0, 1) and ε ≥ 0, Adam's direction is at most 1 per entry from the first update.
-    At β = 0 it is g/(|g| + ε) for the latest gradient g, nonzero for g ≠ 0. Execution needs positive representable ε
-    when the corrected second moment vanishes, including at an initial zero gradient. -/
+    A nonzero first gradient at ε = 0 attains 1 in magnitude. At β = 0 the direction uses only the latest gradient.
+    Execution needs positive representable ε when the corrected second moment vanishes, including at a zero start. -/
 theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ}
     (ht : 1 ≤ t) : |adamDir b b ε g t| ≤ 1 := by
   rcases hb0.eq_or_lt with rfl | hb
   · cases t with
     | zero => simp [adamDir, mom1]
     | succ t =>
-      simpa [adamDir, mom1, mom2, pow_succ, Real.sqrt_sq_eq_abs, abs_div,
-        abs_of_nonneg (add_nonneg (abs_nonneg (g t)) hε)] using
-        (div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg (g t)) hε))
+      change |adamDir 0 0 ε g (t + 1)| ≤ 1
+      have hm : mom1 0 g (t + 1) = g t := by simp only [mom1, zero_mul, sub_zero, one_mul, zero_add]
+      have hv : mom2 0 g (t + 1) = g t ^ 2 := by simp only [mom2, zero_mul, sub_zero, one_mul, zero_add]
+      have hp : (0 : ℝ) ^ (t + 1) = 0 := zero_pow (Nat.succ_ne_zero t)
+      have hdenom : 0 ≤ |g t| + ε := add_nonneg (abs_nonneg _) hε
+      simpa only [adamDir, hm, hv, hp, sub_zero, div_one, Real.sqrt_sq_eq_abs, abs_div, abs_of_nonneg hdenom]
+        using (div_le_one_of_le₀ (le_add_of_nonneg_right hε : |g t| ≤ |g t| + ε) hdenom)
   · have := abs_adamDir_le_cs hb.le hb1 hb hb1 hε g ht
     rwa [adamCS_self hb hb1 ht] at this
 

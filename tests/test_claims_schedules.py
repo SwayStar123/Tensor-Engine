@@ -234,7 +234,7 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     def proved(transform, **kwargs):        # decided at this use (`ScheduleExponents.decided`), not stated
         found = schedule(transform, scale, **kwargs)
         return (MOVING_BETA_STEP_BOUND not in found.assumes
-                and [(o.name, o.reason.split(":")[0]) for o in found.decided if o.name == MOVING_BETA_STEP_BOUND.name]
+                and [(o.name, o.claim) for o in found.decided if o.name == MOVING_BETA_STEP_BOUND.name]
                 == [(MOVING_BETA_STEP_BOUND.name, ADAM_CLOCK_BOUND.name)])
 
     def clocked(first, second):

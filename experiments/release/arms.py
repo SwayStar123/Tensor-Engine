@@ -79,7 +79,7 @@ def initialize(cfg, model):
             nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
-        traced, derivation, rules = engine(cfg)
+        traced, derivation, rules = engine(cfg, stock=True)
     scale = target_scale(cfg)
     with reference_executors(model):
         traced.init_(model, rules, scale)
@@ -281,18 +281,16 @@ def _engine_key(cfg):
     )
 
 
-def derived(cfg):
+def derived(cfg, *, stock=False):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
-    included (`engine` refuses them)."""
-    base_betas = None if cfg.engine_hold_betas else tuple(cfg.betas)
-    traced, derivation = _cached_engine(_engine_key(cfg))
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
-                         base_betas=base_betas, base_eps=cfg.eps)
-    return traced, derivation, rules
+    included (`engine` refuses them). Stock execution keeps the moving-beta bound stated."""
+    traced, derivation, rules_at = _cached_engine(_engine_key(cfg))
+    betas = None if stock or cfg.engine_hold_betas else tuple(cfg.betas)
+    return traced, derivation, rules_at(betas, None if stock else cfg.eps)
 
 
-def engine(cfg):
-    traced, derivation, rules = derived(cfg)
+def engine(cfg, *, stock=False):
+    traced, derivation, rules = derived(cfg, stock=stock)
     _validate_engine_rules(derivation, rules)
     return traced, derivation, rules
 
@@ -408,13 +406,12 @@ def _update_entry(optimizer, param, geometry):
 
 
 def engine_conformance(cfg, **options):
-    """Exponent checks at the config's betas by default, with diagnostic eps normalized by sequence length."""
+    """Exponent checks at the config's betas by default, using ``base_eps / T`` at the first executed sequence length T."""
     key = _engine_key(cfg)
     builder, example = _builders(key)
-    traced, derivation = _cached_engine(key)
+    traced, derivation, rules_at = _cached_engine(key)
+    rules = rules_at(None, None)
     options.setdefault("base_betas", tuple(cfg.betas))
-    # The diagnostic normalizes eps at execution, so leave the clock bound stated here.
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
     _validate_engine_rules(derivation, rules)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
@@ -431,7 +428,13 @@ def _cached_engine(key):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
-    return traced, derivation
+    training = engine_training(derivation)
+
+    @lru_cache(maxsize=None)
+    def rules_at(betas, eps):
+        return parameterize(derivation, ADAM, MultiplierFree(), training=training, base_betas=betas, base_eps=eps)
+
+    return traced, derivation, rules_at
 
 
 def engine_training(derivation):

@@ -612,7 +612,7 @@ class GraphModel(torch.nn.Module):
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                 base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
+                 base_steps: float | Run | tuple[float, float] | None = None, confirmed: frozenset[str] = frozenset(),
                  stock: bool = False) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``), for
@@ -627,7 +627,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                             base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                            base_steps: float | Run | None = None, stock: bool = False) -> list[dict]:
+                            base_steps: float | Run | tuple[float, float] | None = None, stock: bool = False) -> list[dict]:
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
