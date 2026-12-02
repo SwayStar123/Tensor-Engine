@@ -2307,3 +2307,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Held locations from every count (2026-12-02).** A crossover records the counts its location reads besides its
   fixed ones (`Crossover.others`); `_held_located` unlocates it when any moves along a held stack axis. The replica's
   memory cap reads cgroup limits through the mounts in `/proc/self/mountinfo` and refuses an unread limit.
+- **Every mount's view of the cgroup (2026-12-02).** The replica's memory cap reads every mount showing the process's
+  group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.

@@ -118,6 +118,35 @@ def test_the_usable_memory_is_the_tightest_cgroup_limit_not_the_host(monkeypatch
     assert coverage_replica.memory_gb(root) == pytest.approx(128 * 2 ** 30 / 1e9)
 
 
+VIEWS = (_mount("/box/job", "/sys/fs/cgroup/job", "cgroup2"), _mount("/", "/sys/fs/cgroup/full", "cgroup2"))
+
+
+@pytest.mark.parametrize("mounts", [VIEWS, VIEWS[::-1]], ids=["subtree first", "full first"])
+def test_every_mount_showing_the_group_is_read_whatever_their_order(monkeypatch, tmp_path, mounts):
+    """A subtree mount showing only the group (unlimited there) and a full one showing its parent's 16 GiB limit: the
+    usable memory is the least over both views, in either mount order."""
+    import os
+    from tests import coverage_replica
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 25}.__getitem__)
+    root = _cgroups(tmp_path, "0::/box/job\n", "".join(mounts),
+                    {"sys/fs/cgroup/job/memory.max": "max", "sys/fs/cgroup/full/box/job/memory.max": "max",
+                     "sys/fs/cgroup/full/box/memory.max": 16 * 2 ** 30})
+    assert coverage_replica.memory_gb(root) == pytest.approx(16 * 2 ** 30 / 1e9)
+
+
+@pytest.mark.parametrize("v1, v2", [(32, 16), (16, 32)], ids=["v2 tighter", "v1 tighter"])
+def test_a_process_in_both_v1_and_v2_memory_groups_reads_the_least_limit(monkeypatch, tmp_path, v1, v2):
+    """Memberships in a v1 memory hierarchy and a v2 one carrying memory at once: the tighter limit, either way."""
+    import os
+    from tests import coverage_replica
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 25}.__getitem__)
+    root = _cgroups(tmp_path, "4:memory:/box\n0::/box\n", V1 + _mount("/", "/sys/fs/cgroup/unified", "cgroup2"),
+                    {"sys/fs/cgroup/memory/box/memory.limit_in_bytes": v1 * 2 ** 30,
+                     "sys/fs/cgroup/unified/box/memory.max": v2 * 2 ** 30,
+                     "sys/fs/cgroup/unified/box/cgroup.controllers": "cpu memory"})
+    assert coverage_replica.memory_gb(root) == pytest.approx(16 * 2 ** 30 / 1e9)
+
+
 @pytest.mark.parametrize("membership, mounts, files, why", [
     ("4:memory:/box\n", V1, {"sys/fs/cgroup/memory/box/tasks": ""}, "no memory.limit_in_bytes is readable"),
     ("0::/box\n", _mount("/", "/sys/fs/cgroup", "cgroup2"), {"sys/fs/cgroup/box/cgroup.controllers": "cpu memory"},
