@@ -87,6 +87,23 @@ def test_blocks_follow_the_streams_own_depth_axis():
     assert len(rec["act"]) == 4 and logits.shape == (2, 5, 8)
 
 
+def test_normalized_residual_prediction_requires_a_mix_moment():
+    graph = Graph()
+    dim = graph.dim("features", base_size=2)
+    x = graph.input("x", dim, encoding="dense")
+    b = graph.input("b", dim, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono())
+    y = graph.residual(stream, b, "y", scale=Mono(), normalized="step")
+    graph.freeze("step")
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {"stream": 1}), {"step": 0.5}).double()
+    row = torch.tensor([[[1.0, -1.0]]], dtype=torch.float64)
+    (out,), _ = model(None, inputs={"x": row, "b": -row})
+    assert torch.equal(out, torch.zeros_like(row))
+    with pytest.raises(DerivationError, match="normalized residual needs a mix moment"):
+        model.predicted_rms(1, inputs={"x": 1.0, "b": 1.0})
+
+
 def test_normalized_residual_normalises_every_stream_dim():
     g = Graph()
     vocab, a, b = g.dim("vocab"), g.dim("a", width=1), g.dim("b")

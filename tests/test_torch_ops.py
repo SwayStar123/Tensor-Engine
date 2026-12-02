@@ -134,6 +134,50 @@ def test_l2_counts_the_executed_axis_not_a_different_declared_extent():
         model(None, inputs={"x": row})
 
 
+def test_l2_clamps_each_feature_extent_before_multiplying_counts():
+    from tensor_engine import lipschitz, rules
+
+    graph = Graph()
+    grow = graph.dim("grow", base_size=1, width=1)
+    shrink = graph.dim("shrink", base_size=1, width=-1)
+    x = graph.input("x", (grow, shrink), encoding="dense")
+    over = Reduction.of(graph, (grow, shrink), "l2", ((2, 3), 4))
+    y = graph.norm(x, "l2", gain=False, kind="l2", eps=0, over=over)
+    graph.loss(y)
+    exponent, = rules.forward(y.producer, [Mono()], None, _EvalContext(graph, Assumptions(), {}))
+
+    observed = []
+    for width in (16, 64):
+        model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 1}, {"width": width}, {})).double()
+        row = torch.ones(1, 1, width, 1, dtype=torch.float64)
+        (out,), _ = model(None, inputs={"x": row})
+        rms = out.square().mean().sqrt().item()
+        cap = lipschitz.certify(model, 1).outputs[y.name].size
+        assert rms == pytest.approx(cap.evaluate({}))
+        assert rms == pytest.approx(exponent.value({"width": width}))
+        observed.append(rms)
+    assert observed[1] / observed[0] == pytest.approx(0.5)
+    assert over.size == Mono()
+
+
+def test_l2_position_count_needs_a_sequence_reference():
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    y = graph.norm(x, "l2", gain=False, kind="l2", eps=0, over=_reduce(graph, _layout(graph, x), (1,)))
+    graph.loss(y)
+    shape = Shape({"features": 2}, {}, {})
+    row = torch.ones(1, 3, 2)
+    with pytest.raises(UnsupportedMeasurementError, match="a count of the positions needs its size"):
+        GraphModel(graph, None, {}, shape)(None, inputs={"x": row})
+    model = GraphModel(graph, None, {}, shape, seq_len=3)
+    with pytest.raises(UnsupportedMeasurementError, match="has extent 2, expected 3"):
+        model(None, inputs={"x": row[:, :2]})
+    (out,), _ = model(None, inputs={"x": row})
+    torch.testing.assert_close(out, torch.full_like(row, 3 ** -0.5))
+
+
 def test_l2_position_count_exponent_matches_the_executed_count():
     from tensor_engine import rules, torch_ops
     from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -259,7 +303,7 @@ def test_l2_executed_axes_follow_the_execution_layout():
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)
-    engine = GraphModel(graph, None, {}, Shape({"feature": 3}, {"height": 2}, {})).double()
+    engine = GraphModel(graph, None, {}, Shape({"feature": 3}, {"height": 2}, {}), seq_len=2).double()
     logical = torch.arange(1, 61, dtype=torch.float64).reshape(2, 2, 5, 3)
     stored = logical.permute(0, 2, 3, 1)              # the height axis is stored last
     _, values = engine(None, inputs={"x": stored}, record=True)
@@ -277,7 +321,7 @@ def test_l2_init_prediction_uses_the_reduced_count_not_the_feature_dims(axis, co
     y = graph.norm(x, "l2", gain=False, kind="l2", eps=0.0,
                    over=_reduce(graph, _layout(graph, x), (0 if axis == "batch" else 1,)))
     batch, positions = (8, 3) if axis == "batch" else (2, 6)
-    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
+    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {}), seq_len=positions).double()
     # every slice of the reduced axis has unit norm: the mean square is 1/count up to the rounding of an n-term sum
     shape = (batch, positions * 20, 5) if axis == "batch" else (batch * 20, positions, 5)
     sample = torch.randn(shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))

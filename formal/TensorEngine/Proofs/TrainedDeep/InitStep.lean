@@ -143,12 +143,14 @@ private theorem linear_sub {p q' : ℕ} (k : ℝ) (W : Fin p → Fin q' → ℝ)
     (fun i => Ops.linear k W u i - Ops.linear k W v i) = Ops.linear k W (fun j => u j - v j) :=
   funext fun i => by simp only [Ops.linear_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
 
-/-- The RMS norm is 2/√ε-Lipschitz in mean square. -/
+/-- The step envelope uses a squared gain of four over positive epsilon for the real RMSNorm change.
+    Positive epsilon guarantees regular endpoints, for example distinct nonzero inputs at init or in training. -/
 theorem ms_rmsnorm_diff_le {k : ℕ} {eps : ℝ} (heps : 0 < eps) (y y' : Fin k → ℝ) :
     ms k (fun j => Ops.rmsnorm eps y j - Ops.rmsnorm eps y' j) ≤ 4 / eps * ms k (fun j => y j - y' j) := by
   have h := ms_rmsnorm_change k eps heps y' (fun j => y j - y' j)
   simp only [add_sub_cancel] at h
-  exact h
+  exact h.trans
+    (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
 
 namespace PNNet
 

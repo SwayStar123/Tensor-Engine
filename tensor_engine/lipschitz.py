@@ -18,9 +18,10 @@ its primitive names (`Primitive.weight_norm`). `certify` composes the rules over
 magnitude and its Lipschitz constant in every graph input and every parameter. Constants are `Bound`s: nonnegative
 expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
-returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
-for the model's mode (in training, dropout's 1/(1 - p)). Normalisation bounds use the effective execution floor and
-require positive group divisors at both endpoints when that floor vanishes (`normaliser`, `measured_floors`). An op
+returns `unbounded(reason)`, which propagates with its reason. Bounds use real arithmetic and the model's mode
+(in training, dropout's 1/(1 - p)). Norm and normalized-residual bounds use the represented epsilon and record
+the rounding premise in `Certificate.stated`. If epsilon vanishes, they require positive group divisors at both
+endpoints (`normaliser`, `measured_floors`). An op
 reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
 grows with the head count; a stated bound on every head's RMS to its slot's (`spread`; `measured_spreads` reads one
 at a shape, it is not derived from the rules, and training can concentrate a head) replaces it.
@@ -39,10 +40,11 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Mapping
 
 from .activations import ACTIVATIONS
+from .assumptions import Stated
 from .claims import LIPSCHITZ_COMPOSITION
 from .errors import UnsupportedMeasurementError
 from .norm_ball import applies_ball
-from .exponents import Mono, is_mono
+from .exponents import Mono, Scale, is_mono
 from .graph import DENSE
 from .param_geometry import LOOKUP_ENCODINGS
 
@@ -67,7 +69,7 @@ class Bound:
     name: str = ""
     args: tuple = ()
     reasons: frozenset = frozenset()
-    scale: Mono | str = UNIT
+    scale: Scale | str = UNIT
 
     def __add__(self, other):
         return total(self, other)
@@ -174,8 +176,8 @@ def _bound(x) -> Bound:
     return x if isinstance(x, Bound) else const(x)
 
 
-def const(value: float, scale: Mono | str = UNIT) -> Bound:
-    """A constant growing like ``scale`` (a size-free one by default; a str: why its growth is not derived)."""
+def const(value: float, scale: Scale | str = UNIT) -> Bound:
+    """A constant with growth ``scale`` (size-free by default, or a reason its growth is unresolved)."""
     if not value >= 0:
         raise ValueError(f"a bound is nonnegative, got {value}")
     return Bound("unbounded", reasons=frozenset({"infinite constant"})) if math.isinf(value) else \
@@ -388,6 +390,7 @@ class OpBound:
     weight: Bound | None = None
     keys: Bound | None = None
     also: Mapping[str, Bound] = field(default_factory=dict)
+    stated: tuple[Stated, ...] = ()
 
 
 def scaled(x: Measured, k=1.0) -> OpBound:
@@ -431,6 +434,29 @@ def normaliser(op, eps: float, *, clamp: bool = False) -> Bound:
     floor = r * (1 + eps * r * r) if eps > 0 else r
     return least(const(1 / math.sqrt(eps)) if eps > 0 else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| "
                                                                      "is not Lipschitz at 0"), floor)
+
+
+def checked_norm_radius(op, x, wide, axes, eps, *, l2=False, clamp=False):
+    """Measure a real group radius, refusing an observable rounding failure of the executed statistic."""
+    import torch
+
+    if clamp:
+        measured = torch.linalg.vector_norm(x, dim=axes, keepdim=True).double()
+        divisor_finite = measured.clamp_min(eps).isfinite()
+    else:
+        squares = x.pow(2)
+        moment = (squares.sum if l2 else squares.mean)(axes, keepdim=True)
+        measured = moment.double().sqrt()
+        divisor_finite = (moment + eps).isfinite()
+    peak = wide.abs().amax(axes, keepdim=True)
+    unit = (wide / torch.where(peak == 0, 1, peak)).square()
+    reference = peak * (unit.sum if l2 else unit.mean)(axes, keepdim=True).sqrt()
+    # Allow rounding of the square, reduction and reference radius before treating the discrepancy as a failure.
+    tol = 4 * torch.finfo(x.dtype).eps
+    if not (divisor_finite & reference.isfinite() & torch.isclose(measured, reference, rtol=tol, atol=0)).all():
+        raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: the normalising statistic in {x.dtype} "
+                                          "differs from its real-valued reading beyond rounding")
+    return reference
 
 
 def spread(op) -> Bound:
@@ -564,6 +590,7 @@ class Certificate:
     unfolded: str = ""
     ranges: Mapping[str, Bound] = field(default_factory=dict)
     dtype: torch.dtype = field(kw_only=True)
+    stated: tuple[Stated, ...] = ()
 
     @property
     def premises(self) -> dict[str, str]:
@@ -625,10 +652,11 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
     position-index inputs have l1 norm 1. ``dtype``: the execution dtype whose overflow an on-range activation's
-    known range must stay below (default: the model's). Normalisation bounds apply at that execution dtype."""
+    known range must stay below (default: the model's). Real normalisation bounds use that dtype's represented floor."""
     ctx = replace(model.ctx, seq_len=seq_len, **({} if dtype is None else {"dtype": dtype}))
     given = dict(inputs or {})
     weights = {}
+    stated = {}
 
     def entry() -> dict:
         states = {}
@@ -655,6 +683,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
             # fixed tables are per layer
             layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))
             bound = op_bound(op, operands, weight, layer_ctx)
+            stated.update(dict.fromkeys(bound.stated))
             scale = _op_scale(model, op, layer)
             terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                      for x, read, lip in zip(operands, bound.reads, bound.inputs)]
@@ -673,23 +702,25 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
               if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None and not nonpositive_read(op)}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
-                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges, dtype=ctx.dtype)
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges, dtype=ctx.dtype,
+                       stated=tuple(stated))
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
                    inputs: Mapping[str, float] | None = None, dtype=None) -> tuple[Certificate, object]:
-    """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
-    builds from the module's current parameters (float64), which executes the module; overflow is read at ``dtype``,
-    the dtype the module executes in (default: its first floating parameter's, else torch's default; pass it for
-    autocast or half execution of float32 parameters). Returns it with the certificate, for `weight_norms`; weight
-    symbols are named by the module's parameter names."""
+    """`certify` a traced torch module at ``scale`` and return its measurement model at the same dtype.
+    The dtype defaults to the module's first floating parameter or buffer, then torch's default."""
     import torch
 
     from .frontend import _build_check_graph
     engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
     if dtype is None:
-        dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
-    return certify(engine, seq_len, inputs, dtype), engine
+        from itertools import chain
+        state = chain(model.parameters(), model.buffers())
+        dtype = next((t.dtype for t in state if t.is_floating_point()), torch.get_default_dtype())
+    engine.to(dtype=dtype).train(model.training)
+    engine.seq_len = seq_len
+    return certify(engine, seq_len, inputs), engine
 
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:
@@ -779,8 +810,8 @@ def _operands(model, inputs: Mapping, names: set[str]) -> dict:
 
 
 def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
-    """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
-    `GraphModel.forward` takes them) at the certified dtype, over its layers."""
+    """The floor symbols from the smallest real group RMS on ``inputs`` at the certified execution dtype.
+    Refuse a measured norm or normalized residual whose statistic disagrees beyond rounding."""
     from .primitives import of
     wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
     if not wanted:

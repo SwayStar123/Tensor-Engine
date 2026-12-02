@@ -19,7 +19,8 @@ from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, lipschitz, parameterize, roles, rules, torch_ops
 from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR,
-                                       NORM_GAIN_UPDATE, Rung, floor_attained, norm_gain_scale)
+                                       NORMALISATION_ROUNDING, NORM_GAIN_UPDATE, Rung, floor_attained,
+                                       norm_gain_scale)
 from tensor_engine.claims.core import claims_used
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -229,11 +230,67 @@ def test_norm_floor_measurement_requires_the_certified_execution_dtype():
     row = row.half()
     (out,), _ = model(None, inputs={"x": row})
     assert row.square().mean().item() == 0 and not out.isfinite().any()
-    floors = lipschitz.measured_floors(certificate, model, {"x": row})
-    assert floors[floor] == math.inf
-    assert certificate.input_lipschitz(y.name)[x.name].evaluate(floors) == math.inf
+    assert NORMALISATION_ROUNDING in certificate.stated
+    with pytest.raises(UnsupportedMeasurementError, match="normalising statistic in torch.float16"):
+        lipschitz.measured_floors(certificate, model, {"x": row})
     with pytest.raises(FirstStepRefused, match="epsilon vanishes in torch.float16"):
         of(y.producer).first_step(y.producer, [SimpleNamespace(rms=2. ** -13)], None, SimpleNamespace(ctx=model.ctx))
+
+
+@pytest.mark.parametrize("residual", [False, True], ids=["norm", "residual"])
+def test_half_rounding_can_exceed_the_real_normalisation_cap(residual):
+    graph = Graph()
+    dim = graph.dim("features", base_size=2)
+    x = graph.input("x", dim, encoding="dense")
+    a = 19 * 2.0 ** -16
+    row = torch.tensor([[[a, -a]]], dtype=torch.float16)
+    inputs, depth, start = {"x": row}, {}, {}
+    if residual:
+        b = graph.input("b", dim, encoding="dense")
+        stream = graph.stream(x, "stream", depth=ONE)
+        y = graph.residual(stream, b, "y", scale=ONE, normalized="step")
+        graph.freeze("step")
+        inputs[b.name] = row
+        depth, start = {"stream": 1}, {"step": 0.5}
+    else:
+        y = graph.norm(x, "y", gain=False, eps=0)
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, depth), start).half()
+    (out,), _ = model(None, inputs=inputs)
+    rms = out.double().square().mean().sqrt().item()
+    assert row.square().mean().item() == 2.0 ** -24
+    assert rms == 19 / 16
+
+    certificate = lipschitz.certify(model, 1)
+    assert NORMALISATION_ROUNDING in certificate.stated
+    assert certificate.outputs[y.name].size.evaluate({}) == 1 < rms
+    with pytest.raises(UnsupportedMeasurementError, match="normalising statistic in torch.float16"):
+        lipschitz.measured_floors(certificate, model, inputs)
+
+
+def test_first_step_norm_statistic_can_differ_from_half_execution():
+    from tensor_engine.objectives import MSE
+    from tensor_engine.step_constants import Stat, step_constants
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    eps = 2.0 ** -24
+    y = graph.norm(x, "norm", gain=False, eps=eps)
+    consumer = graph.stop_gradient(y, "consumer")
+    graph.loss(consumer, objective=MSE)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).half()
+    a = 19 * 2.0 ** -16
+    row = torch.tensor([[[a, -a]]], dtype=torch.float16)
+    (out,), _ = model(None, inputs={"x": row})
+    executed = out.double().square().mean().sqrt().item()
+
+    stat = Stat(a, 0.0, row=frozenset(x.dims))
+    first = step_constants(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    passed = first.forward[consumer.name][0].rms
+    assert NORMALISATION_ROUNDING in first.stated
+    assert passed == pytest.approx(19 / math.sqrt(617))
+    assert executed == pytest.approx(19 / (16 * math.sqrt(2)), rel=torch.finfo(row.dtype).eps)
+    assert executed - passed > 0.07
 
 
 def test_first_step_consumer_reads_norm_rms_at_the_effective_floor():

@@ -929,6 +929,29 @@ def test_certify_module_bounds_the_torch_module():
         assert change.max().item() <= lip.evaluate(norms | radius) * TOL
 
 
+def test_certify_module_measures_norm_floors_at_the_certified_dtype():
+    from torch import nn
+
+    from tensor_engine import trace
+
+    class Normalized(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.RMSNorm(width, eps=0.0)
+
+        def forward(self, x):
+            return self.norm(x)
+
+    traced = trace(Normalized, lambda m: (torch.ones(2, m.norm.normalized_shape[0]),),
+                   widths=(4, 8), layouts={"x": "BF"})
+    module = Normalized(8).float()
+    certificate, engine = L.certify_module(traced, module, {"width": 8}, 1)
+    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
+    row = torch.ones(2, 8, dtype=torch.float32)
+    assert engine.ctx.dtype == certificate.dtype == torch.float32
+    assert L.measured_floors(certificate, engine, {"x": row}) == {L.FLOOR + norm.output.name: 1.0}
+
+
 def test_certify_module_bounds_a_norm_over_a_non_trailing_feature_axis():
     """F.normalize over the feature axis of a feature-first layout (a `Reduction` over an executed axis holding only
     feature dims): its groups are features of one slot, so the normaliser's bound holds under the measured floors."""

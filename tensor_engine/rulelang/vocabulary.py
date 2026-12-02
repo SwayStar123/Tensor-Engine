@@ -9,7 +9,7 @@ from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
-from ..graph import Reduction, as_dims, total_size
+from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
 from ..errors import DerivationError
 
@@ -25,12 +25,13 @@ def _param_part(part: str):
 def _over_size(env):
     op = env.op
     over = op.attrs["over"]
-    if isinstance(over, Reduction) and over.axes is not None and op.attrs["norm_kind"] == "l2":
-        from ..primitives.norm import _l2_count_error, _l2_layout_error
-        graph = getattr(env.ctx, "graph", None)
-        if why := _l2_layout_error(op.inputs[0], over) or _l2_count_error(over, graph):
-            raise DerivationError(f"norm {op.output.name}: {why}")
-    return total_size(as_dims(over))
+    if op.kind != "norm" or op.attrs["norm_kind"] != "l2":
+        return total_size(as_dims(over))
+    from ..primitives.norm import _l2_count_scale
+    try:
+        return _l2_count_scale(op.inputs[0], over, op.graph)
+    except ValueError as exc:
+        raise DerivationError(f"norm {op.output.name}: {exc}") from exc
 
 
 def _routed_output(env):

@@ -1,6 +1,9 @@
 /- The part of `Proofs/TrainedDeep/Basic.lean` with the results that use proven claims. -/
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.Ops
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.NormLip
 import TensorEngine.Proofs.TrainedDeep.Basic
 
@@ -13,17 +16,23 @@ open Finset
 
 /-! ### the executed ops -/
 
-/-- The RMS norm's change under any input change d, for ε > 0: ms(N(x + d) - N(x)) ≤ (4/ε) ms d. -/
+/-- Squared change of one real RMSNorm group is at most `1 / eps` times the squared input RMS change.
+    Positive epsilon keeps every divisor positive at init and in training, including at zero input.
+    Equal-RMS opposite nonzero inputs approaching zero make the cap sharp. -/
 theorem ms_rmsnorm_change (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n → ℝ) :
-    ms n (fun i => Ops.rmsnorm eps (fun j => x j + d j) i - Ops.rmsnorm eps x i) ≤ 4 / eps * ms n d := by
-  have hx := Ops.meanSquare_nonneg n x
-  have h := rmsnorm_change_le n eps heps.le (fun j => x j + d j) x
-    (add_pos_of_nonneg_of_pos (Ops.meanSquare_nonneg _ _) heps) (by linarith)
-  have e : (fun i => (x i + d i) - x i) = d := by funext i; ring
-  simp only [e] at h
-  have hd := Ops.meanSquare_nonneg n d
-  calc _ ≤ 4 * Ops.meanSquare n d / (Ops.meanSquare n x + eps) := h
-    _ ≤ 4 * Ops.meanSquare n d / eps := div_le_div_of_nonneg_left (by linarith) heps (by linarith)
+    ms n (fun i => Ops.rmsnorm eps (fun j => x j + d j) i - Ops.rmsnorm eps x i) ≤ 1 / eps * ms n d := by
+  let u : Fin n → ℝ := fun i => x i + d i
+  have hu : eps ≤ Ops.meanSquare n u + eps := le_add_of_nonneg_left (Ops.meanSquare_nonneg n u)
+  have hx : eps ≤ Ops.meanSquare n x + eps := le_add_of_nonneg_left (Ops.meanSquare_nonneg n x)
+  have h := rmsnorm_change_le_endpoint_product n eps heps.le u x (heps.trans_le hu) (heps.trans_le hx)
+  have e : (fun i => u i - x i) = d := by funext i; dsimp [u]; ring
+  rw [e] at h
+  have hf : eps ≤ Real.sqrt (Ops.meanSquare n u + eps) * Real.sqrt (Ops.meanSquare n x + eps) := by
+    calc eps = Real.sqrt eps * Real.sqrt eps := (Real.mul_self_sqrt heps.le).symm
+      _ ≤ _ := mul_le_mul (Real.sqrt_le_sqrt hu) (Real.sqrt_le_sqrt hx) (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
+  calc
+    _ ≤ _ := h
+    _ ≤ Ops.meanSquare n d / eps := div_le_div_of_nonneg_left (Ops.meanSquare_nonneg n d) heps hf
     _ = _ := by simp only [ms]; ring
 
 end TensorEngine.Rules.TrainedDeep

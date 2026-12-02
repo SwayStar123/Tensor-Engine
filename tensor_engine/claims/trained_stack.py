@@ -774,15 +774,16 @@ PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE = Claim(
 SUBSTACK_NONVACUOUS = Claim(
     name="substack_nonvacuous",
     used_by=("the satisfiability of the hypotheses of `substack_stream_bound` on a ray where width, length and depth grow"),
-    statement=("The NORM-ONLY sublayer b(x) = c rmsnorm_eps(x) per token (prop change c (rmsnorm(x + v) - rmsnorm(x)), shared and "
-               "local changes zero; nonlinear, nonzero) satisfies the four bounds along every trajectory at every width n and length T "
-               "with (F, U0, U1, Λ) = (c², 0, 0, 4 c² / eps) (`ms_rmsnorm_change`), so with the multiplier k = 1/L (alpha = 1) all "
+    statement=("At eps > 0 the real norm-only sublayer b(x) = c rmsnorm_eps(x) per token, with zero shared and local changes, "
+               "satisfies the four bounds along every trajectory at every width n and length T "
+               "with (F, U0, U1, Λ) = (c², 0, 0, c² / eps) (`ms_rmsnorm_change`), so with the multiplier k = 1/L (alpha = 1) all "
                "hypotheses of `substack_stream_bound` hold for every n, T and depth L >= 1 with the SAME constants, and the stream's "
-               "change obeys mxs s_j <= 4 mxs s_0 exp(16 c² / eps) for all j <= L, uniformly in the depth."),
+               "change obeys mxs s_j <= 4 mxs s_0 exp(4 c² / eps) for all j <= L, uniformly in depth. "
+               "The sublayer is nonzero and nonlinear for c != 0 and positive width and length."),
     terms=(),
     lean_identity="""∀ (T n L : ℕ), 0 < L → ∀ (eps : ℝ), 0 < eps → ∀ (c : ℝ) (x0 s0 : Fin T → Fin n → ℝ), ∀ j ≤ L,
   Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs (fun _ => Rules.TrainedDeep.normSub T n eps c) (1 / (L : ℝ)) x0 s0 j) ≤
-    (4 * Rules.TrainedDeep.mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (4 / eps)))""",
+    (4 * Rules.TrainedDeep.mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (1 / eps)))""",
 )
 
 _HALF = (

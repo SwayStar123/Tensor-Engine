@@ -125,10 +125,12 @@ class GraphModel(torch.nn.Module):
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) and the own-row uses (`own_rows`) are also divided by their theoretical
-        init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
+        init RMS (`unit_op_scales`), so every tensor starts at unit scale.
+        ``seq_len`` also supplies the reference for norms explicitly reducing the sequence count."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        self.seq_len = seq_len
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -202,7 +204,7 @@ class GraphModel(torch.nn.Module):
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
-                           init_op=self._init_op, training=self.training,
+                           init_op=self._init_op, training=self.training, seq_len=self.seq_len,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,

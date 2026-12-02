@@ -10,15 +10,16 @@ from __future__ import annotations
 import weakref
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_CHANGE, NORMALIZED_RESIDUAL_ENERGY,
-                          NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STREAM_VJP,
-                          NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (NORMALISATION_ROUNDING, NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_CHANGE,
+                          NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,
+                          NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS,
+                          Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from ..lipschitz import OpBound, const, factor, normaliser
+from ..lipschitz import OpBound, checked_norm_radius, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf,
                         Need, Ref, Require, Str, Sub, Sum, SumGains, Term, Under, Var, broadcast_pick, claim, present_,
@@ -293,7 +294,7 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
     base_counts = stream_blocks
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
+        return (NORMALIZED_STREAM_TRANSPORT, NORMALISATION_ROUNDING) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
         if not _normalized(op):
@@ -479,16 +480,19 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         if not _normalized(op):
             return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
         # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
-        # whose output has RMS at most 1
+        # whose real output has RMS at most 1
         from ..torch_ops import NORMALIZED_EPS, effective_eps
         renorm = normaliser(op, effective_eps(NORMALIZED_EPS, ctx.dtype))
         return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
-                       weight=k * (x + b) * renorm)
+                       weight=k * (x + b) * renorm, stated=(NORMALISATION_ROUNDING,))
 
     def normalised_rms(self, op, xs, w, ctx):
-        from ..torch_ops import interpolated
-        h = interpolated(*xs, w, ctx.factor(op))
-        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
+        from ..torch_ops import NORMALIZED_EPS, effective_eps, interpolated
+        k = ctx.factor(op)
+        h = interpolated(*xs, w, k)
+        wide = interpolated(*(x.double() for x in xs), w.double(), k)
+        eps = effective_eps(NORMALIZED_EPS, h.dtype)
+        return checked_norm_radius(op, h, wide, tuple(range(-len(op.output.dims), 0)), eps)
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -512,8 +516,9 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
-        return (1.0, out[1]) if _normalized(op) else out
+        if _normalized(op):
+            raise FirstStepRefused(f"{op.output.name}: normalized residual needs a mix moment for point RMS prediction")
+        return mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

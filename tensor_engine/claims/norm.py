@@ -19,7 +19,7 @@ RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
     bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (norm: output scale, and the saturation bound of its change)",
-    statement=("For one RMSNorm group with uniform gain g, eps >= 0 and m = ms(x) with m + eps > 0, "
+    statement=("For one real RMSNorm group with uniform gain g, eps >= 0 and m = ms(x) with m + eps > 0, "
                "the output mean square is g^2 m/(m + eps) <= g^2. For eps > 0 it is at most g^2 m/eps and at "
                "least (g^2/2) min(1, m/eps), with equality in the lower bound at m = eps > 0 and g != 0. "
                "Averaging the lower bound needs the stated row law to read min(1, E m/eps). Zero-floor singular "
@@ -186,10 +186,10 @@ L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
     bounds=Bounds.EXACT,
     used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
-    statement=("For additive L2 normalisation with uniform gain g, eps >= 0 and S + eps > 0, the output sum of "
+    statement=("For real additive L2 normalisation with uniform gain g, eps >= 0 and S + eps > 0, the output sum of "
                "squares is g^2 S/(S + eps) <= g^2 for the group sum S. A nonzero group and gain at eps = 0 attain "
                "this cap, and a zero group at zero floor is singular at init or in training. The unit-norm RMS "
-               "size shift is -size/2, with attainment subject to the row law. "
+               "size shift is minus half the attained count exponent, with attainment subject to the row law. "
                "A clamp instead uses max(S, eps^2); its floor reading is conditional on the clamped divisor premise."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
@@ -266,7 +266,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
     name="normalized_residual_forward",
     bounds=Bounds.UPPER,
     used_by="rules.forward (residual, normalized: [ONE] caps the output RMS)",
-    statement=("For a group of the executed normalized residual, c = factor*step, h = (1 - c)*x + c*branch "
+    statement=("For a group of the real normalized residual, c = factor*step, h = (1 - c)*x + c*branch "
                "entrywise and m = ms(h). With eps >= 0 and m + eps > 0, ms(out) = m/(m + eps) <= 1. "
                "A nonzero mix at zero eps attains the cap, and m = eps > 0 gives mean square 1/2. "
                "The unit-order reading needs retained mix energy across groups. A nearly cancelled mix can "

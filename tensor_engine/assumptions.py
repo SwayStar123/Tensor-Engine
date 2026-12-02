@@ -1890,6 +1890,13 @@ _FLOOR_GRADIENT = (
     "are comparable to the read divisor. Small-moment groups can violate it even for fully tangential u. "
     "Attainment also requires the energy that survives the norm's projection, weighted by 1 / D^2, to stay of "
     "the read order. The same premise applies at zero epsilon")
+NORMALISATION_ROUNDING = Stated(
+    "normalisation rounding",
+    "The normalisation bounds and first-step statistics use real arithmetic with the represented epsilon. "
+    "Applying them to execution assumes the group statistics and outputs agree up to dtype rounding, "
+    "including after centring or residual mixing. Underflow, overflow or cancellation can violate this at "
+    "init or in training.")
+
 NORM_POSITIVE_DIVISOR = Stated(
     "positive norm divisor",
     "when the effective floor in the executed arithmetic is zero (including epsilon rounded to zero), every group "
