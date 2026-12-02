@@ -376,6 +376,9 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
+- A routed router's gradient along the members is its support factor times the selection's order-statistic factor
+  (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), below any power of N and
+  vanishing with the logits (quadrature on the shipped route; 128 seeds; not yet an engine rule).
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
@@ -701,6 +704,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A routed router's gradient carries the selection's order statistic, below any power of N](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-below-any-power-of-n)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

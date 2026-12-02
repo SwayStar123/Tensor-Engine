@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Routed gradients' order statistic (2026-12-02).** The router's and the members' gradient slopes along the experts
+  by quadrature on the shipped route, audited at 128 seeds with planted faults
+  (`experiments/route_selection_gradient.py`); #519's router eps rows predicted (-0.60 / -0.59 for -0.59 / -0.61).

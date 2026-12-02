@@ -3,6 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — A routed router's gradient carries the selection's order statistic, below any power of N
+
+PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
+experts' at -0.50. Cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient is
+a_i = 1[i selected] phi'(s_i) (u_i - <w, u>) / Sum_sel phi. The rules read its support (exposure k / N: -1/2). The
+selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also
+moves through phi' / phi there, the normaliser and the selected weights' spread: a factor below any power of N,
+vanishing with sigma. By quadrature over i.i.d. Gaussian logits at their predicted RMS and an i.i.d. members'
+cotangent, on the shipped score map and route with autograd (`experiments/route_selection_gradient.py`;
+`route.moe_block`, N = 4 .. 16 at k = 2, 128 seeds; `tests/test_route_selection_gradient.py`, plants):
+
+| scores | router: law | measured | members: law | measured (W_gate) |
+| --- | --- | --- | --- | --- |
+| sqrt-softplus | -0.669 | -0.666 ± 0.019 | -0.505 | -0.509 ± 0.006 |
+| sqrt-softplus, logits x 0.1 | -0.516 | -0.511 ± 0.019 | -0.500 | -0.506 ± 0.006 |
+| exp | -0.452 | -0.447 ± 0.020 | -0.523 | -0.521 ± 0.006 |
+| sigmoid | -0.938 | -0.935 ± 0.021 | -0.508 | -0.510 ± 0.006 |
+| softmax, unnormalised | -0.815 | -0.785 ± 0.018 | -0.988 | -0.963 ± 0.008 |
+
+- The replica (sqrt-softplus, N = 4 .. 16 at k = 2): -0.601 / -0.591 at logit RMS 0.62 / 0.56, against #519's
+  -0.589 / -0.607 (each within 1.6 SE; means -0.596 and -0.598). That RMS is the logits' measured init RMS at width
+  64, not yet the engine's predicted one, and the replica was not rerun here.
+- Not a sharp softmax: exp, a softmax over the selected members, moves the router above -1/2. Not an exposure
+  conversion: the members' rows meet their own law near -1/2. At vanishing logits the law is the rules' exponent.
+- The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the
+  unnormalised softmax's -0.99 against the rules' -3/2, measured -0.96.
+- 16 seeds do not fix the router row's level: two seed streams differ by 0.09 on every score map alike (shared
+  inputs); the differences between maps hold at 16.
+- Open: the unnormalised softmax's members sit 3 SE above the law; granularity (k / N fixed: router -0.764 ± 0.016
+  for -0.830, members' W_down -0.959 ± 0.007 for -0.997); correlated positions; the members' cotangent's dependence on
+  N; past step one. Not yet an engine rule (todo O1).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
