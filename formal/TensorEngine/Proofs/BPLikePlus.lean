@@ -1,6 +1,7 @@
 import TensorEngine.Generated.BPLikePlus
 import TensorEngine.Proofs.CLT.GaussianMoments
 import TensorEngine.Proofs.Programs.BPLikePlus.SquareMaster
+import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
 
 namespace TensorEngine
 
@@ -107,5 +108,13 @@ theorem netsor_bplike_plus_witness_identity_holds : netsor_bplike_plus_witness_i
   · norm_num [φ]
   · simpa only [← hθ] using hm 0 (by decide)
   · simpa only [← henergy] using hm 2 le_rfl
+
+theorem cdc_plus_initial_master_as_identity_holds : cdc_plus_initial_master_as_identity := by
+  intro C _ _ S D T E ρ L p P hT hρ n hn
+  exact VardimReal.cdc_plus_initial_master_as E ρ P hT hρ n hn
+
+theorem cdc_bplike_plus_master_as_identity_holds : cdc_bplike_plus_master_as_identity := by
+  intro C _ _ S D T E ρ L p P hT hρ rd hBP n hn
+  exact VardimReal.cdc_bplike_plus_master_as E ρ P hT hρ rd hBP n hn
 
 end TensorEngine
