@@ -259,17 +259,36 @@ def _source_inputs(t) -> frozenset[str]:
     return frozenset(found)
 
 
+def _exact_positions(t) -> bool:
+    """Whether ``t``'s derived position count is exact, not a bound: a graph input's or its own recorded layout's, or
+    that of the inputs its producer keeps the positions of (one, or all). A selection of positions (a slice, a pick)
+    recording no layout carries its input's count, a bound."""
+    from .primitives import of
+    pending, seen = [t], set()
+    while pending:
+        x = pending.pop()
+        if id(x) in seen or x.producer is None or x.physical_layout is not None:
+            continue
+        seen.add(id(x))
+        maps = of(x.producer).index_map(x.producer).inputs
+        kept = [source for source, m in zip(x.producer.inputs, maps) if m.keeps]
+        if not kept or len(kept) not in (1, len(maps)):
+            return False
+        pending.extend(kept)
+    return True
+
+
 def position_scale(graph: Graph, t, building: bool = False) -> Mono | None:
-    """The scale of ``t``'s per-example position count, as `index_maps.extents` derives it from the layouts of the
-    inputs it is computed from and the ops between (never from a count declared for it); None where not derived, or
-    where a recorded extent of those inputs (`Graph.position_extents`, which a default layout does not read) has
-    another scale."""
+    """The scale of ``t``'s exact per-example position count, as `index_maps.extents` derives it from the layouts of
+    the inputs it is computed from and the ops between (never from a count declared for it); None where not derived,
+    where the derived count is a bound (`_exact_positions`), or where a recorded extent of those inputs
+    (`Graph.position_extents`, which a default layout does not read) has another scale."""
     from .index_maps import extents
     found = extents(graph, building)[graph.tensors[t.name]]
     if found.sequence:
         scale = graph.seq
     else:
-        count = absolute(found.count)
+        count = absolute(found.count) if _exact_positions(graph.tensors[t.name]) else None
         scale = None if count is None or count.source is not None else count.scale
     sources = _source_inputs(graph.tensors[t.name])
     recorded = (key for key in graph.position_extents if key[0] in sources)

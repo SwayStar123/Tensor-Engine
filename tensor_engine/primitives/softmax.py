@@ -21,7 +21,8 @@ from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
-from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
+from .base import (first_order, HIDES_PAIRS, NONNEGATIVE, KEPT, KEYS, MASKED, SHORT_ROWS, ZERO, Accumulation,
+                   Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
                    forward_accumulation,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
@@ -110,9 +111,6 @@ class Softmax(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def narrows(self, op, own):
         return causal_narrows(op, own)
-
-    def short_rows(self, op, own):
-        return causal_short_rows(op, own)
 
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
@@ -338,17 +336,17 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
     return None
 
 
-def causal_narrows(op, own: PairCounts) -> bool:
-    """Whether a causal mask hides pairs of a contraction of ``own`` counts: query q sees the keys k <= q, a typical
-    query min(queries, keys) of them, fewer than its keys where they outgrow the queries."""
-    return op.attrs["mask"] == "causal" and not own.keys.le(own.queries)
-
-
-def causal_short_rows(op, own: PairCounts) -> bool:
-    """Whether a causal mask's first rows are shorter than a contraction's ``own`` keys grow: row q's weights are
-    1/q, not the 1/keys the backward rule divides the cotangent by, so one concentrated on those rows is read low
-    (by keys^1/2: tests/test_claims_attention.py)."""
-    return op.attrs["mask"] == "causal" and provenance.count_grows(own.keys)
+def causal_narrows(op, own: PairCounts) -> str | None:
+    """How a causal mask narrows a contraction of ``own`` counts (`Primitive.narrows`). Query q sees the keys k <= q:
+    a typical query min(queries, keys) of them, fewer than its keys where they outgrow the queries (`HIDES_PAIRS`).
+    Else, over growing keys, its first rows are short (`SHORT_ROWS`): row q's weights are 1/q, not the 1/keys the
+    backward rule divides the cotangent by, so one on those rows is read low (by keys^1/2:
+    tests/test_claims_attention.py)."""
+    if op.attrs["mask"] != "causal":
+        return None
+    if not own.keys.le(own.queries):
+        return HIDES_PAIRS
+    return SHORT_ROWS if provenance.count_grows(own.keys) else None
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:

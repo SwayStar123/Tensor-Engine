@@ -39,7 +39,8 @@ stated as `no local concentration`. Thirteen executed counterexamples (shipped o
   whole-tensor RMS is 1 / keys up to a log).
 - Values of one position broadcast over T keys (weights (1, T, T), values (1, 1, D), uniform weights, unit gradients):
   value gradient T per coordinate, reading 1: short by T. An attend is whole only where its values' derived position
-  count is its keys'; the rule does not read the broadcast's sum over the keys (not fixed: low for any tensors).
+  exact derived position count is its keys' (a slice's or pick's is a bound: not derived). The two-term reading there
+  is low for any tensors: the rule does not read the broadcast's sum over the keys (not fixed).
 The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and

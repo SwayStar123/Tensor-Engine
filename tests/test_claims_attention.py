@@ -701,17 +701,20 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
 
 
 def _sequence_attention(softmax_keys: Mono | None = None, mask: str = "none", sink: bool = False,
-                        seq: Mono = Mono.of(seq=1), one_value: bool = False) -> Graph:
+                        seq: Mono = Mono.of(seq=1), one_value: str | None = None) -> Graph:
     """Self-attention over ``seq`` positions whose softmax (``sink``: sink softmax) under ``mask`` declares
-    ``softmax_keys`` keys per query (default: the sequence's); ``one_value``: the values are of a separate input with
-    one recorded position, which the attend broadcasts over the keys."""
+    ``softmax_keys`` keys per query (default: the sequence's); ``one_value``: the values have one position, which the
+    attend broadcasts over the keys: of a separate "input" recording it, or the sequence's first as a "slice" or a
+    "pick"."""
     g = Graph(seq=seq)
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = source = g.input("tokens", width, encoding="dense")
-    if one_value:
+    if one_value == "input":
         source = g.input("value", width, encoding="dense")
         g.position_extents[("value", 1)] = (1, Mono())
         source.layout = ("batch", ("input", "value", 1), *source.dims)
+    elif one_value is not None:
+        source = g.slice(x, x.dims, "first", position_index=(1, {"slice": slice(0, 1), "pick": 0}[one_value]))
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     probs = (g.sink_softmax if sink else g.softmax)(scores, "probs", mask=mask, **(
         {} if softmax_keys is None else {"keys": softmax_keys}))
@@ -901,9 +904,11 @@ def test_values_broadcast_over_the_keys_break_the_one_term_reading_of_the_values
     """Negative control of `ATTEND_BACKWARD_VALUES_ALIGNED` over values of one position, which the shipped attend
     broadcasts over the T keys (weights (1, T, T), values (1, 1, D)): uniform weights and unit gradients give the
     value gradient T per coordinate, against the reading count (T) * 1/T * 1 = 1: short by T, exactly. The engine
-    derives the values' position count (one, from their layout) and compares it with the attend's keys:
-    ``positions_match`` is false, the attend is not whole and reads no aligned position-sum claim, while the
-    contraction, whose operands are the sequence's, stays whole. Values of the sequence's positions match."""
+    compares the values' exact derived position count with the attend's keys: one from an input's recorded layout, not
+    derived behind a slice or a pick of the sequence (their count is the sequence's as a bound,
+    `counts.position_scale`). ``positions_match`` is false, the attend is not whole and reads no aligned position-sum
+    claim, while the contraction, whose operands are the sequence's, stays whole. Values of the sequence's positions
+    match."""
     import torch
     sizes, ratios = [16, 64, 256, 1024], []
     for T in sizes:
@@ -915,12 +920,13 @@ def test_values_broadcast_over_the_keys_break_the_one_term_reading_of_the_values
         ratios.append(_rms(dv) / (T * _rms(probs) * 1))
         assert ratios[-1] == pytest.approx(T, rel=1e-12)
     assert _slope(sizes, ratios) == pytest.approx(1, rel=1e-12)
-    graph = _sequence_attention(one_value=True)
-    contract, attend_op = _op(graph, "contract"), _op(graph, "attend")
-    assert attend_op.attrs["keys"] == Mono.of(seq=1) and attend_op.attrs["positions_match"] is False
-    assert whole_pairs(contract) and not whole_pairs(attend_op)
-    read = _reads(attend_op, rules.Assumptions(), [X_A, X_B])[1]
-    assert ATTEND_BACKWARD_VALUES.name in read and not read & POSITION_SUMS
+    for one_value in ("input", "slice", "pick"):
+        graph = _sequence_attention(one_value=one_value)
+        contract, attend_op = _op(graph, "contract"), _op(graph, "attend")
+        assert attend_op.attrs["keys"] == Mono.of(seq=1) and attend_op.attrs["positions_match"] is False
+        assert whole_pairs(contract) and not whole_pairs(attend_op)
+        read = _reads(attend_op, rules.Assumptions(), [X_A, X_B])[1]
+        assert ATTEND_BACKWARD_VALUES.name in read and not read & POSITION_SUMS
     assert _op(_sequence_attention(), "attend").attrs["positions_match"] is True
 
 
@@ -1015,7 +1021,8 @@ def test_backward_reads_only_the_aligned_claim_where_the_sum_is_aligned(a, posit
     graph = _block(positions=positions, mask=mask)
     contract, attend = _op(graph, "contract"), _op(graph, "attend")
     probs, v = attend.inputs
-    assert (whole_pairs(contract), whole_pairs(attend)) == (mask == "none" or positions == "fixed", True)
+    whole = {contract: mask == "none" or positions == "fixed", attend: True}
+    assert {op: whole_pairs(op) for op in whole} == whole
     rows = ((contract, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_KEYS_ALIGNED, contract.attrs["keys"],
              a.value_independence, True),
             (contract, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_QUERIES_ALIGNED, contract.attrs["queries"],
@@ -1025,7 +1032,7 @@ def test_backward_reads_only_the_aligned_claim_where_the_sum_is_aligned(a, posit
              a.value_independence, True))
     for op, old, aligned, count, how, positional in rows:
         _, read = _reads(op, a, [X_A, X_B])
-        one_term = _common(count, a, how) == ONE and (not positional or whole_pairs(op))
+        one_term = _common(count, a, how) == ONE and (not positional or whole[op])
         assert read & {old.name, aligned.name} == ({aligned.name} if one_term else {old.name}), (old.name, count)
 
 

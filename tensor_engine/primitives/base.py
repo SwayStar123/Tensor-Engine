@@ -1052,15 +1052,11 @@ class Primitive:
     # a pairwise contraction: its backward sums over the pairs read
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
-    def narrows(self, op: Op, own: "PairCounts") -> bool:
-        """Whether ``op``'s own mask shows its readers fewer pairs than the contraction behind its logits holds,
-        ``own`` counts (a causal mask's over more keys than queries, `softmax.causal_narrows`)."""
-        return False
-
-    def short_rows(self, op: Op, own: "PairCounts") -> bool:
-        """Whether some of ``op``'s rows normalise over fewer keys than the ``own.keys`` its backward rule divides the
-        cotangent by (a causal mask's first rows over growing keys, `softmax.causal_short_rows`)."""
-        return False
+    def narrows(self, op: Op, own: "PairCounts") -> str | None:
+        """How ``op``'s own mask narrows the pairs of the contraction behind its logits, ``own`` counts: `HIDES_PAIRS`
+        where it shows its readers fewer of them, `SHORT_ROWS` where some rows normalise over fewer keys than the
+        ``own.keys`` its backward rule divides the cotangent by, else None (`softmax.causal_narrows`)."""
+        return None
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2452,6 +2448,9 @@ def backward_cuts(op) -> tuple[list[bool], bool | None]:
     return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
 
 
+HIDES_PAIRS, SHORT_ROWS = "pairs", "rows"       # how a normaliser's mask narrows a contraction (`Primitive.narrows`)
+
+
 def own_counts(op) -> PairCounts:
     """A contraction's own pair counts (before any read narrowed them)."""
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
@@ -2529,19 +2528,19 @@ def consume(t, reader=None, index: int | None = None) -> None:
     """Mark ``narrowed`` (never reset) the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes
     them as input ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask hiding
     none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs. Such
-    a normaliser with rows shorter than those counts (`Primitive.short_rows`) marks it ``short_rows``: the score
-    gradient it returns is not bounded at the scale its rule reads."""
+    a normaliser with rows shorter than those counts marks it ``short_rows``: the score gradient it returns is not
+    bounded at the scale its rule reads."""
     from . import of
     c = t.producer
     if c is None or not of(c).contracts_pairs:
         return
     own = own_counts(c)
     primitive = None if reader is None else of(reader)
-    if primitive is None or index not in ((primitive.normalises or (None, None))[1] or ()) or (
-            reader.attrs.get("keys"), reader.attrs.get("queries")) != own[:2] or primitive.narrows(reader, own):
-        c.attrs["narrowed"] = True
-    elif primitive.short_rows(reader, own):
-        c.attrs["short_rows"] = True
+    normalised = primitive is not None and index in ((primitive.normalises or (None, None))[1] or ()) and (
+        reader.attrs.get("keys"), reader.attrs.get("queries")) == own[:2]
+    how = primitive.narrows(reader, own) if normalised else HIDES_PAIRS
+    if how is not None:
+        c.attrs["narrowed" if how == HIDES_PAIRS else "short_rows"] = True
 
 
 def read_pairs(t) -> None:
