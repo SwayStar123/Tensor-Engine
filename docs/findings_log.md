@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid
+
+The fixed-seed draw behind the spectral, block, factored, Sinkhorn and post-moment first steps is gone (O17 b).
+Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32-128-10, batch 8 and 256):
+- **Spectral steps** (Muon, exact polar, Shampoo, SOAP): gain and size within 1.0% of the ensemble mean. One draw sat
+  0.5-4% off its own mean (its sd), so every shipped constant moved by about that.
+- **Row / column steps** (Adam-mini): exact (within 0.5%, the old path's fixed-norm draws apart). **Factored,
+  Sinkhorn**: within 2.6%, an O(1/rows + 1/cols) limit. **Post-moment over Muon** (NorMuon): within 1% on 128 rows,
+  +5.7% on the 10-row readout at 8 uses (a fixed-uses limit); refused past min(rows, cols) uses.
+- **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
+  moved with its factors' two chi-square norms, which ||G||_F shares. Without it Muon's gain on a shared direction at
+  8 rows was +5.3% (a shifted activation input), with it +0.9%; rank one is exact.
+- **Certified bounds** (Gauss / Gauss-Radau on six exact Wick moments) hold the power statistics: half-width 3-8%,
+  tightest for small rank. They bind: at 2 uses the equivalent's nuclear norm sat above the upper bound.
+- **The coherence ratio of a spectral step** reads the mean response alone: a lower bound, 0.92-0.95 of the
+  expectation closure at uses <= min(rows, cols) / 8, 0.7-0.8 at uses = min / 2, 0.15 for flat uses at 4 min. The
+  fluctuation part has no derivation (tr(D^2)-type closures fail below the rank and on shared directions).
+- **Non-flat rows** (a probe's signal spectrum): the response kernel carries theta = E(1 - b r)^-1 / E r (1 - b r)^-1;
+  the flat kernel is 20% off there.
+- **Hidden by the draw**: Adafactor's readout gain at 8 uses is 1.20 of the measurement (listed); the draw read 3%
+  under its ensemble's mean and passed the 0.15 band. Sign-then-Newton-Schulz on several uses has no fixed-uses
+  limit (its lifted modes grow with the width; AdaMuon's sign agreement falls 0.62 -> 0.12 over widths 32-512):
+  refused. The orthogonalisers' correlation maps keep only what is derived: c1 rho <= f <= c1 rho + (1 - c1) rho^3.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
