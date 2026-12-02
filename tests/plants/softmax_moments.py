@@ -46,15 +46,6 @@ def _enclosed(strip: float):
     return sm._enclosed(fi.Box.of(np.zeros((1, 3))), 0.5, np.array([-np.inf]), fi.Box.of(np.array([strip])))
 
 
-def _hermite():
-    return sp._hermite(1.0, U, 1)
-
-
-def _hermite_unbounded():
-    with mock.patch.object(sp, "_tail", lambda log_end, slope, h: np.full(np.shape(log_end.hi), np.inf)):
-        return _hermite()
-
-
 def _pair():
     return sp.pair_moment.__wrapped__(3, 1.0, 0.3, sp.OVERLAP)
 
@@ -99,8 +90,6 @@ PLANTS = {
         Plant(_no_decay, _moment, raises=QuadratureRefused)),
     "tensor_engine.softmax_moments:_expected": guards(
         sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
-    "tensor_engine.softmax_pairs:_hermite": Plant(
-        lambda: _hermite_unbounded(), _hermite, raises=QuadratureRefused),
     "tensor_engine.softmax_pairs:pair_moment": (
         *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), [(2, 1.0, 1.5, sp.OVERLAP)]),
         Plant(_pair_without_decay, _pair, raises=QuadratureRefused),

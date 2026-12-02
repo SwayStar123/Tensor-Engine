@@ -97,7 +97,8 @@ def test_the_reduction_check_fires_on_a_dropped_mehler_remainder(monkeypatch):
     assert _overlaps(clean, moment(Row(2, 0, 0.5), (1, 1)))
     monkeypatch.setattr(softmax_pairs, "TERMS", 3)
     real = softmax_pairs._hermite
-    monkeypatch.setattr(softmax_pairs, "_hermite", lambda sigma, u, i: (real(sigma, u, i)[0], np.zeros(len(u))))
+    monkeypatch.setattr(softmax_pairs, "_hermite",
+                        lambda sigma, u, i, terms=None: (real(sigma, u, i, terms)[0], np.zeros(len(u))))
     assert not _overlaps(pair_moment.__wrapped__(2, 0.5, -1.0, OVERLAP), moment(Row(2, 0, 0.5), (1, 1)))
 
 
