@@ -21,7 +21,8 @@ so the limit's error is O(1 / m_eff + 1 / n_eff), not bounded; a limit is refuse
 Every reading takes the uses' vectors on either side Gaussian: a row's (column's) statistic is a function of its
 own K-use vector, which no sum over the other axis averages, so another law of it moves the reading at leading order
 (a cross-entropy readout's two-point signals at 8 uses: 2.1x at 64 classes, findings 2026-12-02). The caller refuses
-the gain and size of a side whose kurtosis is not a Gaussian's (`step_constants.use_step`).
+the gain and size of a side whose kurtosis is not a Gaussian's (`step_constants.use_step`); the action ratios read
+Gaussian inputs whatever it is (`step_constants.use_action`).
 """
 from __future__ import annotations
 

@@ -11,14 +11,14 @@ from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, d
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
-from tensor_engine.errors import LimitRefusal
+from tensor_engine.errors import FirstStepRefused, LimitRefusal
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine import use_limit
-from tensor_engine.step_constants import step_constants, use_step
+from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, step_constants, use_step
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
@@ -276,7 +276,7 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
     (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, so each is read in the
     uses' width limit (`use_limit`, through `step_constants.use_step`; against the executed step: tests/test_use_limit.py),
-    Adafactor's clipped at RMS d."""
+    Adafactor's clipped at RMS d: on a Gaussian law, and refused by name on the MLP's non-Gaussian signals."""
     graph = deep_transformer(modern=True)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
     steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS).params
@@ -289,19 +289,19 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     build, base = MODELS["mlp"]
     variants = {t.name: t for t in executed_transforms()}
     for optimizer in (ADAM_MINI, ADAFACTOR):
-        steps = step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4, betas=DEFAULT_BETAS).params.values()
-        several = [step for step in steps if step.law.matrix and step.law.uses > 1]
-        assert several, optimizer.name
-        for step in several:
-            transform = variants[step.transform]
-            clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
-            moment = (transform.inner if clip < math.inf else transform).moment
-            read = use_limit.factored_step if moment is SecondMoment.FACTORED else (
-                lambda *ensemble, moment=moment: use_limit.normalised_step(*ensemble, moment.value))
-            inner = use_step(step.law, read)
-            factor = min(1.0, clip / (inner.fro / math.sqrt(step.law.numel)))
-            assert (step.response.gain, step.response.fro) == pytest.approx((factor * inner.gain, factor * inner.fro),
-                                                                            rel=1e-12)
+        with pytest.raises(FirstStepRefused, match="Gaussian premise not established"):
+            step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    x = Stat(1.0)
+    law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
+    for name in ("adam_mini_rows", "adam_mini_columns", "adam_factored_clipped"):
+        transform = variants[name]
+        clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
+        moment = (transform.inner if clip < math.inf else transform).moment
+        read = use_limit.factored_step if moment is SecondMoment.FACTORED else (
+            lambda *ensemble, moment=moment: use_limit.normalised_step(*ensemble, moment.value))
+        inner, step = use_step(law, read), transform.first_step(law, DEFAULT_BETAS)
+        factor = min(1.0, clip / (inner.fro / math.sqrt(law.numel)))
+        assert (step.gain, step.fro) == pytest.approx((factor * inner.gain, factor * inner.fro), rel=1e-12)
 
 
 def _model(graph, optimizer, base):

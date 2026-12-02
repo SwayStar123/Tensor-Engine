@@ -1645,14 +1645,16 @@ def test_transforms_without_a_first_step_say_why():
 
 def test_the_gradient_ensemble_is_stated_where_a_transform_reads_it():
     """`GRADIENT_ENSEMBLE` is stated in the law's step context (`GradientLaw.context`) by every step read on the
-    deterministic equivalent of the gradient's ensemble (Balanced's Sinkhorn over several uses, Muon's spectrum and
-    Stein ratio), not by those with a closed form over the law (Adam's sign step, SGD)."""
+    deterministic equivalent of the gradient's ensemble (Muon's spectrum and mean response; the transforms on a
+    Gaussian law: `_ensemble_cases`), not by those with a closed form over the law (Adam's sign step, SGD); Balanced's
+    Sinkhorn over this model's several uses of non-Gaussian signals is refused by name."""
     from tensor_engine.calculus import Chain
     from tensor_engine.step_constants import GRADIENT_ENSEMBLE
     from tensor_engine.update_norms import Balanced
     base = {"in": 16, "hidden": 16, "out": 16}      # Muon's law fits under ||G||_F from these sizes (`_own_norm`)
-    for optimizer in (Chain(Balanced()), MUON):
-        assert GRADIENT_ENSEMBLE in predict(mlp(), optimizer, base, {"width": 1.0}, 16, 1).stated
+    assert GRADIENT_ENSEMBLE in predict(mlp(), MUON, base, {"width": 1.0}, 16, 1).stated
+    with pytest.raises(FirstStepRefused, match=PREMISE):
+        predict(mlp(), Chain(Balanced()), base, {"width": 1.0}, 16, 1)
     for optimizer in (ADAM, SGD):
         assert GRADIENT_ENSEMBLE not in predict(mlp(), optimizer, base, {"width": 1.0}, 16, 1).stated
 
@@ -2134,8 +2136,8 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     step = rows.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_root(128, 0.4, 7.5)),
                                      pytest.approx(math.sqrt(1280)))
-    gaussian = use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, "rows"))
-    assert gaussian.gain > 1.2 * step.gain          # the Gaussian ensemble's reading, which this replaced
+    with pytest.raises(FirstStepRefused, match=PREMISE):        # the Gaussian ensemble's reading, 26% high: refused
+        use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, "rows"))
     columns = Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
     assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
 
@@ -2236,7 +2238,7 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
 # cross-entropy's) and inputs (gelu) are not Gaussian, and the Gaussian ensemble's reading sat 1.20x Adafactor's
 # executed gain (findings 2026-11-04, 2026-12-02)
 PREMISE = "Gaussian premise not established"
-MLP_REFUSALS = {(name, 8): PREMISE for name in ("adafactor", "adam_mini", "normuon")}
+PREMISE_REFUSED = {"adafactor", "adam_mini", "normuon"}       # on several uses of this file's nonlinear models
 
 
 @pytest.mark.parametrize("optimizer, batch", [
@@ -2247,12 +2249,11 @@ MLP_REFUSALS = {(name, 8): PREMISE for name in ("adafactor", "adam_mini", "normu
 def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
     """The one-use closed forms (Adam-mini's blocks, Adafactor, NorMuon, AdaMuon) and the closed forms at any uses
     (LAMB, LARS, AdEMAMix, MARS) against the executed step, in one band; the steps read on the Gaussian ensemble of 8
-    uses (`use_limit`) are refused on this model's non-Gaussian signals (`MLP_REFUSALS`), by the reason."""
+    uses (`use_limit`) are refused on this model's non-Gaussian signals (`PREMISE_REFUSED`), by the reason."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
-    refusal = MLP_REFUSALS.get((optimizer.name, batch))
-    if refusal is not None:
-        with pytest.raises(FirstStepRefused, match=refusal):
+    if batch > 1 and optimizer.name in PREMISE_REFUSED:
+        with pytest.raises(FirstStepRefused, match=PREMISE):
             predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
         return
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
@@ -2274,7 +2275,7 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
     LAMB, LARS, AdEMAMix and MARS; the key bias, whose gradient is exactly zero (a softmax ignores a shift shared by a
     query's logits, `onset.untrained`), is not stepped. LAMB and LARS rescale the zero-initialised biases too, which
     have no scale to step from: their matrices-only assignment runs. Adafactor, Adam-mini and NorMuon derive but
-    refuse their first step on the block's non-Gaussian signals (`MLP_REFUSALS`), AdaMuon on several uses
+    refuse their first step on the block's non-Gaussian signals (`PREMISE_REFUSED`), AdaMuon on several uses
     (`test_adamuon_refuses_several_uses`)."""
     graph, base = gpt(1), {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
     stepped = {name for name, p in graph.params.items() if p.trainable} - untrained(graph)
@@ -2283,8 +2284,8 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
                       MARS):
         unstepped = derive_for(graph, optimizer, init_independent_of=("depth",)).unstepped
         assert set(unstepped) == {"b_k0"}, optimizer.name
-        refusal = "sign_muon is no spectral map" if optimizer is ADAMUON else MLP_REFUSALS.get((optimizer.name, 8))
-        if refusal is not None:
+        refusal = "sign_muon is no spectral map" if optimizer is ADAMUON else PREMISE
+        if optimizer is ADAMUON or optimizer.name in PREMISE_REFUSED:
             with pytest.raises(FirstStepRefused, match=refusal):
                 predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
             continue

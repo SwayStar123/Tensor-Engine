@@ -170,12 +170,13 @@ def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
     spectral step of power 0 on the gradient's law (the nuclear norm and sqrt(rank)); it states its own spectrum and an
     uncertified capture (with attainment) in place of the claims about `Ops.orthogonalise`, has no first-step
     coefficient form, and refuses the linear branch."""
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, gradient_spectrum
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, gain_bounds, gradient_spectrum
     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
     assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
     step, (spectrum, frob) = exact.first_step(law, (0.9, 0.99)), gradient_spectrum(law)
-    nuclear = min(max(frob * spectrum.sum(np.sqrt), step.bounds[0]), step.bounds[1])
+    lower, upper = gain_bounds(law, 0.5)
+    nuclear = min(max(frob * spectrum.sum(np.sqrt), lower), upper)
     assert (step.gain, step.fro) == (pytest.approx(nuclear, rel=1e-12), pytest.approx(math.sqrt(8), rel=1e-12))
     assert exact.assumes == (EXACT_POLAR_SPECTRUM, UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
     assert ORTHOGONAL_INPUT_CAPTURE in shipped.assumes

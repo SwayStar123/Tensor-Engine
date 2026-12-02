@@ -20,14 +20,14 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   gain on a shared direction at 8 rows was +5.3% (a shifted activation input), with it +0.9%. Rank one is decided by
   the sizes and is exact for flat rows, columns and uses: ||G||_F^2 is the product of the other parts' quadratic
   forms (read as the factors' alone, a single row over 8 uses was 17% low).
-- **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm. Against
-  the executed normalisation (10,000 draws, flat ensembles from 2 uses on 64 x 64 to 32 on 16 x 16) the gain is
-  within 1.8% and the size within 1.8%; the rank cap's count is 1-4% high, its error times the size still growing
-  at 32. Where the equivalent holds singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2
-  overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben Arous-Peche transition the
-  equivalent has no separate value: its merged component's top is 12%, 7.5% and 4.9% above the top value's mean at
-  32, 64 and 128 columns (rows twice that); well above it the single value sits within 0.3 / N of the finite-rank
-  location.
+- **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm.
+  Against the executed normalisation (10,000 draws, flat ensembles from 2 uses on 64 x 64 to 32 on 16 x 16) the
+  gain is within 1.8% and the size within 1.8% (the tests' `EXECUTED_NORM_BUDGET`, 3%); the rank cap's count is
+  1-4% high (`RANK_CAP_COUNT_BUDGET`, 4%), its error times the size still growing at 32. Where the equivalent holds
+  singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its
+  rank cap refuse. Just above the Baik-Ben Arous-Peche transition the equivalent has no separate value: its merged
+  component's top is 12%, 7.5% and 4.9% above the top value's mean at 32, 64 and 128 columns (rows twice that);
+  well above it the single value sits within 0.3 / N (the tests' `BBP_BAND`) of the finite-rank location.
 - **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
   rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.

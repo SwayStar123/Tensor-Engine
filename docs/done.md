@@ -2272,8 +2272,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   rows, columns and uses); power statistics sit inside interval-arithmetic enclosures from six exact moments
   (`gaussian_moments`); a spectral step's mean response replaces the drawn Stein divergence. Row / column steps are
   exact on the Gaussian ensemble, factored, Sinkhorn and post-moment steps read the uses' width limit (`use_limit`,
-  `quadratic_forms`); all refuse a side whose kurtosis is not a Gaussian's. The drawn path, its seeds,
-  `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
+  `quadratic_forms`), their gain and size on dense uses refused where a side's kurtosis is not a Gaussian's. The
+  drawn path, its seeds, `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

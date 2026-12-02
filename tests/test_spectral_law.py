@@ -17,6 +17,7 @@ from tensor_engine import spectral_law as SL
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.spectral_law import Spectrum, spectral_law
 from tensor_engine.step_constants import chi_mean
+from tests import bands
 
 # The law is checked on its mass, mean and second moment to CHECKED (relative); the closed-form references below
 # are exact to 1e-12, so a smooth statistic of the law is compared to it at CHECKED relative.
@@ -759,7 +760,8 @@ def test_a_single_row_over_several_uses_takes_its_norms_from_the_uses_and_the_co
 
 
 BBP_DRAWS = 1000
-BBP_BAND = 0.3     # declared: twice the measured 1 / 7 of the location's relative gap times its size (theta = 4, ratio 1/2)
+# twice the measured 1 / 7 of the location's relative gap times its size (theta = 4, ratio 1/2)
+BBP_BAND = 0.3     # budget: the single value's distance to the finite-rank outlier, times N (findings 2026-12-02)
 
 
 def bbp_tau(n: int, d: int, theta: float) -> float:
@@ -804,7 +806,7 @@ def test_well_above_the_bbp_threshold_the_law_has_one_single_value_at_the_outlie
         gaps.append(abs(law.tau[law.single][0] / bbp_tau(n, 2 * n, BBP_ABOVE) - 1.0))
         assert gaps[-1] <= BBP_BAND / n
         draw, error = top_share_draws(n, 2 * n, BBP_ABOVE, n)
-        assert abs(law.tau[law.single][0] - draw) <= SIGMAS * error + BBP_BAND / n * draw
+        assert abs(law.tau[law.single][0] - draw) <= bands.z(tests=len(BBP_SIZES)) * error + BBP_BAND / n * draw
     assert gaps[0] > gaps[1] > gaps[2]
     assert [gap * n for gap, n in zip(gaps, BBP_SIZES)] == pytest.approx([gaps[0] * BBP_SIZES[0]] * 3, rel=1e-4)
 
