@@ -22,6 +22,7 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
+from tests.sweep_context import count_every_sweep
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -49,6 +50,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
     def solve_early(*args):
         with monkeypatch.context() as patch:
             patch.setattr(solve, "SOLVE_AFTER", 1)
+            patch.setattr(solve._Sweeps, "count", count_every_sweep)
             return evaluate(*args)
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)

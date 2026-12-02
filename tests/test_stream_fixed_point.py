@@ -20,7 +20,7 @@ from tensor_engine.onset import REFUSED_RECURRENCE
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
-from tests.sweep_context import SweepContext
+from tests.sweep_context import SweepContext, count_every_sweep
 
 n = Mono.of
 
@@ -328,12 +328,13 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69(m
 
 def test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point(monkeypatch):
     """x' = min(1 + x/2, 127/64): each move is half the last until the cap piece binds at 127/64 on the eighth sweep;
-    the solver gives it at the fourth. Refused, no sweep count reaches it: unsettled, with the refusal named."""
+    the solver gives it after the fifth (the first sweep reaches the channel: not counted). Refused, no sweep count
+    reaches it: unsettled, with the refusal named."""
     cap = n(width=Fraction(127, 64))
     halving = lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap)      # noqa: E731
     assert _swept(halving, monkeypatch) == (True, cap)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
-    assert _swept(halving, monkeypatch) == (False, n(width=Fraction(15, 8)))
+    assert _swept(halving, monkeypatch) == (False, n(width=Fraction(31, 16)))
 
 
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
@@ -342,6 +343,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
     monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve._Sweeps, "count", count_every_sweep)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
@@ -375,7 +377,7 @@ def _non_monotone_held(x, y):
 
 def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lower_one(monkeypatch):
     """The held channel y is not monotone in x: the solver is tried and refuses (y's map, solved too, decreases in x),
-    so the run is unsettled with that reason at its fourth iterate, never settled at x = 2 (no sweep goes on to the
+    so the run is unsettled with that reason at its fifth iterate, never settled at x = 2 (no sweep goes on to the
     Kleene limit 11/5: the refusal is the result)."""
     solves = _spy_solver(monkeypatch)
     tried = []
@@ -384,28 +386,28 @@ def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lo
     ctx, state = _swept_channels(_non_monotone_held, monkeypatch)
     assert not ctx.settled and tried and not solves
     assert ctx.unsettled[0].startswith("residual stream changes are refused: no exact least fixed point: s[s y]'s map "
-                                       "is not monotone: its piece s[s x]^-1 n^(17/200) decreases in a variable")
-    assert state == {"x": n(width="15/8"), "y": n(width=1)}
+                                       "is not monotone: its piece s[s x]^-1 n^(9/400) decreases in a variable")
+    assert state == {"x": n(width="31/16"), "y": n(width=1)}
 
 
 def _falling(x, y, keep_x: bool):
-    """x' = max([x,] 1 + x/2, 40y - 42), y' = max(1, min(x - 1/2, 23/8 - x)[, x - 15/8]): y rises to 9/8 at x = 15/8
-    and falls back, so the iterate (15/8, 9/8) is not below its sweep. Without x kept, (3, 9/8) is a fixed point the
+    """x' = max([x,] 1 + x/2, 40y - 42), y' = max(1, min(x - 3/4, 3 - x)[, x - 15/8]): y rises to 9/8 at x = 31/16
+    and falls back, so the iterate (31/16, 9/8) is not below its sweep. Without x kept, (3, 9/8) is a fixed point the
     solver took for the limit; with it, the solver's (3, 9/8) is no fixed point (the check sweep raised)."""
-    bump = (x - n(width="1/2")).min(n(width="23/8") - x)
+    bump = (x - n(width="3/4")).min(n(width=3) - x)
     return (mono_max(([x] if keep_x else []) + [n(width=1) + x / 2, y * 40 - n(width=42)]),
             mono_max([n(width=1), bump] + ([] if keep_x else [x - n(width="15/8")])))
 
 
 def test_an_iterate_above_its_sweep_is_refused_not_solved(monkeypatch):
     """Non-inflationary writes, with x kept or not: y falls along the iterates, so the solver refuses the falling
-    iterate (no least fixed point above it in its class) at the fourth iterate (15/8, 9/8); neither run reads (3, 9/8)
+    iterate (no least fixed point above it in its class) at the fifth iterate (31/16, 9/8); neither run reads (3, 9/8)
     off it, nor sweeps on (with x kept the sweeps would settle at (3, 1): the refusal is the result)."""
     for keep_x in (True, False):
         ctx, state = _swept_channels(lambda x, y: _falling(x, y, keep_x), monkeypatch)
         assert not ctx.settled and ctx.unsettled[0].startswith(
             "residual stream changes are refused: no exact least fixed point: the iterate is not below its sweep")
-        assert state == {"x": n(width="15/8"), "y": n(width="9/8")}
+        assert state == {"x": n(width="31/16"), "y": n(width="9/8")}
 
 
 def test_a_held_channel_that_moves_later_is_solved_with_the_others(monkeypatch):

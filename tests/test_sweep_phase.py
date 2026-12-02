@@ -1,14 +1,14 @@
 """`solve.least_swept`'s sweep phase against the Lean model `sweepPhase` (formal/TensorEngine/Proofs/Fixpoint/Defs.lean,
 theorem `sweep_phase_terminates`): on arbitrary, non-monotone maps over a small finite state space the phase ends
-within `SOLVE_AFTER * (unreached leaves + 1)` sweeps (the proved bound's last `+ 1` is the loop iteration that
-does not sweep), hands the solve exactly the state the model stops at, and reads the same states in the same
-order. The Lean model is tied to the Python loop by these comparisons and by reading, not by a differential exe."""
+within `SOLVE_AFTER * (unreached leaves + 1)` sweeps and hands the solve the state it stops at. The Lean side is the
+`sweepphasecheck` executable running `sweepPhase` itself, compared state by state with the shipped loop."""
 import itertools
 import random
 
 import pytest
 
 from tensor_engine import solve
+from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.sweep_context import SweepContext
 
 LEAVES = ("a", "b", "c")
@@ -21,23 +21,6 @@ def _key(state):
 
 def _support(state):
     return frozenset(leaf for leaf, value in state.items() if value is not None)
-
-
-def lean_sweep_phase(step, k, state):
-    """Python transcription of Lean `sweepPhase` (fuel `k * (leaves + 1) + 1`), as (result or None, the states
-    swept, in order)."""
-    fuel, count, seen, swept = k * (len(LEAVES) + 1) + 1, 0, _support(state), []
-    while fuel:
-        fuel -= 1
-        if k <= count:
-            return (state, False), swept
-        swept.append(state)
-        following = step(state)
-        if following == state:
-            return (state, True), swept
-        new = _support(following) - seen
-        count, seen, state = (0 if new else count + 1), seen | new, following
-    return None, swept
 
 
 def _run(monkeypatch, step, start):
@@ -59,41 +42,68 @@ def _run(monkeypatch, step, start):
 
 
 def _compare(monkeypatch, step, start):
-    k = solve.SOLVE_AFTER
+    """The phase's bound and outcome on one map; the state handed to the solve, or None where it settled."""
     (results, state, why), swept, handed = _run(monkeypatch, step, start)
-    model, model_swept = lean_sweep_phase(step, k, start)
-    assert model is not None, "the proved fuel is never exhausted"
-    assert swept == model_swept
-    assert len(swept) <= k * (len(LEAVES) - len(_support(start)) + 1)
-    if model[1]:
-        assert handed is None and why is None and step(state) == state == model[0]
+    assert len(swept) <= solve.SOLVE_AFTER * (len(LEAVES) - len(_support(start)) + 1)
+    if handed is None:
+        assert why is None and step(state) == state
     else:
-        assert handed == state == model[0] and why.endswith(f"last iterate: {state}")
+        assert handed == state and why.endswith(f"last iterate: {state}")
     return handed
 
 
+def _tables(seeds):
+    """Random transition tables (no monotonicity), some with a reachable fixed point, with their start states."""
+    for seed in seeds:
+        rng = random.Random(seed)
+        table = {_key(s): rng.choice(STATES) for s in STATES}
+        if seed % 4 == 0:
+            table[_key(rng.choice(STATES))] = fixed = rng.choice(STATES)
+            table[_key(fixed)] = fixed
+        yield table, rng.sample(STATES, 6)
+
+
 @pytest.mark.parametrize("seed", range(40))
-def test_the_sweep_phase_matches_the_lean_model_on_random_maps(monkeypatch, seed):
-    """Random transition tables (no monotonicity): the sweeps run, the state at the solve and the settled case equal
-    the model's, within its bound."""
-    rng = random.Random(seed)
-    table = {_key(s): rng.choice(STATES) for s in STATES}
-    if seed % 4 == 0:   # some tables with a fixed point reachable
-        table[_key(rng.choice(STATES))] = fixed = rng.choice(STATES)
-        table[_key(fixed)] = fixed
-    for start in rng.sample(STATES, 6):
-        _compare(monkeypatch, lambda s: dict(table[_key(s)]), start)
+def test_the_sweep_phase_stays_within_its_bound_on_random_maps(monkeypatch, seed):
+    """The sweeps run within the proved bound and the state at the solve and the settled case are the phase's."""
+    for table, starts in _tables([seed]):
+        for start in starts:
+            _compare(monkeypatch, lambda s: dict(table[_key(s)]), start)
 
 
 def test_random_maps_reach_both_outcomes(monkeypatch):
-    """The comparison is not vacuous: over the seeds some phases settle and some go to the solve."""
+    """The comparisons are not vacuous: over the seeds some phases settle and some go to the solve."""
     outcomes = set()
-    for seed in range(40):
-        rng = random.Random(seed)
-        table = {_key(s): rng.choice(STATES) for s in STATES}
+    for table, _ in _tables(range(40)):
         for start in STATES:
             outcomes.add(_compare(monkeypatch, lambda s: dict(table[_key(s)]), start) is None)
     assert outcomes == {True, False}
+
+
+@requires_lean
+def test_the_sweep_phase_equals_the_lean_model_state_by_state(monkeypatch):
+    """`sweepPhase` run by `sweepphasecheck` on the same maps and starts: for each count limit, the states swept in
+    order (hence the count after every sweep) and how the phase ended (settled, or the limit's counted sweeps) are
+    the shipped loop's."""
+    limits = range(1, solve.SOLVE_AFTER + 1)
+    cases, queries = [], []
+    for table, starts in _tables(range(40)):
+        for start in starts:
+            cases.append((table, start))
+            rows = [f"{STATES.index(table[_key(s)])} {len(_support(s))} "
+                    + " ".join(str(LEAVES.index(leaf)) for leaf in LEAVES if s[leaf] is not None) for s in STATES]
+            queries.append(f"{len(LEAVES)} {len(STATES)} {STATES.index(start)} {len(limits)} " + " ".join(rows))
+    answers = run_exe(build_exe("sweepphasecheck"), queries)
+    outcomes = set()
+    for (table, start), answer in zip(cases, answers):
+        for limit, lean in zip(limits, answer.split(" | ")):
+            monkeypatch.setattr(solve, "SOLVE_AFTER", limit)
+            (_, state, _), swept, handed = _run(monkeypatch, lambda s: dict(table[_key(s)]), start)
+            how = "settled" if handed is None else "counted"
+            expected = [how, str(STATES.index(state)), *(str(STATES.index(s)) for s in swept)]
+            assert lean.split() == expected, (limit, lean)
+            outcomes.add(how)
+    assert outcomes == {"settled", "counted"}
 
 
 def test_a_leaf_that_appears_and_disappears_forever_reaches_the_solve(monkeypatch):
