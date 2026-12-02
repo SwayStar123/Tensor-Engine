@@ -526,6 +526,25 @@ def test_whole_pairs_fails_where_the_declared_key_count_is_not_the_executed_one(
     assert {CONTRACT_BACKWARD_KEYS.name, CONTRACT_BACKWARD_QUERIES.name, ATTEND_BACKWARD_VALUES.name} <= read
 
 
+@pytest.mark.parametrize("case", ["keys", "queries", "axis", "sequence"])
+def test_whole_pairs_checks_a_recorded_input_extent_against_the_declared_count(case):
+    """A memory input of a recorded fixed extent: its positions declared at the sequence's count (as keys or as
+    queries, no ``key_count``), or counted on another recorded axis, fail the flag; an input whose recorded extent is
+    the sequence's passes."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head = g.dim("width"), g.dim("head")
+    x, memory = g.input("query", width, encoding="dense"), g.input("memory", width, encoding="dense")
+    g.position_extents[("memory", 1)] = (6, Mono())
+    q, k, given = {"keys": (x, memory, {}), "queries": (memory, x, {}), "sequence": (x, x, {}),
+                   "axis": (x, memory, dict(keys=ONE, key_count=("input", "memory", 2)))}[case]
+    if case == "axis":
+        g.position_extents[("memory", 2)] = (6, Mono())
+    if case == "sequence":
+        g.position_extents[("query", 1)] = (32, Mono.of(seq=1))
+    scores = g.contract(g.linear(q, head, "W_q"), g.linear(k, head, "W_k"), over=head, name="scores", **given)
+    assert whole_pairs(scores.producer) == (case == "sequence")
+
+
 def _rms(x) -> float:
     return float(x.pow(2).mean().sqrt())
 

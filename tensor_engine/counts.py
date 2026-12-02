@@ -244,13 +244,13 @@ def on_sequence(graph: Graph, t) -> bool:
     return extents(graph)[graph.tensors[t.name]].sequence
 
 
-def _read_inputs(expr) -> frozenset[str]:
-    """The graph inputs whose axes a count expression reads (`graph.count_value`'s ``("input", name, axis)`` leaves)."""
+def _read_axes(expr) -> frozenset[tuple[str, int]]:
+    """The graph-input axes a count expression reads (`graph.count_value`'s ``("input", name, axis)`` leaves)."""
     if not isinstance(expr, tuple):
         return frozenset()
     if expr[0] == "input":
-        return frozenset({expr[1]})
-    return frozenset().union(*(_read_inputs(arg) for arg in expr[1:]))
+        return frozenset({tuple(expr[1:])})
+    return frozenset().union(*(_read_axes(arg) for arg in expr[1:]))
 
 
 def _source_inputs(t) -> frozenset[str]:
@@ -270,19 +270,23 @@ def _source_inputs(t) -> frozenset[str]:
 
 def position_scale(graph: Graph, t, finite=None, building: bool = False) -> Mono | None:
     """The scale of ``t``'s per-example position count; None where not derived. ``finite``: the count expression
-    declared for its positions, taken only where the graph inputs it reads are exactly those ``t`` is computed from
-    (else nothing ties the declared count to ``t``)."""
+    declared for its positions, taken where it reads the inputs ``t`` is computed from, at their recorded axes (else
+    nothing ties it to ``t``), and has one scale (a fixed count; a growing one is not derived). Without it, the
+    extent `index_maps.extents` derives, where every recorded extent of those inputs (`Graph.position_extents`, which
+    it does not read) has that scale."""
+    sources = _source_inputs(graph.tensors[t.name])
+    recorded = frozenset(key for key in graph.position_extents if key[0] in sources)
     if finite is not None:
-        if _read_inputs(finite) != _source_inputs(graph.tensors[t.name]):
+        read = _read_axes(finite)
+        if {name for name, _ in read} != sources or not recorded <= read:
             return None
         scale = CountAnalysis(graph).positive(finite)
         return scale[0] if scale is not None and len(scale) == 1 else None
     from .index_maps import extents
     found = extents(graph, building)[graph.tensors[t.name]]
-    if found.sequence:
-        return graph.seq
-    count = absolute(found.count)
-    return None if count is None or count.source is not None else count.scale
+    count = None if found.sequence else absolute(found.count)
+    scale = graph.seq if found.sequence else None if count is None or count.source is not None else count.scale
+    return scale if all(graph.position_extents[key][1] == scale for key in recorded) else None
 
 
 def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
