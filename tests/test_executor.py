@@ -19,6 +19,19 @@ from tensor_engine.validate import ERROR_RATE
 from tests import bands
 
 
+def test_parameter_free_one_hot_norm_uses_the_model_dtype(monkeypatch):
+    monkeypatch.setattr(torch, "get_default_dtype", lambda: torch.float32)
+    graph = Graph()
+    vocab = graph.dim("vocab", base_size=2)
+    norm = graph.norm(graph.input("tokens", vocab), "norm", gain=False, eps=0)
+    graph.loss(norm)
+    model = GraphModel(graph, None, {}, Shape({"vocab": 2}, {}, {})).double()
+    (out,), _ = model(torch.tensor([[0, 1]]))
+    assert not list(model.parameters())
+    expected = torch.eye(2, dtype=torch.float64).unsqueeze(0) * math.sqrt(2)
+    torch.testing.assert_close(out, expected)
+
+
 def _stack(depth: Mono) -> Graph:
     """Embedding, one stream of pre-norm MLP blocks with ``depth``, head."""
     g = Graph()

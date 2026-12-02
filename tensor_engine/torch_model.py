@@ -575,8 +575,7 @@ class GraphModel(torch.nn.Module):
             if tokens is None:
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
             value = build(ops.input_ids(inp, tokens, self._dim_size, fold), self._dim_size(inp.dims[0]))
-            dtype = next(self.parameters(), value).dtype
-            value = value.to(dtype) if value.is_floating_point() else value
+            value = value.to(dtype=self._dtype_anchor.dtype) if value.is_floating_point() else value
             values[inp] = value
             self._runtime_shapes[inp.name] = tuple(value.shape)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)

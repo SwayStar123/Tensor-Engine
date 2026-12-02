@@ -120,8 +120,7 @@ theorem stream_init_of_gs (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb :
       (iS.const_mul _) (ae_of_all _ fun ω => ?_)
     by_cases hω : ω ∈ E N
     · simp only [Set.indicator_of_mem hω]
-      exact (ms_rmsnorm_change (n N) M.eps heps (M.xs N ω j) (M.ssP N ω j)).trans
-        (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
+      exact ms_rmsnorm_change_four (n N) M.eps heps (M.xs N ω j) (M.ssP N ω j)
     · simp only [Set.indicator_of_notMem hω, mul_zero]; exact le_rfl
   have hBs0 := nBs N hN
   have h4 : 0 ≤ 4 / M.eps := by positivity

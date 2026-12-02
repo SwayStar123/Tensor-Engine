@@ -12,6 +12,7 @@ import itertools
 from fractions import Fraction
 
 import pytest
+import torch
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
@@ -182,7 +183,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     graph = Graph()
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
-    ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
+    ctx = SimpleNamespace(dtype=torch.float64, numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
                           attrs={}, eps=lambda op: 1.0)
 
     def readings():

@@ -2313,7 +2313,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
-    context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
+    context = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: 8, multiplier=lambda op: 1.0,
                                                   init_scale=lambda op: 1.0), state=lambda assumption: None)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
@@ -2335,9 +2335,9 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
-    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
+    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8, dtype=torch.float64)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=context, state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
@@ -2351,7 +2351,7 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
-                              numel=lambda dims: 8)
+                              numel=lambda dims: 8, dtype=torch.float64)
     assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
 
 
@@ -2433,14 +2433,14 @@ def test_layer_norm_states_its_centring_assumption(source):
 def test_constant_norm_gain_scales_learned_gain_gradient_law():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.assumptions import NORM_GAIN_GRADIENT_PRODUCT
+    from tensor_engine.assumptions import NORMALISATION_ROUNDING, NORM_GAIN_GRADIENT_PRODUCT
     from tensor_engine.step_constants import Stat
 
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     op = output.producer
-    ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
+    ctx = SimpleNamespace(dtype=torch.float64, numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     stated = []
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
@@ -2449,10 +2449,11 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
     (3 * x * gain).sum().backward()
-    rule = Norm().first_step(op, [Stat(1.0)], (3.0, 0.0), sc)
+    rule = Norm().first_step(op, [Stat(1.0, row=frozenset({d}))], (3.0, 0.0), sc)
     law = rule.gradient(Stat(1.0))
     assert gain.grad.square().sum().item() == pytest.approx(law.grad_f2(), rel=1e-12)
-    assert stated == [NORM_GAIN_GRADIENT_PRODUCT]
+    assert NORMALISATION_ROUNDING in stated
+    assert NORM_GAIN_GRADIENT_PRODUCT in stated
 
 
 @pytest.mark.parametrize("width", [32, 128, 512])
@@ -2472,7 +2473,8 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: width),
+                         state=lambda assumption: None)
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2

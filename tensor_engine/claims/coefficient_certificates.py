@@ -951,6 +951,7 @@ def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavaila
     """Why a norm has no reading under the certificate's RMS operation and constants."""
     from ..lipschitz import feature_axes, trailing
     from ..primitives.norm import uniform_gain_at_init
+    from ..provenance import grows
 
     def refuse(reason):
         return Unavailable(f"{op.output.name}: {reason} (no reading)")
@@ -970,7 +971,7 @@ def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavaila
     if (over.axes is not None or over.groups != 1 or over.extents != x.dims or "channel_axis" in op.attrs
             or feature_axes(x) != trailing(x)):
         return refuse(f"a norm over {over}, outside the whole trailing feature statistic")
-    if growing and not all(d.size.axes for d in over.extents):
+    if growing and not grows(over.extents):
         return refuse("a norm over fixed dims, whose moments do not concentrate under this reading")
     return None
 
@@ -1034,10 +1035,12 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
                            "sigmoid / gelu of an exact Theta(1) Gaussian; act_silu_lower / act_gelu_lower silu and "
                            "gelu of any centred Gaussian)")
     if k == "norm":
+        from ..provenance import grows
+
         x = xs[0]
         if unsupported := _unsupported_norm(op, cfg):
             return unsupported
-        if not any(d.size.axes for d in op.attrs["over"].extents):
+        if not grows(op.attrs["over"].extents):
             return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
         if isinstance(m, Unavailable):
@@ -1106,7 +1109,10 @@ def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
     coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
     map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
     output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
-    over = op.attrs["over"].extents
+    # A shrinking feature has attained extent one for all sufficiently large widths.
+    over = tuple(dim for dim in op.attrs["over"].extents if dim.size.get("width") == 0)
+    if any(dim.size.powers for dim in over):
+        return Unavailable(f"{op.output.name}: the width-limit group count still depends on other scaling axes")
     if x.law != "gaussian":
         return Unavailable(f"{op.output.name}: norm over fixed dims of a {x.law} input: the bound needs a Gaussian "
                            "coordinate (fixed_norm_output_lower)")

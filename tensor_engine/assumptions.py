@@ -1892,10 +1892,9 @@ _FLOOR_GRADIENT = (
     "the read order. The same premise applies at zero epsilon")
 NORMALISATION_ROUNDING = Stated(
     "normalisation rounding",
-    "The normalisation bounds and first-step statistics use real arithmetic with the represented epsilon. "
-    "Applying them to execution assumes the group statistics and outputs agree up to dtype rounding, "
-    "including after centring or residual mixing. Underflow, overflow or cancellation can violate this at "
-    "init or in training.")
+    "The real-arithmetic readings at the represented epsilon apply at init and in training when the executed "
+    "group statistics, outputs, VJPs and weighted products where read stay finite and agree with their real "
+    "counterparts up to dtype rounding, including after centring or residual mixing.")
 
 NORM_POSITIVE_DIVISOR = Stated(
     "positive norm divisor",

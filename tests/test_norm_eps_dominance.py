@@ -293,6 +293,23 @@ def test_first_step_norm_statistic_can_differ_from_half_execution():
     assert executed - passed > 0.07
 
 
+def test_exact_half_norm_forward_can_have_a_nonfinite_vjp():
+    from tensor_engine import torch_ops
+
+    row = torch.tensor([2.0 ** -12, -2.0 ** -12], dtype=torch.float16, requires_grad=True)
+    real = row.detach().double().requires_grad_()
+    out = torch_ops.norm(row, (0,), eps=0)
+    expected = torch_ops.norm(real, (0,), eps=0)
+    cotangent = row.new_tensor([1, 0])
+    (actual_vjp,) = torch.autograd.grad(out, row, cotangent)
+    (real_vjp,) = torch.autograd.grad(expected, real, cotangent.double())
+    assert row.square().mean().item() == 2.0 ** -24
+    torch.testing.assert_close(out.double(), expected, atol=0, rtol=0)
+    torch.testing.assert_close(real_vjp, real.new_tensor([2048, 2048]), atol=0, rtol=0)
+    assert not actual_vjp.isfinite().all()
+    assert "VJPs and weighted products" in NORMALISATION_ROUNDING.statement
+
+
 def test_first_step_consumer_reads_norm_rms_at_the_effective_floor():
     from tensor_engine.objectives import MSE
     from tensor_engine.step_constants import Stat, step_constants

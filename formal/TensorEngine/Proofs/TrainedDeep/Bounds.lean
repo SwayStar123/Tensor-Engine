@@ -56,8 +56,7 @@ theorem block_bounds (eps : ℝ) (heps : 0 < eps) (kA kB : ℝ) (A0 GA ΔA : Fin
     have e : du 3 = fun i => Ops.rmsnorm eps (fun j => x j + v j) i - Ops.rmsnorm eps x i := by
       funext i; simp [du, normChg, inGrown]
     rw [e]
-    exact (ms_rmsnorm_change n eps heps x v).trans
-      (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
+    exact ms_rmsnorm_change_four n eps heps x v
   have ha : ms m a ≤ gA := (hA.g0 u).trans (by nlinarith [hA.n0])
   have hh : ms m h ≤ gA := (ms_relu_le m a).trans ha
   have hh0 := ms_nonneg m h

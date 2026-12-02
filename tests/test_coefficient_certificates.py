@@ -245,6 +245,36 @@ def test_coefficient_norm_refuses_groupwise_moments_read_as_one_feature_statisti
         assert isinstance(reading, cc.Unavailable) and "whole trailing feature statistic" in reading.reason
 
 
+def test_coefficient_norm_uses_the_attained_singleton_of_a_shrinking_feature():
+    from tensor_engine import Graph, torch_ops
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", width=-1, base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    y = graph.norm(x, "y", gain=False)
+    graph.loss(y)
+    weights = torch.randn(256, 1, dtype=torch.float64, generator=torch.Generator().manual_seed(12))
+    draw = torch_ops.linear(torch.ones_like(weights[:1]), weights, 1, 1).reshape(-1, 1, 1).requires_grad_()
+    for width in (16, 64):
+        shape = Shape({"d": 1}, {"width": width}, {})
+        assert shape.size(graph, d.name) == 1
+        (out,), _ = GraphModel(graph, None, {}, shape).double()(None, inputs={"x": draw})
+        assert (out.abs() < 1).all()
+        torch.testing.assert_close(out, draw / (draw.square() + 1e-12).sqrt())
+        (grad,) = torch.autograd.grad(out.sum(), draw)
+        assert grad[draw.abs() > 0.5].abs().max().item() < 1e-10
+
+    op = y.producer
+    cfg = cc.Config(graph, None, {})
+    unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+    fwd = cc._forward(op, [unit], cfg)
+    assert fwd.law == "other" and fwd.abs_mean is None and "fixed_norm_output_lower" in fwd.cites
+    assert cc.value(fwd.ms.e, cc.POINT) <= _fixed_norm_exact(1, 1, 1e-12) <= cc.value(fwd.ms_hi.e, cc.POINT)
+    for reading in (cc._norm_backward(op, unit, {x.name: unit}, cfg), cc._norm_input_reading(op, unit, cfg)):
+        assert isinstance(reading, cc.Unavailable) and "fixed dims" in reading.reason
+
+
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
     from tensor_engine import UnitInit, derive_for
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity

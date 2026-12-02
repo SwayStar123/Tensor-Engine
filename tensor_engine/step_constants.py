@@ -844,7 +844,7 @@ class StepRule:
     uses: Uses | None = None            # its output's correlations across uses (setting rho, rho_across), if not its input's
     inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
-    rms: float | None = None            # output RMS where it depends on concrete position extents
+    rms: float | None = None            # output RMS from the first-step law when it overrides predict
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
     # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
@@ -1808,6 +1808,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)
+    if rule.rms is not None:
+        y = (rule.rms, y[1])
     if factor != 1.0:
         if op.output in ctx.notes:
             raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
@@ -1829,7 +1831,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
-    stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+    stat = _correlated(Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,

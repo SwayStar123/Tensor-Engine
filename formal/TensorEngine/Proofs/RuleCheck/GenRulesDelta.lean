@@ -74,16 +74,24 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
         simp only [bind, Except.bind] at h
         split at h <;> simp at h
 
-/-- The generated delta of a norm whose output scale is `g` (`hno`): the relative change if it is below the saturated
-    bound `g`, else the bound, for a present input change relative to the exact input scale `xe`; then the gain's own step. -/
+/-- The generated delta's eps-free branch reads the capped relative input change and the gain step on the normalised input.
+    A successful output-scale reading and L2 count supply the exponents. A nonzero gain step yields a term even
+    when the input is unchanged. -/
 theorem delta_norm_run (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
-    (hzg : op.zeroGain = false) (p : Option ParamScales) (g : Exp)
-    (hno : normOutput op p = pure g) (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp))
+    (hzg : op.zeroGain = false) (p : Option ParamScales) (g shift : Exp)
+    (hno : normOutput op p = pure g) (hshift : l2Shift op = pure shift)
+    (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp))
     (ctx : Ctx) (xe : Exp) (hxe : ctx.exact = some xe) :
     delta op (x :: xr) (dx :: dr) p ctx = pure (keep
-      [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g), p.bind (·.mu)]) := by
-  simp [delta, hk, hfb, hzg, hxe, Env.atExact, nth, need, hno]
-  cases dx <;> cases p <;> simp [oneTerm, keep] <;> (try split_ifs) <;> rfl
+      [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g),
+        normGainUpdate op shift (p.bind (·.mu))]) := by
+  by_cases hl : op.normKind = "l2" <;>
+    simp [delta, hk, hfb, hzg, hxe, Env.atExact, nth, need, hno, hshift, holds, Env.str, hl, normGainUpdate]
+  all_goals cases dx
+  all_goals
+    cases p with
+    | none => simp [oneTerm, keep] <;> (try split_ifs) <;> rfl
+    | some q => cases hmu : q.mu <;> simp [oneTerm, keep, hmu] <;> (try split_ifs) <;> rfl
 
 /-- `delta_norm_run` for an RMS norm with a gain and a present input change. -/
 theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
@@ -93,7 +101,9 @@ theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBoun
     delta op (x :: xr) (some d :: dr) (some ⟨some σ, mu, gr⟩) ctx = pure
       ((if ((((Exp.one.add σ).add Exp.one).add d).sub xe).le ((Exp.one.add σ).add Exp.one) = true
         then (((Exp.one.add σ).add Exp.one).add d).sub xe else (Exp.one.add σ).add Exp.one) :: mu.toList) := by
-  rw [delta_norm_run op hk hfb hzg _ _ (normOutput_rms op hl σ mu gr) x xr (some d) dr ctx xe hxe]
+  rw [delta_norm_run op hk hfb hzg _ _ Exp.one (normOutput_rms op hl σ mu gr) (by simp [l2Shift, hl])
+    x xr (some d) dr ctx xe hxe]
+  simp only [normGainUpdate, hl, if_false]
   cases mu <;> rfl
 
 /-- The linear op's change terms (`Gen.linearDelta`): the step's action (mu + gain + factor + x), the init part's action

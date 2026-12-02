@@ -35,6 +35,10 @@ def l2Shift (op : OpInfo) : RuleM Exp := do
     | _ => throw "l2 shift: not one term"
   return Exp.one
 
+/-- The gain update on the normalised entries of the eps-free branch. -/
+def normGainUpdate (op : OpInfo) (shift : Exp) (mu : Option Exp) : Option Exp :=
+  if op.normKind = "l2" then mu.map (·.add shift) else mu
+
 /-- `primitives.norm.OUTPUT`: its gain's scale (claims.RMS_NORM_OUTPUT), then the unit-L2 conversion. -/
 def normOutput (op : OpInfo) (p : Option ParamScales) : RuleM Exp := do
   let gain ← match p with

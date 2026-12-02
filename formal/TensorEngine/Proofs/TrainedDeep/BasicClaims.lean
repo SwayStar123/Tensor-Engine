@@ -35,4 +35,13 @@ theorem ms_rmsnorm_change (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n �
     _ ≤ Ops.meanSquare n d / eps := div_le_div_of_nonneg_left (Ops.meanSquare_nonneg n d) heps hf
     _ = _ := by simp only [ms]; ring
 
+/-- The sharp squared RMS change bound weakened to the trained proofs' `4 / eps` envelope.
+    Positive epsilon gives a positive real divisor at init and in training, even for zero groups.
+    A nonzero constant change from zero in a nonempty group gives a nonzero output change. -/
+theorem ms_rmsnorm_change_four (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n → ℝ) :
+    ms n (fun i => Ops.rmsnorm eps (fun j => x j + d j) i - Ops.rmsnorm eps x i) ≤ 4 / eps * ms n d :=
+  (ms_rmsnorm_change n eps heps x d).trans
+    (mul_le_mul_of_nonneg_right
+      (div_le_div_of_nonneg_right (show (1 : ℝ) ≤ 4 by norm_num) heps.le) (ms_nonneg n d))
+
 end TensorEngine.Rules.TrainedDeep

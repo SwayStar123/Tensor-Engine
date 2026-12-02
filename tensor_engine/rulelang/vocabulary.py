@@ -27,9 +27,9 @@ def _over_size(env):
     over = op.attrs["over"]
     if op.kind != "norm" or op.attrs["norm_kind"] != "l2":
         return total_size(as_dims(over))
-    from ..primitives.norm import _l2_count_scale
+    from ..primitives.norm import l2_count
     try:
-        return _l2_count_scale(op.inputs[0], over, op.graph)
+        return l2_count(op)[0]
     except ValueError as exc:
         raise DerivationError(f"norm {op.output.name}: {exc}") from exc
 

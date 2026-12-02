@@ -668,11 +668,6 @@ def _assumption_fields(a: Assumptions) -> dict:
             or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
 
 
-def _dims(d) -> tuple:
-    # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
-    return d if isinstance(d, tuple) else (d,)
-
-
 def _op_fields(op, a: Assumptions) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
@@ -682,7 +677,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "norm_clamp": "1" if at.get("clamp") else "0",
          "norm_unit_fixed_gain": "1" if op.kind == "norm" and at.get("constant_gain", 1.0) == 1 else "0",
-         "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
+         "over": _m(vocabulary.VARS["over_size"](env)) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",

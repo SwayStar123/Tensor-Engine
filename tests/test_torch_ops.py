@@ -160,6 +160,67 @@ def test_l2_clamps_each_feature_extent_before_multiplying_counts():
     assert over.size == Mono()
 
 
+def test_l2_epsilon_crossover_uses_the_executed_group_count():
+    from tensor_engine import rules
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.primitives.norm import backward_entries
+    from tensor_engine.solve import _eps_crossovers
+    from tests.rulecheck_differential_shared import _op_fields
+
+    graph = Graph()
+    grow = graph.dim("grow", base_size=1, width=1)
+    shrink = graph.dim("shrink", base_size=1, width=-1)
+    x = graph.input("x", (grow, shrink), encoding="dense")
+    y = graph.norm(x, "l2", gain=False, kind="l2", eps=16)
+    graph.loss(y)
+    a = Assumptions()
+    assert rules.forward(y.producer, [Mono()], None, _EvalContext(graph, a, {})) == [Mono()]
+    (cross,) = _eps_crossovers(graph, {x: Mono()})["forward", y.name]
+    assert (cross.axis, cross.holds, cross.crossover) == ("width", "below", 16)
+    assert _op_fields(y.producer, a)["over"] == "width:1"
+    assert backward_entries(y.producer, graph)
+    for width in (16, 64):
+        model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 1}, {"width": width}, {})).double()
+        row = torch.ones(1, 1, width, 1, dtype=torch.float64)
+        (out,), _ = model(None, inputs={"x": row})
+        torch.testing.assert_close(out, torch.full_like(row, (width + 16) ** -0.5))
+    model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 16}, {}, {})).double()
+    with pytest.raises(UnsupportedMeasurementError, match="base size one for shrinking extent shrink"):
+        model(None, inputs={"x": torch.ones(1, 1, 1, 16, dtype=torch.float64)})
+
+
+def test_l2_epsilon_crossover_refuses_a_count_that_shrinks_then_clamps():
+    from tensor_engine import torch_ops
+
+    graph = Graph()
+    shrink = graph.dim("shrink", base_size=16, width=-1)
+    x = graph.input("x", shrink, encoding="dense")
+    with pytest.raises(ValueError, match="L2 epsilon crossover cannot represent count shrink"):
+        graph.norm(x, "l2", gain=False, kind="l2", eps=4)
+    for width, count in [(1, 16), (4, 4), (32, 1), (64, 1)]:
+        assert Shape({"shrink": 16}, {"width": width}, {}).size(graph, shrink.name) == count
+        row = torch.ones(count, dtype=torch.float64)
+        out = torch_ops.norm(row, (0,), kind="l2", eps=4)
+        torch.testing.assert_close(out, torch.full_like(row, (count + 4) ** -0.5))
+
+
+def test_l2_gain_only_change_reads_the_normalised_entries():
+    from tensor_engine import rules, torch_ops
+
+    graph = Graph()
+    d = graph.dim("d", width=1, base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.norm(x, "l2", kind="l2", eps=0).producer
+    p = rules.ParamScales(Mono(), Mono())
+    (change,) = rules.delta(op, [Mono()], [None], p, _EvalContext(graph, Assumptions(), {}))
+    assert change == -d.size / 2
+    for width in (16, 64):
+        row = torch.ones(width, dtype=torch.float64)
+        before = torch_ops.norm(row, (0,), row, kind="l2", eps=0)
+        after = torch_ops.norm(row, (0,), 2 * row, kind="l2", eps=0)
+        assert (after - before).square().mean().sqrt().item() == pytest.approx(change.value({"width": width}))
+
+
 def test_l2_position_count_needs_a_sequence_reference():
     from tensor_engine.errors import UnsupportedMeasurementError
 

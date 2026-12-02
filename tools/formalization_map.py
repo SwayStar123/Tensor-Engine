@@ -719,6 +719,7 @@ ASSUMPTION_DISPOSITIONS = {
     "floored divisor gradient at its mean moment at init": "conditional modelling assumption — the tensor-level backward reads the divisor at the mean group moment even at zero eps; small groups can dominate the inverse moment",
     "floored divisor gradient at its mean moment in training": "conditional modelling assumption — the same joint row-law premise on every training step's rows",
     "positive norm divisor": "conditional modelling assumption — at zero effective floor each executed endpoint has positive group moments",
+    "normalisation rounding": "conditional execution assumption — real-arithmetic bounds need dtype agreement for the executed statistics, outputs, VJPs and weighted products",
     "clamped norm divisor reading": "conditional modelling assumption — the L2 clamp uses max(S, eps^2) and removes the radial component at the threshold",
     "norm input-change divisor": "conditional modelling assumption — both endpoint divisors are positive and the change-weighted inverse divisor obeys the tensor-level bound",
     "norm gain entrywise scale": "conditional modelling assumption — a gain's RMS omits its entrywise spread; uniform init supplies the bounds at init",
@@ -1121,7 +1122,7 @@ ASSUMPTION_DISPOSITIONS = {
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
-    "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
+    "normalisation statistic at its mean": "approximation, not proved — the output, gain-input and backward moments use the mean group statistic for an unresolved row law",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "

@@ -19,6 +19,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
+from tensor_engine.assumptions import NORMALISATION_ROUNDING
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -55,7 +56,7 @@ def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
     """The rule's ms(dx) / ms(u) for unit-RMS input entries."""
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: n), state=stated.append)
     return Norm().first_step(op, [Stat(1.0, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
@@ -73,7 +74,7 @@ def test_the_backward_averages_the_inverse_statistic_over_the_chi2_law(kind, mon
     margin = sampling_sds(rows, 2) * per_row.std() / np.sqrt(rows)
     stated = []
     assert abs(backward_factor(kind, n, stated) - per_row.mean()) <= margin
-    assert stated == []                                 # the chi^2 law is derived, not assumed
+    assert stated == [NORMALISATION_ROUNDING]
     concentrated(monkeypatch)
     assert abs(backward_factor(kind, n, []) - per_row.mean()) > margin
 
@@ -81,7 +82,40 @@ def test_the_backward_averages_the_inverse_statistic_over_the_chi2_law(kind, mon
 def test_rows_without_a_derived_law_read_the_statistic_at_its_mean_and_say_so():
     stated = []
     assert backward_factor("rms", 8, stated, row=None) == pytest.approx(7 / 8)
-    assert stated == [NORM_STATISTIC_AT_MEAN]
+    assert stated == [NORMALISATION_ROUNDING, NORM_STATISTIC_AT_MEAN]
+
+
+def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
+    from tensor_engine.objectives import MSE
+    from tensor_engine.step_constants import step_constants as report
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests import bands
+
+    graph = Graph()
+    d = graph.dim("features", base_size=2)
+    x = graph.input("x", d, encoding="dense")
+    y = graph.norm(x, "norm", gain=False, eps=1)
+    consumer = graph.stop_gradient(y, "consumer")
+    graph.loss(consumer, objective=MSE)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).double()
+    rows = torch.randn(16384, 1, 2, dtype=torch.float64, generator=torch.Generator().manual_seed(17))
+    (out,), _ = model(None, inputs={"x": rows})
+    measured = out.square().mean(-1).flatten().numpy()
+    exact = 1 - math.e * special.exp1(1)       # the statistic is exponential with mean one
+    margin = exact * bands.mean_rel(measured, exact)
+    assert measured.mean() == pytest.approx(exact, abs=margin)
+    assert measured.mean() + margin < 0.5
+
+    stat = Stat(1.0, row=GAUSSIAN_ROWS)
+    first = report(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    assert first.forward[consumer.name][0].rms ** 2 == pytest.approx(exact)
+    assert NORM_STATISTIC_AT_MEAN not in first.stated
+    gain_op = graph.norm(x, "gained", eps=1).producer
+    ctx = replace(model.ctx, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0)
+    sc = SimpleNamespace(ctx=ctx, uses=lambda op, x: 1.0, pair_correlation=lambda x: 0.0,
+                         coherence=lambda op, x, g: None, state=lambda assumption: None)
+    law = Norm().first_step(gain_op, [stat], None, sc).gradient(Stat(1.0))
+    assert law.x.rms ** 2 == pytest.approx(exact)
 
 
 @pytest.mark.parametrize("dof", [1, 2])
@@ -141,14 +175,14 @@ def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic(
     graph = Graph()
     d = graph.dim("d", width=1)
     stated, rows, removed = [], {}, {}
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: 8), state=stated.append)
     for eps in (1.0, 1e-6):
         op = graph.norm(graph.input(f"x{eps}", d), f"n{eps}", gain=False, eps=eps).producer
         rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)
         rows[eps], removed[eps] = rule.row, rule.backward(Stat(1.0))[0].removed
     assert rows == {1.0: None, 1e-6: frozenset({d})}
     assert removed[1.0] is None and removed[1e-6] == ("x1e-06", frozenset({d}), frozenset({"radial"}))
-    assert stated == []
+    assert stated == [NORMALISATION_ROUNDING, NORMALISATION_ROUNDING]
 
 
 def beyond(predicted, values, budget, comparisons):

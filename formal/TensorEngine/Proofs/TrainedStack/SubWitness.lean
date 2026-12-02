@@ -48,7 +48,8 @@ theorem normSub_ok {T n : ℕ} {eps : ℝ} (heps : 0 < eps) (c k : ℝ) (x0 s0 :
       _ = _ := by ring
 
 /-- At positive epsilon the real norm-only sublayer verifies the uniform stream-change bound at k = 1/L.
-    Positive length and width and a nonzero c make this an instance with a nonlinear, nonzero sublayer. -/
+    Positive length and width and a nonzero c give a nonlinear, nonzero sublayer.
+    The exponential factor is controlled when c² / eps is bounded at the relevant scale. -/
 theorem substack_normSub (T n : ℕ) (L : ℕ) (hL : 0 < L) {eps : ℝ} (heps : 0 < eps) (c : ℝ) (x0 s0 : Fin T → Fin n → ℝ) :
     ∀ j ≤ L, mxs T n (subs (fun _ => normSub T n eps c) (1 / (L : ℝ)) x0 s0 j) ≤
       (4 * mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (1 / eps))) := by

@@ -300,8 +300,7 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
         - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
       funext i; simp [PNNet.df, normChg, inGrown]
     rw [e]
-    exact (ms_rmsnorm_change _ _ heps _ _).trans
-      (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
+    exact ms_rmsnorm_change_four _ _ heps _ _
   | 9, _ =>
     show ChangeR A r (M.q E Lb 9) (PreNorm.width (-1/2), some one, none, some one, some one)
     have hdf3 : ∀ N ω, ms (n N) (M.df (Lb N) N ω 3) ≤ 4 / M.eps * ms (n N) (M.ss N ω (Lb N)) := fun N ω => by
@@ -309,8 +308,7 @@ theorem core_bounds (hr : ∀ a, 0 ≤ r a) (H : PNBase M Lb E A r mu kexp)
           - Ops.rmsnorm M.eps (M.xs N ω (Lb N)) i := by
         funext i; simp [PNNet.df, normChg, inGrown]
       rw [e]
-      exact (ms_rmsnorm_change _ _ heps _ _).trans
-        (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
+      exact ms_rmsnorm_change_four _ _ heps _ _
     have hf1 : ∀ N ω, ms (n N) (M.f (Lb N) N ω) ≤ 1 := fun N ω => ms_rmsnorm_le _ _ heps.le _
     refine ⟨?_, ?_, fun N _ => EQT_zero E (fun N ω => M.dy (Lb N) N ω 1) (fun N ω => M.dy_one (Lb N) N ω) N, ?_, ?_⟩
     · -- the readout's forward at the base point: independence of its rows from the final norm's output

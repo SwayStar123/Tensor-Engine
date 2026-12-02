@@ -147,10 +147,7 @@ private theorem linear_sub {p q' : ℕ} (k : ℝ) (W : Fin p → Fin q' → ℝ)
     Positive epsilon guarantees regular endpoints, for example distinct nonzero inputs at init or in training. -/
 theorem ms_rmsnorm_diff_le {k : ℕ} {eps : ℝ} (heps : 0 < eps) (y y' : Fin k → ℝ) :
     ms k (fun j => Ops.rmsnorm eps y j - Ops.rmsnorm eps y' j) ≤ 4 / eps * ms k (fun j => y j - y' j) := by
-  have h := ms_rmsnorm_change k eps heps y' (fun j => y j - y' j)
-  simp only [add_sub_cancel] at h
-  exact h.trans
-    (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right (by norm_num) heps.le) (ms_nonneg _ _))
+  simpa only [add_sub_cancel] using ms_rmsnorm_change_four k eps heps y' (fun j => y j - y' j)
 
 namespace PNNet
 

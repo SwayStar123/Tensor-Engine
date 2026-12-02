@@ -104,8 +104,10 @@ theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : N
     NodeHyp A r ⟨op, [i], none, ctx, none⟩ [q i] qy := by
   obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hfb hl K hF) rfl, ?_, nyS, nyL, nyP, nyG⟩
-  refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hfb hzg hno hxe hx (upper_one 1)
-    (fun N _ => rfl) ⟨fun N _ => zero_le_one, fun N _ => le_refl 0, h0⟩ K1 K2
+  refine DeltaHyp.norm (shift := one) (qg := fun _ => 1) (qmu := fun _ => 0) hk hfb hzg hno
+    (by simp [l2Shift, hl]) hxe hx (upper_one 1)
+    (by simpa [normGainUpdate, hl] using (show OptScale A r (fun _ => 0) none from fun _ _ => rfl))
+    ⟨fun N _ => zero_le_one, fun N _ => le_refl 0, h0⟩ K1 K2
     (fun c N hN => by simpa using hrel1 c N hN) (fun c N hN => by simpa using hrel2 c N hN)
     (fun c N hN => by rw [muQ_zero, add_zero]; exact hid c N hN)
 

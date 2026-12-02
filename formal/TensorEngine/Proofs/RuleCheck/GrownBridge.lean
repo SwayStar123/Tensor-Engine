@@ -185,22 +185,24 @@ theorem grownDelta_lerp {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "
         ⟨fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.1, h0.2.1, h0.2.2.1, h0.2.2.2, fun _ _ => le_refl 0⟩ K
         (fun N hN => by simpa using hid N hN)
 
-/-- **The grown part of a norm's gain**: the rule's term is the grown size (the input does not change; the relative
-    change part is absent), `qg ≤ K qmu`; the gain's output scale `gout` is the rule's `normOutput` (the saturated
-    bound reads it only for an input change, absent here). -/
+/-- Bounds the change due to a grown norm gain on fixed input by the weighted gain contribution.
+    The input lower bound and weighted contribution are hypotheses on the observed endpoints.
+    A nonzero grown gain on nonzero normalised input gives a nonzero contribution. -/
 theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "norm")
     (hfb : op.floorBound = false)
     (hzg : op.zeroGain = false)
-    {gout xe : Exp} (hno : normOutput op (some ⟨some σ, some g, none⟩) = pure gout) (hxe : ctx.exact = some xe)
+    {gout xe shift : Exp} (hno : normOutput op (some ⟨some σ, some g, none⟩) = pure gout)
+    (hshift : l2Shift op = pure shift) (hxe : ctx.exact = some xe)
     {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qmu qgn qg : ℝ → ℝ} (hx : Lower A r qx xe) (hgn : Upper A r qgn gout)
-    (hmu : Upper A r qmu g) (h0 : Nonneg qgn ∧ Nonneg qmu) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ qmu N) :
+    (hmu : OptScale A r qmu (normGainUpdate op shift (some g))) (h0 : Nonneg qgn ∧ Nonneg qmu)
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ qmu N) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
   intro es hes s ts s'' h
   obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr hxu _ =>
     rw [map_none_cons] at h
-    exact delta_norm_gen_sound hr op hk hfb hzg (some ⟨some σ, some g, none⟩) gout hno x xr none _
+    exact delta_norm_gen_sound hr op hk hfb hzg (some ⟨some σ, some g, none⟩) gout shift hno hshift x xr none _
       { ctx with channel := "shared" } xe hxe s ts s' h qg
       (fun _ => 0) qmu qgn (fun _ => 0) qx hgn (fun _ _ => rfl) hx hmu
       ⟨h0.1, fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.2⟩ 0 0 (fun N _ => by simp) (fun N _ => by simp)
