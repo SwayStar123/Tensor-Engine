@@ -96,8 +96,9 @@ def obl_grouped_fresh_gaussian : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (gauss : Bool),
     KindSound (Ω := Ω) "grouped" (Pre.freshGaussianLinear C gauss)
 
-/-- `reshape_bijection`: Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries.
-    Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped). Local. -/
+/-- `reshape_bijection`: Hypotheses: One input, no pretrained part, the bijective reshape rule arm and Ops.reindex
+    by a bijection of the entries. Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row
+    layout dropped). Local. -/
 def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec
