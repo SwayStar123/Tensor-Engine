@@ -230,7 +230,6 @@ def test_stream_memo_accounts_for_solver_context():
         "solve.probing": "The solver neither runs `_order_choices` probes nor logs their axis solves.",
         "torch_ops._chooser": "The solver executes no Torch top-k routing or selection.",
         "tp.series._WINDOW": "The solver uses scales and exact LPs without computing truncated series.",
-        "validate._OWN_JOB": "The solver reads no own row: only `validate._own_rows`' forked workers read it.",
     }
     prefix = f"{tensor_engine.__name__}."
     modules = [tensor_engine.__name__, *(info.name for info in walk_packages(tensor_engine.__path__, prefix))]
