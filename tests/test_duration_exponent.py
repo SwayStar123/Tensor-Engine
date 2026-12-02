@@ -12,6 +12,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
                                STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
                                asserted_duration_exponent, matched_horizon, schedule)
+from tests.fixed_filter import threshold
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -35,8 +36,13 @@ B_ONLY = ("steps", "gain", "eps", "weight_decay_decoupled", "one_minus_beta1", "
 JOINT = {"heavy_ball", "sgd_fixed", "adam_slow", "adam_hybrid", "adam_fixed", "lion"}
 
 
-def _joint(scale):       # muon's fixed-memory response is derived only when stated centred
-    return JOINT | {"muon"} if scale == "centred" else JOINT
+def _joint(scale):
+    """Muon's fixed filter is noise-dominated only where A/sigma stays below its threshold at the top corner (and a
+    stated centred response there is refused): the ranged scale's."""
+    stated = NOISE[scale][0](MATCHED)
+    ranges = {axis: (low, high) for axis, low, high in stated.axis_ranges}
+    top = stated.mean_noise_ratio * (ranges["batch"][1] / ranges["tokens"][0]) ** 0.5
+    return JOINT | {"muon"} if top < threshold(Orthogonal()) else JOINT
 
 
 def _schedules(scale, exposure=Exposure()):
