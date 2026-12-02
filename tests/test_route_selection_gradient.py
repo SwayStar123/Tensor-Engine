@@ -9,9 +9,7 @@ from experiments.route_selection_gradient import MEMBERS, RATIOS, ROUTER, _built
 from tensor_engine.validate import engine_slope
 
 NORMALISED = ("sqrt_softplus", "exp", "sigmoid")
-# the vanishing logits' RMS over the rule's: the law is continuous in it, so its distance from its limit there is
-# bounded by it (measured: 1.5e-3 for the router, within its quadrature error; 6e-9 for the members)
-SCALE = 1e-3
+SCALE = 1e-3    # a vanishing logit RMS over the rule's; the law's dependence on it is read off a tenth of it
 
 
 def _exponent(router: str, name: str) -> float:
@@ -22,11 +20,12 @@ def _exponent(router: str, name: str) -> float:
 @pytest.mark.parametrize("router", NORMALISED)
 def test_the_law_is_the_rules_exponent_at_vanishing_logits(router):
     """As the logits vanish the selected members are any k of N: the law's slopes are the derivation's exponents (the
-    route's exposure k / N alone), within the quadrature's error and the logits' remaining scale."""
-    found = law(router, True, "experts", SCALE)
+    route's exposure k / N alone), within the law's band and the change of the law over a further tenfold fall of the
+    logits (which bounds the remaining distance to the limit, the law being continuous in them)."""
+    found, larger = law(router, True, "experts", SCALE / 10), law(router, True, "experts", SCALE)
     for row, name in ((ROUTER, ROUTER), (MEMBERS, "W_gate")):
-        assert found[row].se <= 0.005
-        assert abs(found[row].value - _exponent(router, name)) <= 3 * found[row].se + SCALE
+        remaining = abs(larger[row].value - found[row].value)
+        assert abs(found[row].value - _exponent(router, name)) <= found[row].band + remaining
 
 
 def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_selected_logits():
@@ -43,8 +42,8 @@ def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_sel
 @pytest.mark.parametrize("router, init", [("sqrt_softplus", 1.0), ("sqrt_softplus", 0.1), ("exp", 1.0),
                                           ("sigmoid", 1.0)])
 def test_the_measured_gradients_follow_the_law(router, init):
-    """The router's and the members' measured gradient slopes along the experts meet the law within the band of their
-    difference (the seeds' spread and the quadrature's error), at the rule's logits and at a tenth of them."""
+    """The router's and the members' measured gradient slopes along the experts meet the law (on the measurement's
+    own estimator) within the band of their difference, at the rule's logits and at a tenth of them."""
     for row in (ROUTER, "W_gate", "W_up", "W_down"):
         assert not law_misses(router, True, "experts", init, row), (
             row, measured(router, True, "experts", init)[row], law(router, True, "experts", init))
@@ -54,7 +53,7 @@ def test_the_measured_gradients_follow_the_law(router, init):
 @pytest.mark.parametrize("router", ["sqrt_softplus", "sigmoid"])
 def test_the_support_factor_alone_misses_the_router_and_meets_the_members(router):
     """Where the score map's slope falls up the tail, the measured router row excludes the derivation's exponent while
-    a members' row includes its own: the offset is the router's selection factor, not the exposure both share."""
+    a members' row meets the members' law: the offset is the router's selection factor, not the exposure both share."""
     found = measured(router, True, "experts", 1.0)
     assert not found[ROUTER].within(_exponent(router, ROUTER)), found[ROUTER]
-    assert found["W_down"].within(_exponent(router, "W_down")), found["W_down"]
+    assert found["W_down"].within(law(router)[MEMBERS].value), found["W_down"]

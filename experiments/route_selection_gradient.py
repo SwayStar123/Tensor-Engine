@@ -1,13 +1,6 @@
-"""A routed router's gradient along the members: the support factor the rules read (exposure k / N) times the
-selection's order-statistic factor (findings 2026-12-02).
-
-The logits' gradient of a top-k route over scores phi(s) is a_i = 1[i selected] d(weights)/ds_i . u, u the members'
-cotangent. The selected logits are the top k of N, so along an axis growing N at a logit scale sigma they climb the
-logit law's tail and E Sum_e a_e^2 moves through phi' / phi there, the normaliser over the selected scores and the
-selected weights' spread: below any power of N, vanishing as sigma -> 0. `law` evaluates it by fixed-seed quadrature
-over i.i.d. N(0, sigma^2) logits (sigma the engine's predicted RMS) and an i.i.d. cotangent independent of them, on the
-graph's own score op and the shipped route with autograd, with the members' weights' second moment E Sum_e w_e^2 the members'
-own gradients carry; `measured` reads the gradients on `validate.measure`'s path.
+"""A routed router's and members' gradient slopes along the experts: the order-statistic law of findings 2026-12-02,
+by quadrature on the graph's score op and the shipped route (autograd, i.i.d. N(0, sigma^2) logits at the engine's
+predicted RMS, an i.i.d. cotangent: tokens independent), against the gradients on `validate.measure`'s path.
 
     PYTHONPATH=. python experiments/route_selection_gradient.py --router sqrt_softplus [--init 0.1] [--axis granularity]
     PYTHONPATH=. python experiments/route_selection_gradient.py --router softmax --no-normalize
@@ -30,7 +23,7 @@ from tensor_engine.validate import _classes, _inputs, _ratios, _unrefused, at_me
 from tests.slope_null import Mean, log_slope
 
 BATCH, SEQ, RATIOS = 2, 16, (1, 2, 4)
-SEEDS = 128             # 16 leave the router row's level to a common-mode +-0.09 (findings 2026-12-02)
+SEEDS = 128             # the router row's standard error is about 0.05 at 16 seeds
 DRAWS = 400_000         # logit rows per size: the law's slope to a quadrature SE below 0.005
 ROUTER, ROUTED, MEMBERS = "W_router", "routed", "members"
 
@@ -53,10 +46,13 @@ def _energies(scores, k: int, normalize: bool, eps: float, sigma: float, members
 
 
 @cache
-def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
-    """The derived slopes along ``axis`` of the gradient RMS of `route.moe_block`'s router (`ROUTER`) and of its
-    members' weights (`MEMBERS`), with their quadrature standard errors: the least-squares slopes of 1/2 log of
-    `_energies`' means at each ratio's members, selected count and predicted logit RMS (times ``init``)."""
+def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0,
+        tokens: int = BATCH * SEQ) -> dict[str, Mean]:
+    """The law's slopes along ``axis`` for `route.moe_block`'s router (`ROUTER`) and members' weights (`MEMBERS`), on
+    `measured`'s estimator: the mean over groups of ``tokens`` quadrature rows (one seed's tokens) of the slope of
+    1/2 log of the group's `_energies` mean over the ratios, at the predicted logit RMS times ``init``; the standard
+    error is the groups' spread (valid for the ratios' shared draws). Many thousand ``tokens`` give the slope of
+    log E, the Jensen term's limit."""
     d, rules, shapes = _built(router, normalize, axis)
     route, logits = d.graph.tensors[ROUTED].producer, d.graph.tensors[ROUTER]
     score = route.inputs[0].producer
@@ -65,16 +61,14 @@ def law(router: str, normalize: bool = True, axis: str = "experts", init: float 
         return of(score).run(score, [s], None, None)
     x = np.log(RATIOS)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    slope, variance = np.zeros(2), np.zeros(2)
+    slopes = 0.0
     for w, shape in zip(weights, shapes):
         model = GraphModel(d.graph, d, rules, shape)
         sigma = init * math.sqrt(np.mean(np.square(model.predicted_rms(SEQ, batch=BATCH)[ROUTER])))
         energy = _energies(scores, model.ctx.size(route.attrs["top_dim"]), route.attrs["normalize"],
                            route.attrs["eps"], sigma, model.ctx.size(logits.dims[-1]))
-        slope += w * 0.5 * np.log(energy.mean(1))
-        variance += (w * 0.5 * energy.std(1, ddof=1) / energy.mean(1)) ** 2 / energy.shape[1]
-    return {name: Mean(float(v), float(math.sqrt(var)), DRAWS - 1) for name, v, var in zip((ROUTER, MEMBERS), slope,
-                                                                                         variance)}
+        slopes = slopes + w * 0.5 * np.log(energy.reshape(2, -1, tokens).mean(-1))
+    return {name: Mean.of(per_group) for name, per_group in zip((ROUTER, MEMBERS), slopes)}
 
 
 @cache
