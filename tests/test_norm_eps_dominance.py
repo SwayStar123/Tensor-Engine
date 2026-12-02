@@ -1470,11 +1470,15 @@ def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_o
         (past,) = rule.past_crossover
         assert (past.side, past.branch, past.at) == ("below", "eps-dominated", pytest.approx(100))
         assert set(past.fields) >= {"init_std", "lr"} and "may then lie off its branch" in past.why
+    from tensor_engine.parameterization import COMPARED
     built = derive_for(_onset_l2(32), ADAM)
-    declared = parameterize(built, ADAM)
-    assert _continues(declared, _far_rules(built, "width", "past"))
-    assert all([(p.side, p.branch) for p in rule.past_crossover] in ([], [("past", "eps-free")])
-               for rule in declared.values()) and declared["norm"].past_crossover
+    declared, far = parameterize(built, ADAM), _far_rules(built, "width", "past")
+    differ = {name: {f for f in COMPARED if getattr(rule, f) != getattr(far[name], f)}
+              for name, rule in declared.items()}
+    assert differ["norm"]
+    for name, rule in declared.items():      # one eps-free far side entry carrying exactly the fields it changes
+        assert [(p.side, p.branch, p.fields, {f for f, _ in p.beyond}) for p in rule.past_crossover] == (
+            [("past", "eps-free", (), differ[name])] if differ[name] else [])
 
 
 def _relu_feed(relu: bool):

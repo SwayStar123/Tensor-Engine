@@ -135,6 +135,12 @@ def _unexecuted():
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
 
 
+def _declared(base_factor: float):
+    """B with its norm declared eps-dominated, built with multiplier ``base_factor`` (1e-1: its moment above eps)."""
+    d = derive_for(eps._scaled_mlp(Mono.of(width=-1), base_factor, branch=EPS_DOMINATED), ADAM)
+    return floor_branch(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4), seeds=eps.SEEDS)
+
+
 def _branch(factor: float = 1.0):
     shipped = _floor_bound()
     return floor_branch(shipped if factor == 1.0 else eps._at_scale(shipped, factor), seeds=eps.SEEDS)
@@ -163,7 +169,8 @@ PLANTS = {
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
-    "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
+    "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
+                                            Plant(lambda: _declared(1e-1), lambda: _declared(1e-4))),
     "tensor_engine.far_side:inconsistency": (Plant(lambda: _inconsistency("grows"), lambda: _inconsistency("clean")),
                                              Plant(lambda: _inconsistency("trained"), lambda: _inconsistency("clean"))),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),

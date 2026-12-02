@@ -4481,15 +4481,13 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.floor_branch` checked at init, at the base build: per op stating it (a declared branch,
-    `assumptions.declared_branch`, is read at no base build), each seed's margin on the side
-    its base moment is read on (`primitives.base.floor_bound`), comparing the mean row moment E m with eps as the rule
-    does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
-    the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
-    recorded crossover; it sets no coefficient."""
+    """`assumptions.floor_branch` (or `declared_branch`) checked at init, at the build ``model`` executes: per op
+    stating it, each seed's margin on the side its moment is read on (`primitives.base.floor_bound`), comparing the
+    mean row moment E m with eps as the rule does: E m over eps on the eps-free side, eps over E m on the floor-bound
+    one. Where the base value is not derived the op is read eps-free (stated "not derived"), and this check is the only
+    evidence for that side. It places the recorded crossover; it sets no coefficient."""
     d = model.derivation
-    stating = {op: floor_bound(op) for op in d.graph.ops
-               if (stated := branch_stated(op, d)) in d.stated and stated.check == floor_branch.__name__}
+    stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)
 
 

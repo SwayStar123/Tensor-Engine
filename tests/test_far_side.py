@@ -13,7 +13,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import COMPARED, STEP_FIELDS, factor_branches, format_table, require_branch
+from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, _changed, factor_branches, format_table,
+                                            require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.solve import floor_reading
 from tests.derivation_grid import GRAPHS
@@ -155,7 +156,8 @@ def test_one_divisor_at_an_underived_location_still_has_its_far_side():
     far = parameterize(regime.derivation, ADAM)
     assert all(far_values(rule) == {name: getattr(far[rule.param], name) for name in COMPARED}
                for rule in rules.values())
-    assert all(p.at is None and not p.fields for rule in rules.values() for p in rule.past_crossover)
+    found = [p for rule in rules.values() for p in rule.past_crossover]
+    assert found and all(p.at is None and not p.fields for p in found)
 
 
 def test_a_derived_factors_far_side_is_its_far_derivations():
@@ -170,3 +172,46 @@ def test_a_derived_factors_far_side_is_its_far_derivations():
     far = regime.derivation.factors["free"]
     assert far != d.factors["free"]
     assert [(p.fields, p.beyond) for p in factor_branches(d)["free"]] == [((), (("factor", far),))]
+
+
+def _stopping_graph() -> Graph:
+    """x -> W_in -> width^-1 (1e-2) -> gainless RMS norm n1 -> GELU, feeding RMS norms n2 and n3 (each to its own
+    loss): their moments are flat at the base and fall only past n1's end (~10x), where neither is located."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), B, "s1", base_factor=1e-2)
+    a = g.act(g.norm(h, "n1", eps=P402_EPS, gain=False), "gelu", name="act")
+    for i in ("2", "3"):
+        g.loss(g.linear(g.norm(a, "n" + i, eps=P402_EPS), d_out, "W_out" + i), CROSS_ENTROPY)
+    return g
+
+
+def test_fields_a_derived_regime_keeps_are_refused_where_the_chain_stops_after_it():
+    """n1's far regime is derived and keeps W_in's coefficients (no base entry gates them), but in it n2 and n3 cross
+    at no derived location, so the chain stops: every field resting on them there is undetermined from that regime's
+    start, applied before it and refused past it."""
+    d = derive_for(_stopping_graph(), ADAM)
+    chain = far_side.chain(d, "width", "past")
+    (regime,) = chain.regimes
+    assert chain.pending == ("n2", "n3") and chain.at == regime.at == pytest.approx(10)
+    assert "from the last derived regime's start, 10x" in chain.why
+    rules = parameterize(d, ADAM)
+    assert far_values(rules["W_in"]) == {name: getattr(rules["W_in"], name) for name in COMPARED}
+    stopped = rules["W_in"].past_crossover
+    assert {p.tensor for p in stopped} == {"n2", "n3"}
+    assert all(p.why == chain.why and p.at == pytest.approx(10) and not p.beyond and set(p.fields) >= set(STEP_FIELDS)
+               for p in stopped)
+    require_branch(rules["W_in"], {"width": 8}, STEP_FIELDS)
+    with pytest.raises(DerivationError, match="eps-dominated branch of n2 .*order of their crossings"):
+        require_branch(rules["W_in"], {"width": 16}, STEP_FIELDS)
+
+
+def test_a_coefficient_one_side_does_not_derive_is_undetermined_without_raising():
+    """`_changed` with the key absent before or after a regime: every field the other side has is undetermined, named
+    as such, never compared."""
+    (regime,) = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past").regimes
+    values = {"lr": Mono(), "eps": B}
+    for before, after, side in ((values, None, "far side"), (None, values, "regime before it")):
+        (p,) = _changed(regime, "width", "past", before, after)
+        assert p.fields == ("lr", "eps") and not p.beyond and p.why == f"the {side} derives no such coefficient"
+    assert _changed(regime, "width", "past", None, None) == []

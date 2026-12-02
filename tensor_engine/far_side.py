@@ -1,13 +1,16 @@
 """The far side of floored divisors' crossovers along one axis: the regimes their moments move into, each derived with
 the crossing divisors' branches declared (`primitives.base.floor_bound`) and kept only where it is self-consistent.
 
-Why the far side is unique given the base regime (`assumptions.FAR_SIDE_CONTINUATION`): moving along the axis, the
-first divisor to meet its epsilon is the one with the earliest location (several at one location flip together); past
-it its moment lies on the other side, so that branch is forced, and that branch's derivation is the solver's
-lexicographically maximal one, unique as the base's is. Continuity places the next crossing: each moment, at its value
-at the regime's start, moves at its order in the new regime. A regime is kept only if the flipped moments keep to their
-new branch there (`inconsistency`). The near branch with its moment held on its side by rescaling other weights can also
-be consistent; it is not reached by continuing the near side's coefficients."""
+What the far side rests on (`assumptions.FAR_SIDE_CONTINUATION`): moving along the axis, the first divisor to meet
+its epsilon is the one with the earliest location (several at one location flip together); past it its moment lies on
+the other side, so that branch is the one read. Its coefficients are the solver's lexicographically maximal solve with
+that branch declared; the branch condition is verified on that solve (`inconsistency`), not imposed. Where it is slack,
+that solve is also the maximal one constrained to the branch, so it is the unique consistent maximal solution there
+(unique as the solver's maximal point is). Where it binds, a constrained solve exists but gives up a desideratum (the
+moment pinned at eps, or the change held below maximal update), and the near side does not continue into it at
+comparable base constants: reported not derived. Continuity places the next crossing: each moment, at its value at the
+regime's start, moves at its order in the new regime.
+"""
 from __future__ import annotations
 
 import copy
@@ -39,12 +42,14 @@ class Regime:
 @dataclass(frozen=True)
 class Chain:
     """The regimes beyond the base one along ``axis`` on ``side`` (`SIDES`), in order; ``why``: why the next one,
-    through the crossovers of ``pending``, is not derived (None: no divisor crosses past the last)."""
+    through the crossovers of ``pending``, is not derived (None: no divisor crosses past the last), from ``at`` (ratio
+    to the base build: their location, or the last regime's start where none is derived)."""
     axis: str
     side: str
     regimes: tuple[Regime, ...]
     pending: tuple[str, ...] = ()
     why: str | None = None
+    at: float | None = None
 
 
 def chain(d: Derivation, axis: str, side: str) -> Chain:
@@ -76,28 +81,30 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         if unlocated and len(crossing) > 1:
             return Chain(axis, side, tuple(regimes), tuple(sorted(crossing)),
                          f"{len(crossing)} divisors cross along {axis}, {', '.join(unlocated)} at no derived "
-                         "location: the order of their crossings is not derived")
+                         f"location: the order of their crossings is not derived{_from(regimes, start)}", start)
         early = (min if step > 0 else max)(found[name] for name in crossing) if not unlocated else None
         flipping = sorted(name for name in crossing if found[name] == early)
+        # conservative: both ends are rounded toward the base, so an exact tie with the start can read as late
         late = [name for name in flipping if early is not None and (early - start) * step < 0]
         if late:
             return Chain(axis, side, tuple(regimes), tuple(flipping),
                          f"{', '.join(late)}: located at {early:g}x along {axis}, beyond the regime's start "
-                         f"({start:g}x), which may then lie off its branch")
+                         f"({start:g}x), which may then lie off its branch{_from(regimes, start)}", start)
+        at = early if early is not None else start         # where a stop below gates from
         ops = {op.output.name: op for op in current.graph.ops}
         ruleless = [name for name in flipping if not primitives.of(ops[name]).floor_branches]
         if ruleless:
             return Chain(axis, side, tuple(regimes), tuple(flipping),
-                         f"{', '.join(ruleless)}: its rules read no floor-bound branch, so no far side is derived")
+                         f"{', '.join(ruleless)}: its rules read no floor-bound branch, so no far side is derived", at)
         flips = tuple((name, EPS_FREE if floor_bound(ops[name]) else EPS_DOMINATED) for name in flipping)
         declared = {**declared, **dict(flips)}
         if frozenset(declared.items()) in seen:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle")
+            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle", at)
         seen.add(frozenset(declared.items()))
         far = _derived(d, declared)
-        why = far if isinstance(far, str) else inconsistency(far, [name for name, _ in flips], axis, side)
+        why = far if isinstance(far, str) else inconsistency(far, sorted(declared), axis, side)
         if why is not None:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), why)
+            return Chain(axis, side, tuple(regimes), tuple(flipping), why, at)
         premise = tuple(dict.fromkeys(premise + tuple(s for name in flipping for s in crossing[name][3])))
         orders = {name: _orders(current, ops[name]) for name in flipping}
         regimes.append(Regime(flips, early, premise if early is not None else (), orders, far))
@@ -105,6 +112,13 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
             if terms[name] is not None and early is not None and start is not None:
                 terms[name] += [(Fraction(early), -order), (Fraction(start), order)]
         current, start = far, early
+
+
+def _from(regimes: list[Regime], start: float | None) -> str:
+    """A stop's note where no location is derived past a derived regime: it gates from that regime's start."""
+    if not regimes:
+        return ""
+    return f" (read from the last derived regime's start, {'an underived ratio' if start is None else f'{start:g}x'})"
 
 
 def _readings(d: Derivation, axis: str) -> dict:
@@ -166,10 +180,11 @@ def _derived(d: Derivation, declared: dict[str, str]) -> Derivation | str:
 
 
 def inconsistency(far: Derivation, names: list[str], axis: str, side: str) -> str | None:
-    """Why the regime ``far`` (its divisors ``names`` just flipped, their branches declared) is not self-consistent
-    along ``axis`` on ``side``; None: it is. Its init moment turns back to its epsilon (its new branch ends at once:
-    neither branch holds past the crossover); or, on the eps-dominated branch, an input's change outgrows its init
-    there, so the trained moment, at comparable base constants, leaves the branch."""
+    """Why the regime ``far`` (``names``: every divisor whose branch it declares, a later flip upstream moving an
+    earlier one's orders) is not self-consistent along ``axis`` on ``side``; None: it is. A declared branch ends at
+    once there (its init moment heads back across its epsilon, or an eps-free one stays at it: neither branch holds
+    past the crossover); or, on the eps-dominated branch, an input's change outgrows its init there, so the trained
+    moment, at comparable base constants, leaves the branch."""
     step = SIDES[side]
     ops = {op.output.name: op for op in far.graph.ops}
     for name in names:
@@ -177,8 +192,9 @@ def inconsistency(far: Derivation, names: list[str], axis: str, side: str) -> st
         rule = primitives.of(op)
         init = rule.eps_moment(op, [far.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0].get(axis)
         if _ends(far, name, init, step):
-            return (f"{name}: on its {op.attrs['branch']} branch its moment's order along {axis} is {init}: it turns "
-                    "back to its epsilon, so neither branch holds past the crossover")
+            heads = "stays at" if init == 0 else "turns back to"
+            return (f"{name}: on its {op.attrs['branch']} branch its moment's order along {axis} is {init}: it {heads} "
+                    "its epsilon, so neither branch holds past the crossover")
         if op.attrs["branch"] != EPS_DOMINATED:
             continue
         trained = [far.forward[t.name] if far.delta.get(t.name) is None else far.delta[t.name] for t in op.inputs]

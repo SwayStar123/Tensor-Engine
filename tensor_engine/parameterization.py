@@ -210,9 +210,13 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds, read
     against their far side (`_continued`): what applying it is checked against (`require_factor_branch`); data, as
     `Rule.past_crossover` is."""
-    entries = {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
-               for name in d.factors}
-    return _continued(d, entries, _factor_values(d), _factor_values)
+    return _continued(d, _factor_entries(d), _factor_values(d),
+                      lambda far: (_factor_values(far), _factor_entries(far)))
+
+
+def _factor_entries(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+            for name in d.factors}
 
 
 def _factor_values(d: Derivation) -> dict[str, dict[str, Mono | Envelope]]:
@@ -226,42 +230,58 @@ def _rule_values(rules: Mapping[str, Rule]) -> dict[str, dict[str, object]]:
     return {name: {field: getattr(rule, field) for field in COMPARED} for name, rule in rules.items()}
 
 
+Values = Callable[[Derivation], tuple[Mapping[str, Mapping], Mapping[str, tuple[PastCrossover, ...]]]]
+
+
 def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], base: Mapping[str, Mapping],
-               values: Callable[[Derivation], Mapping[str, Mapping]]) -> dict[str, tuple[PastCrossover, ...]]:
+               values: Values) -> dict[str, tuple[PastCrossover, ...]]:
     """``entries`` (by rule or factor) with each floored divisor's crossover read against the far side along its axis
     (`far_side.chain`): a field a regime past it changes carries that regime's coefficient (``beyond``), one it keeps
-    carries nothing, one past a regime not derived stays undetermined with why; a recorded crossover no regime flips
-    (its moment turned away first) gates nothing. ``base``: by key, each field's coefficient; ``values``: the same in
-    a far regime's derivation (raising `DerivationError` where none is rendered). Costs nothing without a divisor's
-    crossover."""
+    carries nothing; where the chain stops, every field resting on a crossover still ahead (the last derived regime's
+    own entries, or the base's) is undetermined with why from where it stops; a recorded crossover no regime flips (its
+    moment turned away first) gates nothing. ``base``: by key, each field's coefficient; ``values``: the same and the
+    entries in a far regime's derivation (raising `DerivationError` where none is rendered). Costs nothing without a
+    divisor's crossover."""
     out = {key: [p for p in found if p.tail is not None] for key, found in entries.items()}
     for axis, side in sorted({(p.axis, p.side) for found in entries.values() for p in found if p.tail is None}):
         chain = far_side.chain(d, axis, side)
-        why, before, flipped = chain.why, base, set()
+        why, at, before, last = chain.why, chain.at, base, None
         for regime in chain.regimes:
             try:
-                after = values(regime.derivation)
+                after, found = values(regime.derivation)
             except DerivationError as error:
-                why = f"the far side renders no coefficients: {error}"
+                why, at = f"the far side renders no coefficients: {error}", regime.at
                 break
             for key in out:
-                out[key] += _changed(regime, axis, side, entries[key], before.get(key), after.get(key))
-            flipped |= {name for name, _ in regime.flipped}
-            before = after
-        for key, found in entries.items():
-            out[key] += [replace(p, why=why) for p in found if p.tail is None and (p.axis, p.side) == (axis, side)
-                         and why is not None and p.tensor not in flipped]
+                out[key] += _changed(regime, axis, side, before.get(key), after.get(key))
+            before, last = after, (regime, found)
+        stopped = entries if last is None else last[1]
+        for key in out:
+            out[key] += [_stopped(p, last, why, at) for p in stopped.get(key, ())
+                         if p.tail is None and (p.axis, p.side) == (axis, side) and why is not None]
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _changed(regime: far_side.Regime, axis: str, side: str, found: tuple[PastCrossover, ...],
-             before: Mapping | None, after: Mapping | None) -> list[PastCrossover]:
+def _stopped(p: PastCrossover, last, why: str, at: float | None) -> PastCrossover:
+    """``p`` (the base's entry, or ``last``'s regime's own) undetermined with ``why`` where its chain stops: a far
+    regime's own location is off the base build's, so it gates from ``at`` (`far_side.Chain.at`) under the regime's
+    premise."""
+    if last is None:
+        return replace(p, why=why)
+    regime, _ = last
+    premise = tuple(dict.fromkeys(regime.premise + p.premise)) if at is not None else ()
+    return replace(p, at=at, premise=premise, beyond=(), why=why)
+
+
+def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | None,
+             after: Mapping | None) -> list[PastCrossover]:
     """One key's crossovers at ``regime``'s start: its coefficients ``before`` it against ``after`` (None: no such
-    key there, every field undetermined)."""
+    key on that side, every field the other side has undetermined)."""
     out = []
     for tensor, branch in regime.flipped:
-        if after is None:
-            fields, beyond, why = tuple(before), (), "the far side derives no such coefficient"
+        if before is None or after is None:
+            fields, beyond = tuple(before or after or ()), ()
+            why = f"the {'far side' if after is None else 'regime before it'} derives no such coefficient"
         else:
             moved = [name for name in before if before[name] != after[name]]
             fields = tuple(name for name in moved if isinstance(before[name], Undetermined)
@@ -499,8 +519,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
     """`_rendered_rules`, each rule's crossovers read against their far side (`_continued`)."""
     rules = _rendered_rules(d, optimizer, gauge, training, decay_radius, run)
-    past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules),
-                      lambda far: _rule_values(_rendered_rules(far, optimizer, gauge, training, decay_radius, run)))
+    def values(far):
+        found = _rendered_rules(far, optimizer, gauge, training, decay_radius, run)
+        return _rule_values(found), {name: rule.past_crossover for name, rule in found.items()}
+
+    past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules), values)
     for name, rule in rules.items():
         rule.past_crossover = past[name]
         if any(p.beyond for p in past[name]):
