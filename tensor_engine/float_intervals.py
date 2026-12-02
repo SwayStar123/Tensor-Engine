@@ -95,6 +95,25 @@ class Box:
             raise ValueError("log of an interval reaching below 0")
         return Box(_log_point(self.lo, lower=True), _log_point(self.hi, lower=False))
 
+    def sqrt(self) -> Box:
+        """sqrt on non-negative values: IEEE sqrt is correctly rounded, so one step outward encloses it."""
+        if np.any(self.lo < 0):
+            raise ValueError("sqrt of an interval reaching below 0")
+        return Box(np.maximum(down(np.sqrt(self.lo)), 0.0), up(np.sqrt(self.hi)))
+
+    def __pow__(self, k: int) -> Box:
+        """x^k for an integer k >= 0 by repeated squaring."""
+        result, base = Box.of(np.ones_like(self.lo)), self
+        while k:
+            if k & 1:
+                result = result * base
+            base, k = base.square(), k >> 1
+        return result
+
+    def clamped(self) -> Box:
+        """The part at or above 0 (both ends raised to 0)."""
+        return Box(np.maximum(self.lo, 0.0), np.maximum(self.hi, 0.0))
+
     def width(self) -> np.ndarray:
         return up(self.hi - self.lo)
 
@@ -117,6 +136,30 @@ def positive_sum(x: Box, axis: int = -1) -> Box:
     slack = n * np.finfo(float).eps / 2 * (1 + 1e-6)
     lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
     return Box(np.maximum(down(lo - up(lo * slack)), 0.0), up(hi + up(hi * slack)))
+
+
+def signed_sum(x: Box, axis: int = -1) -> Box:
+    """Sum of terms of either sign along ``axis``: each end's float sum within (n - 1) u Sum |x| of its exact sum (Higham
+    2002, eq. 4.4)."""
+    slack = x.lo.shape[axis] * np.finfo(float).eps / 2 * (1 + 1e-6)
+    lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
+    return Box(down(lo - up(np.abs(x.lo).sum(axis=axis) * slack)), up(hi + up(np.abs(x.hi).sum(axis=axis) * slack)))
+
+
+def matmul(a: Box, b: Box) -> Box:
+    """a @ b by midpoint and radius: |fl(A_m B_m) - A_m B_m| <= gamma_k |A_m| |B_m| (Higham 2002, eq. 3.13), the radius
+    |A_m| B_r + A_r |B_m| + A_r B_r, both float products of non-negative terms within gamma_(k + 2) of themselves."""
+    def split(x):
+        mid = x.lo / 2 + x.hi / 2
+        return mid, up(np.maximum(up(x.hi - mid), up(mid - x.lo)))
+    (am, ar), (bm, br) = split(a), split(b)
+    k = a.lo.shape[-1]
+    gamma = 3 * (k + 3) * np.finfo(float).eps / 2 * (1 + 1e-6)
+    with np.errstate(over="ignore", invalid="ignore"):
+        centre = am @ bm
+        radius = (np.abs(am) @ br + ar @ np.abs(bm) + ar @ br + gamma * (np.abs(am) @ np.abs(bm))) * (1 + gamma)
+    radius = up(up(radius) + up(np.abs(centre) * gamma))
+    return Box(down(centre - radius), up(centre + radius))
 
 
 # ----- constants and elementary functions ----------------------------------------------------------------------------

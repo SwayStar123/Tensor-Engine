@@ -135,28 +135,29 @@ def _nodes(centre: np.ndarray, h: np.ndarray, count: int) -> Box:
     return Box.of(centre[:, None]) + Box.of(k) * Box.of(h[:, None])
 
 
-def _tilted(sigma: float, u: np.ndarray, l: int) -> Box:
-    """log phi_l(e^u) enclosed. Shifting z = w + c: phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)),
+def _tilted(sigma: float, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
+    """log phi_l(e^u S) enclosed, log S = ``scale`` (None: 0). Shifting z = w + c: phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)),
     a = c - l sigma, y = u + sigma c, the shift c near the Jensen optimum. Strip: |integrand(w + i d)| integrates to
     e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2 + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2,
     b = e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log
     b), cos x >= 1 - x^2/2, and J >= e^-b by Jensen."""
     s_box = Box.of(sigma)
     pull = Box.of(float(l)) * sigma
-    c = l * sigma - _omega(2 * math.log(sigma) + u + l * sigma ** 2 + sigma ** 2 / 2) / sigma
-    a, y = Box.of(c) - pull, Box.of(u) + s_box * c
+    shift = Box.of(0.0) if scale is None else scale
+    c = l * sigma - _omega(2 * math.log(sigma) + u + shift.hi + l * sigma ** 2 + sigma ** 2 / 2) / sigma
+    a, y = Box.of(c) - pull, Box.of(u) + s_box * c + shift
     half_var = s_box.square() * 0.5
     b = (y + half_var).exp()
-    shift = (a + s_box * b).square() * 0.5
+    excess = (a + s_box * b).square() * 0.5
     # the strip half-width and step per row, chosen in floats (any choice is valid)
     theta = np.linspace(0.05, 1.35, 27)
     d = np.minimum(theta / sigma, 12.0)
-    b_f, shift_f = b.hi[:, None], shift.hi[:, None]
+    b_f, shift_f = b.hi[:, None], excess.hi[:, None]
     ratio = d * d / 2 + b_f * (sigma ** 2 / 2 - np.log1p(-(sigma * d) ** 2 / 2)) + shift_f
     steps = 2 * math.pi * d / (ratio + math.log(2 / INNER + 1))
     best = np.argmax(steps, axis=1)
     d, h = d[best], steps[np.arange(len(best)), best]
-    log_ratio = Box.of(d * d) * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + shift
+    log_ratio = Box.of(d * d) * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + excess
     strip = _relative_strip(log_ratio, d, h)
     centre = np.zeros_like(u)
     for _ in range(30):                     # the integrand's mode: -w - a - sigma e^(y + sigma w) = 0, decreasing in w

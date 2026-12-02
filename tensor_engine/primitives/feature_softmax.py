@@ -11,7 +11,7 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`): one row's polynomial moments exact (`member_moments`), the rest by quadrature (`pair_moments`).
+predicted RMS (`LOGIT_LAW`): exact (`member_moments`, `softmax_pairs.pair_moments`) but for E Sum sqrt(w) (sampled).
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from ..softmax_moments import Row, power_sum
+from ..softmax_pairs import pair_moments
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -159,7 +160,7 @@ class FeatureSoftmax(Primitive):
         return ()                           # weights over the entries, not the logits' coordinates
 
     def dependence(self, op):
-        # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `pair_moments`)
+        # `predict`'s moments read the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `pair_moments`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
@@ -226,8 +227,7 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        # the correlation over the pair draws' own E Sum p^2 (`correlation_map`), so it is 1 at rho = 1
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, round(x, 3))(rho))
+        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
     limit_masked = True
 
@@ -391,16 +391,16 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "One row's polynomial moments exact over that law (`member_moments`); two rows' moments and E Sum sqrt(w) (the "
-    "logits' gradient's mean absolute value, no exact route derived: O17 open) by fixed-seed Monte Carlo "
-    "(`pair_moments`)")
+    "Moments exact over that law (`member_moments`; two rows' by `softmax_pairs`, refused where its Mehler bound does not "
+    "close) but E Sum sqrt(w), the logits' gradient's mean absolute value: no exact route derived (O17 open), read by "
+    "fixed-seed Monte Carlo (`_sampled_root`)")
 
 
 @dataclass(frozen=True)
 class MemberMoments:
     """Sums over the N entries of one row of weights p and backward energies w_e = p_e^2 (1 - 2 p_e + Sum p^2) (claim
     `softmax_backward_second_moment`), in expectation over the logits' law: E Sum p^2, E Sum p^4, E Sum w, E Sum
-    sqrt(w) (sampled, `pair_moments`), E Sum w^2."""
+    sqrt(w) (sampled, `_sampled_root`), E Sum w^2."""
     sum_p2: float
     sum_p4: float
     energy: float
@@ -425,7 +425,7 @@ def member_moments(n: int, logit_rms: float) -> MemberMoments:
     """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     return MemberMoments(_mean(n, logit_rms, P2), _mean(n, logit_rms, P4),
-                         _mean(n, logit_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula), pair_moments(n, logit_rms, 1.0)[2],
+                         _mean(n, logit_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula), _sampled_root(n, logit_rms),
                          _mean(n, logit_rms, ENERGY_SQUARED))
 
 
@@ -495,34 +495,22 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
                       derived=True, rests_on=SPREAD_MEMBERS),)
 
 
-PAIR_SAMPLES = 20000         # O17(a) part 2 replaces the two-row law's fixed-seed draws (`pair_moments`)
+ROOT_SAMPLES = 20000         # O17 open: E Sum sqrt(w) has no exact route (`LOGIT_LAW`)
 
 
 @lru_cache(maxsize=None)
-def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float, float]:
-    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)) for the weights p, q of two rows of n i.i.d. Gaussian
-    logits of RMS ``logit_rms``, correlated ``rho`` entry by entry (fixed-seed quadrature; O17(a) part 2 replaces its
-    draws): the forward overlap, and the cross moment of their backward maps for weight gradients correlated alike at every entry
-    (E dx_e dx'_e = c sigma^2 p_e q_e (1 - p_e - q_e + <p, q>), dx = p (g - <p, g>)); and one row's E Sum_e sqrt(w_e),
-    w_e = p_e^2 (1 - 2 p_e + Sum p^2) (`MemberMoments.root`)."""
-    first, second = (np.random.default_rng(seed) for seed in (0, 1))
-    s = first.standard_normal((PAIR_SAMPLES if logit_rms > 0 else 1, n)) * logit_rms
+def _sampled_root(n: int, logit_rms: float) -> float:
+    """E Sum_e sqrt(w_e), w_e = p_e^2 (1 - 2 p_e + Sum p^2), over `ROOT_SAMPLES` fixed-seed rows of n N(0, logit_rms^2)
+    logits: a Monte Carlo value, not exact (`MemberMoments.root`)."""
+    s = np.random.default_rng(0).standard_normal((ROOT_SAMPLES if logit_rms > 0 else 1, n)) * logit_rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
-    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
-    z = second.standard_normal(p.shape) * logit_rms
-    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
-    q = np.exp(t - t.max(axis=1, keepdims=True))
-    q /= q.sum(axis=1, keepdims=True)
-    overlap = p * q
-    cross = overlap * (1.0 - p - q + overlap.sum(axis=1, keepdims=True))
-    root = np.sqrt(p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=1, keepdims=True))).sum(axis=1)
-    return float(overlap.sum(axis=1).mean()), float(cross.sum(axis=1).mean()), float(root.mean())
+    return float(np.sqrt(p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=1, keepdims=True))).sum(axis=1).mean())
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
     """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors) from
-    their logits' correlation rho, each rounded to 3 decimals (`pair_moments` over its value at rho = 1)."""
+    their logits' correlation rho: `softmax_pairs.pair_moments` over its value at rho = 1."""
     i = int(backward)
     unit = pair_moments(n, logit_rms, 1.0)[i]
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, round(float(rho), 3))[i] / unit, otypes=[float])
+    return np.vectorize(lambda rho: pair_moments(n, logit_rms, float(rho))[i] / unit, otypes=[float])

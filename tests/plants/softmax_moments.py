@@ -8,6 +8,7 @@ import numpy as np
 
 from tensor_engine import float_intervals as fi
 from tensor_engine import softmax_moments as sm
+from tensor_engine import softmax_pairs as sp
 from tensor_engine.errors import QuadratureRefused
 from tests.plants import Plant, guards
 
@@ -45,6 +46,26 @@ def _enclosed(strip: float):
     return sm._enclosed(fi.Box.of(np.zeros((1, 3))), 0.5, np.array([-np.inf]), fi.Box.of(np.array([strip])))
 
 
+def _hermite():
+    return sp._hermite(1.0, U, 1)
+
+
+def _hermite_unbounded():
+    with mock.patch.object(sp, "_tail", lambda log_end, slope, h: np.full(np.shape(log_end.hi), np.inf)):
+        return _hermite()
+
+
+def _pair():
+    return sp.pair_moment.__wrapped__(3, 1.0, 0.3, sp.OVERLAP)
+
+
+def _pair_patched(target, name, value):
+    def run():
+        with mock.patch.object(target, name, value):
+            return _pair()
+    return run
+
+
 PLANTS = {
     "tensor_engine.softmax_moments:Certified.checked": guards(
         lambda c: c.checked("a moment"), (sm.Certified(1.0, 1.0 + 2e-12),), [(sm.Certified(1.0, 1.0 + 2e-6),)],
@@ -61,6 +82,15 @@ PLANTS = {
         Plant(_no_decay, _moment, raises=QuadratureRefused)),
     "tensor_engine.softmax_moments:_expected": guards(
         sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
+    "tensor_engine.softmax_pairs:_hermite": Plant(
+        lambda: _hermite_unbounded(), _hermite, raises=QuadratureRefused),
+    "tensor_engine.softmax_pairs:pair_moment": (
+        *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), [(2, 1.0, 1.5, sp.OVERLAP)]),
+        Plant(_pair_patched(sp, "_upper_log_f", lambda v, sigma: (fi.Box.of(0.0), 1.0)), _pair, raises=QuadratureRefused),
+        Plant(_pair_patched(sp, "_relative_strip", lambda log_ratio, d, h: fi.Box.of(1.0)), _pair,
+              raises=QuadratureRefused)),
+    "tensor_engine.float_intervals:Box.sqrt": guards(
+        lambda a: a.sqrt(), (fi.Box.of(2.0),), [(fi.Box(np.array(-1.0), np.array(1.0)),)]),
     "tensor_engine.float_intervals:Box.__truediv__": guards(
         lambda a, b: a / b, (fi.Box.of(1.0), fi.Box.of(2.0)), [(fi.Box.of(1.0), fi.Box(np.array(-1.0), np.array(1.0)))]),
     "tensor_engine.float_intervals:Box.log": guards(
