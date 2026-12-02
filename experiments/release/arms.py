@@ -87,7 +87,6 @@ def initialize(cfg, model):
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
-        "stated": [str(item) for item in derivation.stated],
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
@@ -134,6 +133,9 @@ def make_groups(cfg, model, info):
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     apply_role_lr(traced, groups, roles, cfg.role_lr)
     apply_group_lr(traced, groups, rules, cfg.group_lr)
+    stepped = (rules[traced.engine_name(group["name"])] for group in groups)
+    stated = dict.fromkeys([*info["derivation"].stated, *(item for rule in stepped for item in rule.assumes)])
+    info["stated"] = [str(item) for item in stated]
     info["groups"] = [
         {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
@@ -291,13 +293,17 @@ def derived(cfg):
 
 def engine(cfg):
     traced, derivation, rules = derived(cfg)
+    _validate_engine_rules(derivation, rules)
+    return traced, derivation, rules
+
+
+def _validate_engine_rules(derivation, rules):
     if derivation.unresolved:
         raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
     for name, rule in rules.items():
         for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
             if isinstance(getattr(rule, coefficient), Undetermined):
                 raise EngineRefusal(f"{name}: {coefficient} is undetermined")
-    return traced, derivation, rules
 
 
 TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
@@ -403,11 +409,13 @@ def _update_entry(optimizer, param, geometry):
 
 def engine_conformance(cfg, **options):
     """Exponent checks at the config's betas by default, with diagnostic eps normalized by sequence length."""
-    builder, example = _builders(_engine_key(cfg))
-    traced, derivation, _ = engine(cfg)
+    key = _engine_key(cfg)
+    builder, example = _builders(key)
+    traced, derivation = _cached_engine(key)
     options.setdefault("base_betas", tuple(cfg.betas))
     # The diagnostic normalizes eps at execution, so leave the clock bound stated here.
     rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
+    _validate_engine_rules(derivation, rules)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 

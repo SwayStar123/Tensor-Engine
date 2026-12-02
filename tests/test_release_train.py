@@ -40,7 +40,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, NotMaximal
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -527,13 +527,14 @@ def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
             assert large / small == pytest.approx(ratio, rel=0.05), kind
 
 
-def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hold_betas", [False, True])
+def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch, hold_betas):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
         tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512},
-        engine_hold_betas=True, role_lr={"hidden": 3.0},
+        betas=[0.75, 0.5], engine_hold_betas=hold_betas, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
     start = _records(tmp_path, cfg.name, "start")[0]
@@ -545,7 +546,17 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
-    assert all(group["betas"] == cfg.betas for group in logged.values())
+    stated = start["engine"]["stated"]
+    if hold_betas:
+        assert str(MOVING_BETA_STEP_BOUND) in stated
+        assert all(group["betas"] == cfg.betas and "moving_beta_bound" not in group for group in logged.values())
+    else:
+        assert str(REPRESENTABLE_SECOND_MOMENT) in stated and str(RUN_WITHIN_STEPS) in stated
+        for group in logged.values():
+            assert group["betas"] == [0.875, 0.75]
+            record = group["moving_beta_bound"]
+            assert record["outcome"] == "derived" and record["reason"].startswith("adam_horizon_bound:")
+            assert record["betas"] == group["betas"] and record["eps"] == group["eps"]
 
 
 def test_held_beta_adamw_runs_the_counterexample_without_a_horizon_decision(tmp_path):

@@ -1365,7 +1365,7 @@ MOVING_BETA_STEP_BOUND = Stated(
     "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
     "duration rules, for the gradients training produces. Lean bounds Adam's real-arithmetic direction per entry. "
     "On one clock, `adam_clock_bound` covers ordered betas 0 <= b1 < b2 < 1 and `adam_direction_bound` gives a "
-    "unit bound at constant equal betas in (0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D "
+    "unit bound at constant equal betas in [0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D "
     "in [1/2, 1), under `run within its declared steps`. Rendering checks the bound's base coefficients, clocks "
     "and rendered betas, and requires finite positive eps in the denominator dtype. Transfer to execution retains "
     "`representable second moment`. Elsewhere the worst case can be unbounded (b1^2 >= b2 past the run's steps, "
@@ -1383,9 +1383,9 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
 
 RUN_WITHIN_STEPS = Stated(
     "run within its declared steps",
-    "The run takes at most its declared D/B optimizer steps, at betas constant from its first step (no resumed or "
-    "longer run, no betas changed within it): `adam_horizon_bound` holds only through them, and its step is "
-    "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
+    "The run takes at most its declared D/B optimizer steps, counting any steps taken before resuming. "
+    "`adam_horizon_bound` requires constant betas throughout and the step can be unbounded past the declared "
+    "count when b2 <= b1^2. The schedule and renderer leave the executed count to the trainer.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

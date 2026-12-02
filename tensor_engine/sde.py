@@ -78,15 +78,13 @@ def validate_base_coefficients(base_betas: tuple[float, float] | None, base_eps:
         raise ValueError(f"base_eps must be finite, got {base_eps}")
 
 
-def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None,
+def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None, *,
                         base_betas: tuple[float, float] | None = None,
                         base_eps: float | None = None) -> dict[str, ScheduleExponents]:
-    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, one per parameter, or None);
+    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it. Base betas and eps only decide the moving-beta bound."""
-    if training is None:
-        return {}
     validate_base_coefficients(base_betas, base_eps)
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
@@ -1040,9 +1038,9 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 
 
 def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> Decided:
-    """Adam's unit direction bound at equal positive rendered betas (`adam_direction_bound` (c))."""
+    """Adam's unit direction bound at equal betas (`adam_direction_bound` (c))."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_DIRECTION_BOUND.name}: Adam's real-arithmetic |step| <= 1 on one clock from base betas "
+                   f"{ADAM_DIRECTION_BOUND.name}: Adam's real-arithmetic |step| <= 1 at equal betas "
                    f"{betas[0]} = {betas[1]} and eps {eps} > 0")
 
 
@@ -1140,7 +1138,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if (data.transform.step_form is StepForm.ADAM and beta1 == beta2 and bound_betas is not None
                 and bound_eps is not None and bound_eps > 0):
             a, b = bound_betas
-            if 0 < a == b < 1:
+            if 0 <= a == b < 1:
                 bound = equal_beta_bound_record(bound_betas, bound_eps)
             elif 0 <= a < b < 1:
                 bound = clock_bound_record(bound_betas, bound_eps)

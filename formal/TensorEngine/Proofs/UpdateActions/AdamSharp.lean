@@ -144,11 +144,20 @@ theorem adamCS_self {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ 
     field_simp
   simp only [this, sum_adamW hb0 hb1 ht, Real.sqrt_one]
 
-/-- **Adam with β₁ = β₂ never steps more than 1 per entry** (every gradient sequence, ε ≥ 0, every step count). -/
-theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ}
+/-- With constant equal betas in [0, 1) and ε ≥ 0, Adam's direction is at most 1 per entry from the first update.
+    At β = 0 it is g/(|g| + ε) for the latest gradient g, nonzero for g ≠ 0. Execution needs positive representable ε
+    when the corrected second moment vanishes, including at an initial zero gradient. -/
+theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ}
     (ht : 1 ≤ t) : |adamDir b b ε g t| ≤ 1 := by
-  have := abs_adamDir_le_cs hb0.le hb1 hb0 hb1 hε g ht
-  rwa [adamCS_self hb0 hb1 ht] at this
+  rcases hb0.eq_or_lt with rfl | hb
+  · cases t with
+    | zero => simp [adamDir, mom1]
+    | succ t =>
+      simpa [adamDir, mom1, mom2, pow_succ, Real.sqrt_sq_eq_abs, abs_div,
+        abs_of_nonneg (add_nonneg (abs_nonneg (g t)) hε)] using
+        (div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg (g t)) hε))
+  · have := abs_adamDir_le_cs hb.le hb1 hb hb1 hε g ht
+    rwa [adamCS_self hb hb1 ht] at this
 
 /-- **The actions for any bound `cB` on Adam's steps 1 ≤ s ≤ t** (`actions_of_adam` with the constant a parameter:
     `adamBound`, the sharper `adamCS` per step, 1 for β₁ = β₂, or any other bound). -/

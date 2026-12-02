@@ -120,7 +120,7 @@ ADAM_DIRECTION_BOUND = Claim(
     discharges=("moving-beta step bound",),
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
              "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
-             "`sde.schedule` uses (c) for Adam at renderer-checked equal positive betas and positive eps, under "
+             "`sde.schedule` uses (c) for Adam at renderer-checked equal betas in [0, 1) and positive eps, under "
              "`representable second moment` for transfer to execution"),
     statement=("The real-arithmetic directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
@@ -130,7 +130,8 @@ ADAM_DIRECTION_BOUND = Claim(
                "the t = n + 1 bound and its uniform form); (b) a sharper bound at a fixed count t >= 1 (0 <= b1 < 1, "
                "0 < b2 < 1, eps >= 0, no relation between the betas): |step| <= S_t = sqrt(Sum_k w_k^2 / u_k) with w_k, "
                "u_k the weights of the bias-corrected first and second moments (Cauchy-Schwarz: m^ = Sum w_k g_k, v^ = "
-               "Sum u_k g_k^2); (c) with b1 = b2 the step is at most 1 (S_t = 1: the weights coincide); (d) Lion's step "
+               "Sum u_k g_k^2); (c) with constant b1 = b2 in [0, 1) the step is at most 1 (S_t = 1 at positive betas; "
+               "at beta = 0 the newest gradient g alone gives g/(|g| + eps), nonzero for g != 0); (d) Lion's step "
                "sign(b1 m + (1 - b1) g) has |step| <= 1 (claims.SIGN_STEP); (e) the SGD momentum buffer is Sum_{k<s} "
                "b^(s-1-k) g_k (claims.SGD_MOMENTUM; not bounded without a bound on the gradients). Engine finding: the "
                "explicit constant of (a) uses the l1 sum Sum (b1/sqrt b2)^k where Cauchy-Schwarz gives the l2 sum Sum "
@@ -146,7 +147,7 @@ ADAM_DIRECTION_BOUND = Claim(
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
 (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-(∀ (b ε : ℝ), 0 < b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
+(∀ (b ε : ℝ), 0 ≤ b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
 (∀ (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ), |Rules.Actions.lionDir b1 b2 g s| ≤ 1) ∧
 (∀ (b : ℝ) (g : ℕ → ℝ) (s : ℕ), Rules.Actions.sgdBuf b g s = ∑ k ∈ Finset.range s, b ^ (s - 1 - k) * g k)
 """,

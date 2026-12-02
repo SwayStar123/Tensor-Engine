@@ -215,11 +215,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         self._validate_constraint(group)
         if group.get("contract") is not None:
             self._validate_contract(group)
-        if (bound := group.get("moving_beta_bound")) is not None:
-            decision, betas, eps = bound
-            if group.get("betas") != betas or group.get("eps") != eps:
-                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs rendered "
-                                 f"betas {betas} and eps {eps} ({decision.reason})")
+        self._validate_moving_beta_coefficients(group)
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -228,6 +224,28 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
+
+    @staticmethod
+    def _validate_moving_beta_coefficients(group):
+        if (bound := group.get("moving_beta_bound")) is not None:
+            betas, eps = bound["betas"], bound["eps"]
+            if group.get("betas") != betas or group.get("eps") != eps:
+                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs rendered "
+                                 f"betas {betas} and eps {eps} ({bound['reason']})")
+
+    @staticmethod
+    def _validate_moving_beta_history(group, saved, states):
+        if (bound := group.get("moving_beta_bound")) is None:
+            return
+        stacked = group.get("group_ndim", 0) != 0 or "member_shape" in group
+        for parameter in saved["params"]:
+            state = states.get(parameter, {})
+            members = state.get("members", ()) if stacked else (state,)
+            for member in members:
+                history = (member.get("m_constant_beta"), member.get("v_constant_beta"))
+                if member and history != bound["betas"]:
+                    raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs "
+                                     f"constant checkpoint beta history at {bound['betas']}, got {history}")
 
     @staticmethod
     def _validate_contract(group):
@@ -334,6 +352,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             settings = {key: value for key, value in saved.items() if key not in KEPT_GROUP_KEYS}
             loaded.append({**copy.deepcopy(settings), "params": group["params"], **kept})
             self._validate(loaded[-1])
+            self._validate_moving_beta_history(loaded[-1], saved, state_dict["state"])
         super().load_state_dict(state_dict)
         for group, valid in zip(self.param_groups, loaded):
             for key in KEPT_GROUP_KEYS:
@@ -374,6 +393,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     @torch.no_grad()
     def step(self):
         for group in self.param_groups:
+            self._validate_moving_beta_coefficients(group)
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")

@@ -238,8 +238,8 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
-                              "moves; decided in real arithmetic for Adam on one clock at ordered (adam_clock_bound) or positive equal "
-                              "betas (adam_direction_bound), or through the declared steps on the run clock at "
+                              "moves; decided in real arithmetic for Adam on one clock at ordered betas (adam_clock_bound) or equal "
+                              "betas in [0, 1) (adam_direction_bound), or through the declared steps on the run clock at "
                               "reversed betas in [1/2, 1) (adam_horizon_bound); the renderer checks the coefficients",
     "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
                                     "independent of its inputs at the first step, as the Gaussian sign response "

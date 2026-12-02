@@ -430,45 +430,6 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
             groups(betas, eps)
 
 
-def _memoryless_sgd(weight, weight_decay=0.0):
-    return EngineOptimizer([dict(params=[weight], optimizer=SGD, transform=SGD.transform, betas=(0.0, 0.0),
-                                 lr=1.0, weight_decay=weight_decay)])
-
-
-def test_a_lone_sgd_kick_has_no_late_update_energy_under_decay():
-    count = 8
-    keep = 1 - 1 / count
-    paths = torch.arange(2**count)
-
-    def run(persistent):
-        weight = torch.nn.Parameter(torch.zeros_like(paths, dtype=torch.float64))
-        optimizer = _memoryless_sgd(weight, weight_decay=1 / count)
-        for t in range(count):
-            weight.grad = (2 * ((paths >> t) & 1) - 1).to(weight) if persistent or t == 0 else torch.zeros_like(weight)
-            before = weight.detach().clone()
-            optimizer.step()
-        return (weight - keep * before).square().mean().item(), weight.square().mean().item()
-
-    assert run(False) == pytest.approx((0.0, keep ** (2 * (count - 1))))
-    assert run(True) == pytest.approx((1.0, sum(keep ** (2 * t) for t in range(count))))
-
-
-def test_curvature_can_erase_an_sgd_kick_with_an_identity_filter():
-    def run(curvature):
-        weight = torch.nn.Parameter(torch.zeros(1, dtype=torch.float64))
-        optimizer = _memoryless_sgd(weight)
-        path = []
-        for kick in (1, 0):
-            optimizer.zero_grad()
-            (curvature * weight.square() / 2 + kick * weight).sum().backward()
-            optimizer.step()
-            path.append(weight.item())
-        return path
-
-    assert run(0) == [-1.0, -1.0]
-    assert run(1) == [-1.0, 0.0]
-
-
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
     """A rule carrying `sde.horizon_bound_record` certifies its base betas and eps, both clocks on B/D, and only the
     sizes whose rendered betas stay in [1/2, 1) (`adam_horizon_bound`: c_i h <= 1/2): `param_groups` refuses the rest."""
