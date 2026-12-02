@@ -259,7 +259,7 @@ def test_tied_lion_betas_execute_scg_with_the_sign_lmo():
     generator = torch.Generator().manual_seed(0)
     x = torch.randn(quad.shape, generator=generator, dtype=torch.float64)
     p = x.clone().requires_grad_(True)
-    optimizer = EngineOptimizer([{**group, "params": [p], **quadratic.layout(True, quad, 1)}])
+    optimizer = EngineOptimizer([quadratic.on_seeds(group, p, True, quad, 1)])
     m = torch.zeros_like(x)
     for _ in range(5):
         g = torch.randn(quad.shape, generator=generator, dtype=torch.float64)

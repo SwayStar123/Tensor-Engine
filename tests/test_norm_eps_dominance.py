@@ -23,11 +23,12 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound
+from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, above_floor, declared_base,
+                                          floor_bound, fresh_use)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -1062,14 +1063,127 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
         assert _within(base, _executed_squares(d, "mid"))      # a mean over draws: one has 32 features
 
 
+def test_a_tied_use_reads_its_draw_afresh_unless_its_inputs_read_a_use_of_it():
+    """`fresh_use`: a tied parameter's uses whose inputs no use of it computes (parallel uses, a tied embedding) read a
+    fresh draw, and a lookup's then has its base value; a use reading one (the tied unembedding, W on a detached W^T c)
+    or a depth-tied one (its later layers) does not."""
+    uses = {op.output.name: op for op in tied_roundtrip().ops if op.param is not None}
+    assert {name for name in ("W", "Wt", "Wf") if fresh_use(uses[name])} == {"W", "Wt"}
+    assert declared_base(uses["Wt"].output) is None         # drawn at W's gain, its code side's base size undeclared
+    d = derive_for(deep_transformer(tied=True), ADAM)
+    g = d.graph
+    ops = {op.output.name: op for op in g.ops if op.param is not None}
+    embed, unembed = ops["embed"], next(op for op in g.ops if op.param is ops["embed"].param and op is not ops["embed"])
+    assert fresh_use(embed) and not fresh_use(unembed)
+    base = declared_base(embed.output, g)
+    assert base == Base(abs(embed.attrs.get("base_factor", 1.0)), EXACT, centred=frozenset(embed.output.dims))
+    assert _within(base, _executed_squares(d, "embed", {"stream": 2}))      # a selected column's 1, as executed
+    g = deep_transformer(tied=True)
+    w_o = next(op for op in g.ops if op.param is not None and op.param.name == "W_o")
+    assert fresh_use(w_o)
+    g.tie_depth("W_o")
+    assert w_o.param.tied and not fresh_use(w_o)
+
+
+def test_a_tied_read_summed_over_its_draws_dims_has_its_base_value_with_their_base_size_undeclared():
+    """W read by two dense inputs over the same dim, whose base size is undeclared: the second read sums over the dims
+    its entries are drawn at (`Param.init_use`), so it reads them at that use's gain whatever the size: its base value
+    is the first read's. Read transposed, over the other dim, it has none."""
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", base_size=8)
+    first, second = (g.linear(g.input(f"x{i}", a, encoding="dense"), b, name, shared=shared)
+                     for i, (name, shared) in enumerate((("W", None), ("W2", "W"))))
+    across = g.linear(g.input("y", b, encoding="dense"), a, "Wt", shared="W")
+    g.loss(g.add(g.add(first, second, "s"), g.linear(across, b, "R"), "logits"), CROSS_ENTROPY)
+    assert declared_base(second) == declared_base(first) is not None and declared_base(across) is None
+
+
+def _stream_and_outside(tied: bool) -> Graph:
+    """W in a stream's block and, outside it, a read of the stream start: shared with W (``tied``) or its own."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), n, "U"), "stream", depth=Mono.of(depth=1))
+    r = g.residual(h, g.linear(g.norm(h, "ln", gain=False), n, "W"), "res", scale=Mono.of(depth=-1))
+    side = g.linear(h, n, "Wo", shared="W" if tied else None)
+    g.loss(g.linear(g.add(r, side, "sum"), d_out, "v"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_tied_read_of_a_stream_is_not_fresh():
+    """The stream start a read outside the block takes holds the last layer's output, which the block's use of the
+    shared W computes (a back-edge no producer records): the read is not fresh, nor W's own in-block one; untied,
+    both are."""
+    for tied in (True, False):
+        g = _stream_and_outside(tied)
+        ops = {op.output.name: op for op in g.ops}
+        assert [op.output.name for op in roles.blocks(g)["stream"].ops if op.param is not None] == ["W"]
+        assert (fresh_use(ops["Wo"]), fresh_use(ops["W"])) == (not tied, not tied)
+
+
+def _parallel_reads(code: int, reaching: bool = True) -> Graph:
+    """A dense W (64 -> ``code``) and its transpose reading an independent dense input, RMS-normed at eps 0.25; W's
+    own read added to the logits (``reaching``) or left off the loss path."""
+    g = Graph()
+    a, b = g.dim("a", base_size=64, width=1), g.dim("b", base_size=code)
+    z = g.linear(g.input("x1", a, encoding="dense"), b, "W")
+    zt = g.linear(g.input("x2", b, encoding="dense"), a, "Wt", shared="W")
+    out = g.linear(g.norm(zt, "ln", kind="rms", eps=0.25, gain=False), b, "R")
+    g.loss(g.add(out, z, "logits") if reaching else out, CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("code", [4, 64])
+def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(code):
+    """W (64 -> code) is drawn at its first use's gain 1/8, so the parallel transposed read of unit-RMS data executes at
+    RMS sqrt(code / 64) under the default gauge (1 under a unit one): a base value 1 holds only for code = 64. At code
+    4 it is not derived, and the norm's eps (0.25 against a mean square 1/16) is not read as exceeded."""
+    d = derive_for(_parallel_reads(code), ADAM)
+    t = d.graph.ops[[op.output.name for op in d.graph.ops].index("Wt")]
+    norm = next(op for op in d.graph.ops if t.output in op.inputs)
+    base = declared_base(t.output, d.graph)
+    executed, band = _rms_band(_executed_squares(d, "Wt"), 2)
+    assert abs(executed - math.sqrt(code / 64)) <= band                     # the stored entries' gain, read through Wt
+    found = of(norm).eps_moment(norm, [ONE], [base])
+    if code == 64:
+        assert base == Base(1.0, EXACT, centred=frozenset(t.output.dims)) and _within(base, _executed_squares(d, "Wt"))
+        assert above_floor(found) and not floor_bound(norm)
+    else:
+        assert base is None and found[2] == UNIT and not above_floor(found) and not floor_bound(norm)
+
+
+@pytest.mark.parametrize("code", [4, 64])
+@pytest.mark.parametrize("variant", ["reordered", "pruned"])
+def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant):
+    """W's entries are drawn at its first built read (`Param.init_use`) after `Graph.reaching` drops that read from the
+    derived graph: the source graph and the derived one execute the transpose at the same RMS sqrt(code / 64), the one
+    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on the
+    graph itself) is the control."""
+    g = _parallel_reads(code, reaching=variant == "reordered")
+    if variant == "reordered":
+        g.ops[:2] = g.ops[1::-1]
+    d = derive_for(g, ADAM)
+    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    t = next(op for op in d.graph.ops if op.output.name == "Wt")
+    base = declared_base(t.output, d.graph)
+    assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)
+    for graph in (g, d.graph):
+        executed, band = _rms_band(_executed_squares(d, "Wt", graph=graph), 4)
+        assert abs(executed - math.sqrt(code / 64)) <= band
+    shape, rules = Shape(_base_sizes(d, 1), {"width": 1.0}, {}), parameterize(d, ADAM)
+    unit = [GraphModel(graph, d, rules, shape, unit=True).multiplier("W") for graph in (g, d.graph)]
+    assert unit[0] == unit[1]       # the unit gauge's multiplier at W's first built use, kept outside the graph
+
+
 BAND_SEEDS = 16      # draws per executed RMS
 
 
-def _executed_squares(d, name: str) -> list[float]:
-    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build (BAND_SEEDS draws)."""
+def _executed_squares(d, name: str, base_depth=None, graph=None) -> list[float]:
+    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build of ``graph`` (default
+    the derived one; BAND_SEEDS draws)."""
     from tensor_engine.validate import _backward_pass
-    return [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                     base_depth={}, data=None, derivation=d, init_independent_of=())[-2][name])
+    return [_rms(_rows(_backward_pass(graph or d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4,
+                                      seed=seed, base_depth=base_depth or {}, data=None, derivation=d,
+                                      init_independent_of=())[-2][name])
                  .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
 
@@ -2002,14 +2116,16 @@ def exact_mixing(monkeypatch):
 def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubly_stochastic_mixing(request):
     """Copies of one embedding, written through a fresh map: under an exactly doubly stochastic mixing (here uniform:
     zero logits, no eps) the streams' mean keeps the start's moment, and a read whose sigmoid gates are symmetric given
-    the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of each is at
-    least that. The shipped Sinkhorn's bound declares no exactness: neither is derived (no producer declares it, so the
-    exact case is declared by `exact_mixing`)."""
+    the streams has E[y | X] = n / 2 mean X, so its RMS is at least n / 2 the start's; the executed RMS of the read and
+    of the streams' mean over copies is at least that. The shipped Sinkhorn's bound declares no exactness: none is
+    derived (no producer declares it, so the exact case is declared by `exact_mixing`)."""
     from tensor_engine.validate import _backward_pass
-    assert declared_base(derive_for(_mhc(uniform_mixing=True), ADAM).graph.tensors["read"]) is None
+    shipped = derive_for(_mhc(uniform_mixing=True), ADAM).graph
+    assert all(declared_base(shipped.tensors[name], shipped) is None for name in ("stream", "res", "read"))
     request.getfixturevalue("exact_mixing")
     d = derive_for(_mhc(uniform_mixing=True), ADAM)
     stream, read, res = (d.graph.tensors[name] for name in ("stream", "read", "res"))
+    n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
     for t, factor in ((stream, 1.0), (res, 1.0), (read, 2.0)):
         base = declared_base(t, d.graph)
@@ -2019,8 +2135,9 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
         found = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                base_depth={"stream": 4}, data=None, derivation=d, init_independent_of=())[-2]
         assert all(torch.equal(b.detach(), torch.full_like(b, 0.25)) for b in found["B"])      # exactly uniform
-        for name, values in squares.items():
-            values.append(_rms(_rows(found[name]).detach()) ** 2)
+        for name, values in squares.items():       # the streams' mean over their copy axis, then its RMS
+            axis = d.graph.tensors[name].dims.index(n) - len(d.graph.tensors[name].dims) if name != "read" else None
+            values.append(_rms(_rows([t.mean(axis) if axis is not None else t for t in found[name]]).detach()) ** 2)
     for name, values in squares.items():
         executed, band = _rms_band(values, len(squares))
         assert executed >= declared_base(d.graph.tensors[name], d.graph).value - band
@@ -2028,12 +2145,15 @@ def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubl
 
 def test_negative_control_a_copy_axis_renamed_onto_another_input_axis_keeps_no_mean():
     """A copy axis an expand moves onto another input axis's position (b -> a) carries no mean bound: the output's a
-    is b's entries, not copies (a zero-mean vector along b, read by a constant gate over a, averages to zero)."""
+    is b's entries, not copies (a zero-mean vector along b, read by a constant gate over a, averages to zero). Nor
+    does a dim the output holds twice, one of them the copies and one b's entries."""
     g = Graph()
     b, a, c = g.dim("b", base_size=4), g.dim("a", base_size=4), g.dim("c", base_size=4)
     copies = g.expand(g.input("v", b), (b, a), "copies", new=(1,))
     moved = g.expand(copies, (a, c), "moved", new=())
     assert a in declared_base(copies).mean_over and a not in declared_base(moved).mean_over
+    twice = g.expand(g.input("w", b), (a, a), "twice", new=(1,))     # copies along the second a, the first from b
+    assert a not in declared_base(twice).mean_over
 
 
 @pytest.mark.parametrize("plant", ["streams not copies", "random static biases"])

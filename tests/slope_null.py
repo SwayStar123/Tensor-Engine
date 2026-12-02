@@ -1,7 +1,7 @@
 """Measured slopes with tolerances from a calibrated null: the spread of each slope over independent seed sets at the
 same sizes, read through Student's t (`Mean`); on the user's module through `validate.module_conformance` (`slopes`)."""
 import math
-from dataclasses import dataclass, replace
+from dataclasses import MISSING, dataclass, fields, replace
 
 import numpy as np
 import pytest
@@ -190,8 +190,10 @@ def evaluated(derivation, scales: dict, graph=None, **assumptions):
     parameterization."""
     # with another graph, every top-level field naming its tensors (parameter names are shared, so kept)
     named = {f.path[0] for f in name_fields() if len(f.path) == 1 and f.kind != "param"}
-    derived = ("propagation", "grown_starts", *(sorted(named) if graph else ()))
-    a = replace(derivation.assumptions, **{**dict.fromkeys(derived), **assumptions})
+    derived = {"propagation", "grown_starts", *(named if graph else ())}
+    defaults = {f.name: f.default_factory() if f.default is MISSING else f.default
+                for f in fields(derivation.assumptions) if f.name in derived}  # dropped: undeclared
+    a = replace(derivation.assumptions, **{**defaults, **assumptions})
     return evaluate(graph or derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
 
 
