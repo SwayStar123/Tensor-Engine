@@ -12,6 +12,7 @@ import TensorEngine.Generated.Norm
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.NormFloorBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -571,5 +572,206 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
   · exact meanSquare_mul_right (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)
   · intro hbound
     exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
+
+/-! ### The floor-bound branch (`norm_floor_*`): the normalising moment at most eps, so the divisor lies in
+    [√eps, √(2 eps)] -/
+
+/-- RMSNorm's change with a uniform gain, by `NormFloor.change_bounds` (k = 1/n). -/
+private lemma rms_floor_change {n : ℕ} (eps g : ℝ) (x y : Fin n → ℝ) (hn : 0 < n) (heps : 0 < eps) :
+    meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
+        ≤ g ^ 2 * meanSquare n (fun i => y i - x i) / eps ∧
+      (meanSquare n x ≤ eps → meanSquare n y ≤ eps →
+        g ^ 2 * meanSquare n (fun i => y i - x i) / (8 * eps)
+          ≤ meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)) := by
+  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hms : ∀ z : Fin n → ℝ, meanSquare n z = 1 / n * ∑ i, z i ^ 2 := fun z => by rw [meanSquare_eq]; ring
+  have hR : ∀ z : Fin n → ℝ, 0 < meanSquare n z + eps := fun z => by linarith [meanSquare_nonneg n z]
+  have h2 : ∀ z : Fin n → ℝ, Real.sqrt (meanSquare n z + eps) ^ 2 = 1 / n * ∑ i, z i ^ 2 + eps := fun z => by
+    rw [Real.sq_sqrt (hR z).le, hms]
+  obtain ⟨hup, hlow⟩ := NormFloor.change_bounds x y (one_div_pos.2 hnpos) heps (Real.sqrt_pos.2 (hR x))
+    (Real.sqrt_pos.2 (hR y)) (h2 x) (h2 y)
+  have hlhs : meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
+      = g ^ 2 * (∑ i, (y i / Real.sqrt (meanSquare n y + eps) - x i / Real.sqrt (meanSquare n x + eps)) ^ 2)
+        / n := by
+    rw [meanSquare_eq, Finset.mul_sum]
+    exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => by rw [rmsnormGain_apply, rmsnormGain_apply]; ring)
+  rw [hlhs, meanSquare_eq n (fun i => y i - x i)]
+  refine ⟨?_, fun hx hy => ?_⟩
+  · calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n :=
+          div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hup (sq_nonneg g)) hnpos.le
+      _ = _ := by ring
+  · rw [hms] at hx hy
+    calc _ = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
+      _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (hlow hx hy) (sq_nonneg g)) hnpos.le
+
+/-- ms(centre u) ≤ ms(u), and ≥ (1 - c) ms(u) where u's constant share (Σ u)² / n is at most c Σ u². -/
+private lemma meanSquare_centre_bounds (n : ℕ) (u : Fin n → ℝ) :
+    meanSquare n (centre n u) ≤ meanSquare n u ∧
+      ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 → (1 - c) * meanSquare n u ≤ meanSquare n (centre n u) := by
+  rw [meanSquare_eq, meanSquare_eq, sum_sq_centre]
+  have h0 : 0 ≤ (∑ j, u j) ^ 2 / n := div_nonneg (sq_nonneg _) (Nat.cast_nonneg n)
+  refine ⟨div_le_div_of_nonneg_right (by linarith) (Nat.cast_nonneg n), fun c hc => ?_⟩
+  rw [← mul_div_assoc]
+  exact div_le_div_of_nonneg_right (by linarith) (Nat.cast_nonneg n)
+
+/-- The centred difference is the difference of the centred inputs. -/
+private lemma centre_sub (n : ℕ) (x y : Fin n → ℝ) :
+    (fun i => centre n y i - centre n x i) = centre n (fun i => y i - x i) := by
+  funext i
+  simp only [centre_apply, Finset.sum_sub_distrib]
+  ring
+
+theorem norm_floor_change_scaling_holds : norm_floor_change_scaling := by
+  intro N γ δ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem norm_floor_change_identity_holds : norm_floor_change_identity := by
+  intro n eps g x y hn heps
+  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  refine ⟨rms_floor_change eps g x y hn heps, ?_, ?_⟩
+  · -- unit-L2: `NormFloor.change_bounds` with k = 1
+    have hR : ∀ z : Fin n → ℝ, 0 < ∑ i, z i ^ 2 + eps := fun z => by
+      linarith [Finset.sum_nonneg fun i (_ : i ∈ Finset.univ) => sq_nonneg (z i)]
+    have h2 : ∀ z : Fin n → ℝ, Real.sqrt (∑ i, z i ^ 2 + eps) ^ 2 = 1 * ∑ i, z i ^ 2 + eps := fun z => by
+      rw [Real.sq_sqrt (hR z).le, one_mul]
+    obtain ⟨hup, hlow⟩ := NormFloor.change_bounds x y one_pos heps (Real.sqrt_pos.2 (hR x))
+      (Real.sqrt_pos.2 (hR y)) (h2 x) (h2 y)
+    have hlhs : meanSquare n (fun i => l2normGain eps (fun _ => g) y i - l2normGain eps (fun _ => g) x i)
+        = g ^ 2 * (∑ i, (y i / Real.sqrt (∑ j, y j ^ 2 + eps) - x i / Real.sqrt (∑ j, x j ^ 2 + eps)) ^ 2)
+          / n := by
+      rw [meanSquare_eq, Finset.mul_sum]
+      exact congrArg (· / (n : ℝ))
+        (Finset.sum_congr rfl fun i _ => by rw [l2normGain_apply, l2normGain_apply]; ring)
+    rw [hlhs, meanSquare_eq n (fun i => y i - x i)]
+    refine ⟨?_, fun hx hy => ?_⟩
+    · calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n :=
+            div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hup (sq_nonneg g)) hnpos.le
+        _ = _ := by ring
+    · rw [sumSq_eq, ← one_mul (∑ j, x j ^ 2)] at hx
+      rw [sumSq_eq, ← one_mul (∑ j, y j ^ 2)] at hy
+      calc _ = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
+        _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (hlow hx hy) (sq_nonneg g)) hnpos.le
+  · -- centred: RMSNorm of the centred inputs, whose difference is the centred difference
+    have h := rms_floor_change eps g (centre n x) (centre n y) hn heps
+    rw [centre_sub] at h
+    exact ⟨h.1, h.2, (meanSquare_centre_bounds n _).1⟩
+
+theorem norm_floor_output_scaling_holds : norm_floor_output_scaling := by
+  intro N γ ξ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+/-- RMSNorm's output with a uniform gain against g² ms / eps (`rms_norm_output_identity_holds`). -/
+private lemma rms_floor_output {n : ℕ} (eps g : ℝ) (x : Fin n → ℝ) (heps : 0 < eps) :
+    meanSquare n (rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * meanSquare n x / eps ∧
+      (meanSquare n x ≤ eps → g ^ 2 * meanSquare n x / (2 * eps) ≤ meanSquare n (rmsnormGain eps (fun _ => g) x)) := by
+  rw [(rms_norm_output_identity_holds n eps g x heps.le).1]
+  exact NormFloor.ratio_bounds (sq_nonneg g) (meanSquare_nonneg n x) heps
+
+theorem norm_floor_output_identity_holds : norm_floor_output_identity := by
+  intro n eps g x heps
+  refine ⟨rms_floor_output eps g x heps, ?_, ?_, fun g₁ g₂ => ?_⟩
+  · have hS := sumSq_nonneg n x
+    have hms : meanSquare n x = sumSq n x / n := by rw [meanSquare_eq, sumSq_eq]
+    obtain ⟨hup, hlow⟩ := NormFloor.ratio_bounds (div_nonneg (sq_nonneg g) (Nat.cast_nonneg n)) hS heps
+    rw [(l2_norm_output_identity_holds n eps g x heps.le).2.2, hms]
+    refine ⟨?_, fun h => ?_⟩
+    · calc _ = g ^ 2 / n * (sumSq n x / (sumSq n x + eps)) := by ring
+        _ ≤ g ^ 2 / n * sumSq n x / eps := hup
+        _ = _ := by ring
+    · calc _ = g ^ 2 / n * sumSq n x / (2 * eps) := by ring
+        _ ≤ g ^ 2 / n * (sumSq n x / (sumSq n x + eps)) := hlow h
+        _ = _ := by ring
+  · exact ⟨rms_floor_output eps g (centre n x) heps |>.1, rms_floor_output eps g (centre n x) heps |>.2,
+      (meanSquare_centre_bounds n x).1⟩
+  · refine ⟨?_, ?_, ?_⟩ <;> funext i <;> simp only [rmsnormGain, l2normGain, layernormGain] <;> ring
+
+theorem norm_floor_backward_scaling_holds : norm_floor_backward_scaling := by
+  intro N β γ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+/-- Σ z² = n ms(z). -/
+private lemma sum_sq_eq_mul_meanSquare {n : ℕ} (hn : 0 < n) (z : Fin n → ℝ) :
+    ∑ j, z j ^ 2 = n * meanSquare n z := by
+  have : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  rw [meanSquare_eq]
+  field_simp
+
+/-- RMSNorm's backward on the floor (`rms_norm_backward_identity_holds`, `NormFloor.vjp_bounds`, c = n²). -/
+private lemma rms_floor_backward {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 < n) (heps : 0 < eps) :
+    eps ^ 2 * meanSquare n u / (meanSquare n x + eps) ^ 3 ≤ meanSquare n (rmsnormVjp eps u x) ∧
+      meanSquare n (rmsnormVjp eps u x) ≤ meanSquare n u / eps ∧
+      (meanSquare n x ≤ eps → meanSquare n u / (8 * eps) ≤ meanSquare n (rmsnormVjp eps u x)) := by
+  have hm := meanSquare_nonneg n x
+  have heq := (rms_norm_backward_identity_holds n eps u x hn heps.le (by linarith)).1
+  have hCS : (∑ j, u j * x j) ^ 2 ≤ (n : ℝ) ^ 2 * (meanSquare n u * meanSquare n x) := by
+    calc _ ≤ (∑ j, u j ^ 2) * ∑ j, x j ^ 2 := Finset.sum_mul_sq_le_sq_mul_sq _ _ _
+      _ = _ := by rw [sum_sq_eq_mul_meanSquare hn, sum_sq_eq_mul_meanSquare hn]; ring
+  exact NormFloor.vjp_bounds heps hm (meanSquare_nonneg n u) (sq_nonneg _) (by positivity) hCS heq
+
+theorem norm_floor_backward_identity_holds : norm_floor_backward_identity := by
+  intro n eps u x hn heps
+  refine ⟨rms_floor_backward eps u x hn heps, ?_⟩
+  have hS := sumSq_nonneg n x
+  have heq := (l2_norm_backward_identity_holds n eps u x hn heps.le (by linarith)).1
+  have hCS : (∑ j, u j * x j) ^ 2 ≤ (n : ℝ) * (meanSquare n u * sumSq n x) := by
+    calc _ ≤ (∑ j, u j ^ 2) * ∑ j, x j ^ 2 := Finset.sum_mul_sq_le_sq_mul_sq _ _ _
+      _ = _ := by rw [sum_sq_eq_mul_meanSquare hn, sumSq_eq]; ring
+  exact NormFloor.vjp_bounds heps hS (meanSquare_nonneg n u) (sq_nonneg _) (by exact_mod_cast hn) hCS heq
+
+theorem centred_norm_floor_backward_scaling_holds : centred_norm_floor_backward_scaling := by
+  intro N β γ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem centred_norm_floor_backward_identity_holds : centred_norm_floor_backward_identity := by
+  intro n eps u x hn heps
+  rw [layernormVjp_eq]
+  obtain ⟨h1, h2, h3⟩ := rms_floor_backward eps (centre n u) (centre n x) hn heps
+  exact ⟨h1, h2, h3, meanSquare_centre_bounds n u⟩
+
+theorem norm_floor_entries_scaling_holds : norm_floor_entries_scaling := by
+  intro N ξ hN
+  simp only [rpow_sq_eq hN]
+  congr 1; ring
+
+theorem norm_floor_entries_identity_holds : norm_floor_entries_identity := by
+  refine ⟨fun n eps x heps => ⟨?_, ?_, ?_⟩, fun K n eps s z dy j heps hs => ⟨?_, fun hlow hp => ?_⟩⟩
+  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (meanSquare_nonneg n x) heps
+    exact ⟨_, h0, h1, h2, funext fun i => by rw [rmsnorm_apply]; ring⟩
+  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (sumSq_nonneg n x) heps
+    refine ⟨_, h0, h1, h2, funext fun i => ?_⟩
+    rw [l2norm_apply, ← sumSq_eq]
+    ring
+  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (meanSquare_nonneg n (centre n x)) heps
+    exact ⟨_, h0, h1, h2, funext fun i => by rw [layernorm, rmsnorm_apply]; ring⟩
+  · -- |Σ s p| ≤ √(1/eps) Σ |p|
+    rw [gainVjpW_eq]
+    have hle : |∑ c, dy c j * (s c * z c j)| ≤ Real.sqrt (1 / eps) * ∑ c, |dy c j * z c j| := by
+      calc _ ≤ ∑ c, |dy c j * (s c * z c j)| := Finset.abs_sum_le_sum_abs _ _
+        _ ≤ ∑ c, Real.sqrt (1 / eps) * |dy c j * z c j| := Finset.sum_le_sum fun c _ => by
+            rw [show dy c j * (s c * z c j) = s c * (dy c j * z c j) by ring, abs_mul, abs_of_pos (hs c).1]
+            exact mul_le_mul_of_nonneg_right ((le_abs_self _).trans (Real.abs_le_sqrt (hs c).2)) (abs_nonneg _)
+        _ = _ := (Finset.mul_sum _ _ _).symm
+    calc _ = |∑ c, dy c j * (s c * z c j)| ^ 2 := (sq_abs _).symm
+      _ ≤ (Real.sqrt (1 / eps) * ∑ c, |dy c j * z c j|) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) hle 2
+      _ = _ := by rw [mul_pow, Real.sq_sqrt (by positivity)]; ring
+  · -- Σ s p ≥ √(1/(2 eps)) Σ p ≥ 0 for p ≥ 0
+    rw [gainVjpW_eq, gainVjpW_eq]
+    have hge : Real.sqrt (1 / (2 * eps)) * ∑ c, dy c j * z c j ≤ ∑ c, dy c j * (s c * z c j) := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_le_sum fun c _ => ?_
+      have hsc : Real.sqrt (1 / (2 * eps)) ≤ s c := by
+        calc _ ≤ Real.sqrt (s c ^ 2) := Real.sqrt_le_sqrt (hlow c)
+          _ = s c := Real.sqrt_sq (hs c).1.le
+      rw [show dy c j * (s c * z c j) = s c * (dy c j * z c j) by ring]
+      exact mul_le_mul_of_nonneg_right hsc (hp c)
+    have h0 : 0 ≤ Real.sqrt (1 / (2 * eps)) * ∑ c, dy c j * z c j :=
+      mul_nonneg (Real.sqrt_nonneg _) (Finset.sum_nonneg fun c _ => hp c)
+    calc _ = (Real.sqrt (1 / (2 * eps)) * ∑ c, dy c j * z c j) ^ 2 := by
+          rw [mul_pow, Real.sq_sqrt (by positivity)]; ring
+      _ ≤ _ := pow_le_pow_left₀ h0 hge 2
 
 end TensorEngine

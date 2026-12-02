@@ -14,7 +14,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE
+from ..claims import CENTRED_MEAN_SQUARE, CENTRED_NORM_FLOOR_BACKWARD, NORM_FLOOR_BACKWARD
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -124,17 +124,17 @@ L2_LENGTH = Sub(ONE_, L2_SHIFT)
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 # the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
 ROOT = Sum(Input(0), L2_LENGTH)
-
-
-def through_floor(nominal):
-    """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
-    the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
-    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
-    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
-    not read."""
-    return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
+# The floor-bound branch (`floor_bound`: E m at most eps at the base build, so the divisor D = sqrt(m + eps) is
+# sqrt(eps) within sqrt 2) reads the claims.NORM_FLOOR_* readings, two-sided row by row; that the rows' moments are at
+# most eps is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the coefficients
+# resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is not read.
+FLOOR_OUTPUT = claim("NORM_FLOOR_OUTPUT", gain=GAIN, x=Input(0))
+# the gain's own update moves the output by the update times the normalised entries: there the floor output with the
+# update as its gain (claims.NORM_FLOOR_OUTPUT); an l2 norm's nominal mu omits its entries' D^-1/2, so its floor arm
+# keeps that over-estimate (the update times the vector length over sqrt(eps))
+OWN_UPDATE = If(Absent(UPDATE), NOTHING, If(FLOOR_BOUND, If(L2, Sum(UPDATE, ROOT),
+                                                            claim("NORM_FLOOR_OUTPUT", gain=UPDATE, x=Input(0))),
+                                            UPDATE))
 
 
 def _eps(op, ctx=None) -> float:
@@ -178,28 +178,34 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     rule_set = rulelang.RuleSet(
         "norm",
-        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), through_floor(OUTPUT)),
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True),
+                            If(FLOOR_BOUND, FLOOR_OUTPUT, OUTPUT)),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
         # output bounds any change of it): the relative change where it is below that on every axis, else the
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the change itself, under the same cap;
-        # the gain's own update acts on the normalised entries, there at m^1/2.
+        # On the floor-bound branch the norm is strongly monotone with divisor sqrt(eps): the change itself
+        # (claims.NORM_FLOOR_CHANGE), under the same cap.
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
-            through_floor(UPDATE)))),
+            If(Absent(DX), NOTHING, Saturate(If(FLOOR_BOUND, claim("NORM_FLOOR_CHANGE", gain=GAIN, dx=DX),
+                                                Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
+            OWN_UPDATE))),
         # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
-        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
-        backward=(through_floor(If(
-            L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
-            If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
-               claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
-        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=through_floor(L2_SHIFT),
+        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1
+        # (stated). On the floor-bound branch over sqrt(eps) (claims.NORM_FLOOR_BACKWARD / CENTRED_NORM_FLOOR_BACKWARD).
+        backward=(If(FLOOR_BOUND,
+                     If(CENTRED, claim("CENTRED_NORM_FLOOR_BACKWARD", g=G, gain=GAIN),
+                        claim("NORM_FLOOR_BACKWARD", g=G, gain=GAIN)),
+                     If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
+                        If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
+                           claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
+        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries (on the floor-bound branch claims.NORM_FLOOR_ENTRIES)
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
+                                              x=If(FLOOR_BOUND, claim("NORM_FLOOR_ENTRIES", x=Input(0)), L2_SHIFT),
                                               mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
@@ -263,7 +269,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return op.attrs["over"].extents
 
     def unattained_inputs(self, op, claim, graph):
-        if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
+        if claim.name in (f"{op.attrs['norm_kind']}_norm_backward", NORM_FLOOR_BACKWARD.name,
+                          CENTRED_NORM_FLOOR_BACKWARD.name):
             return frozenset() if backward_entries(op, graph) else frozenset({0})
         return super().unattained_inputs(op, claim, graph)
 

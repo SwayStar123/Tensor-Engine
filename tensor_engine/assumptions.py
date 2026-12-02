@@ -1874,7 +1874,7 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# The lower side of the rule of a divisor D = sqrt(m + eps) or max(sqrt(m), eps) (`primitives.norm.through_floor`,
+# The lower side of the rule of a divisor D = sqrt(m + eps) or max(sqrt(m), eps) (`primitives.norm.FLOOR_BOUND`,
 # P402 1c, 2c), stated per op where a consumer reads that side (`primitives.base.floor_read`); the eps crossovers
 # (`solve._eps_crossovers`) place where the branch the rule reads ends.
 _FLOOR_OUTPUT = (
