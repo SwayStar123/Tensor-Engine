@@ -1630,6 +1630,8 @@ def deepseek_engine(tmp_path_factory):
 ENCODER_KV = "enc.0.attn.body.kv_norm.weight"
 ENCODER_FLOOR = "enc.0.attn.norm.weight"        # the source of its floored rows' premise
 ENCODER_LOGITS = f"sinkhorn_logit_bound@{ENCODER_KV}"     # its Sinkhorns' premise group (`Premise.site`)
+# the global kv norm's, on the same encoder Sinkhorns (its location is cut to unknown by c_norm's all the same)
+LOGIT_GROUPS = {ENCODER_LOGITS, "sinkhorn_logit_bound@kv_global_norm.weight"}
 
 
 def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_are_unlocated(deepseek_engine):
@@ -1670,12 +1672,12 @@ def test_deepseek_encoder_kv_norm_location_holds_only_under_its_uniform_logit_bo
     reading = sinkhorn_logit_bound(base)
     bounded = evidence == "bounded"
     if bounded:
-        assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == {ENCODER_LOGITS}
+        assert reading.held == arms.base_evidence(cfg, traced, derivation, rules) == LOGIT_GROUPS
         assert [t.source for t in _tail_bounds(base)[ENCODER_LOGITS]] == ["sinkhorn", "sinkhorn_1"]
         assert reading.confirmed and all(margin >= 1 for found in reading.margins.values() for margin in found)
         _assert_bounds_samples(base)
     elif evidence == "planted logit scale":
-        assert reading.refuted == (ENCODER_LOGITS,) and not reading.held
+        assert set(reading.refuted) == LOGIT_GROUPS and not reading.held
     else:
         reason = "no seq_len" if evidence == "no seq_len" else "its logits have no magnitude bound"
         assert not reading.margins and all(reason in why for why in reading.unmeasured.values())

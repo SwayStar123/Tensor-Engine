@@ -15,7 +15,8 @@ E[ms | E] >= 1/2 start. 0.0358 is refuted at every seed (0.87); 0.02 holds (1.56
 delta 0. DeepSeek's encoder mixings: 0.129 against H* 0.545 at delta 0.35 (margin 4.2): the location still holds.
 Review: the sources of one location's premise group are read jointly (H*(delta) needs every one at once): one delta,
 the union bound over all their drawn blocks, confirmed as one site per location (`Premise.site`). DeepSeek's encoder
-group: 0.129 / 0.129 against 0.545 at delta 0.35 (margins 4.24, 4.23).
+group (kv_norm's, and kv_global_norm's on the same Sinkhorns): 0.131 / 0.131 against 0.545 at delta 0.35 (margins 4.16,
+4.15).
 
 ## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
 
