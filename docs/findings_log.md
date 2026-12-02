@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Tagged LP rows release the sign-gain premises on small graphs only
+
+With each whole sign gain carried into the rows on formal axes (`tagged_solve`, contract [½n, n] per axis), test B
+releases coherence and declared P_eff from upstream init_std and lr on width-output MLPs without desiderata (wide1 and
+wide2: 3 of 14 / 21 coefficients). A re-derivation at both contract ends moves none of them, and at the low end moves
+the kept lr by the gain's fall (an executed planted law, mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2).
+Everything else refuses: the zoo MLPs' desiderata read a derived built share; dense Llama's attention depth could be
+ordered otherwise (behind it 100 `Frozen` rows, 2^7 case-split worlds, 30 gain quantities); DeepSeek-V4.1 has residual
+streams (290 frozen rows, 2^26 worlds, its width desiderata rejected). No level moves: the existence part keeps every
+premise.
+
 ## 2026-12-02 — Narrowing frees no release coefficient: LP rows carry no premise, and most contracts are one-sided
 
 Splitting each coefficient's status into the shared existence part and its value's own part (todo O32) moves no

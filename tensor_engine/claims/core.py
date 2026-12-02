@@ -10,6 +10,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
+from .. import premise_tags
 from ..assumptions import DEPTH_COHERENCE, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
@@ -464,6 +465,7 @@ class Claim:
         if (state := _USED.get()) is not None:
             state[0].append(self)
         _computed(self)
+        premise_tags.observe(self)
         self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:

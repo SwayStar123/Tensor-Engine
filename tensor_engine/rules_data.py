@@ -29,7 +29,7 @@ from .solve import (QUALIFYING_KINDS, Derivation, Violation, derive, eps_sized_f
                     resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Part, Verification, charged, follows, verified, weakest
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -616,7 +616,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                         for name, factor in sorted(derivation.factors.items())}}
 
 
-PART = ("uncredited", "stated", "issues")       # a `verification.Part`'s links
+PART = ("uncredited", "stated", "issues", "narrowed")     # a `verification.Part`'s links and narrowing note
 
 
 def _part(part: Part) -> dict:

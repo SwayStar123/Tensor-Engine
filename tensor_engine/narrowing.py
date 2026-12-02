@@ -50,30 +50,32 @@ class TaggedRow:
 
 @dataclass(frozen=True)
 class TaggedLP:
-    """Maximise ``order``'s variables in turn over tagged rows, ``pins`` and untagged ``disjunctions`` (unions the
-    optimizer picks a branch of)."""
+    """Maximise ``order``'s variables in turn over tagged rows, ``pins`` and ``disjunctions`` (unions the optimizer
+    picks a branch of, their rows shifted as rows are, never removed)."""
 
     names: tuple[str, ...]
     rows: tuple[TaggedRow, ...]
     order: tuple[int, ...]
     contracts: dict[str, Contract] = field(default_factory=dict)
     pins: dict[int, Fraction] = field(default_factory=dict)
-    disjunctions: tuple[tuple[tuple[Row, ...], ...], ...] = ()
+    disjunctions: tuple[tuple[tuple[TaggedRow, ...], ...], ...] = ()
 
     def __post_init__(self):
         numbers = chain(self.order, chain.from_iterable(chain(row.form, row.form.values(), (row.bound,),
                                                               row.shifts.values()) for row in self.rows),
                         self.pins, self.pins.values(),
-                        chain.from_iterable((*form, *form.values(), bound) for group in self.disjunctions
-                                            for branch in group for form, bound in branch),
+                        chain.from_iterable((*row.form, *row.form.values(), row.bound, *row.shifts.values())
+                                            for row in self.branch_rows),
                         chain.from_iterable((contract.lo, contract.hi) for contract in self.contracts.values()
                                             if isinstance(contract, Interval)))
         if not all(map(rational, numbers)):
             raise ValueError("a number is not an int or a Fraction")
+        if any(row.removes for row in self.branch_rows):
+            raise ValueError("a disjunction's row is removed: a deletion acts on rows only")
         if unknown := sorted(tag for tag, contract in self.contracts.items()
                              if not isinstance(contract, Interval | Deletion)):
             raise ValueError(f"tags {unknown} have no contract the release reads (an `Interval` or a `Deletion`)")
-        against = sorted({tag for row in self.rows for tag in row.shifts
+        against = sorted({tag for row in (*self.rows, *self.branch_rows) for tag in row.shifts
                           if isinstance(self.contracts.get(tag), Deletion)}
                          | {tag for row in self.rows for tag in row.removes
                             if isinstance(self.contracts.get(tag), Interval)}
@@ -83,8 +85,12 @@ class TaggedLP:
             raise ValueError(f"tags {against} act against their contracts")
 
     @property
+    def branch_rows(self) -> tuple[TaggedRow, ...]:
+        return tuple(row for group in self.disjunctions for branch in group for row in branch)
+
+    @property
     def tags(self) -> frozenset[str]:
-        return frozenset(tag for row in self.rows for tag in (*row.shifts, *row.removes))
+        return frozenset(tag for row in (*self.rows, *self.branch_rows) for tag in (*row.shifts, *row.removes))
 
 
 @dataclass(frozen=True)
@@ -103,10 +109,10 @@ def components(lp: TaggedLP) -> list[frozenset[int]]:
     """The variables joined by each row, disjunction and tag (a tag fails once for all its rows); a released tag's
     ``given`` tags need no join, being kept (`_release`)."""
     def touched(tag):
-        return {i for row in lp.rows if tag in row.shifts or tag in row.removes for i in row.form}
+        return {i for row in (*lp.rows, *lp.branch_rows) if tag in row.shifts or tag in row.removes for i in row.form}
 
     joins = [set(row.form) for row in lp.rows]
-    joins += [{i for branch in group for form, _ in branch for i in form} for group in lp.disjunctions]
+    joins += [{i for branch in group for row in branch for i in row.form} for group in lp.disjunctions]
     joins += [touched(tag) for tag in lp.tags]
     parts = [frozenset({i}) for i in range(len(lp.names))]
     for join in joins:
@@ -122,10 +128,12 @@ def released_family(lp: TaggedLP, released: Collection[str]) -> tuple[Parametric
     interval = sorted(tag for tag in released if isinstance(lp.contracts[tag], Interval))
     deletion = sorted(tag for tag in released if isinstance(lp.contracts[tag], Deletion))
     zeros = (Fraction(0),) * len(interval)
-    rows = tuple(ParametricRow(row.form, (row.bound, tuple(row.shifts.get(tag, Fraction(0)) for tag in interval)))
-                 for row in lp.rows)
-    branches = tuple(tuple(ParametricBranch(tuple(ParametricRow(form, (bound, zeros)) for form, bound in branch))
-                           for branch in group) for group in lp.disjunctions)
+
+    def shifted(row: TaggedRow) -> ParametricRow:
+        return ParametricRow(row.form, (row.bound, tuple(row.shifts.get(tag, Fraction(0)) for tag in interval)))
+    rows = tuple(map(shifted, lp.rows))
+    branches = tuple(tuple(ParametricBranch(tuple(map(shifted, branch))) for branch in group)
+                     for group in lp.disjunctions)
     failures = tuple(tuple(index for index, row in enumerate(lp.rows) if tag in row.removes) for tag in deletion)
     family = ParametricFamily(lp.names, tuple(interval), rows,
                               tuple(ParametricPin(i, (value, zeros)) for i, value in sorted(lp.pins.items())),
@@ -231,6 +239,11 @@ def _test(family: ParametricFamily, box: Box, renderer: Row,
     return "; ".join(problems) if problems else certificate
 
 
+def nominal(lp: TaggedLP) -> tuple[Fraction, ...] | str:
+    """The nominal lexicographic optimum's stage values, else why none is certified."""
+    return _nominal(released_family(lp, ())[0])
+
+
 def _start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, NarrowingCertificate] | str:
     """The nominal stage values, the shortest prefix pinning the renderer nominally and its certificate, else why
     there is none."""
@@ -287,18 +300,22 @@ def _release(lp: TaggedLP, renderer: Row) -> Narrowed:
     return Narrowed(lp.tags - released | premises, family, box, renderer, certificate)
 
 
+def component(lp: TaggedLP, renderer: Row) -> TaggedLP:
+    """The LP of the renderer's component (`components`): its rows, stages, pins and disjunctions."""
+    joined = frozenset().union(*(part for part in components(lp) if part & set(renderer[0])))
+    return TaggedLP(
+        lp.names, tuple(row for row in lp.rows if set(row.form) & joined),
+        tuple(target for target in lp.order if target in joined), lp.contracts,
+        {i: value for i, value in lp.pins.items() if i in joined},
+        tuple(group for group in lp.disjunctions if any(set(row.form) & joined for branch in group for row in branch)))
+
+
 def release(lp: TaggedLP, renderer: Row) -> Narrowed:
     """A sufficient tag set for the rendered coefficient's value given that the derivation exists: its component's
     tags that test B cannot release jointly, and every other tag whose failure may be arbitrary or whose contract's
     ``given`` tags it rests on (other components factor out of the lexicographic optimum only under failures that keep
     their rows' support). With `exists`'s, a sufficient set for the coefficient."""
-    component = frozenset().union(*(part for part in components(lp) if part & set(renderer[0])))
-    local = TaggedLP(
-        lp.names, tuple(row for row in lp.rows if set(row.form) & component),
-        tuple(target for target in lp.order if target in component), lp.contracts,
-        {i: value for i, value in lp.pins.items() if i in component},
-        tuple(group for group in lp.disjunctions
-              if any(set(form) & component for branch in group for form, _ in branch)))
+    local = component(lp, renderer)
     narrowed = _release(local, renderer)
     outside = lp.tags - local.tags      # factored out: sound only for failures keeping their rows' support
     arbitrary = {tag for tag in outside if tag not in lp.contracts}

@@ -1,0 +1,111 @@
+"""Premise tags: in a shadow build (`tagged_solve`), each forward or change reading of a quantity a premise
+sizes is shifted by formal axes of its own (one pair per physical quantity: the op, the reading's inputs and part),
+so every LP row carries its exact shift coefficient. Outside a `tagging` block every call here is the identity."""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from functools import wraps
+
+from .exponents import Mono, Scale
+
+STRUCTURAL = "backward"     # a phase whose readings feed only zero patterns and claim typing (`solve.unattained_paths`)
+
+
+@dataclass(frozen=True)
+class Failure:
+    """What a reading's quantity does where one of ``premises`` fails while ``given`` holds: it stays within
+    [``low``, ``high``] (None: unbounded, so the tag has no contract)."""
+    premises: tuple[str, ...]
+    low: Scale | None = None
+    high: Scale | None = None
+    given: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A tagged quantity: its failure and its nominal terms (their max is the quantity)."""
+    failure: Failure
+    terms: tuple[Scale, ...]
+
+
+@dataclass
+class Tagging:
+    """A shadow build's tags. ``axes``: by quantity key its tag (first pass: None, keys only collected); ``claims``: the
+    names of the claims whose every reading must be a tagged one (`observe`)."""
+    claims: frozenset[str]
+    axes: dict | None = None
+    readings: dict = field(default_factory=dict)     # tag -> `Reading`
+    keys: dict = field(default_factory=dict)         # key -> `Reading` (the first pass's)
+    observed: int = 0       # readings of ``claims``
+    passed: int = 0         # readings through `read`
+    stray: list[str] = field(default_factory=list)  # readings at no rule call, or of a key the first pass missed
+
+
+_TAGGING: ContextVar[Tagging | None] = ContextVar("premise_tagging", default=None)
+_USE: ContextVar[tuple[str, str] | None] = ContextVar("premise_use", default=None)
+
+
+@contextmanager
+def tagging(claims: frozenset[str], axes: dict | None = None) -> Iterator[Tagging]:
+    found = Tagging(claims, axes)
+    token = _TAGGING.set(found)
+    try:
+        yield found
+    finally:
+        _TAGGING.reset(token)
+
+
+def phase(name: str) -> Callable:
+    """A rule entry point (its first argument the op) whose readings are made at that op in phase ``name``."""
+    def decorate(fn):
+        @wraps(fn)
+        def run(op, *args, **kwargs):
+            if _TAGGING.get() is None:
+                return fn(op, *args, **kwargs)
+            token = _USE.set((op.output.name, name))
+            try:
+                return fn(op, *args, **kwargs)
+            finally:
+                _USE.reset(token)
+        return run
+    return decorate
+
+
+def observe(claim) -> None:
+    """A computing reading of ``claim`` (`Claim.exponent`)."""
+    found = _TAGGING.get()
+    if found is not None and claim.name in found.claims:
+        found.observed += 1
+
+
+def axis_pair(tag: str) -> tuple[str, str]:
+    return f"{tag}+", f"{tag}-"
+
+
+def read(key: tuple, terms: list, failure: Failure) -> list:
+    """``terms`` (a reading of the quantity ``key`` names at the running op) shifted by its tag's formal axes."""
+    found = _TAGGING.get()
+    if found is None:
+        return terms
+    found.passed += 1
+    use = _USE.get()
+    if use is None:
+        found.stray.append(f"{key[0]} read at no rule call")
+        return terms
+    if use[1] == STRUCTURAL:
+        return terms
+    full = (use[0], *key)
+    if found.axes is None:
+        found.keys[full] = Reading(failure, tuple(terms))
+        return terms
+    tag = found.axes.get(full)
+    if tag is None:
+        found.stray.append(f"{key[0]} at {use[0]}: a reading the key pass did not make")
+        return terms
+    found.readings[tag] = Reading(failure, tuple(terms))
+    up, down = axis_pair(tag)
+    shift = Mono.of(**{up: 1, down: -1})
+    return [term + shift for term in terms]

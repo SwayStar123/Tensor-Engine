@@ -19,7 +19,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
+from tensor_engine.rules_data import PART, SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -430,7 +430,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
         "level": "undetermined",
-        "value": {k: list(getattr(rule.verification["lr"].value, k)) for k in ("uncredited", "stated", "issues")},
+        "value": {k: list(getattr(rule.verification["lr"].value, k)) for k in PART},
         "conformance": [],
     }
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -487,7 +487,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

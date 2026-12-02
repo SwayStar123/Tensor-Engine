@@ -194,7 +194,8 @@ def test_a_released_tag_keeps_the_tags_its_contract_is_given():
 BRANCHES = TaggedLP(
     ("x", "y", "z"), (TaggedRow({0: ONE, 2: -ONE}, ONE, shifts={"T": ONE}),), (0, 1), {"T": Interval(-HALF, ZERO)},
     {2: HALF},
-    (((({0: ONE}, ONE), ({1: ONE}, ONE)), (({0: ONE}, Fraction(2)), ({1: ONE}, ZERO))),))
+    (((TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, ONE)),
+      (TaggedRow({0: ONE}, Fraction(2)), TaggedRow({1: ONE}, ZERO))),))
 
 
 def test_a_failure_that_moves_the_optimum_onto_another_branch_is_kept():
@@ -212,7 +213,7 @@ def test_a_failure_that_moves_the_optimum_onto_another_branch_is_kept():
 def tied(y_second: Fraction) -> TaggedLP:
     """Max x over {x <= 1, y = 1} or {x <= 1, y = y_second}, both tied at x = 1, under the slack x <= 2 + θ_T."""
     def branch(y):
-        return ({0: ONE}, ONE), ({1: ONE}, y), ({1: -ONE}, -y)
+        return TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, y), TaggedRow({1: -ONE}, -y)
     return TaggedLP(("x", "y"), (TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),), (0,),
                     {"T": Interval(-HALF, HALF)}, disjunctions=((branch(ONE), branch(y_second)),))
 
@@ -228,7 +229,8 @@ def test_tied_branches_must_render_alike():
 def test_a_dominated_branch_unbounded_later_leaves_the_union_optimum():
     """{x <= 0} or {x <= 1, y <= 0} under x <= 1 + θ_T: the first branch's unbounded y never reaches the optimum."""
     lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE, shifts={"T": ONE}),), (0, 1), {"T": Interval(ZERO, HALF)},
-                  disjunctions=(((({0: ONE}, ZERO),), (({0: ONE}, ONE), ({1: ONE}, ZERO))),))
+                  disjunctions=(((TaggedRow({0: ONE}, ZERO),),
+                                 (TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, ZERO))),))
     existence = exists(lp)
     assert (existence.kept, existence.certificate.values, verified(existence)) == (frozenset(), (ONE,), [])
 
@@ -237,7 +239,8 @@ def test_branches_tied_at_a_stage_leave_the_next_stage_to_pick():
     """{x <= 1, y <= 1} or {x <= 1, y <= 2}: x ties, then y picks the second branch (y = 2)."""
     lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),), (0, 1),
                   {"T": Interval(-HALF, HALF)},
-                  disjunctions=(((({0: ONE}, ONE), ({1: ONE}, ONE)), (({0: ONE}, ONE), ({1: ONE}, Fraction(2)))),))
+                  disjunctions=(((TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, ONE)),
+                                 (TaggedRow({0: ONE}, ONE), TaggedRow({1: ONE}, Fraction(2)))),))
     narrowed = release(lp, x_of(1))
     assert (narrowed.kept, narrowed.certificate.values, narrowed.certificate.value, verified(narrowed)) == (
         frozenset(), (ONE, Fraction(2)), Fraction(2), [])

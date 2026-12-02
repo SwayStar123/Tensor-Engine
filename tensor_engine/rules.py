@@ -28,13 +28,15 @@ from __future__ import annotations
 
 import functools
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Any, Protocol
 
-from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
+from .assumptions import (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FRACTIONAL_UPDATE_OPERATOR,
+                          INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
                           SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
                           VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
-from . import claims
+from . import claims, premise_tags
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
@@ -347,6 +349,12 @@ def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
     return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
+SIGN_GAIN = "sign gain"
+# what moves a sign update's whole gain where it fails: E y^2 = n^2 mu^2 + n (1 - mu^2) with |mu| <= 1 keeps it in
+# [fan_in / 2, fan_in] (claims.SIGN_UPDATE_COHERENCE; the lower end given the tested use's noncancellation)
+SIGN_PREMISES = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name, declared_positions(ONE).name)
+
+
 @gain_helper
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE,
                  rank: Mono | ExactRank | None = None, part: str = "whole") -> list[Mono]:
@@ -371,9 +379,10 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     """
     if part not in ("whole", "coherent", "own"):
         raise ValueError(f"unknown update gain part {part!r}")
-    if part != "whole" and how == Structure.SIGN:
+    if part != "whole" and how == Structure.SIGN:     # a part alone is unbounded below where mu fails: no contract
         coherent, own = SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)
-        return [coherent if part == "coherent" else own]
+        return premise_tags.read((SIGN_GAIN, fi, fo, positions, part), [coherent if part == "coherent" else own],
+                                 premise_tags.Failure(SIGN_PREMISES))
     if part == "own":
         return []
     if how == Structure.FLAT and isinstance(rank, ExactRank):      # claims.FLAT_UPDATE_ACTION at rank r
@@ -383,7 +392,10 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
     if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
-        return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
+        return premise_tags.read((SIGN_GAIN, fi, fo, positions, part),
+                                 _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)),
+                                 premise_tags.Failure(SIGN_PREMISES, fi * Fraction(1, 2), fi,
+                                                      (TESTED_USE_NONCANCELLATION.name,)))
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
@@ -544,6 +556,7 @@ class _PureForwardContext:
         raise RuntimeError(object.__getattribute__(self, "message"))
 
 
+@premise_tags.phase("forward")
 def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms of the output's scale at init (their max), from the inputs' scales ``xs`` (`Primitive.forward`).
 
@@ -618,6 +631,7 @@ def reselects(op: Op) -> bool:
     return ranked(op) is not None and not op.attrs["selects_all"]
 
 
+@premise_tags.phase("delta")
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
@@ -633,12 +647,14 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     return primitives.of(op).delta(op, xs, dxs, p, ctx)
 
 
+@premise_tags.phase(premise_tags.STRUCTURAL)
 def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None,
              a: Assumptions) -> list[Mono]:
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output (`Primitive.backward`)."""
     return primitives.of(op).backward(op, xs, g, p, factor, a)
 
 
+@premise_tags.phase(premise_tags.STRUCTURAL)
 def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
                   sym) -> tuple[list, list]:
     """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
@@ -646,6 +662,7 @@ def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor
     return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
 
 
+@premise_tags.phase(premise_tags.STRUCTURAL)
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:
     """Gradient entries of the effective parameter are (output grad) + this (`Primitive.param_activation`).
 

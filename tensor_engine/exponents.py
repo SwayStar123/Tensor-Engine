@@ -52,6 +52,7 @@ _SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset(
 _MESSAGE: ContextVar[bool] = ContextVar("message", default=False)
 _EXACT: ContextVar[bool] = ContextVar("exact", default=False)
 _FREE: ContextVar[frozenset[str]] = ContextVar("free_axes", default=frozenset())
+_KEYED: ContextVar[frozenset[str]] = ContextVar("keyed_axes", default=frozenset())
 
 
 class NotUniform(Exception):
@@ -79,6 +80,17 @@ def unswept(axes: Iterable[str]):
         yield
     finally:
         _SWEPT.reset(token)
+
+
+@contextmanager
+def keyed(axes: Iterable[str]):
+    """Hashes of scales whose swept axes are all among ``axes`` taken symbolically: a container keys scales apart that
+    a slice equates, which its caller checks against an unswept build (`tagged_solve`)."""
+    token = _KEYED.set(_KEYED.get() | frozenset(axes))
+    try:
+        yield
+    finally:
+        _KEYED.reset(token)
 
 
 @contextmanager
@@ -298,7 +310,7 @@ def _cached_hash(cls):
     compute = cls.__hash__
 
     def __hash__(self):
-        if _SWEPT.get():
+        if _SWEPT.get() and not _SWEPT.get() & _carried(self) <= _KEYED.get():
             _read(None, self)       # a container's keys can coincide on a slice of the swept axes and not elsewhere
         try:
             return self._hash

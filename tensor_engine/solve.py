@@ -504,6 +504,7 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+    traced: Traced | None = field(default=None, repr=False, compare=False)     # the final coupled solve (`Traced`)
 
     @property
     def settled(self) -> bool:
@@ -2634,6 +2635,34 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
 def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
     """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
+
+
+class TracedAxis(NamedTuple):
+    """One axis of the final coupled solve: its pins, those read off another solve (an attained stream change, a
+    pretraining derivation's multiplier), its desiderata mode ("order", "enforced", "rejected") and solution."""
+    axis: str
+    pins: dict[Var, Fraction]
+    derived: frozenset[Var]
+    mode: str
+    solution: dict[Var, Fraction]
+
+
+@dataclass
+class Traced:
+    """What `tagged_solve` rebuilds the final coupled solve from: its build's inputs ((graph, assumptions, known, zero,
+    grown, structure)), the rows it solved (``built`` of them the build's), the build's case splits and imposed scales,
+    the desiderata build's requests (`_solve_rows`' ``enforced``), its variables, order and axes; ``tagged`` caches
+    `tagged_solve.tagged_lps`."""
+    inputs: tuple
+    rows: list
+    built: int
+    stability: tuple
+    imposed: tuple
+    enforced: tuple
+    variables: tuple[Var, ...]
+    order: tuple[Var, ...]
+    axes: tuple[TracedAxis, ...]
+    tagged: object = None
 
 
 class RowSource(NamedTuple):
@@ -5882,6 +5911,12 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
     if not couplings:
         return derivation
+    derived = {v for v in variables if v.kind == "alpha" and v.owner in (pinned_factors or {})}
+    derivation.traced = Traced(
+        (graph, assumptions, known, zero, grown, structure), rows, len(built.rows), stability, imposed, enforced(),
+        tuple(variables), tuple(order),
+        tuple(TracedAxis(axis, pins(axis), frozenset(derived | {v for v, x in attained.items() if axis in x}),
+                         mode[axis], {v: values[v][axis] for v in order}) for axis in axes))
     _drop_superseded(since, variables, values)
     if not derivation.settled:      # no rule is sampled off its rows (it is refused)
         derivation.joint_optimality_unchecked.append(

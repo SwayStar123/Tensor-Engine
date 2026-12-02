@@ -93,7 +93,8 @@ PLANTS = {
          (("x",), (), (0,), {"A": Interval(ONE, Fraction(2))}),
          (("x",), (), (0,), {"A": object()}),
          (("x",), (TaggedRow({0: ONE}, 1.0),), (0,)),
-         (("x",), (), (0,), {"A": Interval(-0.5, ONE)})]),
+         (("x",), (), (0,), {"A": Interval(-0.5, ONE)}),
+         (("x",), (), (0,), {}, {}, (((TaggedRow({0: ONE}, ONE, removes=("A",)),),),))]),
     "tensor_engine.narrowing:_release": guards(release, (COPIES, x_of()), [(TaggedLP(("x",), (), (0,)), x_of())],
                                                raises=DerivationError),
 }

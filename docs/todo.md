@@ -319,13 +319,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O32 Charge each coefficient only with what it rests on (2026-12-02).** Done: `narrowing` (test B: a jointly
     released tag set is certified on every failure world, exact; component split into a shared existence obligation
     and a per-coefficient value given success), contracts for the 13 most frequent release-model premises
-    (`research/failure_contracts.md`, unrefereed). Open, in order: (a) LP rows carry no premise provenance, so every
-    LP tag stays charged: tag each row at `_LPContext.le` with the premises its rule call read, and its shift
-    coefficient on the premise's quantity; (b) most contracts are one-sided and unbounded, which needs recession
-    directions in test B; (c) moving prefixes (Fourier–Motzkin) and interval coefficients on decision variables are
-    inconclusive; (d) a Lean checker for `NarrowingCertificate`: rational λ ≥ 0, ν with Gᵀλ + Hᵀν = e,
-    hᵀλ + uᵀν ≤ v_j per stage and world (`Proofs/Solver/Check.lean`'s `combine` / `dualBound`), primal witnesses at
-    the box vertices, and the convexity lemma that vertex witnesses attain the whole box.
+    (`research/failure_contracts.md`, unrefereed); a production caller for the sign-gain group (`tagged_solve`: a
+    shadow build carries each whole sign gain on formal axes into the rows; value parts drop a premise only on a test B
+    certificate). Open, in order: (a) it releases on small graphs only: dense Llama refuses (a depth whose order could
+    decide the rules; behind it 100 `Frozen` rows and 2^7 case-split worlds), the zoo MLPs read a derived built
+    share; next the order choices' structural exclusion, frozen rows through the fixed point's formal system, and
+    backward independence / product scale (read in the build's backward runs for typing; not yet instrumented);
+    (b) most contracts are one-sided and unbounded, which needs recession directions in test B; (c) moving prefixes
+    (Fourier–Motzkin) and interval coefficients on decision variables are inconclusive; (d) a Lean checker for
+    `NarrowingCertificate`: rational λ ≥ 0, ν with Gᵀλ + Hᵀν = e, hᵀλ + uᵀν ≤ v_j per stage and world
+    (`Proofs/Solver/Check.lean`'s `combine` / `dualBound`), primal witnesses at the box vertices, and the convexity
+    lemma that vertex witnesses attain the whole box.
     (e) The module-checked level (#552, draft) waits for its first producer: a premise check yielding a two-sided
     confidence region for a premise some coefficient is charged with (none of today's checks does).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset

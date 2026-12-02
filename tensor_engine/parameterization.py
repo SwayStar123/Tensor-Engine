@@ -28,7 +28,7 @@ from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
-from .exponents import ONE, Envelope, Mono, is_envelope
+from .exponents import ONE, Envelope, Mono, NotUniform, Var, is_envelope, is_mono, swept
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -481,7 +481,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
-            reads[name] = _gauged(gauge, d.unstepped.get(name, ()))
+            reads[name] = _gauged(gauge, d.unstepped.get(name, ()), r)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -548,7 +548,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         under = tuple(s for tail in selections.get(name, ()) for s in tail.under)
         step = common + unit_base + decay + decay_box + under
         clock = Reads(stated=common) if extra is not None else Reads(False, False, common)     # unscheduled: ONE
-        reads[name] = {**_gauged(gauge, exchanges + unit_base), "lr": Reads(stated=step),
+        form = ("a scheduled lr reads the schedule's exposures over the solve's trained uses" if extra is not None
+                else _solve_form(r, lambda q: optimizer.lr(q, gauge.multiplier(q))))
+        reads[name] = {**_gauged(gauge, exchanges + unit_base, r), "lr": Reads(stated=step, form=form),
                        "eps": Reads(stated=step + onset_eps), "weight_decay": Reads(stated=step),
                        "one_minus_beta1": clock, "one_minus_beta2": clock}
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
@@ -581,13 +583,36 @@ def solve_reads(gauge: Gauge) -> tuple[str, ...]:
     return declared.reads_solve if declared is next(k for k in mro if "multiplier" in vars(k)) else GAUGED
 
 
-def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:
-    """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``."""
+def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult) -> dict[str, Reads]:
+    """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``; their forms over
+    the LP's variables (`_solve_form`)."""
     found, reads = {}, solve_reads(gauge)
+    values = {"multiplier": gauge.multiplier, "init_std": lambda q: q.sigma - gauge.multiplier(q)}
     for c in GAUGED:
         solve = c in reads
-        found[c] = Reads(solve, solve, stated)
+        form = _solve_form(r, values[c]) if solve and r.sigma is not None else "it reads no init scale"
+        found[c] = Reads(solve, solve, stated, form)
     return found
+
+
+PROBES = (("sigma", "§d sigma"), ("mu", "§d mu"), ("grad", "§d grad"), ("eps_gradient", "§d eps gradient"))
+
+
+def _solve_form(r: ParamResult, value) -> tuple[tuple[Var, Fraction], ...] | str:
+    """``value(r)`` as a form over the LP's sigma and mu of ``r``'s parameter (`verification.Reads.form`): each field
+    probed on a swept axis of its own, so a branch on one refuses and a gradient's power shows; else why none."""
+    probed = replace(r, **{f: getattr(r, f) + Mono.of(**{axis: 1}) for f, axis in PROBES if getattr(r, f) is not None})
+    try:
+        with swept(axis for _, axis in PROBES):
+            out = value(probed)
+    except NotUniform as error:
+        return f"its rendering branches on the solve ({error})"
+    if not is_mono(out):
+        return f"its rendering is no monomial ({out})"
+    powers = dict(out.powers)
+    if read := [f for f, axis in PROBES[2:] if powers.get(axis)]:
+        return f"it reads the {' and '.join(read)}"
+    return tuple((Var(f, r.param.name), powers[axis]) for f, axis in PROBES[:2] if powers.get(axis))
 
 
 def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:

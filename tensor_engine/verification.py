@@ -2,11 +2,12 @@
 
 `Verification.exists`, shared by every coefficient of a derivation: that the derivation exists and evaluates. It rests
 on every claim the solve read (`Derivation.claims_read`), the rules of every op kind declaring no claim
-(`Primitive.claims`), every assumption the derivation states and its unresolved issues: LP rows carry no assumption
-provenance and the LP couples them, so no narrowing to the rows a coefficient enters is proved.
+(`Primitive.claims`), every assumption the derivation states and its unresolved issues.
 `Verification.value`, per coefficient: what its rendered value reads given that. A coefficient reading the solve
-(`Reads.solve`) takes every LP link; every coefficient takes the claims the rendering read (`parameterize`) where it
-reads the solve or a rendering computation (`Reads.rendering`), and the assumptions only its rendering states.
+(`Reads.solve`) takes every LP link but the premises test B releases from its form over the LP's variables
+(`tagged_solve.released`, its note in `Part.narrowed`); every coefficient takes the claims the rendering read
+(`parameterize`) where it reads the solve or a rendering computation (`Reads.rendering`), and the assumptions only its
+rendering states.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -53,6 +54,7 @@ class Part:
     uncredited: tuple[str, ...] = ()    # the claims read without Lean credit; "<kind> rules": a kind declaring none
     stated: tuple[str, ...] = ()        # the `Stated` assumptions it rests on, by name
     issues: tuple[str, ...] = ()        # the derivation's unresolved issues (`Derivation.unresolved`)
+    narrowed: tuple[str, ...] = ()      # what test B released from the solve's links, or why nothing (`tagged_solve`)
 
     @property
     def level(self) -> Level:
@@ -88,6 +90,8 @@ class Reads:
     solve: bool = True                  # the LP's solution (a `ParamResult`'s scales, its uses; `solve_reads`)
     rendering: bool = True              # a rendering computation (the optimizer calculus, the schedule)
     stated: tuple[Stated, ...] = ()     # the assumptions only its rendering states
+    # its value as a form over the LP's variables (each (variable, coefficient)), else why it has none
+    form: tuple | str = "its rendering reads more than the LP solution (an evaluated scale or a schedule)"
 
 
 PART_LEVELS = tuple(Level)[list(Level).index(Level.STATED):]     # a `Part`'s, weakest first
@@ -127,13 +131,18 @@ def verified(d) -> Verification:
     return Verification(shared.level, shared, shared)
 
 
-def _value(shared: Part, reads: Reads, rendering: tuple[str, ...]) -> Part:
-    """A coefficient's value part: ``shared``'s links where it reads the solve, the ``rendering``'s uncredited claims
-    where it reads the solve or a rendering computation, and its rendering's own assumptions."""
+def _value(d, shared: Part, reads: Reads, rendering: tuple[str, ...]) -> Part:
+    """A coefficient's value part: ``shared``'s links where it reads the solve, but the premises test B releases from
+    its form (`tagged_solve.released`), the ``rendering``'s uncredited claims where it reads the solve or a rendering
+    computation, and its rendering's own assumptions."""
+    from .tagged_solve import released     # cycle: tagged_solve imports solve, which imports this module's users
     solve = shared if reads.solve else Part()
+    freed, note = (frozenset(), "") if not reads.solve else (frozenset(), f"whole solve: {reads.form}") if isinstance(
+        reads.form, str) else released(d, reads.form)
     claims = rendering if reads.solve or reads.rendering else ()
     return Part(tuple(dict.fromkeys((*solve.uncredited, *claims))),
-                tuple(dict.fromkeys((*solve.stated, *(s.name for s in reads.stated)))), solve.issues)
+                tuple(dict.fromkeys((*(s for s in solve.stated if s not in freed), *(s.name for s in reads.stated)))),
+                solve.issues, (note,) if note else ())
 
 
 def statuses(d, rules: Mapping, rendered: Iterable[str],
@@ -148,7 +157,7 @@ def statuses(d, rules: Mapping, rendered: Iterable[str],
         found[name] = {}
         for c in COEFFICIENTS:
             if (v := getattr(rule, c)) is not None:
-                value = _value(shared, reads[name][c], rendering)
+                value = _value(d, shared, reads[name][c], rendering)
                 level = Level.UNDETERMINED if isinstance(v, Undetermined) else weakest(shared.level, value.level)
                 found[name][c] = Verification(level, value, shared)
     return found

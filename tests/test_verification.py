@@ -15,6 +15,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PRODUCT_COEFFICIENTS, MultiplierFree, UnitInit,
                                             _rendered, solve_reads)
+from tensor_engine.rules_data import PART
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
@@ -103,7 +104,7 @@ def test_load_refuses_a_premise_dropped_from_every_part_of_its_owner(adam_mlp):
     d, rules = adam_mlp
     data = _exported(d, rules)
     assert load_rules(copy.deepcopy(data)).rules == rules
-    empty = dict.fromkeys(("uncredited", "stated", "issues"), [])
+    empty = dict.fromkeys(PART, [])
     data["exists"] = empty
     for parameter in data["parameters"].values():
         for entry in parameter["entries"].values():

@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Tagged LP rows release the sign-gain premises on small graphs only](findings_log.md#2026-12-02--tagged-lp-rows-release-the-sign-gain-premises-on-small-graphs-only)
 - [Narrowing frees no release coefficient: LP rows carry no premise, and most contracts are one-sided](findings_log.md#2026-12-02--narrowing-frees-no-release-coefficient-lp-rows-carry-no-premise-and-most-contracts-are-one-sided)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)

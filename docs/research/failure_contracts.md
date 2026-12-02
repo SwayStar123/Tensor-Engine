@@ -1,7 +1,8 @@
 # Failure contracts of the release models' most frequent stated assumptions (todo O32, 2026-12-02)
 
 Unrefereed theory reading (a model-generated derivation from the cited code paths; no proof in Lean). It feeds
-`tensor_engine.narrowing.Contract`, which is applied once LP rows carry their assumptions (todo O32).
+`tensor_engine.narrowing.Contract`; `tagged_solve` applies the sign-gain pair's per axis: θ in [½n − g, n − g] at the
+solve's weights (g the nominal gain), so [−½, 0] along width where only the fan-in grows, and 0 where it does not.
 
 A tag's name does not say what happens when it fails. Its contract does: θ is the shift of the exponent of the quantity
 the premise sizes, shared by every row that encodes it, and each row moves by its own coefficient on that quantity.
