@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
+from tensor_engine.assumptions import Decided, Decision
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
@@ -18,7 +19,8 @@ from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
-from tensor_engine.rules_data import PART, _load_part, _load_verification, _require_charged, base_gains
+from tensor_engine.rules_data import (PART, _load_part, _load_verification, _require_charged, _require_exists,
+                                      base_gains)
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, Part, Verification, failed
@@ -249,6 +251,8 @@ def _gains(drop: str | None):
 
 
 EMPTY = dict.fromkeys(PART, [])
+FAILED = Decided("planted obligation", Decision.FAILED, "not derived")
+OPEN = Part(stated=("a",), issues=("planted obligation failed: not derived", "d"))     # `_require_exists`' clean part
 
 
 def _verification(level: str, undetermined: bool = False, misses=(), **value):
@@ -305,6 +309,9 @@ PLANTS = {
         (EMPTY | {"stated": "a"}, "exists"), ({"stated": []}, "exists"), (None, "exists"))),
     "tensor_engine.rules_data:_require_charged": tuple(Plant(fault, _charged, raises=ValueError) for fault in (
         lambda: _charged(value=()), lambda: _charged(value=("a", "elsewhere")))),
+    "tensor_engine.rules_data:_require_exists": guards(_require_exists, (OPEN, {"a"}, (FAILED,), ("d",)), (
+        (replace(OPEN, stated=("a", "b")), {"a"}, (FAILED,), ("d",)), (Part(stated=("a",)), {"a"}, (FAILED,), ("d",)),
+        (replace(OPEN, issues=(*OPEN.issues, "made up")), {"a"}, (FAILED,), ("d",)))),
     "tensor_engine.rules_data:base_gains": Plant(
         fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }
