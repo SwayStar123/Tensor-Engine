@@ -76,7 +76,8 @@ def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp
 /-- An RMS norm with a gain (init 1, step 1) over d_model. -/
 def norm (name : String) (i : Nat) : GOp :=
   { op := { kind := "norm", fn := "-", paramName := some name, paramFanOut := width 1, normKind := "rms",
-            over := some (width 1), inputSizes := [width 1], outputSize := width 1, outputName := name },
+            normUnitFixedGain := true, over := some (width 1), inputSizes := [width 1], outputSize := width 1,
+            outputName := name },
     inputs := [i], p := some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
     ctx := { assumptions, exact := some Exp.one } }
 
@@ -135,7 +136,8 @@ def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) : GOp :=
 /-- An RMS norm with a gain (init 1, step 1) over `over` (the gain's size `gs`). -/
 def norm (name : String) (i : Nat) (over gs : Exp) : GOp :=
   { op := { kind := "norm", fn := "-", paramName := some name, paramFanOut := gs, normKind := "rms",
-            over := some over, inputSizes := [width 1], outputSize := width 1, outputName := name },
+            normUnitFixedGain := true, over := some over, inputSizes := [width 1], outputSize := width 1,
+            outputName := name },
     inputs := [i], p := some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
     ctx := { assumptions, exact := some Exp.one } }
 

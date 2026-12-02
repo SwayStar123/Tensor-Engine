@@ -142,21 +142,28 @@ def _single_norm(kind, eps, dtype, *, clamp=False):
     return y.producer, model.ctx
 
 
-@pytest.mark.parametrize("radius", [0.005, 0.01, 0.02], ids=["below", "at", "above"])
-def test_clamped_l2_engine_reader_caps_the_executed_vjp(radius):
-    eps = 0.01
+@pytest.mark.parametrize("ratio", [0.5, 1.0, 2.0], ids=["below", "at", "above"])
+def test_clamped_l2_engine_reader_caps_the_executed_vjp(ratio):
+    eps = 2.0 ** -7
+    radius = ratio * eps
     op, ctx = _single_norm("l2", eps, torch.float64, clamp=True)
     x = torch.tensor([radius, 0.0], dtype=ctx.dtype, requires_grad=True)
     primitive = of(op)
     y = primitive.run(op, [x], None, ctx)
-    (dx,) = torch.autograd.grad(y, x, torch.ones_like(x))
-    expected = x.new_tensor([float(radius < eps), 1.0]) / max(radius, eps)
+    dy = torch.ones_like(x)
+    (dx,) = torch.autograd.grad(y, x, dy)
+    if ratio == 1:
+        assert torch.linalg.vector_norm(x).item() == eps
+        # PyTorch changed the scalar clamp's tie gradient, so match the installed F.normalize at equality.
+        (expected,) = torch.autograd.grad(F.normalize(x, dim=0, eps=eps), x, dy)
+    else:
+        expected = x.new_tensor([float(radius < eps), 1.0]) / max(radius, eps)
     torch.testing.assert_close(dx, expected)
 
     bound = lipschitz.op_bound(op, [], None, ctx).inputs[0]
     rms = primitive.normalised_rms(op, [x.detach()], None, ctx).min().item()
     cap = bound.evaluate({lipschitz.FLOOR + op.output.name: 1 / rms})
-    assert cap >= dx.abs().max().item() - 1e-10
+    assert cap >= (dx.norm() / dy.norm()).item() - 1e-10
     if radius < eps:
         assert cap == pytest.approx(1 / eps)
         shifted = x.detach() + x.new_tensor([0.0, 1e-7])

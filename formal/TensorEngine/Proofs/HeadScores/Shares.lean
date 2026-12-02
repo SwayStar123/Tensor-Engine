@@ -162,6 +162,8 @@ theorem shareInst_cond : Cond shareP 1 shareInst where
   gain := ⟨fun _ => by norm_num [shareInst, shareP], fun _ => by norm_num [shareInst, shareP],
     fun _ => by norm_num [shareInst, shareP], fun _ => by norm_num [shareInst, shareP]⟩
   eps := ⟨zero_le_one, zero_le_one⟩
+  postDivisor := ⟨fun _ _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one,
+    fun _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one⟩
   low := ⟨fun s => by rw [shareInst_h, ms_ones _ (by norm_num)]; rfl,
     by rw [shareInst_res, ms_ones _ (by norm_num)]; rfl⟩
   xpos := ⟨by norm_num [shareP], by norm_num [shareP]⟩

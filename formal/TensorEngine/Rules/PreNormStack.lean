@@ -33,7 +33,8 @@ def linear (pda name : String) (i : Nat) (fi fo sigma mu : Exp) : GOp :=
 
 /-- An RMS norm without a gain over width features, reading tensor `i`. -/
 def norm (pda name : String) (i : Nat) : GOp :=
-  { op := { kind := "norm", fn := "-", normKind := "rms", over := some (width 1), inputSizes := [width 1],
+  { op := { kind := "norm", fn := "-", normKind := "rms", normUnitFixedGain := true,
+            over := some (width 1), inputSizes := [width 1],
             outputSize := width 1, outputName := name },
     inputs := [i], p := none, ctx := { assumptions := assumptions pda, exact := some Exp.one } }
 

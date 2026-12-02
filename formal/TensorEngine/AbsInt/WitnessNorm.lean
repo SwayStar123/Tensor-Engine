@@ -107,6 +107,7 @@ theorem concat_witness (asm : String → Prop) :
 /-- A unit-L2 norm `ln` over width entries (gain init 1), reading tensor 0. -/
 def normWitnessOp : FOp :=
   ⟨{ kind := "norm", fn := "-", paramName := some "ln", paramFanOut := Mlp2.width 1, normKind := "l2",
+     normUnitFixedGain := true,
      over := some (Mlp2.width 1), inputSizes := [Mlp2.width 1], outputSize := Mlp2.width 1, outputName := "ln" }, [0],
    some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
    { assumptions := Mlp2.assumptions, exact := some Exp.one }⟩

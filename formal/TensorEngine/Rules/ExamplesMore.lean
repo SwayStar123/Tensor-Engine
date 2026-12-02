@@ -38,8 +38,8 @@ def bias (a : Assumptions) (name : String) (i : Nat) (n : Exp) (exact : Exp := E
 
 /-- An RMS norm without a gain over `n` features. -/
 def normNoGain (a : Assumptions) (name : String) (i : Nat) (n : Exp) (exact : Exp := Exp.one) : GOp :=
-  { op := { kind := "norm", fn := "-", normKind := "rms", over := some n, inputSizes := [n], outputSize := n,
-            outputName := name },
+  { op := { kind := "norm", fn := "-", normKind := "rms", normUnitFixedGain := true, over := some n,
+            inputSizes := [n], outputSize := n, outputName := name },
     inputs := [i], p := none, ctx := { assumptions := a, exact := some exact } }
 
 /-- An op without a parameter whose tensors are all of size width (`kind`, inputs `ins`). -/
@@ -110,8 +110,8 @@ def assumptions : Assumptions :=
 
 /-- An RMS norm with a gain (init 1, step 1) over a fixed-size head dim (QK-norm). -/
 def headNorm (name : String) (i : Nat) : GOp :=
-  { op := { kind := "norm", fn := "-", paramName := some name, normKind := "rms", over := some Exp.one,
-            inputSizes := [width 1], outputSize := width 1, outputName := name },
+  { op := { kind := "norm", fn := "-", paramName := some name, normKind := "rms", normUnitFixedGain := true,
+            over := some Exp.one, inputSizes := [width 1], outputSize := width 1, outputName := name },
     inputs := [i], p := some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
     ctx := { assumptions, exact := some Exp.one } }
 
