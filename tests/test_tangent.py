@@ -14,7 +14,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
+from tensor_engine.calculus import transform_named, Chain, LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
 from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
@@ -304,7 +304,7 @@ def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
 
 def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
-    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
+    return {"optimizer": Chain(transform_named(direction)), "betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
             "step": "tangent",
             "per": per,
             "side": side, "constraint": constraint, **extra}
@@ -361,6 +361,9 @@ def test_invalid_tangent_groups_raise(group, match, error):
 
 
 # ----- rules ---------------------------------------------------------------------------------------------------
+
+STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
+
 
 def _assignment(optimizer, manifold):
     return Assignment([(is_vector, ADAM, None), (is_matrix, optimizer, manifold)],
@@ -429,7 +432,7 @@ TIED_CASES = [(2, 5, True), (4, 64, False), (16, 64, False)]       # (d, vocab, 
 @functools.cache
 def _tied_rules(manifold):
     graph = deep_transformer(tied=True)
-    assignment = _assignment(DUAL, manifold(step="tangent"))
+    assignment = _assignment(STILL, manifold(step="tangent"))
     return graph, assignment, parameterize(derive_for(graph, assignment), assignment)
 
 
@@ -442,7 +445,7 @@ def _tied_step(manifold, rows, cols, seed, **extra):
     table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
                                    optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
-    optimizer = EngineOptimizer([{**group, **extra}], momentum=0.0)
+    optimizer = EngineOptimizer([{**group, **extra}])
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = torch.randn(rows, cols, generator=generator, **DOUBLE)
 
@@ -544,7 +547,7 @@ def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(mani
     table = torch.nn.Parameter(point())
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
                                    optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
-    optimizer = EngineOptimizer([group], momentum=0.0)
+    optimizer = EngineOptimizer([group])
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = gradient(w)
 
@@ -568,7 +571,7 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     uses), and one executed step is tangent and in every use's ball."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     graph = deep_transformer(tied=True)
-    tangent, raw = _assignment(DUAL, Stiefel(step="tangent")), _assignment(DUAL, Stiefel(step="raw"))
+    tangent, raw = _assignment(STILL, Stiefel(step="tangent")), _assignment(STILL, Stiefel(step="raw"))
     derivation = derive_for(graph, tangent)
     rules = parameterize(derivation, tangent)
     n = Mono.of(width=1)
@@ -584,7 +587,7 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
                 if x["name"].startswith("embed")]
     (p,) = group["params"]
     assert (group["step"], group["constraint"], group["lr"]) == ("tangent", "stiefel", 0.02 * 2.0)
-    optimizer = EngineOptimizer([group], momentum=0.0)
+    optimizer = EngineOptimizer([group])
     ball = optimizer.param_groups[0]["transform"].unit_ball()
     assert ball.blocks == "matrix" and ball.uses == geometry.norm.uses
     tokens, targets = torch.randint(0, 64, (2, 6)), torch.randint(0, 64, (2, 6))

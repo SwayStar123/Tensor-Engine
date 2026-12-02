@@ -27,6 +27,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
@@ -356,7 +357,7 @@ def test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complemen
 def test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate():
     """At a doubly stochastic input P = J/3 + s u v^T the column sums' logit gradient along a right singular mode is
     eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps across the crossover eps ~ s^2 = 9e-4; along the zero mode
-    it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
+    it is eps^K (the mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
     over eps: the executed op gives 2.03, 2.50, 3.24 at K = 2, 3, 4 (deterministic), while the eps-only and eps^K
     readings spread by at least 54 and 180, which the test also requires."""
     n, s = 3, 0.03
@@ -490,7 +491,12 @@ def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
 
 
 def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
-    graph = conformance_graph(eps=1e-6)
+    """Biases broadcast over copies growing along width keep their sum on the ray: their means map onto it."""
+    graph = Graph()
+    c, d = graph.dim("c", width=1), graph.dim("d", width=1)
+    copies = graph.expand(graph.linear(graph.input("tokens", graph.dim("vocab")), d, "embed"), (c, d), "e", new=(0,))
+    for name in ("x", "y"):
+        graph.loss(graph.act(graph.bias(copies, name, dims=(d,), zero_init=False), "tanh"), CROSS_ENTROPY)
     assumptions = Assumptions(across_overlaps=(("x", Mono.of(width=-1)),),
                               broadcast_means=(("x", BroadcastMean(Mono.of(width="1/2"))), ("y", BroadcastMean(None))))
     rates = {"width": Fraction(2)}
@@ -1081,3 +1087,5 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     from tensor_engine.primitives.mix import SUMMED
     from tensor_engine.rulelang.semantics import quantity
     assert quantity(SUMMED, op) == g.seq
+    # the head sum keeps the pair values' key axis, the attention consumes it (`key_axis`)
+    assert key_axis(g.tensors["index"]) is True and key_axis(g.tensors["attn"]) is False

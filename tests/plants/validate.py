@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive, derive_for, parameterize, validate, verification
+from tensor_engine import ADAM, SGD, derive_for, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
@@ -177,7 +177,7 @@ def _bare_loss() -> Graph:
 def _sdpa_run(perturbed: bool):
     """One seed of `SharedHeadsAttention`'s module run, its SDPA reference's value off by 1e-5 with ``perturbed``."""
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
 
     def wrong(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)
@@ -418,6 +418,9 @@ PLANTS = {
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
+        # an empty executed input has no term to count (its zero step is the change rows'); one row short of 3 fires
+        Plant(lambda: _count(values=lambda t: [USE[:1]]), lambda: _count(values=lambda t: [USE[:0]]),
+              raises=ValueError),
         Plant(lambda: _count(_single(bias=True), {"W": 3, "b": 1}), lambda: _count(_single(bias=True)),
               raises=UnsupportedMeasurementError),
         Plant(lambda: _count(values=lambda t: {}[t.name]), _count, raises=UnsupportedMeasurementError),

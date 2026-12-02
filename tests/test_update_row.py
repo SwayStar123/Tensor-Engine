@@ -205,7 +205,7 @@ def test_the_radial_retraction_moves_a_first_step_no_farther_than_its_proved_bou
     weight = torch.nn.Parameter(torch.randn(32, 16) / 4)
     weight.grad = torch.randn(32, 16)
     before = weight.detach().clone()
-    opt = EngineOptimizer([{"params": [weight], "lr": 0.02, "betas": DEFAULT_BETAS, "eps": 1e-8, "direction": "adam",
+    opt = EngineOptimizer([{"optimizer": ADAM, "params": [weight], "lr": 0.02, "betas": DEFAULT_BETAS, "eps": 1e-8, "direction": "adam",
                             "sphere": True, "step": "raw", "per": per}])
     rho = validate._retraction_share(opt.param_groups[0], weight, before)
     opt.step()

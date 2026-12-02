@@ -1,6 +1,6 @@
 # Adam's batch / duration rule as a two-moment normalisation (external, 2026-10-12)
 
-Unverified transcription of a gpt-6-astra-pro result (proofs not in the repo); raw source texts:
+Unverified transcription of a model-generated result (proofs not in the repo); raw source texts:
 not public. Follows the finding that the
 engine's SDE factors fix noise and memory clocks but not the rescaled force (findings 2026-10-12).
 
