@@ -2301,3 +2301,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   copies tensors, get_attr values and leaf parameters and buffers by their bits, and refuses any other object.
 - **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
   class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
+- **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
+  batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
+  (class, attributes, parameter and buffer values and identity).
