@@ -157,7 +157,8 @@ STREAM_MEAN_RETENTION = Claim(
                "y >= a - b, y >= 0 (stated times phi); with E S <= K E||mu||^2, K >= n (n - 1), and (1 + theta) "
                "tau^2 K + (1 + 1/theta) n e^2 <= K rho, rho = (1 - phi) (1 - delta)^2 - (1/phi - 1) delta^2 K / n, "
                "the block keeps E||mean||^2 >= rho times its input's and E S <= K E||mean||^2, so over L blocks from "
-               "exact copies (S = 0, the base case) it keeps rho^L; and at K = n x^2, phi = delta x / (1 - delta), "
+               "a start with E S <= K E||mu||^2 (exact copies, S = 0, or the output of blocks keeping it) it keeps "
+               "rho^L; and at K = n x^2, phi = delta x / (1 - delta), "
                "theta = e / (tau x) (delta, e, tau > 0) with tau + e / x <= 1 - delta - delta x those hypotheses hold "
                "and rho = (1 - delta - delta x)^2, the engine's closed form at x = sqrt(n - 1)."),
     terms=(),
