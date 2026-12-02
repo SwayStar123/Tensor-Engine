@@ -3,14 +3,15 @@ the derivation's existence) survives every admitted failure of the released ones
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from itertools import chain
 
 from .errors import DerivationError
 from .lp import Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational_point
 from .parametric import (NarrowingCertificate, ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
                          Witness, WorldBounds)
-from .parametric_verify import (box_vertices, combined_bound, failure_sets, joint_system, verify_narrowing,
+from .parametric_verify import (box_vertices, combined_bound, failure_sets, joint_system, rational, verify_narrowing,
                                 worlds)
 
 Box = tuple[tuple[Fraction, Fraction], ...]
@@ -60,6 +61,15 @@ class TaggedLP:
     disjunctions: tuple[tuple[tuple[Row, ...], ...], ...] = ()
 
     def __post_init__(self):
+        numbers = chain(self.order, chain.from_iterable(chain(row.form, row.form.values(), (row.bound,),
+                                                              row.shifts.values()) for row in self.rows),
+                        self.pins, self.pins.values(),
+                        chain.from_iterable((*form, *form.values(), bound) for group in self.disjunctions
+                                            for branch in group for form, bound in branch),
+                        chain.from_iterable((contract.lo, contract.hi) for contract in self.contracts.values()
+                                            if isinstance(contract, Interval)))
+        if not all(map(rational, numbers)):
+            raise ValueError("a number is not an int or a Fraction")
         if unknown := sorted(tag for tag, contract in self.contracts.items()
                              if not isinstance(contract, Interval | Deletion)):
             raise ValueError(f"tags {unknown} have no contract the release reads (an `Interval` or a `Deletion`)")
@@ -279,8 +289,9 @@ def _release(lp: TaggedLP, renderer: Row) -> Narrowed:
 
 def release(lp: TaggedLP, renderer: Row) -> Narrowed:
     """A sufficient tag set for the rendered coefficient's value given that the derivation exists: its component's
-    tags that test B cannot release jointly (every other component factors out of the lexicographic optimum). With
-    `exists`'s, a sufficient set for the coefficient."""
+    tags that test B cannot release jointly, and every other tag whose failure may be arbitrary or whose contract's
+    ``given`` tags it rests on (other components factor out of the lexicographic optimum only under failures that keep
+    their rows' support). With `exists`'s, a sufficient set for the coefficient."""
     component = frozenset().union(*(part for part in components(lp) if part & set(renderer[0])))
     local = TaggedLP(
         lp.names, tuple(row for row in lp.rows if set(row.form) & component),
@@ -288,7 +299,11 @@ def release(lp: TaggedLP, renderer: Row) -> Narrowed:
         {i: value for i, value in lp.pins.items() if i in component},
         tuple(group for group in lp.disjunctions
               if any(set(form) & component for branch in group for form, _ in branch)))
-    return _release(local, renderer)
+    narrowed = _release(local, renderer)
+    outside = lp.tags - local.tags      # factored out: sound only for failures keeping their rows' support
+    arbitrary = {tag for tag in outside if tag not in lp.contracts}
+    premises = {given for tag in outside - arbitrary for given in lp.contracts[tag].given}
+    return replace(narrowed, kept=narrowed.kept | arbitrary | premises)
 
 
 def exists(lp: TaggedLP) -> Narrowed:

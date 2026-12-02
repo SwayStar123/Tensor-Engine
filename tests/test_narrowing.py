@@ -9,7 +9,7 @@ import pytest
 from tensor_engine.errors import DerivationError
 from tensor_engine.narrowing import (Deletion, Interval, NarrowingCertificate, TaggedLP, TaggedRow, certify, components,
                                      exists, release, released_family, sufficient)
-from tensor_engine.parametric import Witness, WorldBounds
+from tensor_engine.parametric import ParametricBranch, ParametricFamily, ParametricRow, Witness, WorldBounds
 from tensor_engine.parametric_verify import box_vertices, joint_system, verify_narrowing, worlds
 
 ONE, HALF, ZERO = Fraction(1), Fraction(1, 2), Fraction(0)
@@ -256,3 +256,34 @@ def test_a_given_tag_in_another_component_is_kept_without_charging_that_componen
 def test_a_contract_the_release_cannot_read_is_refused():
     with pytest.raises(ValueError, match=r"tags \[.T.\] have no contract the release reads"):
         TaggedLP(("x",), (TaggedRow({0: ONE}, ONE, shifts={"T": ONE}),), (0,), {"T": object()})
+
+
+def test_a_tag_without_a_contract_is_kept_outside_the_coefficient_s_component():
+    """y <= 1 rests on A, with no contract: an arbitrary failure may replace it by x + y <= 0 and move x from 1 to 0."""
+    lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE), TaggedRow({1: -ONE}, ZERO),
+                               TaggedRow({1: ONE}, ONE, removes=("A",))), (0, 1))
+    assert components(lp) == [frozenset({0}), frozenset({1})]
+    value = release(lp, x_of())
+    assert (value.kept, value.certificate.value, verified(value), sufficient(lp, x_of())) == (
+        frozenset({"A"}), ONE, [], frozenset({"A"}))
+
+
+def test_a_float_at_the_checker_boundary_is_refused():
+    """{x <= 1} or {x - y <= 1.0} with y <= 2^-54: the second branch reaches 1 + 2^-54, but the float bound sum rounds
+    the false stage bound x <= 1 to an accepted one."""
+    tiny = Fraction(1, 2 ** 54)
+
+    def problems(one):
+        family = ParametricFamily(("x", "y"), (), (ParametricRow({1: ONE}, (tiny, ())),), (), (0,), ((
+            ParametricBranch((ParametricRow({0: ONE}, (ONE, ())),)),
+            ParametricBranch((ParametricRow({0: ONE, 1: -ONE}, (one, ())),))),))
+        pinned = ({2: ONE}, {3: ONE})
+        bounds = {((), (0,)): WorldBounds(({1: ONE},), pinned, ()), ((), (1,)): WorldBounds(({0: ONE, 1: ONE},),
+                                                                                           pinned, ())}
+        certificate = NarrowingCertificate((ONE,), ONE, (Witness(((), (0,)), (), (ONE, ZERO)),), bounds)
+        return verify_narrowing(family, (), x_of(), certificate)
+
+    assert problems(1.0) == ["a number is not an int or a Fraction"]
+    assert problems(ONE) == ["world ((), (1,)): stage 0 may exceed 1"]
+    with pytest.raises(ValueError, match="a number is not an int or a Fraction"):
+        TaggedLP(("x",), (TaggedRow({0: ONE}, 1.0),), (0,))

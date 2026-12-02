@@ -1,7 +1,7 @@
 """Exact verification of parametric LP certificates and atlas coverage."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from fractions import Fraction
 from dataclasses import replace
 from itertools import chain, combinations, product
@@ -543,10 +543,37 @@ def _proves(rows: Sequence[Row], objective: dict[int, Fraction], limit: Fraction
     return combined == target and (limit is None or bound <= limit) or not combined and bound < 0
 
 
+def rational(value) -> bool:
+    """Whether ``value`` is an exact rational: an int (not a bool) or a Fraction."""
+    return type(value) in (int, Fraction)
+
+
+def _numbers(family: ParametricFamily, region_box: Sequence[tuple[Fraction, Fraction]], renderer: Row,
+             certificate: NarrowingCertificate) -> Iterator:
+    """Every number a narrowing check reads, dictionary keys and indices included."""
+    branches = [branch for group in family.disjunctions for branch in group]
+    rows = [*family.rows, *(row for branch in branches for row in branch.rows)]
+    pins = [*family.pins, *(pin for branch in branches for pin in branch.pins)]
+    multipliers = [proof for bounds in certificate.bounds.values()
+                   for proof in (*bounds.prefix, *bounds.render, *bounds.later)]
+    for form in [row.form for row in rows] + [renderer[0]] + multipliers:
+        yield from chain(form, form.values())
+    for bound in [row.bound for row in rows] + [pin.value for pin in pins]:
+        yield from (bound[0], *bound[1]) if isinstance(bound, tuple) else ()
+    yield from chain((pin.variable for pin in pins), family.order, chain.from_iterable(family.failures),
+                     chain.from_iterable(region_box), (renderer[1], certificate.value), certificate.values)
+    for world in certificate.bounds:
+        yield from chain(*world)
+    for witness in certificate.witnesses:
+        yield from chain(*witness.world, witness.vertex, witness.point)
+
+
 def verify_narrowing(family: ParametricFamily, region_box: Sequence[tuple[Fraction, Fraction]], renderer: Row,
                      certificate: NarrowingCertificate) -> list[str]:
     """Re-check exactly that every world (failure choice, parameter in the box) attains the certified prefix, none
     exceeds it, the renderer is pinned there and every later stage is bounded, so each world's optimum renders it."""
+    if not all(map(rational, _numbers(family, region_box, renderer, certificate))):
+        return ["a number is not an int or a Fraction"]
     problems = _family_structure_problems(family)
     n, values, order = len(family.names), certificate.values, family.order
     bounds = [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
