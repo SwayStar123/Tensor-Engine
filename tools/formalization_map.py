@@ -1004,11 +1004,10 @@ ASSUMPTION_DISPOSITIONS = {
                                 "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
-    "squared-error gradient independence": ("approximation, size derived for a linear readout — a squared error's "
-                                            "gradient read independent of the inputs of the matrices producing its "
-                                            "predictions; on a linear readout SGD's gain is 1 + (B + 1) y^2 / (n_in "
-                                            "(y^2 + tau^2)) times the reading (findings 2026-12-02), not bounded "
-                                            "elsewhere"),
+    "loss-gradient independence": ("approximation, size derived for SGD on a linear squared-error readout — a "
+                                   "parameter's gradient read with its loss gradient independent of its input where "
+                                   "both depend on the data; there SGD's gain is 1 + (B + 1) y^2 / (n_in (y^2 + "
+                                   "tau^2)) times the reading (findings 2026-12-02), not bounded elsewhere"),
     "gradient ensemble equivalent": ("approximation, no error bound — the deterministic equivalent of the gradient "
                                      "law's Gaussian ensemble (`spectral_law`, `use_limit`): row and column "
                                      "normalisations exact on that ensemble, the rest width limits; random matrix "

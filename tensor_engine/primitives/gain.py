@@ -189,6 +189,7 @@ class Gain(BaseValue, Primitive):
         w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
 
         def gradient(g):
+            sc.independent_of_loss(op.inputs[0])
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             effective_init = ctx.init_scale(op)

@@ -742,6 +742,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
 
         def gradient(g):
+            sc.independent_of_loss(op.inputs[0])
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,

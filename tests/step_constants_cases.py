@@ -2280,20 +2280,47 @@ SQUARED_ERROR_TARGETS = DataLaw(gaussian_target_rms=1.0)
 @pytest.mark.parametrize("fan_in, features, batch, seeds", [(64, 16, 2, 400), (64, 16, 4, 400), (64, 16, 8, 400),
                                                             (64, 16, 16, 1600), (16, 10, 32, 400)])
 def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, fan_in, features, batch, seeds):
-    """The closed forms (SGD, Adam) and the readings of several uses' Gaussian ensemble against the executed step, in
-    the MLP's bands. The engine reads the loss gradient 2 (y - t) / (F B) independent of the readout's input (gradient
-    independence), dropping (B + 1) y^2 / (n_in (y^2 + tau^2)) of SGD's gain relative to that reading: 2-7% at
-    n_in = 64, B <= 8, beyond the bands at 16 inputs and 32 uses (listed, todo O32); NorMuon misses high at 16 uses
-    and refuses 32 uses of 10 rows."""
+    """`step_constants`' gains against the executed first step, in the MLP's bands. For SGD also the hand closed form
+    E||G||^2 = 4 / (B F) [n_in (y^2 + tau^2) + (B + 1) y^2] (feature mean): the engine's gain is its first term
+    exactly, the coupling of the loss gradient's W x to the input that `LOSS_GRADIENT_INDEPENDENCE` states it drops
+    being the second, and the measurement meets the whole form within its sampling margin. The misses beyond the bands
+    are listed (16 inputs, 32 uses; NorMuon at 16 uses, which refuses 32 uses of 10 rows); SGD's is that coupling, the
+    others' causes are not diagnosed."""
     base, graph = {"in": fan_in, "out": features}, linear_squared_error()
     if optimizer is NORMUON and batch > features:
         with pytest.raises(FirstStepRefused, match="exceeds min"):
             predict(graph, optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
         return
     sc = predict(graph, optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
+    ms = measure(graph, optimizer, base, {}, batch, 1, seeds=seeds, data=SQUARED_ERROR_TARGETS)
     listed_gap = (optimizer.name, fan_in, features, batch) in listed("linear squared error gain gaps")
-    check(sc, measure(graph, optimizer, base, {}, batch, 1, seeds=seeds, data=SQUARED_ERROR_TARGETS), {"W"}, tol,
-          {("W", 0)} if listed_gap else ())
+    check(sc, ms, {"W"}, tol, {("W", 0)} if listed_gap else ())
+    if optimizer is SGD:
+        (t,) = graph.loss_inputs
+        y2, tau2 = sc.forward[t.name][0].rms ** 2, SQUARED_ERROR_TARGETS.gaussian_target_rms ** 2
+        assert sc.params["W", 0].gain == pytest.approx(4 * fan_in * (y2 + tau2) / (batch * features), rel=1e-12)
+        ratio, se = ratios_of_gain(sc, ms)["W", 0]
+        whole = ratio * (1 + (batch + 1) * y2 / (fan_in * (y2 + tau2)))
+        assert abs(whole - 1) <= sampling_sds(len(ms), 1) * se, (whole, se)
+
+
+def test_loss_gradient_independence_is_stated_where_the_prediction_follows_the_data():
+    """`LOSS_GRADIENT_INDEPENDENCE` is stated where a trained parameter's gradient reads an input that depends on the
+    data, as the prediction does: a live two-class cross-entropy readout (its first row's mean gradient given W is
+    v E[sigma'(v^T x)] / 2 with v = W_1 - W_2, by Stein's lemma) and a live squared error's; not under a zero-initialised
+    readout, whose loss gradient (uniform p - onehot, -2 t) is independent of every input."""
+    from tensor_engine.step_constants import LOSS_GRADIENT_INDEPENDENCE
+
+    def readout(objective, zero):
+        g = Graph()
+        h = g.act(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("hidden", width=1), "W_h"), "relu")
+        g.loss(g.linear(h, g.dim("out"), "W", zero_init=zero), objective)
+        return g
+
+    for objective, features, data in ((CROSS_ENTROPY, 2, None), (MSE, 10, SQUARED_ERROR_TARGETS)):
+        for zero in (False, True):
+            sc = predict(readout(objective, zero), SGD, {"in": 16, "hidden": 16, "out": features}, {}, 8, 1, data=data)
+            assert (LOSS_GRADIENT_INDEPENDENCE in sc.stated) is not zero, (objective.law, zero)
 
 
 def test_adamuon_refuses_several_uses():

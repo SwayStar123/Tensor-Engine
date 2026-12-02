@@ -348,7 +348,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
     stated = {s.name for s in constants["mean"].stated}
-    assert {"squared-error targets", "squared-error gradient independence"} <= stated
+    assert {"squared-error targets", "loss-gradient independence"} <= stated
     model, rows = _models(MSE), 4
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2
