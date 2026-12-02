@@ -248,14 +248,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
     reached master). Open, each a refusal or a stated approximation today:
-    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain and size take
-      a side's K-use vectors Gaussian and refuse a side whose kurtosis is not (most nonlinear models: Adam-mini,
-      NorMuon, Adafactor, Sinkhorn at K > 1; their action ratios still read Gaussian inputs, as the sign step's). On
-      a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and a Gamma match at
-      the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals, shared means). Until then no
-      shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear
-      squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included:
-      resolve that scale, then add the fixture).
+    - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain and size rest
+      on `GAUSSIAN_USES`, an assumption tied to each formula (a row step: Gaussian inputs, and the signals' form as a
+      Gaussian's or, at kurtosis 1 on independent uses, its constant), refused where a side's kurtosis or a declared
+      entry atom contradicts it: most nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn at K > 1; their action
+      ratios still read Gaussian inputs, as the sign step's). On a 64-class cross-entropy readout at 8 uses the
+      Gaussian reading is 2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry the use
+      vectors' law (two-point signals, shared means, atoms; an undeclared atom at kurtosis 3 passes unseen). A row
+      step's Gaussian inputs could be a width limit in the columns instead of a refusal. Until then no shipped-path
+      conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear squared-error MLP
+      `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included: resolve that scale,
+      then add the fixture).
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at
       E ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
@@ -335,7 +338,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
     the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
     meets; findings 2026-11-28).
-  - **O31 Sign and SGD action ratios weigh uses by the Jacobians' Gram (#540 review, 2026-12-02).**
+  - **O33 Sign and SGD action ratios weigh uses by the Jacobians' Gram (#540 review, 2026-12-02).**
     `Coherence.sign_action` is tr(M S Gamma S) / (K tr Gamma S), M the Jacobians' Gram, where
     `Transform.action_ratio` documents the per-use E ||dW x_u||^2 / (||dW||_F^2 E x^2), which the `use_limit` readers
     and `Orthogonal` return; all multiply into `ParamStep.incoherent`. Counterexample (64 x 64, U = sign(Delta^T X),

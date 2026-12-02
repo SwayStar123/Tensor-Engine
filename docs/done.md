@@ -2268,12 +2268,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
 - **Matrix-optimizer first steps without a draw (2026-12-02, O17 b).** Muon, polar, Shampoo, SOAP and the rank cap
   read the free-probability equivalent of the gradient's Gaussian ensemble (`spectral_law`: population, rows' and
-  columns' factors; a single isolated value moves with the norms along its direction, exact at rank one with flat
-  rows, columns and uses); power statistics sit inside interval-arithmetic enclosures from six exact moments
+  columns' factors; a single isolated value moves with the norms along its direction, exact in law at rank one with
+  flat rows, columns and uses); power statistics sit inside interval-arithmetic enclosures from six exact moments
   (`gaussian_moments`); a spectral step's mean response replaces the drawn Stein divergence. Row / column steps are
-  exact on the Gaussian ensemble, factored, Sinkhorn and post-moment steps read the uses' width limit (`use_limit`,
-  `quadratic_forms`), their gain and size on dense uses refused where a side's kurtosis is not a Gaussian's. The
-  drawn path, its seeds, `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
+  exact formulas on the Gaussian ensemble (forms by quadrature, `quadratic_forms`), factored, Sinkhorn and post-moment
+  steps the uses' width limit (`use_limit`); their gain and size rest on a stated Gaussian premise per formula,
+  refused where a side's statistics contradict it, a constant-magnitude side read at its fixed form. The drawn path,
+  its seeds, `newton_schulz`'s tables and the divided-difference claim are deleted (findings 2026-12-02).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

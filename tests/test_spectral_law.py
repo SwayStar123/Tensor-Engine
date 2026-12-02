@@ -760,8 +760,6 @@ def test_a_single_row_over_several_uses_takes_its_norms_from_the_uses_and_the_co
 
 
 BBP_DRAWS = 1000
-# twice the measured 1 / 7 of the location's relative gap times its size (theta = 4, ratio 1/2)
-BBP_BAND = 0.3     # budget: the single value's distance to the finite-rank outlier, times N (findings 2026-12-02)
 
 
 def bbp_tau(n: int, d: int, theta: float) -> float:
@@ -795,27 +793,26 @@ BBP_ABOVE, BBP_SIZES = 4.0, (64, 128, 256)
 
 
 def test_well_above_the_bbp_threshold_the_law_has_one_single_value_at_the_outlier():
-    """Ratio 1/2 (threshold 1 + sqrt(1/2) = 1.71), theta = 4: one single value, matched, at the BBP location to
-    BBP_BAND / n: the equivalent has the spike as one of its n modes (mass 1 / n of the population), not a finite-rank
-    perturbation, so it is not the BBP limit to CHECKED; its relative gap times n is the same at every size (here 1 / 7,
-    O(1 / n)), and the draws agree within their standard errors plus the same band."""
+    """Ratio 1/2 (threshold 1 + sqrt(1/2) = 1.71), theta = 4: one single value, matched, which the draws agree with
+    inside their standard errors at every size. It is not the BBP location to CHECKED: the equivalent has the spike as
+    one of its n modes (mass 1 / n of the population), not a finite-rank perturbation, so its relative gap to that
+    location falls as 1 / n, the same multiple of 1 / n at every size (1 / 7 here, measured)."""
     gaps = []
     for n in BBP_SIZES:
         law = spiked_lookup_law(n, 2 * n, BBP_ABOVE)
         assert law.single.sum() == 1 and abs(law.weights[law.single].sum() - 1.0) < SL.SINGLE and law.matched
         gaps.append(abs(law.tau[law.single][0] / bbp_tau(n, 2 * n, BBP_ABOVE) - 1.0))
-        assert gaps[-1] <= BBP_BAND / n
         draw, error = top_share_draws(n, 2 * n, BBP_ABOVE, n)
-        assert abs(law.tau[law.single][0] - draw) <= bands.z(tests=len(BBP_SIZES)) * error + BBP_BAND / n * draw
+        assert abs(law.tau[law.single][0] - draw) <= bands.z(tests=len(BBP_SIZES)) * error
     assert gaps[0] > gaps[1] > gaps[2]
     assert [gap * n for gap, n in zip(gaps, BBP_SIZES)] == pytest.approx([gaps[0] * BBP_SIZES[0]] * 3, rel=1e-4)
 
 
 def test_the_bbp_location_check_fails_for_a_wrong_aspect():
-    """Planted: the BBP location at twice the ratio is off by far more than the band."""
+    """Planted: the BBP location at twice the ratio lies outside the draws' standard errors."""
     n = 128
-    law = spiked_lookup_law(n, 2 * n, BBP_ABOVE)
-    assert abs(law.tau[law.single][0] / bbp_tau(n, n, BBP_ABOVE) - 1.0) > 10 * BBP_BAND / n
+    draw, error = top_share_draws(n, 2 * n, BBP_ABOVE, n)
+    assert abs(bbp_tau(n, n, BBP_ABOVE) - draw) > bands.z(tests=len(BBP_SIZES)) * error
 
 
 @pytest.mark.parametrize("n", [64, 128])

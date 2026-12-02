@@ -36,7 +36,7 @@ beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS 
 closed form over its law's entries (Muon's singular values, a row, column or factored normalisation, a post-step moment,
 a Sinkhorn balance) reads the deterministic equivalent of the law's Gaussian ensemble, whose inputs and signals have flat
 covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; `spectral_law`, `use_limit`; random matrix
-theory, not proved here; exact for one use of flat spectra; its Gaussian entries miss non-Gaussian signals such as the readout's:
+theory, not proved here; exact in law for one use of flat spectra; its Gaussian entries miss non-Gaussian signals such as the readout's:
 `GRADIENT_ENSEMBLE`); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
 by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
@@ -996,7 +996,8 @@ GRADIENT_ENSEMBLE = Stated(
     "a first step that reads more of its gradient than its entries' law (a spectral map's singular values and mean "
     "response; a row, column or factored normalisation, a post-step "
     "second moment or a Sinkhorn balance, and their action ratios) reads the deterministic equivalent of the law's "
-    "Gaussian ensemble (`spectral_law`, `use_limit`): a row or column normalisation's step exactly at every size; the "
+    "Gaussian ensemble (`spectral_law`, `use_limit`): a row or column normalisation's step by a formula exact at "
+    "every size, its forms evaluated by quadrature (a discretisation bound, rounding excluded; no enclosure); the "
     "rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them; a post-step moment over "
     "one at fixed uses, refused past min(rows, cols) of them), off by O(1 / size) at the shape's sizes (random matrix "
     "theory, not bounded) except the power statistics, held inside the enclosure of the ensemble's exact "

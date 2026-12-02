@@ -226,11 +226,12 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=B
 def normalised_action(spaces, rows, cols, block: str, singular_map=None) -> float:
     """E_u ||U x_u||^2 / (||U||_F^2 E x^2) of `normalised_step`'s U. With Gamma = Sum_k pi_k^2 r_kk E[u_k^2 / Sum pi^2 u^2]
     (the mean over d of |Cov(x, Y_ij)|^2 / Var Y_ij): rows [Gamma (Sum s - t) + t tr C_x] / (tr C_x mean s), t = Sum s_j^2
-    E[z_j^2 / Sum s z^2], exact for Y = G (a row's input splits into its regression on Y's row plus independent noise);
+    E[z_j^2 / Sum s z^2], an exact formula for Y = G (a row's input splits into its regression on Y's row plus noise);
     entry [Sum s tr C_x + ((Sum s^(1/2))^2 - Sum s) (2/pi) Gamma] / (n' tr C_x mean s), n' the nonzero columns, exact for
     Y = G; columns the same with Gamma's E[u_k^2 / sqrt(.)]^2 for (2/pi) E[u_k^2 / (.)], a limit m -> inf (two columns'
     cosine read as its limit, O(1 / m_eff), refused for m_eff <= 2; one live row: sign(G) sqrt(m), the entry ratio,
-    and one live column has no pair, exact). A spectral map: also its limit (`normalised_step`); on a rank-one G, G's."""
+    and one live column has no pair, exact). A spectral map: also its limit (`normalised_step`); on a rank-one G, G's.
+    The exact formulas' forms are evaluated as `normalised_step`'s (`quadratic_forms`), both sides read Gaussian."""
     if block not in BLOCKS:
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
     p, s = _vector(rows, "rows"), _vector(cols, "cols")

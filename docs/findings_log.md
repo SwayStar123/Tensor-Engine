@@ -18,16 +18,19 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's
   gain on a shared direction at 8 rows was +5.3% (a shifted activation input), with it +0.9%. Rank one is decided by
-  the sizes and is exact for flat rows, columns and uses: ||G||_F^2 is the product of the other parts' quadratic
+  the sizes and is exact in law for flat rows, columns and uses (its expectation a 24-node quadrature, not
+  enclosed): ||G||_F^2 is the product of the other parts' quadratic
   forms (read as the factors' alone, a single row over 8 uses was 17% low).
-- **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm.
-  Against the executed normalisation (10,000 draws, flat ensembles from 2 uses on 64 x 64 to 32 on 16 x 16) the
-  gain is within 1.8% and the size within 1.8% (the tests' `EXECUTED_NORM_BUDGET`, 3%); the rank cap's count is
-  1-4% high (`RANK_CAP_COUNT_BUDGET`, 4%), its error times the size still growing at 32. Where the equivalent holds
-  singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its
-  rank cap refuse. Just above the Baik-Ben Arous-Peche transition the equivalent has no separate value: its merged
-  component's top is 12%, 7.5% and 4.9% above the top value's mean at 32, 64 and 128 columns (rows twice that);
-  well above it the single value sits within 0.3 / N (the tests' `BBP_BAND`) of the finite-rank location.
+- **Normalisation**: the equivalent is normalised at E ||G||_F^2, Muon's quintic by each realisation's norm. Against
+  the executed normalisation (10,000 draws per shape) the gain is within 1.8% and the size within 1.8% on 7
+  calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16), and the worst gap plus its sampling error there (2.0%,
+  2.1%; the rank cap's count 1.7% at the claim's cut, 4.2% at a cut through the bulk) holds on 7 and 6 held-out shapes
+  and other seeds (gain within 1.7%, size 1.6%, counts 1.6% and 3.1%): a calibrated band, no bound. Where the
+  equivalent holds singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2 overflowed the
+  quintic) Muon and its rank cap refuse. Just above the Baik-Ben Arous-Peche transition the equivalent has no separate
+  value: its merged component's top is 12%, 7.5% and 4.9% above the top value's mean at 32, 64 and 128 columns (rows
+  twice that); well above it the single value agrees with the draws inside their standard errors and sits 1 / (7 N)
+  from the finite-rank location.
 - **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
   rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.
@@ -44,10 +47,15 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
 - **The Gaussian premise fails on the use vectors**: a row / column / entry / factored / Sinkhorn reading takes the
   law of a side's K-use vector. On a cross-entropy readout (two-point signals, independent uses, Gaussian inputs, 8
   uses) the Gaussian reading over the executed step is 1.12 at 10 classes, 2.15 at 64 and 4.1 at 256 (factored; rows
-  and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So a
-  gain or size refuses a side whose kurtosis is not a Gaussian's; a Gaussian kurtosis does not prove the premise.
-  Adafactor's two listed 1.20 misses on the gelu MLP were this (the draw read 3% under its ensemble's mean and one of
-  them passed the 0.15 band by that): both are refusals now and leave `tests/known_misses.py`.
+  and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So the
+  premise is a stated assumption per formula (`GAUSSIAN_USES`) that the statistics can only contradict: a kurtosis
+  that is neither 3 nor 1, or a declared entry atom, refuses the gain and size. Kurtosis 3 does not establish it: an
+  input 0 w.p. 2/3 and +-sqrt(3) otherwise has it, and on 8 uses a column step's ||U||_F^2 is m n (1 - (2/3)^8), not m
+  n. Kurtosis 1 on independent uses needs no premise on that side (Rademacher signals with Gaussian inputs: a gradient
+  row is exactly Gaussian given its signals; the Gaussian reading of the signals is E chi_8 / sqrt(8) = 3% low;
+  factored and Sinkhorn converge as O(1 / size) at the constant form). Adafactor's two listed 1.20 misses on the gelu
+  MLP were this (the draw read 3% under its ensemble's mean and one of them passed the 0.15 band by that): both are
+  refusals now and leave `tests/known_misses.py`.
 - **Hidden by the draw**: Sign-then-Newton-Schulz on several uses has no fixed-uses
   limit (its lifted modes grow with the width; AdaMuon's sign agreement falls 0.62 -> 0.12 over widths 32-512):
   refused. The orthogonalisers' correlation maps: c1 rho <= f <= c1 rho + (1 - c1) rho^3 holds at the map's own

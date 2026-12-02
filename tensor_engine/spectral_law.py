@@ -121,7 +121,8 @@ class SpectralLaw:
         D = 1 + tau (xi - 1), so every tau moves to tau / D; the bulk's coupling to it is dropped and several
         single values add at first order (``matched``: a single value is read this way; False for the exact rank-one
         reading and for a law without single values). Integrated on
-        `NORM_NODES` nodes per form (`_norm_rule`)."""
+        `NORM_NODES` nodes per form (`_norm_rule`: a finite-range rule, renormalised, not enclosed, so the rank-one
+        identity is exact in law and its expectation numerical)."""
         base = f(self.tau)
         out = np.array(base, dtype=float)
         if not self.single.any():
@@ -150,7 +151,8 @@ class SpectralLaw:
 
 def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
     """Nodes and weights of Gamma(shape) / shape, by Gauss-Legendre in its root t (density t^(2 shape - 1)
-    exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape))."""
+    exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape)),
+    renormalised to unit mass: a numerical rule without an enclosure."""
     if shape < 0.5:
         raise FirstStepRefused(f"a single value's norm over a factor of effective size {2 * shape:.3g} < 1: its law "
                                "is one coordinate's or less, not a Gamma the rule integrates")
