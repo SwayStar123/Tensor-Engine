@@ -634,7 +634,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return True                    # checks its layout: it keeps its input's
 
     def lipschitz(self, op, xs, weight, ctx):
-        over = op.attrs["over"]
         l2 = op.attrs["norm_kind"] == "l2"
         if l2:
             try:
