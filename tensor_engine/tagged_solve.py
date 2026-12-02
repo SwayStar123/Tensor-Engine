@@ -11,13 +11,16 @@ another solve's): equal at the whole change built and at nothing built, they rea
 with it or a term present with it. The value-dependent pipeline decisions refuse: rows no rule emitted, a depth whose
 order could decide the rules (`solve._order_choices`), residual streams (`_same_scales`, grown starts), pretrained
 parameters, a rejected desiderata solve, rules sampled on rays or moved off the solve. A failure world may solve with or
-without the desiderata (`solve._solve_rows`' modes), so both LPs are certified and must render the value alike.
+without the desiderata (`solve._solve_rows`' modes), so both LPs are certified and must render the value alike (no
+derivation reaching an enforced solve passes the refusals yet: that path is exercised on a synthetic pair only).
+Before test B's LPs, a world at one contract end moving the value or a stage before the shortest prefix refuses (test B
+keeps that tag); every result is cached on `solve.Traced` by form.
 """
 from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from math import prod
 
@@ -27,7 +30,8 @@ from .claims import core
 from .claims.core import captured_regimes, claim_reads, claims_used
 from .errors import DerivationError
 from .exponents import ONE, Affine, Mono, NotUniform, Var, is_mono, keyed, without_axes
-from .narrowing import Interval, TaggedLP, TaggedRow, component, nominal, release
+from .narrowing import (Interval, TaggedLP, TaggedRow, component, end_stages, nominal, nominal_start, refuting,
+                        release)
 from .premise_tags import axis_pair, tagging
 from .rules import SIGN_PREMISES
 from .rulelang.semantics import unrecorded
@@ -46,14 +50,23 @@ class AxisLPs:
     lps: tuple[TaggedLP, ...]
     index: dict[Var, int]
     quantities: dict[str, tuple]
+    ends: dict = field(default_factory=dict, compare=False)     # by (LP, component's stages): nominal, `end_stages`
 
 
 def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[str], str]:
     """The premises test B releases from the value (given the derivation exists: `narrowing.release`) of the
-    coefficient ``renderer`` renders, a form over LP variables on every axis, and why (or why none)."""
+    coefficient ``renderer`` renders, a form over LP variables on every axis, and why (or why none); cached on
+    ``d.traced`` by form."""
     found = tagged_lps(d)
     if isinstance(found, str):
         return frozenset(), f"whole solve: {found}"
+    cache = d.traced.released
+    if renderer not in cache:
+        cache[renderer] = _released(d, found, renderer)
+    return cache[renderer]
+
+
+def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
     kept = set()
     for axis in found:
         name = axis.traced.axis
@@ -61,12 +74,15 @@ def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[s
             return frozenset(), f"whole solve: {name}'s LP has no variable {', '.join(missing)}"
         form = ({axis.index[v]: c for v, c in renderer}, Fraction(0))
         values = set()
-        for lp in axis.lps:
+        for k, lp in enumerate(axis.lps):
             local = component(lp, form)
             if (count := _count(local)) > BUDGET:
                 return frozenset(), (f"whole solve: {name}: {count} union worlds times box vertices in its component, "
                                      f"over the budget {BUDGET}")
-            stages = nominal(local)
+            key = (k, local.order)      # one component's nominal and single-end worlds, shared by its forms
+            if key not in axis.ends:
+                axis.ends[key] = nominal(local), end_stages(local, {t for t in local.tags if t.startswith(FORMAL)})
+            stages, ends = axis.ends[key]
             if isinstance(stages, str):
                 return frozenset(), f"whole solve: {name}: {stages}"
             stage = dict(zip(local.order, stages))
@@ -74,6 +90,14 @@ def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[s
             if solved and any(stage[i] != axis.traced.solution[v] for v, i in axis.index.items() if i in stage):
                 return frozenset(), f"whole solve: {name}: the tagged LP's optimum is not the solve's"
             values.add(sum(c * stage[i] for i, c in form[0].items()))
+            # a world moving the value, or a stage before the shortest prefix: test B keeps its tag
+            if not (tag := refuting(local, form, stages, 0, ends)):
+                start = nominal_start(local, form)
+                if isinstance(start, str):
+                    return frozenset(), f"whole solve: {name}: {start}"
+                tag = refuting(local, form, stages, start[1], ends)
+            if tag:
+                return frozenset(), f"whole solve: test B keeps {tag} (its contract's end moves the value or a prefix stage)"
             try:
                 kept |= release(lp, form).kept
             except DerivationError as error:
@@ -109,23 +133,26 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         return f"no premise of {', '.join(SIGN_PREMISES)} is stated"
     if why := _decided_on_values(d, traced):
         return why
-    keys = _shadow(traced, a, None)
-    if isinstance(keys, str):
-        return keys
-    if _signature(*keys[1:]) != _signature(traced.rows, traced.stability, traced.imposed, traced.enforced):
-        return "the shadow build's rows or requests are not the solve's"
-    for share in (ONE, None):       # a derived share lies between the whole change built and nothing built
-        moved = _shadow(traced, replace(a, propagation=Propagation(
+    solved = _signature(traced.rows, traced.stability, traced.imposed, traced.enforced)
+    # a derived share lies between nothing built and the whole change built (the default): the rows must read neither
+    ends = (None,) if all(share == ONE for _, share in a.propagation.shares) and a.propagation.default == ONE else (
+        None, ONE)
+    for share in ends:
+        keys = _shadow(traced, replace(a, propagation=Propagation(
             tuple((op.output.name, share) for op in graph.ops), share)), None)
-        if isinstance(moved, str) or _signature(*moved[1:]) != _signature(*keys[1:]):
-            return "the rows read a built share (`Assumptions.propagation`), which another solve derived"
+        if isinstance(keys, str):
+            return keys
+        if _signature(*keys[1:]) != solved:
+            return ("the rows with " + ("nothing" if share is None else "the whole change") + " built through a "
+                    "weight's transpose are not the solve's: they read a built share (`Assumptions.propagation`), which "
+                    "another solve derived")
     tags = {key: f"{FORMAL}sign gain {i}" for i, key in enumerate(keys[0].keys)}
     if not tags:
         return "no tagged reading reaches the LP"
     shadow = _shadow(traced, a, tags)
     if isinstance(shadow, str):
         return shadow
-    if _signature(*shadow[1:]) != _signature(*keys[1:]):
+    if _signature(*shadow[1:]) != solved:
         return "the shadow build's rows or requests, stripped of their tags, are not the solve's"
     found, (rows, stability, imposed, enforced) = shadow[0], shadow[1:]
     index = {v: i for i, v in enumerate(traced.variables)}
@@ -135,6 +162,9 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         lps = _axis_lps(traced, rows, (stability + mandatory, enforced), axis, found.readings)
         if isinstance(lps, str):
             return f"{axis.axis}: {lps}"
+        # test B keeps a tag without a contract, in the component or out of it (`narrowing.release`): every value
+        if free := sorted({tag for lp in lps for tag in lp.tags if tag.startswith(FORMAL) and tag not in lp.contracts}):
+            return f"{axis.axis}: test B keeps {', '.join(free[:3])}, which has no contract"
         out.append(AxisLPs(axis, lps, index, {tag: key for key, tag in tags.items()}))
     return out
 
@@ -186,8 +216,9 @@ def _shadow(traced: solve.Traced, a, tags):
             found = stack.enter_context(context)
         tokens = [(var, var.set(None)) for var in (solve._row_log, solve._solve_memo, core._COMPUTED)]
         try:
-            with solve.formal(axes), keyed(axes):
-                built = [solve.build(graph, a, known, zero, grown, desired, structure) for desired in (False, True)]
+            with solve.formal(axes), keyed(axes):     # no desiderata asked: the desiderata build requests none
+                built = [solve.build(graph, a, known, zero, grown, desired, structure)
+                         for desired in (False, True)[:1 + bool(a.desiderata)]]
         except NotUniform as error:
             return f"a shadow branch is not alike at every shift ({error})"
         finally:
@@ -198,7 +229,7 @@ def _shadow(traced: solve.Traced, a, tags):
     # counts, not identities: `rules.update_gains` is the claim's one reader and passes each reading once
     if found.observed != found.passed:
         return f"{found.observed} readings of {sorted(CLAIMS)} but {found.passed} through `premise_tags.read`"
-    rows, desired = built
+    rows, desired = built[0], built[-1]
     return found, rows.rows, rows.stability, rows.imposed, desired.desiderata + desired.splits
 
 

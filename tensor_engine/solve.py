@@ -2660,8 +2660,8 @@ class TracedAxis(NamedTuple):
 class Traced:
     """What `tagged_solve` rebuilds the final coupled solve from: its build's inputs ((graph, assumptions, known, zero,
     grown, structure)), the rows it solved (``built`` of them the build's), the build's case splits and imposed scales,
-    the desiderata build's requests (`_solve_rows`' ``enforced``), its variables, order and axes; ``tagged`` caches
-    `tagged_solve.tagged_lps`."""
+    the desiderata build's requests (`_solve_rows`' ``enforced``), its variables, order and axes; ``tagged`` and
+    ``released`` cache `tagged_solve.tagged_lps` and, by form, `tagged_solve.released`."""
     inputs: tuple
     rows: list
     built: int
@@ -2672,6 +2672,7 @@ class Traced:
     order: tuple[Var, ...]
     axes: tuple[TracedAxis, ...]
     tagged: object = None
+    released: dict = field(default_factory=dict)
 
 
 class RowSource(NamedTuple):

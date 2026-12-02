@@ -243,7 +243,7 @@ def nominal(lp: TaggedLP) -> tuple[Fraction, ...] | str:
     return _nominal(released_family(lp, ())[0])
 
 
-def _start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, NarrowingCertificate] | str:
+def nominal_start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, NarrowingCertificate] | str:
     """The nominal stage values, the shortest prefix pinning the renderer nominally and its certificate, else why
     there is none."""
     if not exact_row(renderer):
@@ -252,11 +252,26 @@ def _start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, Narr
     values = _nominal(nominal)
     if isinstance(values, str):
         return values
-    for q in range(len(values) + 1):
+    for q in range(_pinned_prefix(lp, renderer, values), len(values) + 1):
         found = _test(nominal, (), renderer, values[:q])
         if isinstance(found, NarrowingCertificate):
             return values, q, found
     return "no prefix pins the rendered value nominally"
+
+
+def _pinned_prefix(lp: TaggedLP, renderer: Row, values: tuple[Fraction, ...]) -> int:
+    """A lower bound on `nominal_start`'s shortest prefix: the first whose every world bounds the rendered form by its
+    nominal value both ways (two of the bounds `_test` asks, so each shorter prefix fails `_test`); 0 where the
+    renderer reads a variable no stage fixes. ``values``: the nominal stage values."""
+    stage = {target: k for k, target in enumerate(lp.order)}
+    if not set(renderer[0]) <= stage.keys():
+        return 0
+    family, _ = released_family(lp, ())
+    form, n = renderer[0], len(lp.names)
+    value = sum(c * values[stage[i]] for i, c in form.items())
+    return next(q for q in range(len(values) + 1) if q == len(values) or all(
+        not isinstance(_bound(joint_system(family, (), world, values[:q]), n, {i: sign * c for i, c in form.items()},
+                              sign * value), str) for world in worlds(family) for sign in (1, -1)))
 
 
 def _certify(lp: TaggedLP, renderer: Row, released: frozenset[str], values: tuple[Fraction, ...],
@@ -277,7 +292,7 @@ def _certify(lp: TaggedLP, renderer: Row, released: frozenset[str], values: tupl
 def certify(lp: TaggedLP, renderer: Row, released: Collection[str]) -> NarrowingCertificate | str:
     """Test B for releasing ``released`` jointly, at the shortest prefix pinning the renderer nominally or a longer
     one: a verified certificate, else why it is refused or inconclusive."""
-    start = _start(lp, renderer)
+    start = nominal_start(lp, renderer)
     if isinstance(start, str):
         return start
     values, shortest, nominal = start
@@ -288,12 +303,15 @@ def _release(lp: TaggedLP, renderer: Row, held: frozenset[str] = frozenset()) ->
     """Release the tags but ``held`` one at a time in name order (the result depends on it), each only if the joint
     release so far still passes test B; the released tags' ``given`` tags stay kept, being premises of their
     contracts."""
-    start = _start(lp, renderer)
+    start = nominal_start(lp, renderer)
     if isinstance(start, str):
         raise DerivationError(f"the nominal LP has no certificate: {start}")
     values, shortest, certificate = start
     released: frozenset[str] = frozenset()
+    ends = end_stages(lp, lp.tags - held)
     for tag in sorted(lp.tags - held):
+        if refuting(lp, renderer, values, shortest, {key: found for key, found in ends.items() if key[0] == tag}):
+            continue
         found = _certify(lp, renderer, released | {tag}, values, shortest)
         if isinstance(found, NarrowingCertificate):
             released, certificate = released | {tag}, found
@@ -302,9 +320,36 @@ def _release(lp: TaggedLP, renderer: Row, held: frozenset[str] = frozenset()) ->
     return Narrowed(lp.tags - released | premises | held, family, box, renderer, certificate)
 
 
+def world_at(lp: TaggedLP, tag: str, end: Fraction) -> TaggedLP:
+    """``lp`` with ``tag`` failing at ``end`` of its contract, every other tag nominal."""
+    def moved(row: TaggedRow) -> TaggedRow:
+        return replace(row, bound=row.bound + row.shifts.get(tag, Fraction(0)) * end)
+    return replace(lp, rows=tuple(map(moved, lp.rows)), disjunctions=tuple(
+        tuple(tuple(map(moved, branch)) for branch in group) for group in lp.disjunctions))
+
+
+def end_stages(lp: TaggedLP, tags) -> dict[tuple[str, Fraction], tuple[Fraction, ...] | str]:
+    """By (tag, nonzero end of its interval contract) the stage values of that world (`world_at`)."""
+    return {(tag, end): nominal(world_at(lp, tag, end)) for tag in sorted(tags)
+            if isinstance(contract := lp.contracts.get(tag), Interval) for end in (contract.lo, contract.hi) if end}
+
+
+def refuting(lp: TaggedLP, renderer: Row, values: tuple[Fraction, ...], shortest: int, ends: dict) -> str:
+    """A tag of ``ends`` (`end_stages`) whose world moves a stage before ``shortest`` or, where the renderer reads
+    stages only, the rendered value: a world of every family releasing it, so `_certify` refuses it at every prefix
+    (a falsifier before its LPs, never a change of the result); else ""."""
+    stage = {target: k for k, target in enumerate(lp.order)}
+    staged = set(renderer[0]) <= stage.keys()
+    for (tag, _), found in ends.items():
+        if not isinstance(found, str) and (found[:shortest] != values[:shortest] or staged and sum(
+                c * (found[stage[i]] - values[stage[i]]) for i, c in renderer[0].items())):
+            return tag
+    return ""
+
+
 def component(lp: TaggedLP, renderer: Row) -> TaggedLP:
     """The LP of the renderer's component (`components`): its rows, stages, pins and disjunctions."""
-    read = set(renderer[0]) if exact_row(renderer) else set()      # `_start` refuses an inexact renderer
+    read = set(renderer[0]) if exact_row(renderer) else set()      # `nominal_start` refuses an inexact renderer
     joined = frozenset().union(*(part for part in components(lp) if part & read))
     return TaggedLP(
         lp.names, tuple(row for row in lp.rows if set(row.form) & joined),

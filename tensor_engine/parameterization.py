@@ -550,7 +550,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         # a step's size: lr's effect rests on the decayed radius (the gradient scale) and the selections' eps reads
         under = tuple(s for tail in selections.get(name, ()) for s in tail.under)
         step = common + unit_base + decay + decay_box + under
-        clock = Reads(stated=common) if extra is not None else Reads(False, False, common)     # unscheduled: ONE
+        clock = (Reads(stated=common) if extra is not None
+                 else Reads(solve=False, rendering=False, stated=common))     # unscheduled: ONE
         form = ("a scheduled lr reads the schedule's exposures over the solve's trained uses" if extra is not None
                 else _solve_form(r, lambda q: optimizer.lr(q, gauge.multiplier(q))))
         reads[name] = {**_gauged(gauge, exchanges + unit_base, r), "lr": Reads(stated=step, form=form),
@@ -595,7 +596,7 @@ def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult) -> dict[st
     for c in GAUGED:
         solve = c in reads
         form = _solve_form(r, values[c]) if solve and r.sigma is not None else "it reads no init scale"
-        found[c] = Reads(solve, solve, stated, form)
+        found[c] = Reads(solve=solve, rendering=solve, stated=stated, form=form)
     return found
 
 

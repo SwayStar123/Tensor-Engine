@@ -6,6 +6,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine import narrowing
 from tensor_engine.errors import DerivationError
 from tensor_engine.narrowing import (Deletion, Interval, NarrowingCertificate, TaggedLP, TaggedRow, certify, components,
                                      exists, release, released_family, sufficient)
@@ -320,3 +321,20 @@ def test_a_malformed_certificate_or_inexact_index_is_reported():
         "the renderer or the box is not exact"]
     with pytest.raises(DerivationError, match="the renderer is not an exact"):
         release(COPIES, ({0: 1.5}, ZERO))
+
+
+def test_the_falsifiers_never_change_a_release(monkeypatch):
+    """`refuting` (a world at one contract end) and `_pinned_prefix` (a prefix leaving the renderer free) only skip
+    tests that `_certify` / `nominal_start` would refuse: with them off, the same kept sets and certificates."""
+    cases = [(lp, x_of(i)) for lp in (COPIES, stream(True), stream(False), OFF_SUPPORT, APART, GIVEN, BRANCHES,
+                                     tied(ONE), EMISSION) for i in range(len(lp.names))]
+    fired = []
+    with monkeypatch.context() as patch:
+        for name in ("refuting", "_pinned_prefix"):
+            patch.setattr(narrowing, name, lambda *args, run=getattr(narrowing, name), name=name: fired.append(
+                (name, found := run(*args))) or found)
+        fast = [release(lp, renderer) for lp, renderer in cases]
+    assert {name for name, found in fired if found} == {"refuting", "_pinned_prefix"}     # each skipped a test
+    monkeypatch.setattr(narrowing, "refuting", lambda *args: "")
+    monkeypatch.setattr(narrowing, "_pinned_prefix", lambda *args: 0)
+    assert [release(lp, renderer) for lp, renderer in cases] == fast
