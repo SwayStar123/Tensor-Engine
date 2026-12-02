@@ -54,10 +54,10 @@ class Certified:
         """A bound on the exact value's distance from `value`."""
         return 0.0 if self.lo == self.hi else float(max(up(self.hi - self.value), up(self.value - self.lo)))
 
-    def checked(self, what: str) -> float:
-        """`value`, refused when `bound` exceeds `TOLERANCE` of it."""
-        if not self.bound <= TOLERANCE * abs(self.value):
-            raise QuadratureRefused(f"{what}: certified half-width {self.bound:.3g} exceeds {TOLERANCE:g} of "
+    def checked(self, what: str, tolerance: float = TOLERANCE) -> float:
+        """`value`, refused when `bound` exceeds ``tolerance`` of it."""
+        if not self.bound <= tolerance * abs(self.value):
+            raise QuadratureRefused(f"{what}: certified half-width {self.bound:.3g} exceeds {tolerance:g} of "
                                     f"{self.value:.6g}")
         return self.value
 

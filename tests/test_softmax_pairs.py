@@ -11,7 +11,7 @@ from tensor_engine import softmax_pairs
 from tensor_engine.errors import QuadratureRefused
 from tensor_engine.float_intervals import Box
 from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment
-from tensor_engine.softmax_pairs import OVERLAP, SAME, SPREAD, pair_moment, pair_moments
+from tensor_engine.softmax_pairs import OVERLAP, PAIR_TOLERANCE, SAME, SPREAD, pair_moment, pair_moments
 from tests import bands
 
 
@@ -82,7 +82,9 @@ def test_monte_carlo_agrees_within_its_band(rho):
 
 
 def test_a_reading_beyond_its_bound_refuses():
-    with pytest.raises(QuadratureRefused, match="exceeds"):
+    """Logit RMS 2, rho 0.99 over 8 entries: the Mehler truncation leaves a half-width of ~5e-6 relative, beyond
+    `PAIR_TOLERANCE`: refused, naming the cause."""
+    with pytest.raises(QuadratureRefused, match="rho. near 1 at large logit RMS"):
         pair_moments(8, 2.0, 0.99)
     with pytest.raises(ValueError, match="pair moment"):
         pair_moment(2, 1.0, 1.5, OVERLAP)
@@ -97,3 +99,14 @@ def test_the_reduction_check_fires_on_a_dropped_mehler_remainder(monkeypatch):
     real = softmax_pairs._hermite
     monkeypatch.setattr(softmax_pairs, "_hermite", lambda sigma, u, i: (real(sigma, u, i)[0], np.zeros(len(u))))
     assert not _overlaps(pair_moment.__wrapped__(2, 0.5, -1.0, OVERLAP), moment(Row(2, 0, 0.5), (1, 1)))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("n, sigma, rho", [(4, 2.0, 0.9), (32, 0.125, 0.015625)])
+def test_the_formerly_refused_readings_agree_with_monte_carlo(n, sigma, rho):
+    """The readings refused at 1e-10 (logit RMS 2 at rho 0.9; 32 entries at RMS 0.125) are within `PAIR_TOLERANCE`, and a
+    2 * 10^6-pair Monte Carlo (a check only) lies within its band of them."""
+    draws = [_drawn(n, sigma, rho, 250_000, seed) for seed in range(8)]
+    for value, drawn in zip(pair_moments(n, sigma, rho), (np.concatenate(d) for d in zip(*draws))):
+        assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=4)
+    assert pair_moment(n, sigma, rho, OVERLAP).bound <= PAIR_TOLERANCE * pair_moment(n, sigma, rho, OVERLAP).value

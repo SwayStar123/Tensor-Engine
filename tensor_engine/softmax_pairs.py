@@ -26,6 +26,8 @@ from .softmax_moments import (INNER, LOG_ROOT_2PI, MAX_NODES, NODES, TAIL, Certi
                               _relative_strip, _tail, _tilted, _upper_log_f, power_sum)
 
 TERMS = 64                          # Mehler terms kept (k <= TERMS)
+# a two-row coefficient is read to a part per million: the Mehler truncation at |rho| near 1 is what limits it
+PAIR_TOLERANCE = 1e-6
 STEP = 1 / 4                        # the outer lattice's step in u = log t (strip bound below 1e-11)
 LN2 = Box.of(2.0).log()
 FACTORIAL = [Box.of(float(math.factorial(k))) for k in range(TERMS + 1)]       # exact below 2^53 up to 18!, else boxed
@@ -40,6 +42,7 @@ def _log_abs_moment(k: int) -> Box:
     return (LN2 - PI.log()) * 0.5 + LN2 * float((k - 1) // 2) + Box.rational(math.factorial((k - 1) // 2)).log()
 
 
+@lru_cache(maxsize=None)
 def _log_hermite_energy(d: float) -> list[Box]:
     """log E|He_k(s + i d)|^2 = log(k! Sum_m C(k, m) d^2m / m!) for k <= `TERMS`."""
     out = []
@@ -52,14 +55,15 @@ def _log_hermite_energy(d: float) -> list[Box]:
     return out
 
 
-def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
-    """(h_ik(e^u) for k <= `TERMS` (rows u, columns k), an upper bound on R_i(e^u)), enclosed (module docstring)."""
+def _hermite(sigma: float, u: np.ndarray, i: int, terms: int | None = None) -> tuple[Box, np.ndarray]:
+    """(h_ik(e^u) for k <= ``terms`` (rows u, columns k; None: up to `TERMS`, stopping once the Parseval rest is within the
+    integral's width), an upper bound on R_i(e^u) at that order), enclosed (module docstring)."""
     s_box = Box.of(sigma)
     rows = len(u)
     natural = _tilted(sigma, u, 2 * i, LN2)                       # log E[x^2i e^(-2tx)]
     own = _tilted(sigma, u, i)                                    # log phi_i(t) = log h_i0
-    # each h_ik to INNER of h_i0 times h_i0 / sqrt(E[x^2i e^(-2tx)]) sqrt(k!): its error in chi against chi's own size
-    target = [own * 2.0 + (LOG_FACTORIAL[k] - natural) * 0.5 for k in range(TERMS + 1)]
+    # each h_ik to INNER of h_i0 sqrt(k!), the scale its error enters chi with
+    target = [own + LOG_FACTORIAL[k] * 0.5 for k in range(TERMS + 1)]
     best_h = np.zeros(rows)
     best_d = np.zeros(rows)
     best_log_m = [Box.of(np.zeros(rows)) for _ in range(TERMS + 1)]
@@ -80,9 +84,11 @@ def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
     for _ in range(30):                     # the mode of phi(s) x^i e^(-tx): -s + i sigma - sigma t x = 0
         grow = np.exp(np.minimum(u + sigma * centre, 700.0))
         centre = centre + (-centre + i * sigma - sigma * grow) / (1 + sigma * sigma * grow)
-    nus = [None] + [(_log_abs_moment(k) * (1.0 / k)).exp() for k in range(1, TERMS + 1)]
+    nus = [Box.of(1.0)] + [(_log_abs_moment(k) * (1.0 / k)).exp() for k in range(1, TERMS + 1)]
     pull = Box.of(float(i)) * s_box
-    count = NODES + 8 * int(math.sqrt(TERMS))
+    full = natural.exp()
+    # enough nodes that every row's window reaches across 0 (the tails' majorant reads |s| on each side)
+    count = max(NODES + 8 * int(math.sqrt(TERMS)), int(np.max(np.abs(centre) / h)) + 16)
     while True:
         s = Box.of(centre[:, None]) + Box.of(np.arange(-count, count + 1, dtype=float)) * Box.of(h[:, None])
         grow = (Box.of(u[:, None]) + s_box * s).exp()
@@ -90,38 +96,40 @@ def _hermite(sigma: float, u: np.ndarray, i: int) -> tuple[Box, np.ndarray]:
         weight = log_weight.exp()
         slope = -s + pull - s_box * grow                          # d log(weight) / ds
         left, right = s[:, 0], s[:, -1]
-        straddles = (left.hi < 0) & (right.lo > 0)
         # |s| at the ends (only read where they straddle 0; elsewhere the nodes are refused below)
         left_size, right_size = (-left).clamped(), right.clamped()
-        values, fits = [], bool(np.all(straddles))
+        totals, parseval = [], Box.of(np.zeros(rows))
         he_prev, he = Box.of(np.zeros_like(s.lo)), Box.of(np.ones_like(s.lo))
-        for k in range(TERMS + 1):
+        for k in range(TERMS + 1 if terms is None else terms + 1):
             if k:
                 he_prev, he = he, s * he - he_prev * float(k - 1)
-                nu = nus[k]
-                out_left = _tail(log_weight[:, 0] + (left_size + nu).log() * float(k),
-                                 (-(slope[:, 0] - float(k) / (left_size + nu))).hi, h)
-                out_right = _tail(log_weight[:, -1] + (right_size + nu).log() * float(k),
-                                  (slope[:, -1] + float(k) / (right_size + nu)).hi, h)
-            else:
-                out_left = _tail(log_weight[:, 0], (-slope[:, 0]).hi, h)
-                out_right = _tail(log_weight[:, -1], slope[:, -1].hi, h)
-            log_outside = _log_sum(out_left, out_right)
-            outside = up(Box.of(log_outside).exp().hi * h)
-            with np.errstate(divide="ignore"):
-                fits = fits and bool(np.all(log_outside + np.log(h) <= math.log(TAIL) + log_sizes[k]))
-            error = up(strips[k].hi + outside)
-            total = signed_sum(weight * he) * Box.of(h)
-            values.append(Box(total.lo - error, total.hi + error))
-        if fits:
+            totals.append(signed_sum(weight * he) * Box.of(h))
+            parseval = parseval + totals[-1].square().clamped() / FACTORIAL[k]
+            # enough orders once the Parseval rest is within the integral's own width (a choice, not a bound)
+            if terms is None and k >= 2 and np.all((full - parseval).hi <= 1e-12 * full.lo):
+                break
+        orders = np.arange(len(totals), dtype=float)[:, None]
+        nu = Box(np.array([n.lo for n in nus[:len(totals)]])[:, None], np.array([n.hi for n in nus[:len(totals)]])[:, None])
+        out_left = _tail(log_weight[:, 0] + (left_size + nu).log() * orders,
+                         (-(slope[:, 0] - Box.of(orders) / (left_size + nu))).hi, h)
+        out_right = _tail(log_weight[:, -1] + (right_size + nu).log() * orders,
+                          (slope[:, -1] + Box.of(orders) / (right_size + nu)).hi, h)
+        # the majorant reads |s| as -s on the left end and s on the right: only where they straddle 0
+        log_outside = np.where((left.hi < 0) & (right.lo > 0), _log_sum(out_left, out_right), np.inf)
+        with np.errstate(divide="ignore"):
+            fits = bool(np.all(log_outside + np.log(h) <= math.log(TAIL) + np.array(log_sizes[:len(totals)])))
+        # wider windows only while affordable: a row left short keeps its (enclosed) tail in its error
+        if fits or count * 4 > MAX_NODES:
             break
         count *= 2
-        if count > MAX_NODES:
-            raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}: Hermite tails beyond {MAX_NODES} nodes")
+    outside = up(Box.of(log_outside).exp().hi * h)
+    values = []
     parseval = Box.of(np.zeros(rows))
-    for k, v in enumerate(values):
-        parseval = parseval + Box(np.maximum(v.square().lo, 0.0), v.square().hi) / FACTORIAL[k]
-    rest = np.maximum((natural.exp() - parseval).hi, 0.0)
+    for k, total in enumerate(totals):
+        error = up(strips[k].hi + outside[k])
+        values.append(Box(total.lo - error, total.hi + error))
+        parseval = parseval + values[-1].square().clamped() / FACTORIAL[k]
+    rest = np.maximum((full - parseval).hi, 0.0)
     table = Box(np.stack([v.lo for v in values], axis=1), np.stack([v.hi for v in values], axis=1))
     return table, rest
 
@@ -133,12 +141,14 @@ class _PairLattice:
     def __init__(self, sigma: float):
         self.sigma = sigma
         self.parts: dict = {}
+        self.order: int | None = None           # the Mehler order the first table stopped at, kept for every table
 
     def _compute(self, key, ks) -> list:
         u = ks * STEP
         kind, index = key
         if kind == "h":
-            table, rest = _hermite(self.sigma, u, index)
+            table, rest = _hermite(self.sigma, u, index, self.order)
+            self.order = table.lo.shape[1] - 1
             return [table.lo, table.hi, rest]
         found = _tilted(self.sigma, u, index, LN2)
         return [found.lo, found.hi]
@@ -169,10 +179,11 @@ def _chi(lattice: _PairLattice, rho: float, i: int, j: int, lo: int, hi: int) ->
     """chi_ij(e^u, e^u') on the grid of lattice indices lo..hi (rows u, columns u'), enclosed (> 0)."""
     hi_lo, hi_hi, rest_i = lattice.read(("h", i), lo, hi)
     hj_lo, hj_hi, rest_j = lattice.read(("h", j), lo, hi)
-    coefficients = [Box.of(rho) ** k / FACTORIAL[k] for k in range(TERMS + 1)]
+    order = hi_lo.shape[1] - 1
+    coefficients = [Box.of(rho) ** k / FACTORIAL[k] for k in range(order + 1)]
     weights = Box(np.array([c.lo for c in coefficients], dtype=float), np.array([c.hi for c in coefficients], dtype=float))
     found = matmul(Box(hi_lo, hi_hi) * Box(weights.lo[None, :], weights.hi[None, :]), Box(hj_lo.T, hj_hi.T))
-    bound = up((Box.of(abs(rho)) ** (TERMS + 1)).hi * Box.of(np.outer(rest_i, rest_j)).sqrt().hi)
+    bound = up((Box.of(abs(rho)) ** (order + 1)).hi * Box.of(np.outer(rest_i, rest_j)).sqrt().hi)
     return Box(np.maximum(found.lo - bound, 0.0), up(found.hi + bound))
 
 
@@ -265,15 +276,16 @@ def pair_moments(n: int, sigma: float, rho: float) -> tuple[float, float]:
         row = Row(n, 0, sigma)
         energy = power_sum(2) - 2 * power_sum(3) + power_sum(2) * power_sum(2)
         return power_sum(2).expect(row).checked(f"E Sum p^2 of {row}"), energy.expect(row).checked(f"energy of {row}")
-    what = f"pair moments over {n} entries at logit RMS {sigma:g}, correlation {rho:g}"
+    what = (f"pair moments over {n} entries at logit RMS {sigma:g}, correlation {rho:g} (the Mehler truncation: |rho| "
+            "near 1 at large logit RMS)")
     overlap = Box.of(float(n)) * _box(pair_moment(n, sigma, rho, OVERLAP))
     cross = Box.of(0.0)
     if n >= 2:
         cross = cross + Box.of(float(2 * n * (n - 1))) * _box(pair_moment(n, sigma, rho, SAME))
     if n >= 3:
         cross = cross + Box.of(float(n * (n - 1) * (n - 2))) * _box(pair_moment(n, sigma, rho, SPREAD))
-    return (Certified(float(overlap.lo), float(overlap.hi)).checked(what),
-            Certified(float(cross.lo), float(cross.hi)).checked(what) if n >= 2 else 0.0)
+    return (Certified(float(overlap.lo), float(overlap.hi)).checked(what, PAIR_TOLERANCE),
+            Certified(float(cross.lo), float(cross.hi)).checked(what, PAIR_TOLERANCE) if n >= 2 else 0.0)
 
 
 def _box(found: Certified) -> Box:
