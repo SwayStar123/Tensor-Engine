@@ -17,6 +17,24 @@ from .base import ForwardSum
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
 
 
+def spread_bounded(t: Tensor, axis, graph) -> bool:
+    """Whether the spread invariant along ``axis`` (claims.STREAM_MEAN_RETENTION: E S <= n (n - 1) E||mean||^2, one K
+    for every mixing over that axis) holds at ``t`` under the premises its base rests on: exact copies along it (S = 0,
+    the base case), or the output of an update of a stream every update of which keeps a premised share along it
+    (`premised_retention`: each block keeps the invariant) and whose own start holds it (by induction over its blocks
+    and the update's prefix of them)."""
+    from .. import copies
+    from . import of
+    if axis in t.dims and t.dims.index(axis) in copies.exact_axes(graph).get(t.name, frozenset()):
+        return True
+    if t.producer is None or of(t.producer).stream_role != "update":
+        return False
+    stream = graph.stream_of(t)
+    updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is stream]
+    return (all(isinstance(of(o), KeepsStreamMoment) and of(o).retains_along(o) is axis for o in updates)
+            and spread_bounded(stream.producer.inputs[0], axis, graph))
+
+
 def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
     (rho_i None: no share holds); None where even h = 0 keeps less."""
@@ -90,8 +108,8 @@ class Stream(InitRows, BaseValue, Primitive):
         quantity by h (`premised_retention`: each keeps the spread invariant, whose base case is a start of exact
         copies along the share's axis), over the base build's L blocks the product of rho_i(h)^L is at least
         `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
-        `PREMISED` on |quantity| <= H* (`Premise`); with no base block count, none."""
-        from .. import copies
+        `PREMISED` on |quantity| <= H* (`Premise`), for a start whose spread the invariant bounds (`spread_bounded`);
+        with no base block count, none."""
         from . import of
         if graph is None or bases[0] is None:
             return None
@@ -109,10 +127,8 @@ class Stream(InitRows, BaseValue, Primitive):
                 return None
             shares.append(share)
             base = share.kept
-        start = op.inputs[0]
-        exact = copies.exact_axes(graph).get(start.name, frozenset())
         blocks = graph.base_depths.get(op.output.name)
-        if blocks is None or any(start.dims.index(s.axis) not in exact for s in shares):
+        if blocks is None or not all(spread_bounded(op.inputs[0], s.axis, graph) for s in shares):
             return None
         bound = _largest_bound(tuple(s.rho for s in shares), blocks)
         if bound is None:

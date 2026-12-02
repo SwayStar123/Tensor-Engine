@@ -2287,31 +2287,36 @@ def _sublayer(g, X, prefix: str, write: str = "sigmoid"):
 
 def _two_updates(second: str | None):
     """A copy-started mHC stream of one Sinkhorn sublayer and ``second`` on it: a residual whose per-copy write has
-    zero mean over the copies, a sublayer with a tanh write and an exactly doubly stochastic mixing, or (``chained``)
-    a second mHC stream started from the first one's output."""
+    zero mean over the copies, a sublayer with a tanh write and an exactly doubly stochastic mixing, or a second mHC
+    stream started from the first one's output, directly (``chained``) or after a residual on the first stream
+    (``residual chained``), a tanh (``tanh chained``) or a per-copy linear map (``linear chained``) of it."""
     g = Graph()
     vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     g.base_depths["stream"] = BLOCKS
     X = _sublayer(g, X, "a")
-    if second == "residual":
+    if second in ("residual", "residual chained"):
         X = g.residual(X, g.linear(g.norm(X, "rn", gain=False), (n, d), "W_r"), "r")
     elif second == "exact tanh":
         X = _sublayer(g, X, "b", write="tanh")
-    elif second == "chained":
+    elif second == "tanh chained":
+        X = g.act(X, "tanh", name="t")
+    elif second == "linear chained":
+        X = g.linear(X, (n, d), "W_m")
+    if second and second.endswith("chained"):
         X = _sublayer(g, g.stream(X, "stream2", depth=Mono.of(depth=1)), "c")
         g.base_depths["stream2"] = BLOCKS
     g.loss(g.linear(g.norm(X, "out", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
-@pytest.mark.parametrize("second", ["residual", "exact tanh", "chained"])
+@pytest.mark.parametrize("second", ["residual", "exact tanh"])
 def test_negative_control_a_stream_whose_spread_no_premise_bounds_has_no_premised_base(second, monkeypatch):
-    """The retention's spread invariant E S <= n (n - 1) E||mean||^2 needs exact copies at the start and every update
-    of the stream keeping it: a per-copy residual write (zero mean over the copies) or a tanh write (under an exactly
-    doubly stochastic mixing, which keeps the mean but not the spread) beside a Sinkhorn sublayer, or a stream started
-    from another one's output (its mean bounded, its spread not), gets no premised base; one sublayer alone does."""
+    """The retention's spread invariant E S <= n (n - 1) E||mean||^2 needs a bounded-spread start and every update of
+    the stream keeping it: a per-copy residual write (zero mean over the copies) or a tanh write (under an exactly
+    doubly stochastic mixing, which keeps the mean but not the spread) beside a Sinkhorn sublayer gets no premised
+    base; one sublayer alone does."""
     from dataclasses import replace
 
     from tensor_engine.primitives.base import premised_base
@@ -2323,9 +2328,67 @@ def test_negative_control_a_stream_whose_spread_no_premise_bounds_has_no_premise
     alone = _two_updates(None)
     assert premised_base(alone.tensors["stream"], alone) is not None
     g = _two_updates(second)
-    stream = "stream2" if second == "chained" else "stream"
-    assert premised_base(g.tensors[stream], g) is None
-    assert (premised_base(g.tensors["stream"], g) is not None) is (second == "chained")
+    assert premised_base(g.tensors["stream"], g) is None
+
+
+def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_moment():
+    """A second mHC stream started from the first one's output keeps sqrt(1/2) of its start's premised RMS under both
+    Sinkhorn premises (claims.STREAM_MEAN_RETENTION: each block keeps E S <= n (n - 1) E||mean||^2 given its input
+    does). The executed RMS of its mean over the copies is at least that, and the first stream's executed spread
+    keeps the invariant the rule relies on."""
+    from functools import partial
+
+    from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
+    from tensor_engine.primitives.base import AT_LEAST, Premise, premised_base
+    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.primitives.stream import KEPT_SHARE, _largest_bound
+    from tensor_engine.validate import _backward_pass
+    g = _two_updates("chained")
+    g.base_depths["stream"] = g.base_depths["stream2"] = BLOCKS
+    d = derive_for(g, ADAM)
+    bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
+    stream2 = d.graph.tensors["stream2"]
+    start = premised_base(stream2.producer.inputs[0], d.graph)
+    found = premised_base(stream2, d.graph)
+    assert found.side == AT_LEAST and found.value == pytest.approx(math.sqrt(KEPT_SHARE) * start.value)
+    assert found.premises == {Premise(SINKHORN_RANGE_CHECK, source, bound) for source in ("aB", "cB")}
+    n, end = stream2.dims[-2], stream2.producer.inputs[0].name
+    squares, spread, mean = [], 0.0, 0.0
+    for seed in range(BAND_SEEDS):
+        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
+                             init_independent_of=())[-2]
+        squares.append(_rms(_rows([t.mean(-2) for t in run["stream2"]]).detach()) ** 2)
+        for t in run[end]:
+            centred = t - t.mean(-2, keepdim=True)
+            spread += centred.pow(2).sum().item()
+            mean += t.mean(-2).pow(2).sum().item()
+    executed, band = _rms_band(squares, 1)
+    assert executed >= found.value - band
+    assert spread / mean <= n.base_size * (n.base_size - 1)
+
+
+@pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
+def test_negative_control_a_stream_started_outside_the_spread_invariant_gives_the_chained_stream_no_premised_base(second):
+    """A second stream started from an output no premise keeps spread-bounded gets no premised base: the first stream
+    also carries a per-copy residual write, or the start is a tanh or a per-copy linear map of its output."""
+    from tensor_engine.primitives.base import premised_base
+    from tensor_engine.primitives.stream import spread_bounded
+    g = _two_updates(second)
+    n = g.tensors["copies"].dims[0]
+    start = g.tensors["stream2"].producer.inputs[0]
+    assert not spread_bounded(start, n, g) and premised_base(g.tensors["stream2"], g) is None
+    assert (premised_base(g.tensors["stream"], g) is None) is (second == "residual chained")
+
+
+def test_spread_bounded_holds_at_copies_and_a_premised_streams_output_only():
+    """True at an expand's copies and at the output of a Sinkhorn stream started from them; False at a tanh of that
+    output and at the output of a stream with a zero-mean per-copy residual update."""
+    from tensor_engine.primitives.stream import spread_bounded
+    chained, residual = _two_updates("tanh chained"), _two_updates("residual")
+    n = chained.tensors["copies"].dims[0]
+    assert [spread_bounded(chained.tensors[name], n, chained) for name in ("copies", "ares", "t")] == [True, True, False]
+    assert not spread_bounded(residual.tensors["r"], n, residual)
 
 
 def test_negative_control_a_copy_axis_renamed_onto_another_input_axis_keeps_no_mean():
@@ -2443,3 +2506,16 @@ def test_mean_retention_withholds_a_scalar_stream():
     """n = 1 has no x = sqrt(n - 1) > 0 for the proved closed form: no bound, and no division by zero."""
     from tensor_engine.primitives.sinkhorn import mean_retention
     assert mean_retention(1, 1e-6, 20, 0.1) is None
+
+
+
+def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):
+    """One Sinkhorn may carry premises of different bounds (a mixing shared by streams of different base depths): the
+    check reads its margin against the smallest, never the last one sorted (break-it on the chained stream rule)."""
+    from tensor_engine import validate
+    d = _premised_mhc(logit_scale=0.05)
+    real = validate._premised
+    loose = _logit_range(d).margins["B"]
+    monkeypatch.setattr(validate, "_premised", lambda found: {
+        op: [*(p._replace(bound=p.bound / 4) for p in ps), *ps] for op, ps in real(found).items()})
+    assert _logit_range(d).margins["B"] == pytest.approx(tuple(m / 4 for m in loose))

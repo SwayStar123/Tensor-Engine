@@ -4590,8 +4590,10 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     base block count), or whose inputs
     as executed are no evidence about the user's data (`model.undeclared`). A non-finite logit raises."""
     graph = model.derivation.graph
-    bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
-              if p.check == SINKHORN_RANGE_CHECK}
+    bounds: dict = {}       # a Sinkhorn under several premises (streams of other depths) is held to the tightest
+    for p in (p for found in _premised(model.derivation).values() for p in found if p.check == SINKHORN_RANGE_CHECK):
+        op = graph.tensors[p.source].producer
+        bounds[op] = min(bounds.get(op, math.inf), p.bound)
     moving = [d for d in graph.dims.values() if d.size.powers]
     sizes = {d.name: model.dim_size(d) for d in moving}
     off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]

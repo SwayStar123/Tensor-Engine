@@ -1639,8 +1639,8 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
     eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
     target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
-    target the routed rules are refused only by the mHC norms' underived ends (the refusal test below); at the
-    reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
+    target the routed rules are refused only by the mHC norms' unconfirmed premised ends (the refusal test below); at
+    the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
     region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
     8 ln(N T / eta)."""
@@ -1682,14 +1682,22 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-def test_deepseek_refuses_its_width_targets_until_its_decoder_stream_moment_is_derived(tmp_path):
-    """DeepSeek-V4.1's decoder kv norm reads the decoder's mHC stream, started from the encoder's output, which no rule
-    gives a base value (todo O26): its eps-free end is underived, so a width target past the base build refuses
-    rather than apply a coefficient whose branch is not established there."""
+def test_deepseek_refuses_its_width_targets_until_its_premised_norm_locations_are_confirmed(tmp_path):
+    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream (its encoder's and, from its output, its
+    decoder's) and the compressor pool: each eps-free end is located under its premises (the Sinkhorns' logit ranges,
+    the upstream floored rows above eps; `PastCrossover.premise`). The harness confirms none, so a width target past
+    the base build refuses; with every premise confirmed, no rule refuses there."""
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
     cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
-    _, _, rules = arms.engine(cfg)
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.tail is None}
+    traced, _, rules = arms.engine(cfg)
+    ends = [p for rule in rules.values() for p in rule.past_crossover if p.tail is None]
     assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
-    assert norms == {"dec.0.attn.body.kv_norm.weight"}
-    with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
+    assert {p.tensor for p in ends} == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight",
+                                        "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
+    assert all(p.at is not None and p.premise for p in ends)
+    with pytest.raises(DerivationError, match="located under the premises of"):
         build(cfg)
+    tuned, at = (traced.ratios(scale, set()) for scale in (arms.tuned_scale(cfg), arms.target_scale(cfg)))
+    confirmed, steps = frozenset(s for p in ends for s in p.premise), arms.reference_run(cfg)
+    for rule in rules.values():
+        require_branch(rule, at, ("multiplier", "init_std", *STEP_FIELDS), confirmed, tuned, steps)
