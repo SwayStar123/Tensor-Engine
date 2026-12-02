@@ -1353,7 +1353,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     evidence = {s: (set(), set(), set()) for s in steps}
     class_off: dict[int, dict[tuple[str, str], set[str]]] = {s: {} for s in steps}
     for ratio in ratios:
-        shape = Shape(base, _ratios(axis, ratio), base_depth)
+        shape = Shape(base, _ratios(axis, ratio), base_depth, base_seq=seq, base_batch=batch)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):

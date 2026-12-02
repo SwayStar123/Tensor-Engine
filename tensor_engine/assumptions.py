@@ -841,6 +841,13 @@ CONCAT_SLICE_COUNTS = Stated(
     consequence=("concat_backward_slice",),
 )
 
+CONCAT_SCATTER_COUNTS = Stated(
+    "concat scatter counts",
+    "For each part, the executed maximum copy multiplicity times the whole output count divided by the original "
+    "part count is bounded by the power read as its concat gain count across the scaling family.",
+    consequence=("concat_backward_scatter",),
+)
+
 UNDERIVED_DEPTH_SUM = Stated(
     "underived depth sum",
     "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "

@@ -551,6 +551,8 @@ class Route(Primitive):
             raise ValueError(f"route {name}: values must have dims ({over}, *d), not {values.dims}")
         top_dim = top if isinstance(top, Dim) else None
         k = top.size if isinstance(top, Dim) else top
+        if top_dim is not None and not ONE.le(k):
+            raise ValueError(f"route {name}: top dimension {top_dim.name} may shrink below the minimum count of one")
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
         if top_dim is None:

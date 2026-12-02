@@ -1554,18 +1554,21 @@ def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact()
 
 
 def test_compressed_attention_limit():
-    """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
-    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads
-    sampled contractions from init on, so only its refusal is checked there: the compressed branch past the selection
-    and every trained value (step 1) are not compared with execution."""
+    """A window and pooled top-k keys with a separately trained indexer. The limit refuses the sampled selection."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs)
+    graph = conformance_graph()
+    graph.loss_inputs.pop()
+    graph.return_inputs.extend(graph.tensors[n] for n in ("near", "values"))
+    weights = graph.sink_softmax(graph.tensors["far"], "weights")
+    attended = graph.attend(weights, graph.tensors["kv_pooled"], "pooled_attention")
+    graph.loss(graph.linear(attended, graph.dims["classes"], "head"), CROSS_ENTROPY)
+    cmp = limit_vs_finite(graph.reaching(), ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs)
     # the top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise is
     # not tracked: the selection and every value reading it (all of step 1: the loss reads it) are refused, not compared
     assert [i.split(":")[0] for i in cmp.refusals] == ["far", "far"]
-    assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
+    assert not {"far", "weights", "pooled_attention", "head"} & {name for _, (name, _) in cmp.rows}
     assert {t for t, _ in cmp.rows} == {0}
     assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
                    stated=(NORMALISER_TAIL,), refusals=(UNTRACKED,))

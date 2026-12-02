@@ -142,12 +142,39 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
-def test_concat_gradient_slices_are_upper_only_without_exchangeability():
-    table = nd.attains_table()
-    for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
-        status, reason = table[("concat", "backward", "concat_backward_slice", 0, part)]
-        assert status == "upper_only"
-        assert "exchangeable gradient coordinates are not structurally established" in reason
+@pytest.mark.parametrize("live", [0, 1])
+def test_concat_gradient_slices_cut_both_solver_edges(live):
+    import torch
+
+    from tensor_engine.assumptions import Assumptions, CONCAT_SLICE_COUNTS
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.exponents import ONE
+    from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    one = graph.dim("one", base_size=1)
+    two = graph.dim("two", base_size=2)
+    x = graph.input("x", one, encoding="dense")
+    parts = [graph.linear(x, one, name) for name in ("left", "right")]
+    cat = graph.concat(parts, (two,), "cat")
+    graph.loss(cat)
+    a = Assumptions(gradient_scale="init")
+    with regimes_read(2) as readings:
+        assert rules.backward(cat.producer, [ONE, ONE], ONE, None, None, a) == [ONE, ONE]
+    assert set(readings) == {(0, CONCAT_SLICE_COUNTS), (1, CONCAT_SLICE_COUNTS)}
+    cuts = solve.unattained_paths(graph, a, set())
+    for i in range(2):
+        edge = (id(cat.producer), i)
+        assert edge in cuts.edges and cuts.why[edge] == ("concat_backward_slice",)
+
+    unit = {name: Rule(name, "fixed", ONE, ONE, ONE, ONE, role=None, stock=None, status=Status.STEPPED)
+            for name in graph.params}
+    model = GraphModel(graph, None, unit, Shape({"one": 1, "two": 2}, {}, {}))
+    (out,), _ = model(None, inputs={"x": torch.ones(1, 4, 1)})
+    out[..., live].sum().backward()
+    for i, part in enumerate(parts):
+        assert model.params[model.key(part.producer.param.name, 0)].grad.item() == (4 if i == live else 0)
 
 
 # ----- witness paths -----------------------------------------------------------------------------------------

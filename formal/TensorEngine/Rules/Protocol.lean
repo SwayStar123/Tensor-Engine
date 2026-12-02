@@ -317,6 +317,7 @@ def flagOf : String → Except String Flag
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
   | "floorBound" => pure .floorBound | "repeatedSelection" => pure .repeatedSelection
   | "reshapeSelection" => pure .reshapeSelection
+  | "concatSliceCounts" => pure .concatSliceCounts
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

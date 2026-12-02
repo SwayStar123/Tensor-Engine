@@ -44,7 +44,7 @@ BRIDGES = {
     'centred_mean_square': 'undeclared',
     'coefficient_gradient': 'conditional',
     'column_substochastic_transport': 'one-sided',
-    'concat_backward_scatter': 'rule',
+    'concat_backward_scatter': 'conditional',
     'concat_backward_slice': 'conditional',
     'concat_forward': 'rule',
     'contract_backward_keys': 'conditional',

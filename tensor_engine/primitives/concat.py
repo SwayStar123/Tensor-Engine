@@ -8,7 +8,8 @@ from typing import Literal, NamedTuple, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import CONCAT_SLICE_COUNTS, INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
+from ..assumptions import (CONCAT_SCATTER_COUNTS, CONCAT_SLICE_COUNTS, CONTRACTED_CONCAT_AXIS,
+                           INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
 from ..counts import CountAnalysis
@@ -19,7 +20,7 @@ from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, Flag, If, Item, 
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
+                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, unmasked, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -34,7 +35,8 @@ def _share(part: str):
 FORWARD = Each(_share("input"))
 SLICE = MaxOf(If(Flag("concat_slice_counts"),
                  Under((CONCAT_SLICE_COUNTS,), claim("CONCAT_BACKWARD_SLICE", x=G)),
-                 claim("CONCAT_BACKWARD_SCATTER", g=G, gain_count=Item("concat_gain_count"))))
+                 Under((CONCAT_SCATTER_COUNTS,),
+                       claim("CONCAT_BACKWARD_SCATTER", g=G, gain_count=Item("concat_gain_count")))))
 
 
 CONCAT_PARTS = Stated(
@@ -110,6 +112,24 @@ class Concat(Gather, Primitive):
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
+    def _require_finite_parts(self, op):
+        if any(not unmasked(x) for x in op.inputs):
+            raise DerivationError(f"concat {op.output.name}: masked logits have no finite whole-tensor RMS reading")
+
+    def forward(self, op, xs, p, ctx):
+        self._require_finite_parts(op)
+        return super().forward(op, xs, p, ctx)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        if any(dx is not None for dx in dxs):
+            self._require_finite_parts(op)
+        return super().delta(op, xs, dxs, p, ctx)
+
+    def backward(self, op, xs, g, p, factor, a):
+        if a.gradient_scale == GradientScale.TRAINING:
+            self._require_finite_parts(op)
+        return super().backward(op, xs, g, p, factor, a)
+
     def upstream_stated(self, op, d, optimizer):
         """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
         only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
@@ -143,16 +163,18 @@ class Concat(Gather, Primitive):
                 return None
             _, rows = layouts
             return (*rows, *op.output.dims)
-        layouts = [x.physical_layout for x in op.inputs]
-        if any(layout is None for layout in layouts):
+        geometry = _position_geometry(op)
+        if geometry is None:
             return None
-        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
-        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
+        layouts, axis = geometry
+        first = layouts[0]
+        lead = len(first) - len(op.output.dims)
+        if axis >= lead or any(layout[lead:] != op.output.dims for layout in layouts):
             return None
-        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
-        if any(r != rest[0] for r in rest):
+        kept = first[:axis] + first[axis + 1:]
+        if any(layout[:axis] + layout[axis + 1:] != kept for layout in layouts):
             return None
-        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
+        return (*first[:axis], ("add", *(layout[axis] for layout in layouts)), *first[axis + 1:])
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -328,11 +350,12 @@ class Concat(Gather, Primitive):
             geometry = _position_geometry(op)
             if geometry is None:
                 return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
-            rank, axis, extents = geometry
+            layouts, axis = geometry
+            rank = len(layouts[0])
             if any(value.ndim != rank for value in xs):
                 raise ValueError(f"{op.output.name}: position concat requires rank {rank} inputs")
-            for extent_, value in zip(extents, xs):
-                expected = _exact_extent(op, extent_) if ctx.guard_concat_counts else None
+            for layout, value in zip(layouts, xs):
+                expected = ctx.declared_extent(op.graph, layout[axis]) if ctx.guard_shape_counts else None
                 if expected is not None and value.shape[axis] != expected:
                     raise ValueError(f"{op.output.name}: concat axis {axis} has extent {value.shape[axis]}, "
                                      f"expected {expected}")
@@ -349,6 +372,14 @@ class Concat(Gather, Primitive):
                     for x, prefix in zip(xs, prefixes)
                     for actual, declared, full in zip(x.shape[:lead], prefix, rows)):
                 raise ValueError(f"{op.output.name}: executed concat broadcast differs from its recorded layout")
+            if ctx.guard_shape_counts:
+                fibres = {axis for fibre in _broadcast_fibres(op, layouts) for axis in fibre}
+                for declared, full in zip(broadcast, rows):
+                    if declared not in fibres:
+                        continue
+                    expected = ctx.declared_extent(op.graph, declared)
+                    if expected is not None and full != expected:
+                        raise ValueError(f"{op.output.name}: executed concat broadcast extent {full}, expected {expected}")
         elif any(x.shape[:lead] != rows for x in xs):
             raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
         xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
@@ -492,23 +523,11 @@ def _broadcast_fibres(op, layouts):
                   and _exact_extent(op, row) != 1) for prefix in prefixes]
 
 
-def broadcast_axes(op):
-    layouts = _feature_layouts(op)
-    return () if layouts is None else tuple(axis for fibre in _broadcast_fibres(op, layouts) for axis in fibre)
-
-
 def _position_geometry(op):
     layouts = [layout_of(t) for t in op.inputs]
     if any(layout is None for layout in layouts) or len({len(layout) for layout in layouts}) != 1:
         return None
-    rank = len(layouts[0])
-    joined = _joined_axis(op, rank)
-    return rank, joined, tuple(layout[joined] for layout in layouts)
-
-
-def position_axes(op):
-    geometry = _position_geometry(op)
-    return None if geometry is None else geometry[2]
+    return layouts, _joined_axis(op, len(layouts[0]))
 
 
 def concat_counts(op) -> ConcatCounts:
@@ -541,9 +560,11 @@ def _concat_counts(op) -> ConcatCounts:
     copies = [ONE] * len(op.inputs)
     broadcast = False
     if op.attrs["along"] == "positions":
-        axes = position_axes(op)
-        if axes is None:
+        geometry = _position_geometry(op)
+        if geometry is None:
             raise DerivationError(f"{label}: executed position concat layouts are undetermined")
+        layouts, joined = geometry
+        axes = [layout[joined] for layout in layouts]
         if any(isinstance(axis, Dim) for axis in axes):
             raise DerivationError(f"{label}: position concat joins a recorded feature axis")
         parts = tuple(map(scale, axes))

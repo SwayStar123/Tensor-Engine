@@ -423,14 +423,15 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
 
 
 def test_shape_claims_with_stated_count_or_energy_premises_are_conditional():
-    from tensor_engine.assumptions import CONCAT_SLICE_COUNTS, SELECTION_ENERGY
+    from tensor_engine.assumptions import CONCAT_SCATTER_COUNTS, CONCAT_SLICE_COUNTS, SELECTION_ENERGY
     from tensor_engine.claims.credit import BRIDGES
 
-    for premise, claim in ((SELECTION_ENERGY, "reshape_selection"), (CONCAT_SLICE_COUNTS, "concat_backward_slice")):
+    for premise, claim in ((SELECTION_ENERGY, "reshape_selection"), (CONCAT_SLICE_COUNTS, "concat_backward_slice"),
+                           (CONCAT_SCATTER_COUNTS, "concat_backward_scatter")):
         assert premise.name in fm.conditions(fm.CLAIMS[claim])
         assert premise.name in fm.ASSUMPTION_DISPOSITIONS
         assert BRIDGES[claim] == "conditional"
-    assert BRIDGES["concat_backward_scatter"] == "rule"
+    assert BRIDGES["concat_forward"] == "rule"
 
 
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():

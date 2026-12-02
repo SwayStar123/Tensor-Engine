@@ -3143,6 +3143,29 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
     assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
 
 
+@pytest.mark.parametrize("ratio, expected", [(1, 2), (8, 1)], ids=["above_clamp", "below_clamp"])
+def test_shrinking_route_top_dim_cannot_understate_the_held_cross_term(ratio, expected):
+    graph = Graph()
+    members = graph.dim("members", base_size=4)
+    d = graph.dim("d", base_size=1)
+    top = graph.dim("shrinking", base_size=2, width=-1)
+    fixed = graph.dim("fixed", base_size=expected)
+    scores = graph.input("scores", members, encoding="dense")
+    values = graph.input("values", (members, d), encoding="dense")
+    out = graph.route(scores, values, members, fixed, "accepted", normalize=False)
+    shape = Shape({"members": 4, "d": 1, "shrinking": 2, "fixed": expected}, {"width": ratio}, {})
+    assert shape.dim_size(graph, top) == expected
+    model = GraphModel(graph, None, {}, shape)
+    s, v = torch.ones(1, 1, 4), torch.ones(1, 1, 4, 1)
+
+    def run(a, b):
+        return model.execute(out.producer, [a * s, b * v], 0)
+
+    assert (run(2, 2) - run(2, 1) - run(1, 2) + run(1, 1)).item() == expected
+    with pytest.raises(ValueError, match="top dimension .* may shrink below the minimum count"):
+        graph.route(scores, values, members, top, "refused", normalize=False)
+
+
 def test_normalised_route_independent_nonzero_mean_products_need_the_aligned_gain():
     from types import SimpleNamespace
 

@@ -23,7 +23,7 @@ import torch.nn.functional as F
 from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
@@ -436,10 +436,47 @@ class Context:
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
-    guard_concat_counts: bool = True                 # off for the frontend's unscaled execution comparison
+    guard_shape_counts: bool = True                  # off for the frontend's unscaled execution comparison
+    base_seq: int | None = None
+    base_batch: int | None = None
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
+
+    def declared_extent(self, graph, expr) -> int | None:
+        """Evaluate a build count. Bare growing axes use a unit reference when none was supplied."""
+        class UnspecifiedExtent(Exception):
+            pass
+
+        def scaled(scale, base):
+            ratios = {axis: self.ratios.get(axis, 1) for axis in scale.axes}
+            return scale.count(ratios, 1 if base is None else base)
+
+        def leaf(value):
+            if isinstance(value, Dim):
+                return self.size(value)
+            if value == "batch":
+                if self.base_batch is None and not any(axis in self.ratios for axis in graph.batch.axes):
+                    raise UnspecifiedExtent
+                return scaled(graph.batch, self.base_batch)
+            if value is None:
+                value = graph.seq
+            if is_mono(value):
+                if self.base_seq is None and not value.powers:
+                    raise UnspecifiedExtent
+                return scaled(value, self.base_seq)
+            if isinstance(value, tuple) and value[1:] in self.position_extents:
+                base, scale = self.position_extents[value[1:]]
+                if scale is not None:
+                    return self.position_count(value)
+                if all(ratio == 1 for ratio in self.ratios.values()):
+                    return base
+            raise UnspecifiedExtent
+
+        try:
+            return count_value(expr, leaf)
+        except UnspecifiedExtent:
+            return None
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

@@ -1308,6 +1308,7 @@ CONCAT_BACKWARD_SLICE = Claim(
                "premise as sizes grow, and its entries can lack energy at init or in training."),
     terms=((('x', F(1)),),),
     terms_kind="bound",
+    unattained="a part's slice can have no gradient energy even when its count is proportional",
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → ℝ) (C : ℝ), 0 < (m : ℝ) →
   Function.Injective σ → (n : ℝ) ≤ C * m →

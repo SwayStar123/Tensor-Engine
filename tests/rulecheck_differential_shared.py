@@ -79,7 +79,6 @@ from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
-from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
@@ -156,6 +155,20 @@ def repeated_selection_graph() -> Graph:
     picked = [g.slice(h, (width,), name, position_index=(1, index))
               for name, index in (("distinct", [0, 2, 1]), ("repeated", [0, 2, 0]))]
     g.loss(g.linear(g.add(*picked, "picked"), g.dim("out"), "W_out"))
+    return g
+
+
+def keymask_graph() -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = g.linear(x, d, "queries"), g.linear(x, d, "keys")
+    scores = g.contract(q, k, over=d, name="scores")
+    selector = g.keymask(g.contract(k, k, over=d, name="index"), "window", "window", count=2)
+    g.loss(selector, CROSS_ENTROPY)
+    top = g.keymask(scores, "top", "topk", selector=selector, count=2)
+    y = g.attend(g.sink_softmax(top, "weights"), g.linear(x, d, "values"), "attended")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1899,6 +1912,28 @@ def test_lean_takes_the_repeated_selection_arms_python_takes():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "repeated_selection": "0"})
         assert _flag_mismatches(_flag_queries(graphs))
+
+
+@requires_lean
+def test_lean_reads_the_concat_slice_and_scatter_arms():
+    from tests.test_first_step_concat_slice import concat_count_graph
+
+    queries, flags = {}, {}
+    xs = [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(-1, 4))]
+    for mode in ("equal", "unequal", "broadcast"):
+        graph = concat_count_graph(mode)
+        op = graph.loss_inputs[0].producer
+        for scale in ("init", "training"):
+            a = Assumptions(gradient_scale=scale)
+            args = op, xs, [], ONE, None, None, None, a, "shared"
+            query, expected = _call({"backward": rules.backward}, "backward", *args)
+            assert expected != ERROR
+            queries[query] = expected
+            fields = _call_fields("backward", *args)
+            flags[_query("flags", {**fields, "names": "concatSliceCounts"})] = (
+                "backward", {"concat_slice_counts": mode == "equal"})
+    assert len(queries) == len(flags) == 6
+    assert not (mismatches := _mismatches(queries) + _flag_mismatches(flags)), "\n".join(mismatches)
 
 
 @requires_lean

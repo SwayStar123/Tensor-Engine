@@ -598,19 +598,26 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                     f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
             return xs[0].reshape(*shape)
         value = xs[0]
+        select = op.attrs.get("select")
+        if ctx.guard_shape_counts and select and "physical_index" not in op.attrs:
+            lead = value.ndim - len(op.inputs[0].dims)
+            if lead < 0 or any(value.shape[lead + k] != ctx.size(op.inputs[0].dims[k]) for k in select):
+                raise ValueError(f"{op.output.name}: cropped feature extents differ from the build")
         if {"physical_index", "position_index"} & op.attrs.keys():
             selection = effective_selection(op)
             if selection is not None and selection.axis is not None:
-                rank = len(op.inputs[0].physical_layout)
+                layout = op.inputs[0].physical_layout
+                rank = len(layout)
                 if value.ndim != rank:
                     raise ValueError(f"{op.output.name}: selection requires rank {rank}, got {value.ndim}")
-                if selection.extent is not None and value.shape[selection.axis] != selection.extent:
+                expected = (ctx.declared_extent(op.graph, layout[selection.axis]) if ctx.guard_shape_counts
+                            else selection.extent)
+                if expected is not None and value.shape[selection.axis] != expected:
                     raise ValueError(f"{op.output.name}: selected axis {selection.axis} has extent "
-                                     f"{value.shape[selection.axis]}, expected {selection.extent}")
+                                     f"{value.shape[selection.axis]}, expected {expected}")
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
             return value.select(axis, index)
-        select = op.attrs.get("select")
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.

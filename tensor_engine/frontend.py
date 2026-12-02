@@ -1481,7 +1481,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
-        only along the declared axes; unsupported or inconsistent operations raise
+    only along the declared axes; unsupported or inconsistent operations raise
         :class:`FrontendError` rather than being skipped.
     """
     if (widths is None) == (axes is None):
@@ -2090,7 +2090,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}
     ratios = ratios or {axis: 1.0 for axis in set(traced.bases) | set(traced.stacks.values())}
     engine = GraphModel(traced.graph, None, rules, Shape(base, ratios, blocks)).double()
-    engine._guard_concat_counts = False          # compare the unscaled op on the supplied runtime extents
+    engine._guard_shape_counts = False           # compare the unscaled op on the supplied runtime extents
     engine.factors = {op.output.name: 1.0 for op in traced.graph.free_scales}
     # each numeric constant at the forward's own law (`Traced.numeric_laws`), as the build executes it
     engine.numeric_scales = {key: (Mono.from_dict(law), "the forward's traced law")
