@@ -30,16 +30,17 @@ MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 
 
-@pytest.mark.parametrize("optimizer, betas, eps, claim", [
-    (ADAM, (0.75, 0.875), 1e-8, ADAM_CLOCK_BOUND.name),
-    (ADAM, (0.0, 0.0), 1e-8, ADAM_DIRECTION_BOUND.name),
-    (ADAM, (0.75, 0.5), 1e-8, ADAM_HORIZON_BOUND.name),
-    (ADAM, (0.75, 0.375), 1e-8, None),
-    (ADAM, (0.75, 0.875), 0.0, None),
-    (ADAM, None, 1e-8, None),
-    (Chain(ADAM.transform, memory_clocks=MemoryClocks(H / 2, H / 2)), (0.75, 0.5), 1e-8, None),
+@pytest.mark.parametrize("optimizer, betas, eps, claim, squared_bound", [
+    (ADAM, (0.75, 0.875), 1e-8, ADAM_CLOCK_BOUND.name, Fraction(2)),
+    (ADAM, (0.5, 0.375), 1e-8, ADAM_CLOCK_BOUND.name, Fraction(6, 5)),
+    (ADAM, (0.0, 0.0), 1e-8, ADAM_DIRECTION_BOUND.name, None),
+    (ADAM, (0.75, 0.5), 1e-8, ADAM_HORIZON_BOUND.name, None),
+    (ADAM, (0.75, 0.375), 1e-8, None, None),
+    (ADAM, (0.75, 0.875), 0.0, None, None),
+    (ADAM, None, 1e-8, None, None),
+    (Chain(ADAM.transform, memory_clocks=MemoryClocks(H / 2, H / 2)), (0.75, 0.5), 1e-8, None, None),
 ])
-def test_parameterize_decides_only_the_guarded_moving_beta_bound(optimizer, betas, eps, claim):
+def test_parameterize_decides_only_the_guarded_moving_beta_bound(optimizer, betas, eps, claim, squared_bound):
     derivation = derive_for(mlp(depth=1, biases=False), optimizer)
     rules = parameterize(derivation, optimizer, training=MATCHED_SCALE, base_betas=betas, base_eps=eps)
     stepped = [rule for rule in rules.values() if rule.lr is not None]
@@ -48,7 +49,7 @@ def test_parameterize_decides_only_the_guarded_moving_beta_bound(optimizer, beta
     for rule in stepped:
         assert rule.one_minus_beta1 == rule.one_minus_beta2 != Mono()
         assert [o for o in rule.decided if o.name == premise.name] == (
-            [] if claim is None else [MovingBetaBound(claim, betas, eps)])
+            [] if claim is None else [MovingBetaBound(claim, betas, eps, squared_bound)])
         assert (premise in rule.assumes) is (claim is None)
         assert (REPRESENTABLE_SECOND_MOMENT in rule.assumes) is (claim is not None)
         assert (RUN_WITHIN_STEPS in rule.assumes) is (claim == ADAM_HORIZON_BOUND.name)
@@ -134,19 +135,41 @@ def test_rounding_can_raise_the_fixed_pair_bound():
     group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
     rendered = tuple(map(Fraction, group["betas"]))
     assert rendered == (1 - 2 * q, 1 - q)
-    assert _K(*rendered) > _K(*map(Fraction, betas))
+    assert _K(*rendered) > Fraction(512, 511) > _K(*map(Fraction, betas))
     with pytest.raises(DerivationError, match="rendered betas raise"):
         _render_input_group(_mlp_model(betas, eps, ratios=ratios), betas, eps)
 
 
-def test_a_faster_ordered_clock_can_exceed_the_reference_bound():
+@pytest.mark.parametrize("tokens", [2, Fraction(1, 4)])
+def test_release_duration_transfer_uses_the_ordered_clock_envelope(tokens):
+    betas, eps = (0.9, 0.95), 1e-8
+    model = _mlp_model(betas, eps, ratios={"batch": 1, "tokens": tokens})
+    (bound,) = [o for o in model.rules["W_in"].decided if isinstance(o, MovingBetaBound)]
+    a, b = map(Fraction, betas)
+    assert bound.claim == ADAM_CLOCK_BOUND.name and bound.squared_bound == (1 - a) / (1 - b)
+    group = _render_input_group(model, betas, eps, stock=True)
+    assert group["betas"] == tuple(float(1 - (1 - beta) / tokens) for beta in (a, b))
+    assert _K(*map(Fraction, group["betas"])) <= bound.squared_bound
+
+
+def test_ordered_clock_envelope_includes_its_sharp_endpoint():
     betas, eps = (0.75, 0.875), 1e-8
-    ratios = {"batch": 4}
-    group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
+    model = _mlp_model(betas, eps, ratios={"batch": 4})
+    group = _render_input_group(model, betas, eps)
     assert group["betas"] == (0.0, 0.5)
-    assert _last_direction(group, [0, 1]) > math.sqrt(_K(*betas))
+    assert math.sqrt(_K(*betas)) < _last_direction(group, [0, 1]) <= math.sqrt(2)
+
+
+def test_stable_reversed_pair_renders_without_step_budgets():
+    betas, eps = (0.5, 0.375), 1e-8
+    model = _mlp_model(betas, eps, ratios={"tokens": 2})
+    group = _render_input_group(model, betas, eps)
+    assert group["betas"] == (0.75, 0.6875)
+    assert group["moving_beta_bound"] == {"claim": ADAM_CLOCK_BOUND.name,
+                                          "premises": [REPRESENTABLE_SECOND_MOMENT.name]}
+    assert abs(_last_direction(group, _extremal(*group["betas"], 20))) <= math.sqrt(Fraction(6, 5))
     with pytest.raises(DerivationError, match="rendered betas raise"):
-        _render_input_group(_mlp_model(betas, eps, ratios=ratios), betas, eps)
+        _render_input_group(_mlp_model(betas, eps, ratios={"tokens": Fraction(4, 5)}), betas, eps)
 
 
 @pytest.mark.parametrize("betas", [(0.75, 0.5), (0.875, 0.75)])
@@ -195,7 +218,7 @@ def test_ceil_horizon_can_exceed_the_exact_reference_budget():
     run = Run(Fraction(7, 4), math.ceil)
     assert _render_input_group(model, betas, eps, base_steps=(run.steps(), run.steps(Fraction(2))))["betas"] == (
         0.875, 0.75)
-    with pytest.raises(DerivationError, match="gaps exceed"):
+    with pytest.raises(DerivationError, match="gaps exceed.*unrounded reference count 7/4"):
         _render_input_group(model, betas, eps, base_steps=run)
 
 
@@ -216,6 +239,8 @@ def test_zero_beta_endpoint_and_positive_eps_in_the_parameter_dtype(stock):
     betas, eps = (0.0, 0.0), 1e-8
     model = _mlp_model(betas, eps)
     group = _render_input_group(model, betas, eps, stock=stock)
+    assert group["moving_beta_bound"] == {"claim": ADAM_DIRECTION_BOUND.name,
+                                          "premises": [REPRESENTABLE_SECOND_MOMENT.name]}
     optimizer = torch.optim.AdamW if stock else EngineOptimizer
     assert _last_direction(group, [10, 0, 2], optimizer) == pytest.approx(2 / (2 + eps))
     with pytest.raises(ValueError, match="does not match its base coefficients"):
@@ -448,28 +473,27 @@ def test_the_horizon_bound_fails_outside_each_hypothesis():
 
 
 def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
-    """`schedule` decides the moving-beta step bound by `adam_horizon_bound` where `adam_clock_bound` (e) does not
-    reach (b1 > b2), exactly when both betas run on the step clock B/D from base betas in [1/2, 1) at eps > 0 on
-    Adam's own step; every edge of `test_the_horizon_bound_fails_outside_each_hypothesis` stays stated."""
+    """On Adam's own step, the horizon covers unstable pairs in [1/2, 1) with positive eps on B/D."""
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def clock(transform=Elementwise(), betas=(0.9, 0.85), eps=1e-8):
+    def clock(transform=Elementwise(), betas=(0.9, 0.8), eps=1e-8):
         return _clock(schedule(transform, scale, betas=betas, eps=eps))
 
     def clocked(first, second):
         return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(first, second))
 
     step, fast = Mono.of(batch=1, tokens=-1), Mono.of(batch="1/2", tokens="-1/2")
-    assert clock() == clock(betas=(0.9, 0.8)) == clock(betas=(0.75, 0.5)) == clock(clocked(step, step)) == "horizon"
-    found = schedule(Elementwise(), scale, betas=(0.9, 0.85), eps=1e-8)
+    assert clock() == clock(betas=(0.75, 0.5)) == clock(clocked(step, step)) == "horizon"
+    found = schedule(Elementwise(), scale, betas=(0.9, 0.8), eps=1e-8)
     assert REPRESENTABLE_SECOND_MOMENT in found.assumes and RUN_WITHIN_STEPS in found.assumes
     assert RUN_WITHIN_STEPS not in schedule(Elementwise(), scale, betas=(0.9, 0.95), eps=1e-8).assumes
     routed = TrainingScale(Mono.of(tokens="-1/2"), mean_noise_ratio=1,
                            axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)))
     expert = Exposure(Mono.of(experts=-1), Fraction(1, 4))       # the step clock B/D does not read the exposure
-    assert _clock(schedule(Elementwise(), routed, betas=(0.9, 0.85), eps=1e-8, exposure=expert)) == "horizon"
+    assert _clock(schedule(Elementwise(), routed, betas=(0.9, 0.8), eps=1e-8, exposure=expert)) == "horizon"
     assert clock(betas=(0.9, 0.95)) == "decided"                     # (e) keeps its sharper kappa^-1/2
-    assert clock(betas=(0.9, 0.4)) == clock(betas=(0.4, 0.3)) == "stated"        # a base beta below 1/2
+    assert clock(betas=(0.9, 0.85)) == clock(betas=(0.4, 0.3)) == "decided"     # all-count bound (c)
+    assert clock(betas=(0.9, 0.4)) == clock(betas=(0.5, 0.25)) == "stated"       # a base beta below 1/2
     assert clock(betas=(1.0, 0.9)) == "stated"                       # b1 = 1: c1 = 0
     assert clock(eps=None) == clock(eps=0.0) == "stated"             # 0/0 at a zero state
     assert clock(clocked(fast, fast)) == "stated"                    # a clock faster than the run's

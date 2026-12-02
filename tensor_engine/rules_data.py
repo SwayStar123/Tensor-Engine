@@ -29,7 +29,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -130,6 +130,8 @@ _DECIDED_RECORDS = {record.name: record for record in (MovingBetaBound,)}
 
 def _decided(item: Decided) -> dict:
     values = {f.name: getattr(item, f.name) for f in fields(item) if f.init}
+    if isinstance(item, MovingBetaBound) and item.squared_bound is not None:
+        values["squared_bound"] = _rational_data(item.squared_bound)
     return {"name": item.name, **{key: list(value) if isinstance(value, tuple) else value
                                   for key, value in values.items()}}
 
@@ -139,7 +141,10 @@ def _load_decided(item, where: str) -> Decided:
         record = _DECIDED_RECORDS.get(item["name"], Decided)
         keys = {f.name for f in fields(record) if f.init}
         if set(item) == keys | {"name"}:
-            return record(**{key: _tuples(item[key]) for key in keys})
+            values = {key: _tuples(item[key]) for key in keys}
+            if record is MovingBetaBound and values["squared_bound"] is not None:
+                values["squared_bound"] = _load_rational_data(values["squared_bound"], f"{where}.squared_bound")
+            return record(**values)
     raise ValueError(f"{where}: invalid decided obligation")
 
 

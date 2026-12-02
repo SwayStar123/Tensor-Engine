@@ -3,6 +3,7 @@ import json
 import math
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -87,7 +88,7 @@ def test_training_assumptions_reach_rules_export(coefficients):
     assert loaded.rules == rules
     if coefficients:
         assert any(item.claim == "adam_clock_bound" and item.base_betas == coefficients["base_betas"]
-                   and item.base_eps == coefficients["base_eps"]
+                   and item.base_eps == coefficients["base_eps"] and item.squared_bound == Fraction(2)
                    for rule in loaded.rules.values() for item in rule.decided
                    if item.name == "moving-beta step bound")
 
@@ -485,7 +486,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

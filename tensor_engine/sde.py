@@ -1023,9 +1023,12 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 @dataclass(frozen=True)
 class MovingBetaBound(Decided):
+    """A direction claim for rendered constant coefficients, with its squared clock cap where applicable."""
+
     claim: str
     base_betas: tuple[float, float]
     base_eps: float
+    squared_bound: Fraction | None = None
     name: str = field(init=False, default=MOVING_BETA_STEP_BOUND.name)
     outcome: Decision = field(init=False, default=Decision.DERIVED)
     reason: str = field(init=False)
@@ -1039,18 +1042,24 @@ def moving_beta_bound(form: StepForm | None, clocks: tuple[Scale, Scale],
     """Select the Lean direction bound for a moving Adam clock at these coefficients."""
     first, second = clocks
     if (form is not StepForm.ADAM or first != second or second == Mono()
-            or betas is None or len(betas) != 2 or eps is None or not 0 < eps < math.inf):
+            or betas is None or len(betas) != 2 or not all(0 <= beta < 1 for beta in betas)
+            or eps is None or not 0 < eps < math.inf):
         return None
-    a, b = betas
-    if 0 <= a < b < 1:
-        claim = ADAM_CLOCK_BOUND.name
-    elif 0 <= a == b < 1:
-        claim = ADAM_DIRECTION_BOUND.name
-    elif second == H and 0.5 <= b < a < 1:
-        claim = ADAM_HORIZON_BOUND.name
-    else:
-        return None
-    return MovingBetaBound(claim, tuple(betas), eps)
+    a, b = map(Fraction, betas)
+    if a < b:
+        return MovingBetaBound(ADAM_CLOCK_BOUND.name, tuple(betas), eps, (1 - a) / (1 - b))
+    if a == b:
+        return MovingBetaBound(ADAM_DIRECTION_BOUND.name, tuple(betas), eps)
+    if a ** 2 < b:
+        return MovingBetaBound(ADAM_CLOCK_BOUND.name, tuple(betas), eps, adam_clock_k(a, b))
+    if second == H and b >= Fraction(1, 2):
+        return MovingBetaBound(ADAM_HORIZON_BOUND.name, tuple(betas), eps)
+    return None
+
+
+def adam_clock_k(a: Fraction, b: Fraction) -> Fraction:
+    """The sharp squared all-count bound of `adam_clock_bound` (c) at a stable fixed pair."""
+    return (1 - a) ** 2 * b / ((1 - b) * (b - a ** 2))
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,

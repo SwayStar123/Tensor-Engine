@@ -19,7 +19,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import MovingBetaBound, Undetermined, moving_beta_bound
+from .sde import MovingBetaBound, Undetermined, adam_clock_k, moving_beta_bound
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -153,13 +153,19 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: rendered clocks and coefficients do not select {bound.claim}")
             if not 0 < torch.tensor(rendered_eps, dtype=torch.float64, device="cpu").to(p.dtype).item() < float("inf"):
                 raise DerivationError(f"{name}: moving-beta step bound needs positive finite eps in {p.dtype}")
-            if bound.claim == ADAM_CLOCK_BOUND.name and _adam_clock_k(betas) > _adam_clock_k(bound.base_betas):
+            if bound.claim == ADAM_CLOCK_BOUND.name and adam_clock_k(*map(Fraction, betas)) > bound.squared_bound:
                 raise DerivationError(f"{name}: rendered betas raise the moving-beta step bound")
+            decision = {"claim": bound.claim,
+                        "premises": [s.name for s in rule.assumes if bound.claim in s.consequence]}
             if bound.claim == ADAM_HORIZON_BOUND.name:
                 base, target = _horizon_steps(base_steps, ratios)
                 if any(target * (1 - Fraction(b)) > base * (1 - Fraction(ref))
                        for b, ref in zip(betas, bound.base_betas)):
-                    raise DerivationError(f"{name}: rendered beta gaps exceed the moving-beta horizon budget")
+                    reference = "unrounded" if isinstance(base_steps, Run) else "declared"
+                    raise DerivationError(f"{name}: rendered beta gaps exceed the moving-beta horizon budget "
+                                          f"from the {reference} reference count {base}")
+                decision["target_steps"] = target
+            group["moving_beta_bound"] = decision
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
@@ -192,12 +198,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
                                           "optimizer cannot run them; use EngineOptimizer")
     return groups
-
-
-def _adam_clock_k(betas: tuple[float, float]) -> Fraction:
-    """The sharp squared all-count bound of `adam_clock_bound` (c) at an ordered fixed pair."""
-    a, b = map(Fraction, betas)
-    return (1 - a) ** 2 * b / ((1 - b) * (b - a ** 2))
 
 
 def _horizon_steps(base_steps, ratios) -> tuple[Fraction, int]:

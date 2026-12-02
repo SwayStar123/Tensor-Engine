@@ -1372,13 +1372,15 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
     "At the rendered coefficients, the executed moments, bias corrections and direction have small relative "
     "rounding error and preserve zeros, and eps is positive and finite in the denominator dtype. "
-    "This transfers the real-arithmetic bound up to rounding."
+    "This transfers the real-arithmetic bound up to rounding.",
+    consequence=("adam_clock_bound", "adam_direction_bound", "adam_horizon_bound"),
 )
 
 RUN_WITHIN_STEPS = Stated(
     "run within its declared steps",
     "The run takes at most its declared target step budget. That budget times each rendered beta gap is at most "
-    "the exact reference count times its corresponding reference gap, as required by adam_horizon_bound."
+    "the exact reference count times its corresponding reference gap, as required by adam_horizon_bound.",
+    consequence=("adam_horizon_bound",),
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

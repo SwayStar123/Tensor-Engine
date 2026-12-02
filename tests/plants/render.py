@@ -74,8 +74,8 @@ def _ranged(optimizer):
     return graph, parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
 
 
-HORIZON_BOUND = MovingBetaBound(ADAM_HORIZON_BOUND.name, (0.9, 0.85), 1e-8)
-ORDERED_BOUND = MovingBetaBound(ADAM_CLOCK_BOUND.name, (0.5, 0.5 + 2.0 ** -10), 1e-8)
+HORIZON_BOUND = MovingBetaBound(ADAM_HORIZON_BOUND.name, (0.75, 0.5), 1e-8)
+ORDERED_BOUND = MovingBetaBound(ADAM_CLOCK_BOUND.name, (0.5, 0.5 + 2.0 ** -10), 1e-8, Fraction(512, 511))
 
 
 def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
@@ -109,7 +109,8 @@ GROUP_FAULTS = {
     "different rendered clocks": (
         {}, {"moving": lambda scale, ratios, field: Mono() if field.endswith(".one_minus_beta1") else scale},
         DerivationError),
-    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
+    "a rendered beta below 1/2": (
+        {}, {"ratios": {"width": 2, "batch": 1, "tokens": Fraction(2, 3)}, "base_steps": (4, 2)}, DerivationError),
     "an edited reference below 1/2": (
         {}, {"bound": replace(HORIZON_BOUND, base_betas=(0.75, 0.375)),
              "ratios": {"width": 2, "batch": 1, "tokens": 2}}, ValueError),
@@ -117,6 +118,7 @@ GROUP_FAULTS = {
     "a larger rounded bound": (
         {}, {"bound": ORDERED_BOUND, "ratios": {"width": 2, "batch": 1, "tokens": Fraction(2**53, 3)}},
         DerivationError),
+    "an edited clock envelope": ({}, {"bound": replace(ORDERED_BOUND, squared_bound=Fraction(2))}, ValueError),
     "an exceeded step budget": ({}, {"base_steps": (4, 5)}, DerivationError),
 }
 
@@ -272,7 +274,7 @@ PLANTS = {
         Plant(lambda: _horizon_steps(0, {"batch": 1, "tokens": 1}),
               lambda: _horizon_steps((4, 5), {}), raises=DerivationError),
         Plant(lambda: _horizon_steps(None, {}),
-              lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError),
+              lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError)),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),

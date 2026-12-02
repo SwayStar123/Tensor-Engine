@@ -549,6 +549,23 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
+def test_engine_start_logs_the_selected_beta_bound_and_premises(tmp_path, monkeypatch):
+    from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS
+    from tensor_engine.claims import ADAM_HORIZON_BOUND
+
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "engine-beta-horizon", betas=[0.75, 0.5],
+                             reference={"width": 64, "depth": 1, "batch_seqs": 8, "tokens": 2048})
+    assert train_main(path) == 0
+    (start,) = _records(tmp_path, cfg.name, "start")
+    groups = start["engine"]["pre_load_groups"]
+    assert groups
+    for group in groups:
+        assert group["moving_beta_bound"] == {"claim": ADAM_HORIZON_BOUND.name, "target_steps": 2,
+                                              "premises": [REPRESENTABLE_SECOND_MOMENT.name, RUN_WITHIN_STEPS.name]}
+
+
 def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):
     cfg, _ = _tiny_config(tmp_path, "group-lr", width=128, role_lr={"hidden": 3.0})
     _, plain, info = build(cfg)

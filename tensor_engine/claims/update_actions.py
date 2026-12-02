@@ -154,8 +154,9 @@ ADAM_DIRECTION_BOUND = Claim(
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.moving_beta_bound` selects this claim at ordered betas on one clock and positive eps. "
-             "Rendering compares the fixed-pair bounds in (c)"),
+    used_by=("`sde.moving_beta_bound` selects this claim at stable betas on one clock and positive eps. Rendering "
+             "checks the fixed-pair K in (c) against the reference clock envelope K(kappa_ref, 1) = 1/kappa_ref "
+             "for ordered base betas (`adamK_clock` and `clockK_mono_h`), or against the base pair's K for reversed betas"),
     statement=("Adam's real-arithmetic direction with per-step betas a_i, b_i, one entry, every gradient sequence, "
                "eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` equals `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
@@ -213,7 +214,7 @@ ADAM_CLOCK_BOUND = Claim(
 ADAM_HORIZON_BOUND = Claim(
     name="adam_horizon_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.moving_beta_bound` selects (b) at reversed betas in [1/2, 1) on B/D and positive eps. "
+    used_by=("`sde.moving_beta_bound` selects (b) at reversed betas in [1/2, 1) with b <= a^2, on B/D and positive eps. "
              "Rendering checks target executed steps against the exact reference count and both beta gaps"),
     statement=("Adam's real-arithmetic direction (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
