@@ -30,9 +30,10 @@ The law's quadrature se is 0.001 per router row. The measured rows are the rerun
 - The replica's rows (sqrt-softplus, N = 4 .. 16 at k = 2) are reproduced only at a measured logit RMS: the law gives
   -0.601 / -0.590 at logit RMS 0.62 / 0.56 (`--router sqrt_softplus --init 0.62` / `0.56`: the `moe_block`'s predicted
   RMS is 1, so `--init` is the RMS) against #519's -0.589 / -0.607 (se 0.010), but 0.62 / 0.56 are the replica's
-  measured init logit RMS at width 64. At the engine's predicted RMS (init 1) the law gives -0.669, about 8 SE from
-  #519's rows. The replica itself was not rerun here and its predicted RMS is not computed here: the gap between the
-  predicted and the measured logit RMS is open, and decides whether this is the cause.
+  measured init logit RMS at width 64. At the `moe_block`'s RMS 1 the law gives -0.669, about 8 SE from #519's rows.
+  The engine predicts no init RMS on the replica (`UserModule.predicted_rms` refuses: its mHC mix reads stream entries
+  that share `embed.weight` as uncorrelated), so the law's logit scale is not derived there, and the replica was not
+  rerun here: whether this is the cause is open until that scale is.
 - Not a sharp softmax: exp, a softmax over the selected members, moves the router above -1/2. Not an exposure
   conversion: the members' rows meet their own law near -1/2. At vanishing logits the law is the rules' exponent.
 - The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the

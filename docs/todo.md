@@ -148,7 +148,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     is derived and measured (`experiments/route_selection_gradient.py`, findings 2026-12-02). Next: a derived offset
     on the gradient-sized rows (param, eps, damped) in `route`, replacing the `_SELECTED` deviations it explains.
     Open: the unnormalised softmax's members (3 SE), granularity, and whether the factor causes #519's router eps rows
-    (it reproduces them only at the replica's measured logit RMS: predicted vs measured RMS). Muon's router change sits
+    (it reproduces them only at the replica's measured logit RMS: the engine predicts none there). Muon's router change sits
     ~0.12 below its derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24).
     Engine defects open: an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not
     refused as the residual is (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping
