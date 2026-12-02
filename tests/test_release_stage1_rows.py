@@ -201,28 +201,21 @@ def _unsettled_raise(monkeypatch):
     monkeypatch.setattr(solve, "_probed_rows", unsettled)
 
 
-def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
-    """A raised sweep derived to diverge whose hops grow no row periodically gives the logits' change no reading
-    (mixed); coord's row names the crossovers and the cause."""
+@pytest.mark.parametrize("hops", ["flat", "none"])
+def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch, hops):
+    """A raised sweep derived to diverge whose hops grow no row periodically (Llama's real hops rise by nothing, its
+    raised probes settling: "flat"; or no period fits: "none") gives the logits' change no reading (mixed); coord's
+    row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
-    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
+    if hops == "none":
+        monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert found and all(r.direction == crossover.MIXED and "grow no row periodically" in r.why for r in found)
+    assert crossover.CYCLE_RATE not in derivation.stated
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
-
-
-def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients(monkeypatch, _derivation):
-    """Llama's raised probes settle: read hop by hop (`solve._hop_rates`) they rise by nothing, so the coefficients
-    are those of the settled sweeps."""
-    expected = _derivation("mup").crossover_reach("width")
-    _unsettled_raise(monkeypatch)
-    derivation = _fresh_derivation("mup")
-    assert derivation.crossover_reach("width") == expected
-    assert any(r.coefficient is not None for rs in expected.values() for r in rs)
-    assert crossover.CYCLE_RATE not in derivation.stated
 
 
 @pytest.mark.parametrize("failure", ["fails", "does not settle"])

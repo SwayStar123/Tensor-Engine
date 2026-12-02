@@ -10425,7 +10425,6 @@
    "test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe[fails]": 3.6,
    "test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap": 7.6,
    "test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds": 554.1,
-   "test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients": 13.2,
    "test_a_raising_rows_decay_exclusion_tests_growth_on_its_open_side": 0.1,
    "test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]": 108.4,
    "test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]": 108.7,
