@@ -2075,8 +2075,9 @@ def test_a_stream_keeps_its_starts_moment_only_under_a_write_independent_of_it(w
 
 
 class _LatentModule(torch.nn.Module):
-    """tokens -> embed -> a residual write -> RMS norm h -> a projection to a fixed latent of 16 -> RMS norm ``latent``
-    (eps ``eps``; its input moment falls as n^-1, its base value not derived behind the stream) -> U."""
+    """tokens -> embed -> a residual write, not centred (gelu of a fresh map) -> RMS norm h -> a projection to a fixed
+    latent of 16 -> RMS norm ``latent`` (eps ``eps``; its input moment falls as n^-1, its base value not derived behind
+    the stream) -> U."""
 
     def __init__(self, width: int = 32, eps: float | None = None):
         super().__init__()
@@ -2086,7 +2087,7 @@ class _LatentModule(torch.nn.Module):
 
     def forward(self, idx):
         x = self.embed(idx)
-        x = x + self.w(F.gelu(x))
+        x = x + F.gelu(self.w(x))
         return self.u(self.latent(self.kv(self.h(x))))
 
 
