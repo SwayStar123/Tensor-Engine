@@ -432,8 +432,8 @@ def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMo
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
                  "Gaussian logits at their predicted RMS) against the exponent's 1 / N, slope over the measured sizes")
-SHARP_CHANGE = ("the change factor N rms(dp) / rms(ds) under the logits' own step (`OWN_CHANGE_LAW`) against the rules' "
-                "1, slope over the measured sizes")
+SHARP_CHANGE = ("the change factor N rms(dp) / rms(ds) under the logits' own step (`OWN_CHANGE_LAW`) against the "
+                "rules' 1, slope over the measured sizes")
 
 
 def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict, ratios, batch: int, seq: int,
@@ -498,21 +498,60 @@ def _pooled(predicted, name: str) -> list[float]:
     return [math.sqrt(np.mean(np.square(rms[name]))) for rms in predicted]
 
 
-def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple[float, float] | None:
-    """The least-squares slope over ``ratios`` of the change factor the rules read at 1 under the own first step of the
-    use producing the logits, and its quadrature SE (`change_factor_slope`, `OWN_CHANGE_LAW`), at each model's sizes
-    and the logits' ``predicted`` RMS. None where nothing stepped produces the logits (a graph input, a frozen
-    weight) or the one member's weight is 1. Refused where the law does not apply: the logits are not one matrix use
-    W x of W stored (members, one fan-in dim), read by no other use (its gradient is this use's alone) and stepped raw
-    in one group (a manifold's step is not its transform's), the weights read by an op other than a matrix use (a
-    route selecting on them: its gradient depends on them), its input not in the token-collision scope
-    (`effective_positions.read_scope`: a coordinate-carrying odd map of a fresh one-hot lookup, positions sharing an
-    id sharing their input and logits) or its uses per step growing along ``axis``; or one member at some sizes only."""
+def _refusal(d, optimizer, op, models, axis: str) -> str | None:
+    """Why `OWN_CHANGE_LAW` does not apply to ``op``'s logits (the premises it states), None where it does."""
     from . import of
     from ..effective_positions import read_scope
+    from ..validate import param_uses
+    logits, over = op.inputs[0], op.attrs["over"]
+    producer = logits.producer
+    param, members = producer.param, [model.ctx.size(over) for model in models]
+    others = [o.kind + " " + o.output.name for o in d.graph.ops if logits in o.inputs and o is not op]
+    others += ["the loss"] * (logits in d.graph.loss_inputs)
+    routes = [o.kind + " " + o.output.name for o in d.graph.ops
+              if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
+    uses = len(param_uses(d.graph, param.name)) if param is not None else 0
+    if min(members) == 1:
+        return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
+    if param is None or len(producer.inputs) != 1 or not of(producer).applies_matrix(producer):
+        return f"{producer.kind} {logits.name} is not one matrix use W x"
+    if others:
+        return (f"its logits {logits.name} are also read by {', '.join(others)}: their gradient is not the softmax's "
+                "backward alone")
+    if uses != 1:
+        return f"its weight {param.name} is read by {uses} uses, whose gradients add"
+    if routes:
+        return (f"its weights are read by {', '.join(routes)}, no matrix use W p: their gradient is not derived "
+                "independent of them")
+    if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1 or producer.attrs.get("transpose"):
+        return f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
+    why = read_scope(d.graph, producer, {})[1]
+    if why is not None:
+        return why
+    positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
+    group = _own_group(models[0], optimizer, param)
+    if positions.size.get(axis):
+        return f"its uses per step ({positions.size}) grow along {axis}"
+    if group["step"] != "raw" or group["sphere"]:
+        return f"its step is {group['step']}{', on a sphere' if group['sphere'] else ''}, not its transform's raw step"
+    return None
+
+
+def _own_group(model, optimizer, param) -> dict:
+    """The step group of ``param`` (a layered weight's copies share their step)."""
     from ..torch_model import _measuring_param_groups
     from ..torch_optim import DEFAULT_BETAS
-    from ..validate import BASE_EPS, param_uses
+    from ..validate import BASE_EPS
+    return next(g for g in _measuring_param_groups(model, 1.0, BASE_EPS, optimizer=optimizer, base_betas=DEFAULT_BETAS)
+                if g["name"].rsplit("__", 1)[0] == param.name)
+
+
+def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple[float, float] | None:
+    """The least-squares slope over ``ratios`` of the change factor the rules read at 1 under the own first step of the
+    use producing the logits, and its quadrature SE (`change_factor_slope`), at each model's sizes and the logits'
+    ``predicted`` RMS. None where nothing stepped produces the logits or the one member's weight is 1; refused where
+    `_refusal` finds a premise broken or the SE exceeds `CHANGE_SE_BOUND`."""
+    from ..effective_positions import read_scope
     producer, over = op.inputs[0].producer, op.attrs["over"]
     members = [model.ctx.size(over) for model in models]
     param = None if producer is None else producer.param
@@ -520,39 +559,22 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
     if producer is None or max(members) == 1 or param is not None and (rule is None or rule.lr is None
                                                                         or param.name in d.unstepped):
         return None
-    name, scope, groups = producer.output.name, None, []
-    other = [o for o in d.graph.ops if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
-    why = (f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
-           if min(members) == 1 else
-           f"{producer.kind} {name} is not one matrix use W x" if param is None or len(producer.inputs) != 1
-           or not of(producer).applies_matrix(producer) else
-           f"its weight {param.name} is read by {len(param_uses(d.graph, param.name))} uses, whose gradients add"
-           if len(param_uses(d.graph, param.name)) != 1 else
-           f"its weights are read by {', '.join(o.kind + ' ' + o.output.name for o in other)}, no matrix use W p: their "
-           "gradient is not derived independent of them" if other else
-           f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
-           if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1
-           or producer.attrs.get("transpose") else None)
+    why = _refusal(d, optimizer, op, models, axis)
     if why is None:
-        scope, why = read_scope(d.graph, producer, {})
-    if why is None:
-        positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
-        groups = [g for g in _measuring_param_groups(models[0], 1.0, BASE_EPS, optimizer=optimizer,
-                                                     base_betas=DEFAULT_BETAS)
-                  if g["name"].rsplit("__", 1)[0] == param.name]
-        why = (f"its uses per step ({positions.size}) grow along {axis}" if positions.size.get(axis) else
-               f"its weight {param.name} steps in {len(groups)} groups" if len(groups) != 1 else
-               f"its step is {groups[0]['step']}{', on a sphere' if groups[0]['sphere'] else ''}, not its "
-               "transform's raw step" if groups[0]["step"] != "raw" or groups[0]["sphere"] else None)
+        group, scope = _own_group(models[0], optimizer, param), read_scope(d.graph, producer, {})[0]
+        found = change_factor_slope(tuple(members), tuple(_pooled(predicted, producer.output.name)),
+                                    tuple(model.ctx.size(param.in_dims[0]) for model in models), scope.uses, scope.ids,
+                                    group["transform"], group["betas"], tuple(ratios))
+        if found[1] > CHANGE_SE_BOUND:
+            why = f"its slope's quadrature SE {found[1]:.3f} exceeds {CHANGE_SE_BOUND}"
     if why is not None:
         raise DerivationError(f"sharpness_deviation: the change of {op.output.name} under its logits' own step is not "
                               f"derived: {why}")
-    fan_in = tuple(model.ctx.size(param.in_dims[0]) for model in models)
-    return change_factor_slope(tuple(members), tuple(_pooled(predicted, name)), fan_in, scope.uses, scope.ids,
-                               groups[0]["transform"], groups[0]["betas"], tuple(ratios))
+    return found
 
 
-CHANGE_DRAWS = 400      # fixed-seed draws per size: the change factor's slope to a quadrature SE below 0.01
+CHANGE_DRAWS = 400      # fixed-seed draws per size
+CHANGE_SE_BOUND = 0.01  # the slope's quadrature SE above which its offset is not derived (400 draws: 0.003 at most)
 
 
 def _jacobian(p: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -568,7 +590,7 @@ def _logit_gradient(rng, p: np.ndarray) -> np.ndarray:
 
 @lru_cache(maxsize=None)
 def change_draws(members: int, logit_rms: float, fan_in: int, positions: int, ids: int, transform, betas,
-                 draws: int = CHANGE_DRAWS) -> np.ndarray:
+                 draws: int) -> np.ndarray:
     """(|dp|^2, |ds|^2) per draw under `OWN_CHANGE_LAW`, summed over one step's ``positions`` (ids uniform over ``ids``)
     and the ``members`` weights: ds = U x with U ``transform``'s executed first step (`step_constants._executed_first`)
     on G = Sum_t a_t x_t^T, a the logits' gradient (`_logit_gradient`). Draw k is seeded k at every size."""
@@ -595,7 +617,8 @@ def change_factor_slope(members, logit_rms, fan_in, positions: int, ids: int, tr
     `change_draws` at each ratio's sizes, and its quadrature standard error (delta method over the shared draws)."""
     x = np.log(ratios)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    found = [change_draws(n, rms, f, positions, ids, transform, betas) for n, rms, f in zip(members, logit_rms, fan_in)]
+    found = [change_draws(n, rms, f, positions, ids, transform, betas, CHANGE_DRAWS)
+             for n, rms, f in zip(members, logit_rms, fan_in)]
     means = [draws.mean(0) for draws in found]
     slope = sum(wi * (math.log(n) + 0.5 * math.log(m[0] / m[1])) for wi, n, m in zip(w, members, means))
     influence = sum(wi * 0.5 * (draws[:, 0] / m[0] - draws[:, 1] / m[1]) for wi, draws, m in zip(w, found, means))
