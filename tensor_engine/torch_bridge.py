@@ -19,7 +19,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import MovingBetaBound, Undetermined, adam_clock_k, moving_beta_bound
+from .sde import MovingBetaBound, Undetermined, adam_clock_k, moving_beta_bound, moving_beta_claims
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -148,9 +148,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if moving_beta_bound(transform.step_form, base_clocks, base_betas, base_eps) != bound:
                 raise ValueError(f"{name}: moving-beta step bound does not match its base coefficients and clocks")
             rendered_eps = group.get("eps")
-            rendered = moving_beta_bound(transform.step_form, clocks, betas, rendered_eps)
-            if rendered is None or rendered.claim != bound.claim:
-                raise DerivationError(f"{name}: rendered clocks and coefficients do not select {bound.claim}")
+            if (rendered_eps is None
+                    or bound.claim not in moving_beta_claims(transform.step_form, clocks, betas, rendered_eps)):
+                raise DerivationError(f"{name}: rendered clocks and coefficients do not meet {bound.claim} hypotheses")
             if not 0 < torch.tensor(rendered_eps, dtype=torch.float64, device="cpu").to(p.dtype).item() < float("inf"):
                 raise DerivationError(f"{name}: moving-beta step bound needs positive finite eps in {p.dtype}")
             if bound.claim == ADAM_CLOCK_BOUND.name and adam_clock_k(*map(Fraction, betas)) > bound.squared_bound:

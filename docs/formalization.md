@@ -2365,8 +2365,9 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
-   sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
-   (`adam_clock_bound`), and (1 + c₁) e^(c₂) through the run's own steps on the step clock, any β1, β2 ≥ ½
+   sup is 1 (`adam_direction_bound`); for β1² < β2 the exact fixed-pair sup is √K(β1, β2), with a uniform bound
+   κ^-½ over a clock with κ ≤ 1 (`adam_clock_bound`). The bound through the run's own steps on the step clock
+   is (1 + c₁) e^(c₂) for any β1, β2 ≥ ½
    (`adam_horizon_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
@@ -2451,9 +2452,11 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); `moving-beta step bound` outside the Adam cases selected by `parameterize(base_betas=, base_eps=)`.
-    From zero moments at constant rendered coefficients and positive finite eps, one moving clock gives
-    `adam_clock_bound` for ordered betas with nonincreasing K, or `adam_direction_bound` for equal betas in [0, 1).
-    For reversed betas in [½, 1) on B/D, `adam_horizon_bound` requires both budgets and checks the target budget
+    The renderer checks the stored claim's hypotheses, including positive finite eps in the parameter dtype.
+    With zero initial moments and one moving clock, `adam_direction_bound` applies at equal betas in [0, 1).
+    For ordered base betas, `adam_clock_bound` checks the rendered fixed-pair K against the clock envelope
+    1/κ_ref from (e). For stable reversed base betas (β1² < β2), the cap is the base pair's K.
+    For reversed base betas in [½, 1) with β2 ≤ β1² on B/D, `adam_horizon_bound` checks the target step budget
     times each rendered gap against the exact reference count times its gap. Decided rules still state
     `representable second moment` and, for the horizon, `run within its declared steps`;
     product change moments, both directions, for every product (`product change moments`);

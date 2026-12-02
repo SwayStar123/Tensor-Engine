@@ -32,6 +32,7 @@ MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 @pytest.mark.parametrize("optimizer, betas, eps, claim, squared_bound", [
     (ADAM, (0.75, 0.875), 1e-8, ADAM_CLOCK_BOUND.name, Fraction(2)),
+    (ADAM, (0.0, 0.5), 1e-8, ADAM_CLOCK_BOUND.name, Fraction(2)),
     (ADAM, (0.5, 0.375), 1e-8, ADAM_CLOCK_BOUND.name, Fraction(6, 5)),
     (ADAM, (0.0, 0.0), 1e-8, ADAM_DIRECTION_BOUND.name, None),
     (ADAM, (0.75, 0.5), 1e-8, ADAM_HORIZON_BOUND.name, None),
@@ -96,7 +97,7 @@ def test_changed_clock_can_render_an_unbounded_pair(batch):
 
     if batch == 1:
         assert _render_input_group(model, betas, eps)["betas"] == betas
-    with pytest.raises(DerivationError, match="do not select adam_clock_bound"):
+    with pytest.raises(DerivationError, match="do not meet adam_clock_bound hypotheses"):
         _render_input_group(model, betas, eps, moving=fixed_beta1)
     control = _mlp_model(None, eps, ratios={"batch": batch})
     group = _render_input_group(control, betas, eps, moving=fixed_beta1)
@@ -113,19 +114,42 @@ def test_horizon_refuses_effective_clocks_off_the_step_clock():
         return H / 2 if ".one_minus_beta" in name else scale
 
     assert _render_input_group(model, betas, eps, base_steps=4)["betas"] == betas
-    with pytest.raises(DerivationError, match="do not select adam_horizon_bound"):
+    with pytest.raises(DerivationError, match="do not meet adam_horizon_bound hypotheses"):
         _render_input_group(model, betas, eps, base_steps=4, moving=other_clock)
 
 
-@pytest.mark.parametrize("betas, tokens, message", [
-    ((0.5, math.nextafter(0.5, 1.0)), 2, "do not select adam_clock_bound"),
-    ((0.75, 0.5), Fraction(1, 2), "do not select adam_horizon_bound"),
+@pytest.mark.parametrize("stock, optimizer", [(False, EngineOptimizer), (True, torch.optim.AdamW)])
+@pytest.mark.parametrize("betas, tokens, steps, rendered, claim", [
+    ((0.75, 0.53125), 4, (4, 16), (0.9375, 0.8828125), ADAM_HORIZON_BOUND.name),
+    ((0.5, math.nextafter(0.5, 1.0)), 2, None, (0.75, 0.75), ADAM_CLOCK_BOUND.name),
 ])
-def test_rendered_pair_must_preserve_the_claim(betas, tokens, message):
+def test_render_checks_the_stored_claim_when_another_bound_has_priority(betas, tokens, steps, rendered, claim,
+                                                                   stock, optimizer):
     eps = 1e-8
-    assert _render_input_group(_mlp_model(betas, eps), betas, eps, base_steps=4)["betas"] == betas
-    with pytest.raises(DerivationError, match=message):
-        _render_input_group(_mlp_model(betas, eps, ratios={"tokens": tokens}), betas, eps, base_steps=(4, 2))
+    model = _mlp_model(betas, eps, ratios={"tokens": tokens})
+    group = _render_input_group(model, betas, eps, base_steps=steps, stock=stock)
+    assert group["betas"] == rendered
+    assert group["moving_beta_bound"]["claim"] == claim
+    if steps is not None:
+        base, target = steps
+        assert group["moving_beta_bound"]["target_steps"] == target
+        a, b = rendered
+        assert a * a < b
+        history = _extremal(a, b, target)
+        got = _last_direction(group, history, optimizer)
+        assert got == pytest.approx(_adam_dir_s(history, [rendered] * target, group["eps"])[-1], rel=1e-12)
+        assert got <= (1 + base * (1 - betas[0])) * math.exp(base * (1 - betas[1]))
+    else:
+        got = _last_direction(group, [1.0] * 3, optimizer)
+        assert got == pytest.approx(1 / (1 + group["eps"]))
+        assert got <= math.sqrt((1 - Fraction(betas[0])) / (1 - Fraction(betas[1])))
+
+
+def test_horizon_refuses_a_rendered_beta_below_half():
+    betas, eps = (0.75, 0.5), 1e-8
+    model = _mlp_model(betas, eps, ratios={"tokens": Fraction(1, 2)})
+    with pytest.raises(DerivationError, match="do not meet adam_horizon_bound hypotheses"):
+        _render_input_group(model, betas, eps, base_steps=(4, 2))
 
 
 def test_rounding_can_raise_the_fixed_pair_bound():
@@ -160,6 +184,14 @@ def test_ordered_clock_envelope_includes_its_sharp_endpoint():
     assert math.sqrt(_K(*betas)) < _last_direction(group, [0, 1]) <= math.sqrt(2)
 
 
+def test_zero_beta1_is_an_ordered_reference():
+    betas, eps = (0.0, 0.5), 1e-8
+    group = _render_input_group(_mlp_model(betas, eps), betas, eps)
+    assert group["betas"] == betas
+    assert group["moving_beta_bound"]["claim"] == ADAM_CLOCK_BOUND.name
+    assert _last_direction(group, [0, 1]) == pytest.approx(1 / (math.sqrt(2 / 3) + group["eps"]))
+
+
 def test_stable_reversed_pair_renders_without_step_budgets():
     betas, eps = (0.5, 0.375), 1e-8
     model = _mlp_model(betas, eps, ratios={"tokens": 2})
@@ -170,6 +202,21 @@ def test_stable_reversed_pair_renders_without_step_budgets():
     assert abs(_last_direction(group, _extremal(*group["betas"], 20))) <= math.sqrt(Fraction(6, 5))
     with pytest.raises(DerivationError, match="rendered betas raise"):
         _render_input_group(_mlp_model(betas, eps, ratios={"tokens": Fraction(4, 5)}), betas, eps)
+
+
+def test_stable_reversed_pair_can_round_below_beta1_squared():
+    betas, eps = (0.5, math.nextafter(0.375, 0.0)), 1e-8
+    clock = Fraction(3, 2) - Fraction(1, 2**52) - Fraction(1, 2**57)
+    ratios = {"tokens": 1 / clock}
+    a, b = (1 - clock * (1 - Fraction(beta)) for beta in betas)
+    assert a * a < b
+    group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
+    assert group["betas"] == (float(a), float(b))
+    a, b = map(Fraction, group["betas"])
+    assert 0 < b < a * a
+    assert _last_direction(group, _extremal(float(a), float(b), 8)) > math.sqrt(_K(*betas))
+    with pytest.raises(DerivationError, match="do not meet adam_clock_bound hypotheses"):
+        _render_input_group(_mlp_model(betas, eps, ratios=ratios), betas, eps)
 
 
 @pytest.mark.parametrize("betas", [(0.75, 0.5), (0.875, 0.75)])
@@ -319,6 +366,7 @@ def _extremal(a, b, t):
 
 
 def _K(a, b):
+    """Independent oracle for the sharp squared fixed-pair bound."""
     return (1 - a) ** 2 * b / ((1 - b) * (b - a * a))
 
 

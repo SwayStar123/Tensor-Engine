@@ -40,7 +40,8 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, NotMaximal
+from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -547,12 +548,10 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
     assert all(group["betas"] == cfg.betas for group in logged.values())
+    assert all(MOVING_BETA_STEP_BOUND.name in group["stated"] for group in logged.values())
 
 
 def test_engine_start_logs_the_selected_beta_bound_and_premises(tmp_path, monkeypatch):
-    from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS
-    from tensor_engine.claims import ADAM_HORIZON_BOUND
-
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(tmp_path, "engine-beta-horizon", betas=[0.75, 0.5],
@@ -562,8 +561,21 @@ def test_engine_start_logs_the_selected_beta_bound_and_premises(tmp_path, monkey
     groups = start["engine"]["pre_load_groups"]
     assert groups
     for group in groups:
+        assert MOVING_BETA_STEP_BOUND.name not in group.get("stated", ())
         assert group["moving_beta_bound"] == {"claim": ADAM_HORIZON_BOUND.name, "target_steps": 2,
                                               "premises": [REPRESENTABLE_SECOND_MOMENT.name, RUN_WITHIN_STEPS.name]}
+
+
+def test_engine_groups_use_the_ordered_envelope_at_quarter_duration(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "engine-quarter-duration", duration_factor=0.25,
+                          reference={"width": 64, "depth": 1, "batch_seqs": 8, "tokens": 8192})
+    _, groups, _ = build(cfg)
+    betas = tuple(float(1 - 4 * (1 - Fraction(beta))) for beta in cfg.betas)
+    assert groups
+    for group in groups:
+        assert group["betas"] == betas
+        assert group["moving_beta_bound"] == {"claim": ADAM_CLOCK_BOUND.name,
+                                              "premises": [REPRESENTABLE_SECOND_MOMENT.name]}
 
 
 def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):

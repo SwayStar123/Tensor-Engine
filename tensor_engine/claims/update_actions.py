@@ -155,8 +155,9 @@ ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
     used_by=("`sde.moving_beta_bound` selects this claim at stable betas on one clock and positive eps. Rendering "
-             "checks the fixed-pair K in (c) against the reference clock envelope K(kappa_ref, 1) = 1/kappa_ref "
-             "for ordered base betas (`adamK_clock` and `clockK_mono_h`), or against the base pair's K for reversed betas"),
+             "checks the fixed-pair K in (c) against 1/kappa_ref for ordered base betas, using `adam_clock_bound` (e) "
+             "(`abs_adamDirS_clock_le` uses clockK kappa h <= 1/kappa for h <= 1). For stable reversed base betas "
+             "rendering checks against the base pair's K"),
     statement=("Adam's real-arithmetic direction with per-step betas a_i, b_i, one entry, every gradient sequence, "
                "eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` equals `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
@@ -166,7 +167,7 @@ ADAM_CLOCK_BOUND = Claim(
                "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`adam_direction_bound` "
                "(b)) is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/"
                "((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b "
-               "- a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/"
+               "- a^2)), sharp; 0 < b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/"
                "(kappa (2 - kappa - h)); the box kappa in [k-, k+], h in (0, h0], k+ h0 < 1, h0 < 2 - k+ keeps |step| "
                "<= sqrt max(K(k-, h0), K(k+, h0)). (e) One clock, 0 < kappa <= 1: |step| <= kappa^(-1/2) for every "
                "schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). "

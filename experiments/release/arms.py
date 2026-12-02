@@ -27,6 +27,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -134,10 +135,14 @@ def make_groups(cfg, model, info):
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
-    info["pre_load_groups"] = [
-        {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
-        for group in groups
-    ]
+    records = []
+    for group in groups:
+        record = {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
+        rule = rules[traced.engine_name(group["name"])]
+        if MOVING_BETA_STEP_BOUND in rule.assumes:
+            record["stated"] = [MOVING_BETA_STEP_BOUND.name]
+        records.append(record)
+    info["pre_load_groups"] = records
     return groups
 
 

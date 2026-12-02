@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -1040,21 +1040,32 @@ class MovingBetaBound(Decided):
 def moving_beta_bound(form: StepForm | None, clocks: tuple[Scale, Scale],
                       betas: tuple[float, float] | None, eps: float | None) -> MovingBetaBound | None:
     """Select the Lean direction bound for a moving Adam clock at these coefficients."""
-    first, second = clocks
-    if (form is not StepForm.ADAM or first != second or second == Mono()
-            or betas is None or len(betas) != 2 or not all(0 <= beta < 1 for beta in betas)
-            or eps is None or not 0 < eps < math.inf):
+    if betas is None or eps is None:
         return None
+    claim = next(moving_beta_claims(form, clocks, betas, eps), None)
+    if claim is None:
+        return None
+    cap = None
+    if claim == ADAM_CLOCK_BOUND.name:
+        a, b = map(Fraction, betas)
+        cap = (1 - a) / (1 - b) if a < b else adam_clock_k(a, b)
+    return MovingBetaBound(claim, tuple(betas), eps, cap)
+
+
+def moving_beta_claims(form: StepForm | None, clocks: tuple[Scale, Scale],
+                       betas: tuple[float, float], eps: float) -> Iterator[str]:
+    """Claims whose clock and coefficient hypotheses hold, in selection order."""
+    first, second = clocks
+    if (form is not StepForm.ADAM or first != second or second == Mono() or len(betas) != 2
+            or not all(0 <= beta < 1 for beta in betas) or not 0 < eps < math.inf):
+        return
     a, b = map(Fraction, betas)
-    if a < b:
-        return MovingBetaBound(ADAM_CLOCK_BOUND.name, tuple(betas), eps, (1 - a) / (1 - b))
     if a == b:
-        return MovingBetaBound(ADAM_DIRECTION_BOUND.name, tuple(betas), eps)
+        yield ADAM_DIRECTION_BOUND.name
     if a ** 2 < b:
-        return MovingBetaBound(ADAM_CLOCK_BOUND.name, tuple(betas), eps, adam_clock_k(a, b))
-    if second == H and b >= Fraction(1, 2):
-        return MovingBetaBound(ADAM_HORIZON_BOUND.name, tuple(betas), eps)
-    return None
+        yield ADAM_CLOCK_BOUND.name
+    if second == H and min(a, b) >= Fraction(1, 2):
+        yield ADAM_HORIZON_BOUND.name
 
 
 def adam_clock_k(a: Fraction, b: Fraction) -> Fraction:
