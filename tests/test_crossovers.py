@@ -139,6 +139,18 @@ def test_an_unknown_base_leaves_the_crossover_unknown():
     assert sign.base[0].base is None and sign.crossover is None and sign.min_ratio(TOLERANCE) is None
 
 
+def test_a_claim_argument_read_by_counts_of_different_bases_is_unknown():
+    """Two counts reading one argument with different base values leave it unknown in either order; with one base
+    they read that count; none reading it is unknown."""
+    claim, size = SIGN_UPDATE_COHERENCE, Mono.of(width=1)
+    a, b = (BaseCount("positions", f"count {base}", size, base) for base in (8.0, 16.0))
+    for counts in ((a, b), (b, a)):
+        assert crossover_module._read(claim, "positions", size, counts).base is None
+    assert crossover_module._read(claim, "positions", size, (a, replace(a, what="again"))) is a
+    for counts in ((), (replace(a, input="fan_in"),), (replace(a, size=Mono.of(width=2)),)):
+        assert crossover_module._read(claim, "positions", size, counts).base is None
+
+
 @pytest.mark.parametrize("optimizer, uses", [(SGD, 200), (ADAM, 1)])
 def test_no_base_size_sets_dominance_no_crossover(optimizer, uses):
     """A growing fan-out (both propagation terms grow alike), and SGD's single aligned term or Adam over one position
