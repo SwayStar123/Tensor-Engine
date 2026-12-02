@@ -11,8 +11,8 @@ from .errors import DerivationError
 from .lp import Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational_point
 from .parametric import (NarrowingCertificate, ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
                          Witness, WorldBounds)
-from .parametric_verify import (box_vertices, combined_bound, failure_sets, joint_system, rational, verify_narrowing,
-                                worlds)
+from .parametric_verify import (box_vertices, combined_bound, exact_row, failure_sets, joint_system, rational,
+                                verify_narrowing, worlds)
 
 Box = tuple[tuple[Fraction, Fraction], ...]
 
@@ -61,15 +61,14 @@ class TaggedLP:
     disjunctions: tuple[tuple[tuple[TaggedRow, ...], ...], ...] = ()
 
     def __post_init__(self):
-        numbers = chain(self.order, chain.from_iterable(chain(row.form, row.form.values(), (row.bound,),
-                                                              row.shifts.values()) for row in self.rows),
-                        self.pins, self.pins.values(),
-                        chain.from_iterable((*row.form, *row.form.values(), row.bound, *row.shifts.values())
-                                            for row in self.branch_rows),
+        rows = (*self.rows, *self.branch_rows)
+        indices = chain(self.order, self.pins, chain.from_iterable(row.form for row in rows))
+        numbers = chain(chain.from_iterable(chain(row.form.values(), (row.bound,), row.shifts.values()) for row in rows),
+                        self.pins.values(),
                         chain.from_iterable((contract.lo, contract.hi) for contract in self.contracts.values()
                                             if isinstance(contract, Interval)))
-        if not all(map(rational, numbers)):
-            raise ValueError("a number is not an int or a Fraction")
+        if not (all(type(i) is int for i in indices) and all(map(rational, numbers))):
+            raise ValueError("a number is not an int or a Fraction, or an index not an int")
         if any(row.removes for row in self.branch_rows):
             raise ValueError("a disjunction's row is removed: a deletion acts on rows only")
         if unknown := sorted(tag for tag, contract in self.contracts.items()
@@ -247,6 +246,8 @@ def nominal(lp: TaggedLP) -> tuple[Fraction, ...] | str:
 def _start(lp: TaggedLP, renderer: Row) -> tuple[tuple[Fraction, ...], int, NarrowingCertificate] | str:
     """The nominal stage values, the shortest prefix pinning the renderer nominally and its certificate, else why
     there is none."""
+    if not exact_row(renderer):
+        return "the renderer is not an exact (form, constant) pair"
     nominal, _ = released_family(lp, ())
     values = _nominal(nominal)
     if isinstance(values, str):
@@ -283,26 +284,28 @@ def certify(lp: TaggedLP, renderer: Row, released: Collection[str]) -> Narrowing
     return _certify(lp, renderer, frozenset(released), values, shortest) if released else nominal
 
 
-def _release(lp: TaggedLP, renderer: Row) -> Narrowed:
-    """Release the tags one at a time in name order (the result depends on it), each only if the joint release so far
-    still passes test B; the released tags' ``given`` tags stay kept, being premises of their contracts."""
+def _release(lp: TaggedLP, renderer: Row, held: frozenset[str] = frozenset()) -> Narrowed:
+    """Release the tags but ``held`` one at a time in name order (the result depends on it), each only if the joint
+    release so far still passes test B; the released tags' ``given`` tags stay kept, being premises of their
+    contracts."""
     start = _start(lp, renderer)
     if isinstance(start, str):
         raise DerivationError(f"the nominal LP has no certificate: {start}")
     values, shortest, certificate = start
     released: frozenset[str] = frozenset()
-    for tag in sorted(lp.tags):
+    for tag in sorted(lp.tags - held):
         found = _certify(lp, renderer, released | {tag}, values, shortest)
         if isinstance(found, NarrowingCertificate):
             released, certificate = released | {tag}, found
     family, box = released_family(lp, released)
     premises = {given for tag in released for given in lp.contracts[tag].given}
-    return Narrowed(lp.tags - released | premises, family, box, renderer, certificate)
+    return Narrowed(lp.tags - released | premises | held, family, box, renderer, certificate)
 
 
 def component(lp: TaggedLP, renderer: Row) -> TaggedLP:
     """The LP of the renderer's component (`components`): its rows, stages, pins and disjunctions."""
-    joined = frozenset().union(*(part for part in components(lp) if part & set(renderer[0])))
+    read = set(renderer[0]) if exact_row(renderer) else set()      # `_start` refuses an inexact renderer
+    joined = frozenset().union(*(part for part in components(lp) if part & read))
     return TaggedLP(
         lp.names, tuple(row for row in lp.rows if set(row.form) & joined),
         tuple(target for target in lp.order if target in joined), lp.contracts,
@@ -316,11 +319,11 @@ def release(lp: TaggedLP, renderer: Row) -> Narrowed:
     ``given`` tags it rests on (other components factor out of the lexicographic optimum only under failures that keep
     their rows' support). With `exists`'s, a sufficient set for the coefficient."""
     local = component(lp, renderer)
-    narrowed = _release(local, renderer)
     outside = lp.tags - local.tags      # factored out: sound only for failures keeping their rows' support
-    arbitrary = {tag for tag in outside if tag not in lp.contracts}
-    premises = {given for tag in outside - arbitrary for given in lp.contracts[tag].given}
-    return replace(narrowed, kept=narrowed.kept | arbitrary | premises)
+    arbitrary = frozenset(tag for tag in outside if tag not in lp.contracts)
+    premises = frozenset(given for tag in outside - arbitrary for given in lp.contracts[tag].given)
+    narrowed = _release(local, renderer, premises)
+    return replace(narrowed, kept=narrowed.kept | arbitrary)
 
 
 def exists(lp: TaggedLP) -> Narrowed:

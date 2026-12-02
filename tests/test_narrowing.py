@@ -286,7 +286,37 @@ def test_a_float_at_the_checker_boundary_is_refused():
         certificate = NarrowingCertificate((ONE,), ONE, (Witness(((), (0,)), (), (ONE, ZERO)),), bounds)
         return verify_narrowing(family, (), x_of(), certificate)
 
-    assert problems(1.0) == ["a number is not an int or a Fraction"]
+    assert problems(1.0) == ["a bound is not an exact affine form"]
     assert problems(ONE) == ["world ((), (1,)): stage 0 may exceed 1"]
     with pytest.raises(ValueError, match="a number is not an int or a Fraction"):
         TaggedLP(("x",), (TaggedRow({0: ONE}, 1.0),), (0,))
+
+
+def test_an_outside_tag_s_given_tag_is_held_in_the_coefficient_s_component():
+    """T sizes y only and is given G, which sizes x: x's value keeps G unreleased (were G to fail, T's failure would be
+    arbitrary and could reach x), though x's slack row alone would release it."""
+    lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, Fraction(5), shifts={"G": ONE}),
+                               TaggedRow({1: -ONE}, ZERO), TaggedRow({1: ONE}, ONE, shifts={"T": ONE})), (0, 1),
+                  {"G": Interval(-ONE, ONE), "T": Interval(-ONE, ONE, given=("G",))})
+    value = release(lp, x_of())
+    assert (value.kept, value.family.parameters, verified(value)) == (frozenset({"G"}), (), [])
+    assert isinstance(certify(lp, x_of(), {"G"}), NarrowingCertificate)
+
+
+def test_a_malformed_certificate_or_inexact_index_is_reported():
+    narrowed = release(COPIES, x_of())
+    certificate = narrowed.certificate
+    witness = certificate.witnesses[0]
+    for malformed in (replace(certificate, witnesses=(replace(witness, point=None),)),
+                      replace(certificate, witnesses=(replace(witness, world=5),)),
+                      replace(certificate, bounds={5: next(iter(certificate.bounds.values()))})):
+        assert verify_narrowing(narrowed.family, narrowed.box, x_of(), malformed) == ["the certificate is not exact"]
+    for family in (replace(narrowed.family, failures=((Fraction(1, 2),),)),
+                   replace(narrowed.family, rows=(replace(narrowed.family.rows[0], form={Fraction(0): ONE}),
+                                                  *narrowed.family.rows[1:]))):
+        assert verify_narrowing(family, narrowed.box, x_of(), certificate) == [
+            "an index is not an int, or a coefficient not an int or a Fraction"]
+    assert verify_narrowing(narrowed.family, narrowed.box, ({0: 1.5}, ZERO), certificate) == [
+        "the renderer or the box is not exact"]
+    with pytest.raises(DerivationError, match="the renderer is not an exact"):
+        release(COPIES, ({0: 1.5}, ZERO))
