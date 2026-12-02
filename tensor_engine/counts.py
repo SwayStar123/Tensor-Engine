@@ -244,6 +244,47 @@ def on_sequence(graph: Graph, t) -> bool:
     return extents(graph)[graph.tensors[t.name]].sequence
 
 
+def _read_inputs(expr) -> frozenset[str]:
+    """The graph inputs whose axes a count expression reads (`graph.count_value`'s ``("input", name, axis)`` leaves)."""
+    if not isinstance(expr, tuple):
+        return frozenset()
+    if expr[0] == "input":
+        return frozenset({expr[1]})
+    return frozenset().union(*(_read_inputs(arg) for arg in expr[1:]))
+
+
+def _source_inputs(t) -> frozenset[str]:
+    """The graph inputs ``t`` is computed from."""
+    found, pending, seen = set(), [t], set()
+    while pending:
+        x = pending.pop()
+        if id(x) in seen:
+            continue
+        seen.add(id(x))
+        if x.producer is None:
+            found.add(x.name)
+        else:
+            pending.extend(x.producer.inputs)
+    return frozenset(found)
+
+
+def position_scale(graph: Graph, t, finite=None, building: bool = False) -> Mono | None:
+    """The scale of ``t``'s per-example position count; None where not derived. ``finite``: the count expression
+    declared for its positions, taken only where the graph inputs it reads are exactly those ``t`` is computed from
+    (else nothing ties the declared count to ``t``)."""
+    if finite is not None:
+        if _read_inputs(finite) != _source_inputs(graph.tensors[t.name]):
+            return None
+        scale = CountAnalysis(graph).positive(finite)
+        return scale[0] if scale is not None and len(scale) == 1 else None
+    from .index_maps import extents
+    found = extents(graph, building)[graph.tensors[t.name]]
+    if found.sequence:
+        return graph.seq
+    count = absolute(found.count)
+    return None if count is None or count.source is not None else count.scale
+
+
 def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     """P_eff over ``t``'s positions, and whether it is derived: the graph's (`Graph.positions`) on the sequence's own
     positions (`on_sequence`); the count where it is fixed (P_eff at most it) or the graph declares its growing

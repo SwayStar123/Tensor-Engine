@@ -117,18 +117,44 @@ private theorem sq_sum_support {ι : Type*} [Fintype ι] (V : Finset ι) (f g : 
   rw [hs, e1, e2]
   ring
 
-/-- Summed form: rows `r` with supports `V r`, each row's squared-sum over `V r` of `g` bounded by `E`. -/
-private theorem sum_sq_support {R ι C : Type*} [Fintype R] [Fintype ι] [Fintype C] (V : R → Finset ι)
-    (f : R → ι → ℝ) (g : ι → C → ℝ) (hf : ∀ r i, i ∉ V r → f r i = 0) (E : ℝ)
-    (hE : ∀ r, ∑ i ∈ V r, ∑ c, g i c ^ 2 ≤ E) :
-    ∑ r, ∑ c, (∑ i, f r i * g i c) ^ 2 ≤ (∑ r, ∑ i ∈ V r, f r i ^ 2) * E := by
+/-- Summed form over slices `s` and rows `r` with supports `V s r`: each support's `g` energy is bounded by `E s`. -/
+private theorem sum_sq_slices {S : ℕ} {R ι C : Type*} [Fintype R] [Fintype ι] [Fintype C]
+    (V : Fin S → R → Finset ι) (f : Fin S → R → ι → ℝ) (g : Fin S → ι → C → ℝ)
+    (hf : ∀ s r i, i ∉ V s r → f s r i = 0) (E : Fin S → ℝ)
+    (hE : ∀ s r, ∑ i ∈ V s r, ∑ c, g s i c ^ 2 ≤ E s) :
+    ∑ s, ∑ r, ∑ c, (∑ i, f s r i * g s i c) ^ 2 ≤ ∑ s, (∑ r, ∑ i ∈ V s r, f s r i ^ 2) * E s := by
+  refine Finset.sum_le_sum fun s _ => ?_
   rw [Finset.sum_mul]
   refine Finset.sum_le_sum fun r _ => ?_
-  calc ∑ c, (∑ i, f r i * g i c) ^ 2
-      ≤ ∑ c, (∑ i ∈ V r, f r i ^ 2) * ∑ i ∈ V r, g i c ^ 2 :=
-        Finset.sum_le_sum fun c _ => (sq_sum_support (V r) (f r) (fun i => g i c) (hf r)).1
-    _ = (∑ i ∈ V r, f r i ^ 2) * ∑ i ∈ V r, ∑ c, g i c ^ 2 := by rw [← Finset.mul_sum, Finset.sum_comm]
-    _ ≤ _ := mul_le_mul_of_nonneg_left (hE r) (Finset.sum_nonneg fun i _ => sq_nonneg _)
+  calc ∑ c, (∑ i, f s r i * g s i c) ^ 2
+      ≤ ∑ c, (∑ i ∈ V s r, f s r i ^ 2) * ∑ i ∈ V s r, g s i c ^ 2 :=
+        Finset.sum_le_sum fun c _ => (sq_sum_support (V s r) (f s r) (fun i => g s i c) (hf s r)).1
+    _ = (∑ i ∈ V s r, f s r i ^ 2) * ∑ i ∈ V s r, ∑ c, g s i c ^ 2 := by rw [← Finset.mul_sum, Finset.sum_comm]
+    _ ≤ _ := mul_le_mul_of_nonneg_left (hE s r) (Finset.sum_nonneg fun i _ => sq_nonneg _)
+
+/-- `sum_sq_slices` with one common bound `E`. -/
+private theorem sum_sq_support {S : ℕ} {R ι C : Type*} [Fintype R] [Fintype ι] [Fintype C]
+    (V : Fin S → R → Finset ι) (f : Fin S → R → ι → ℝ) (g : Fin S → ι → C → ℝ)
+    (hf : ∀ s r i, i ∉ V s r → f s r i = 0) (E : ℝ) (hE : ∀ s r, ∑ i ∈ V s r, ∑ c, g s i c ^ 2 ≤ E) :
+    ∑ s, ∑ r, ∑ c, (∑ i, f s r i * g s i c) ^ 2 ≤ (∑ s, ∑ r, ∑ i ∈ V s r, f s r i ^ 2) * E := by
+  rw [Finset.sum_mul]
+  exact sum_sq_slices V f g hf (fun _ => E) hE
+
+/-- Nonnegative per-slice products sum to at most the product of the sums. -/
+private theorem sum_mul_le_mul_sum {S : ℕ} (D B : Fin S → ℝ) (hD : ∀ s, 0 ≤ D s) (hB : ∀ s, 0 ≤ B s) :
+    ∑ s, D s * B s ≤ (∑ s, D s) * ∑ s, B s := by
+  rw [Finset.sum_mul]
+  exact Finset.sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
+    (Finset.single_le_sum (fun s' _ => hB s') (Finset.mem_univ s)) (hD s)
+
+/-- Whole-tensor Cauchy-Schwarz: no support hypothesis, the slices' energies multiply. -/
+private theorem sum_sq_whole {S : ℕ} {R ι C : Type*} [Fintype R] [Fintype ι] [Fintype C]
+    (f : Fin S → R → ι → ℝ) (g : Fin S → ι → C → ℝ) :
+    ∑ s, ∑ r, ∑ c, (∑ i, f s r i * g s i c) ^ 2
+      ≤ (∑ s, ∑ r, ∑ i, f s r i ^ 2) * ∑ s, ∑ i, ∑ c, g s i c ^ 2 :=
+  (sum_sq_slices (fun _ _ => Finset.univ) f g (fun _ _ _ h => absurd (Finset.mem_univ _) h)
+    (fun s => ∑ i, ∑ c, g s i c ^ 2) fun _ _ => le_rfl).trans
+    (sum_mul_le_mul_sum _ _ (fun _ => by positivity) fun _ => by positivity)
 
 theorem contract_backward_keys_scaling_holds : contract_backward_keys_scaling := by
   intro N t γ κ μ σ hN
@@ -327,13 +353,17 @@ theorem contract_backward_keys_aligned_scaling_holds : contract_backward_keys_al
   congr 2; ring
 
 theorem contract_backward_keys_aligned_identity_holds : contract_backward_keys_aligned_identity := by
-  refine ⟨fun Tq Tk d factor dS b V hV => ?_, fun T s dP q k hk => ?_, fun T s β dP q k hk => ?_⟩
-  · have e : ∀ q c, contractBackA factor dS b q c = factor * ∑ k, dS q k * b k c := fun q c => by
-      rw [contractBackA_apply, Finset.mul_sum]; exact Finset.sum_congr rfl fun k _ => by ring
-    refine ⟨fun q c => ?_, fun q c l hl => ?_, fun E hE => ?_⟩
+  refine ⟨fun S Tq Tk d factor dS b => ?_, fun T s dP q k hk => ?_, fun T s β dP q k hk => ?_⟩
+  · have e : ∀ s q c, contractBackA factor (dS s) (b s) q c = factor * ∑ k, dS s q k * b s k c :=
+      fun s q c => by
+        rw [contractBackA_apply, Finset.mul_sum]; exact Finset.sum_congr rfl fun k _ => by ring
+    refine ⟨?_, fun V hV => ⟨fun s q c => ?_, fun s q c l hl => ?_, fun E hE => ?_⟩⟩
+    · simp only [e, mul_pow, ← Finset.mul_sum]
+      exact mul_le_mul_of_nonneg_left (sum_sq_whole dS b) (sq_nonneg _)
     · rw [e, mul_pow]
-      exact mul_le_mul_of_nonneg_left (sq_sum_support (V q) (dS q) (fun k => b k c) (hV q)).1 (sq_nonneg _)
-    · rw [e, mul_pow, (sq_sum_support (V q) (dS q) (fun k => b k c) (hV q)).2 l hl]
+      exact mul_le_mul_of_nonneg_left
+        (sq_sum_support (V s q) (dS s q) (fun k => b s k c) (hV s q)).1 (sq_nonneg _)
+    · rw [e, mul_pow, (sq_sum_support (V s q) (dS s q) (fun k => b s k c) (hV s q)).2 l hl]
     · simp only [e, mul_pow, ← Finset.mul_sum]
       exact mul_le_mul_of_nonneg_left (sum_sq_support V dS b hV E hE) (sq_nonneg _)
   · show causalSoftmaxBackRow q (s q) (dP q) k = 0
@@ -347,16 +377,21 @@ theorem contract_backward_queries_aligned_scaling_holds : contract_backward_quer
   congr 2; ring
 
 theorem contract_backward_queries_aligned_identity_holds : contract_backward_queries_aligned_identity := by
-  intro Tq Tk d factor dS a V hV
-  have e : ∀ k c, contractBackB factor dS a k c = factor * ∑ q, dS q k * a q c := fun k c => by
-    rw [contractBackB_apply, Finset.mul_sum]; exact Finset.sum_congr rfl fun q _ => by ring
-  refine ⟨fun k c => ?_, fun k c l hl => ?_, fun E hE => ?_⟩
-  · rw [e, mul_pow]
-    exact mul_le_mul_of_nonneg_left (sq_sum_support (V k) (fun q => dS q k) (fun q => a q c) (hV · k)).1
-      (sq_nonneg _)
-  · rw [e, mul_pow, (sq_sum_support (V k) (fun q => dS q k) (fun q => a q c) (hV · k)).2 l hl]
+  intro S Tq Tk d factor dS a
+  have e : ∀ s k c, contractBackB factor (dS s) (a s) k c = factor * ∑ q, dS s q k * a s q c :=
+    fun s k c => by
+      rw [contractBackB_apply, Finset.mul_sum]; exact Finset.sum_congr rfl fun q _ => by ring
+  refine ⟨?_, fun V hV => ⟨fun s k c => ?_, fun s k c l hl => ?_, fun E hE => ?_⟩⟩
   · simp only [e, mul_pow, ← Finset.mul_sum]
-    exact mul_le_mul_of_nonneg_left (sum_sq_support V (fun k q => dS q k) a (fun k q => hV q k) E hE) (sq_nonneg _)
+    rw [Finset.sum_congr rfl fun s _ => (Finset.sum_comm : ∑ q, ∑ k, dS s q k ^ 2 = _)]
+    exact mul_le_mul_of_nonneg_left (sum_sq_whole (fun s k q => dS s q k) a) (sq_nonneg _)
+  · rw [e, mul_pow]
+    exact mul_le_mul_of_nonneg_left
+      (sq_sum_support (V s k) (fun q => dS s q k) (fun q => a s q c) (hV s · k)).1 (sq_nonneg _)
+  · rw [e, mul_pow, (sq_sum_support (V s k) (fun q => dS s q k) (fun q => a s q c) (hV s · k)).2 l hl]
+  · simp only [e, mul_pow, ← Finset.mul_sum]
+    exact mul_le_mul_of_nonneg_left
+      (sum_sq_support V (fun s k q => dS s q k) a (fun s k q => hV s q k) E hE) (sq_nonneg _)
 
 theorem attend_backward_values_aligned_scaling_holds : attend_backward_values_aligned_scaling := by
   intro N t w γ hN
@@ -364,17 +399,20 @@ theorem attend_backward_values_aligned_scaling_holds : attend_backward_values_al
   congr 2; ring
 
 theorem attend_backward_values_aligned_identity_holds : attend_backward_values_aligned_identity := by
-  refine ⟨fun Tq Tk d p g V hV => ?_, fun T s q k hk => causalSoftmaxRow_masked q s k hk,
+  refine ⟨fun S Tq Tk d p g => ?_, fun T s q k hk => causalSoftmaxRow_masked q s k hk,
     fun T s β q k hk => causalSinkRow_masked q s β k hk⟩
-  have e : ∀ k c, attendBackV p g k c = ∑ q, p q k * g q c := fun k c =>
-    (attendBackV_apply p g k c).trans (Finset.sum_congr rfl fun q _ => mul_comm _ _)
-  refine ⟨fun k c => ?_, fun k c l hl => ?_, fun E hE => ?_⟩
-  · rw [e]
-    exact (sq_sum_support (V k) (fun q => p q k) (fun q => g q c) (hV · k)).1
-  · rw [e]
-    exact (sq_sum_support (V k) (fun q => p q k) (fun q => g q c) (hV · k)).2 l hl
+  have e : ∀ s k c, attendBackV (p s) (g s) k c = ∑ q, p s q k * g s q c := fun s k c =>
+    (attendBackV_apply (p s) (g s) k c).trans (Finset.sum_congr rfl fun q _ => mul_comm _ _)
+  refine ⟨?_, fun V hV => ⟨fun s k c => ?_, fun s k c l hl => ?_, fun E hE => ?_⟩⟩
   · simp only [e]
-    exact sum_sq_support V (fun k q => p q k) g (fun k q => hV q k) E hE
+    rw [Finset.sum_congr rfl fun s _ => (Finset.sum_comm : ∑ q, ∑ k, p s q k ^ 2 = _)]
+    exact sum_sq_whole (fun s k q => p s q k) g
+  · rw [e]
+    exact (sq_sum_support (V s k) (fun q => p s q k) (fun q => g s q c) (hV s · k)).1
+  · rw [e]
+    exact (sq_sum_support (V s k) (fun q => p s q k) (fun q => g s q c) (hV s · k)).2 l hl
+  · simp only [e]
+    exact sum_sq_support V (fun s k q => p s q k) g (fun s k q => hV s q k) E hE
 
 theorem attend_backward_probs_aligned_scaling_holds : attend_backward_probs_aligned_scaling := by
   intro N t γ μ hN
@@ -382,14 +420,21 @@ theorem attend_backward_probs_aligned_scaling_holds : attend_backward_probs_alig
   congr 2; ring
 
 theorem attend_backward_probs_aligned_identity_holds : attend_backward_probs_aligned_identity := by
-  intro Tq Tk d g v
-  have e : ∀ q k, attendBackP g v q k = ∑ c, g q c * v k c := attendBackP_apply g v
-  have hu : ∀ q (c : Fin d), c ∉ (Finset.univ : Finset (Fin d)) → g q c = 0 := fun _ _ h => absurd (Finset.mem_univ _) h
-  refine ⟨fun q k => ?_, fun q k l hl => ?_, ?_⟩
-  · rw [e]; exact (sq_sum_support Finset.univ (g q) (v k) (hu q)).1
-  · rw [e]; exact (sq_sum_support Finset.univ (g q) (v k) (hu q)).2 l fun c _ => hl c
-  · simp only [e]
-    refine (sum_sq_support (fun _ => Finset.univ) g (fun c k => v k c) (fun q => hu q) _ fun _ => ?_)
-    exact (Finset.sum_comm).le
+  intro S Tq Tk d g v
+  have e : ∀ s q k, attendBackP (g s) (v s) q k = ∑ c, g s q c * v s k c := fun s => attendBackP_apply (g s) (v s)
+  have hu : ∀ s q (c : Fin d), c ∉ (Finset.univ : Finset (Fin d)) → g s q c = 0 :=
+    fun _ _ _ h => absurd (Finset.mem_univ _) h
+  have hs : ∀ (E : Fin S → ℝ), (∀ s, ∑ k, ∑ c, v s k c ^ 2 ≤ E s) →
+      ∑ s, ∑ q, ∑ k, (attendBackP (g s) (v s) q k) ^ 2 ≤ ∑ s, (∑ q, ∑ c, g s q c ^ 2) * E s := fun E hE => by
+    simp only [e]
+    exact sum_sq_slices (fun _ _ => Finset.univ) g (fun s c k => v s k c) (fun s q => hu s q) E
+      fun s _ => (Finset.sum_comm).le.trans (hE s)
+  refine ⟨fun s q k => ?_, fun s q k l hl => ?_, ?_, fun E hE => ?_⟩
+  · rw [e]; exact (sq_sum_support Finset.univ (g s q) (v s k) (hu s q)).1
+  · rw [e]; exact (sq_sum_support Finset.univ (g s q) (v s k) (hu s q)).2 l fun c _ => hl c
+  · exact (hs (fun s => ∑ k, ∑ c, v s k c ^ 2) fun _ => le_rfl).trans
+      (sum_mul_le_mul_sum _ _ (fun _ => by positivity) fun _ => by positivity)
+  · refine (hs _ hE).trans ?_
+    rw [Finset.sum_mul]
 
 end TensorEngine

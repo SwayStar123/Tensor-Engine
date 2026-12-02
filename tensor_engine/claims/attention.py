@@ -311,31 +311,38 @@ CONTRACT_BACKWARD_KEYS_ALIGNED = Claim(
     name="contract_backward_keys_aligned",
     bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the first input, its sum over the keys read aligned)",
-    statement=("The queries' gradient as executed (`Ops.contractBackA`: da_qc = sum_k (dS_qk * factor) b_kc) for any "
-               "score gradient and any keys, no law assumed. With V_q the keys query q sees (dS_qk = 0 off V_q): "
-               "da_qc^2 <= factor^2 (sum_{k in V_q} dS_qk^2)(sum_{k in V_q} b_kc^2) (Cauchy-Schwarz), with equality "
-               "for keys proportional to the row on V_q. Summed: if every query's visible keys have sum of squares "
-               "at most E, sum_qc da_qc^2 <= factor^2 (sum_q sum_{k in V_q} dS_qk^2) E. With K = N^count visible "
-               "keys per query, G^2 the mean square of the visible dS and E = K d B^2 (B^2 the keys' largest mean "
-               "square over one query's visible set), ms(da) <= factor^2 K^2 G^2 B^2: exponent grad + factor + "
-               "count + operand, the scales read as RMS. V_q is all keys without a mask, the mask's visible set "
-               "under a key mask, and k <= q under the executed causal and sink softmaxes (their backward vanishes "
-               "on k > q, the last two conjuncts). An upper bound: its attainment is the alignment the rule states. "
-               "`contract_backward_keys` is the smaller incoherent reading, under gradient independence."),
+    statement=("The queries' gradient as executed (`Ops.contractBackA`: da_qc = sum_k (dS_qk * factor) b_kc, per slice "
+               "s of the head dims; batch is not an axis of these exponents, over a batch the same bound holds with S "
+               "the batch's slices too) for any score gradient and any keys. Over the whole tensor, no law assumed: "
+               "sum_sqc da^2 <= factor^2 (sum_sqk dS^2)(sum_skc b^2) (Cauchy-Schwarz), i.e. with S slices and Tk key "
+               "positions ms(da) <= factor^2 S Tk^2 ms(dS) ms(b), every mean square over its whole tensor (masked "
+               "score gradients count as zeros). Exponent grad + factor + count + operand, the inputs' tracked scales "
+               "read as their whole-tensor RMS (for the score gradient, the softmax rule's spread-attention reading; "
+               "a causal mask's visible mean square is a log factor above it), where count is all the key positions "
+               "and the slices do not grow: the rule reads this claim only there; outside that guard its exponent is "
+               "unchanged and rests on `no local concentration`. Locally, with V the keys query q sees in slice s "
+               "(dS = 0 off V): da_sqc^2 <= factor^2 (sum_{k in V} dS^2)(sum_{k in V} b^2), with equality for keys "
+               "proportional to the row on V, and if every visible set's keys have sum of squares at most E, "
+               "sum_sqc da^2 <= factor^2 (sum of the visible dS^2) E. A narrower visible count, or growing slices, "
+               "needs E at its share of the keys' energy: it fails for tensors concentrated in one window or head "
+               "by (Tk / K)^1/2 or S^1/2. The executed causal and sink softmax backward vanish on k > q (the last two "
+               "conjuncts). An upper bound, attained per slice by rank-one alignment."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("operand", F(1))),),
     counts=("count",),
     terms_kind="bound",
     lean_identity="""
-(∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (b : Fin Tk → Fin d → ℝ)
-    (V : Fin Tq → Finset (Fin Tk)), (∀ q k, k ∉ V q → dS q k = 0) →
-    (∀ q c, (Ops.contractBackA factor dS b q c) ^ 2
-        ≤ factor ^ 2 * ((∑ k ∈ V q, dS q k ^ 2) * ∑ k ∈ V q, b k c ^ 2)) ∧
-    (∀ q c (l : ℝ), (∀ k ∈ V q, b k c = l * dS q k) →
-      (Ops.contractBackA factor dS b q c) ^ 2
-        = factor ^ 2 * ((∑ k ∈ V q, dS q k ^ 2) * ∑ k ∈ V q, b k c ^ 2)) ∧
-    ∀ E : ℝ, (∀ q, ∑ k ∈ V q, ∑ c, b k c ^ 2 ≤ E) →
-      ∑ q, ∑ c, (Ops.contractBackA factor dS b q c) ^ 2
-        ≤ factor ^ 2 * ((∑ q, ∑ k ∈ V q, dS q k ^ 2) * E)) ∧
+(∀ (S Tq Tk d : ℕ) (factor : ℝ) (dS : Fin S → Fin Tq → Fin Tk → ℝ) (b : Fin S → Fin Tk → Fin d → ℝ),
+    ∑ s, ∑ q, ∑ c, (Ops.contractBackA factor (dS s) (b s) q c) ^ 2
+        ≤ factor ^ 2 * ((∑ s, ∑ q, ∑ k, dS s q k ^ 2) * ∑ s, ∑ k, ∑ c, b s k c ^ 2) ∧
+    ∀ V : Fin S → Fin Tq → Finset (Fin Tk), (∀ s q k, k ∉ V s q → dS s q k = 0) →
+      (∀ s q c, (Ops.contractBackA factor (dS s) (b s) q c) ^ 2
+          ≤ factor ^ 2 * ((∑ k ∈ V s q, dS s q k ^ 2) * ∑ k ∈ V s q, b s k c ^ 2)) ∧
+      (∀ s q c (l : ℝ), (∀ k ∈ V s q, b s k c = l * dS s q k) →
+        (Ops.contractBackA factor (dS s) (b s) q c) ^ 2
+          = factor ^ 2 * ((∑ k ∈ V s q, dS s q k ^ 2) * ∑ k ∈ V s q, b s k c ^ 2)) ∧
+      ∀ E : ℝ, (∀ s q, ∑ k ∈ V s q, ∑ c, b s k c ^ 2 ≤ E) →
+        ∑ s, ∑ q, ∑ c, (Ops.contractBackA factor (dS s) (b s) q c) ^ 2
+          ≤ factor ^ 2 * ((∑ s, ∑ q, ∑ k ∈ V s q, dS s q k ^ 2) * E)) ∧
   (∀ (T : ℕ) (s dP : Fin T → Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxBack s dP q k = 0) ∧
   ∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (β : ℝ) (dP : Fin T → Fin T → ℝ) (q k : Fin T), ¬ k ≤ q →
     Ops.causalSinkBack s β dP q k = 0
@@ -351,30 +358,34 @@ CONTRACT_BACKWARD_QUERIES_ALIGNED = Claim(
     name="contract_backward_queries_aligned",
     bounds=Bounds.UPPER,
     used_by="rules.backward (contract: gradient to the second input, its sum over the queries read aligned)",
-    statement=("The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc) for any "
-               "score gradient and any queries, no law assumed. With V_k the queries that see key k (dS_qk = 0 off "
-               "V_k; causal: q >= k, `contract_backward_keys_aligned`'s last conjuncts): db_kc^2 <= factor^2 "
-               "(sum_{q in V_k} dS_qk^2)(sum_{q in V_k} a_qc^2), with equality for queries proportional to the "
-               "column on V_k. Summed: if the queries seeing any one key have sum of squares at most E, "
-               "sum_kc db_kc^2 <= factor^2 (sum_k sum_{q in V_k} dS_qk^2) E: exponent grad + factor + count + "
-               "operand as `contract_backward_keys_aligned`, count the queries that see a key. Under the causal "
-               "mask the visible dS are not flat (column k holds entries of order up to 1 / (k + 1)): the summed form "
-               "reads their mean square, a log factor above the flat one. `contract_backward_queries` is the "
-               "incoherent reading."),
+    statement=("The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc, per slice s "
+               "of the head dims, per example) for any score "
+               "gradient and any queries. Over the whole tensor, no law assumed: sum_skc db^2 <= factor^2 (sum_sqk "
+               "dS^2)(sum_sqc a^2), i.e. ms(db) <= factor^2 S Tq^2 ms(dS) ms(a) with Tq query positions: exponent "
+               "grad + factor + count + operand (tracked scales read as whole-tensor RMS, as for the keys) where "
+               "count is all the query positions and the slices do not grow: the rule reads this claim only there; "
+               "outside that guard its exponent is unchanged and rests on `no local concentration`. Locally, with V "
+               "the queries that see key k in slice s (dS = 0 off V; causal: q >= k, "
+               "`contract_backward_keys_aligned`'s last conjuncts): db_skc^2 <= factor^2 (sum_{q in V} dS^2)"
+               "(sum_{q in V} a^2), with equality for queries proportional to the column, and the summed form with "
+               "a bound E on every visible set's queries; a narrower count or growing slices need E at its share "
+               "(no concentration), as for the keys. An upper bound, attained per slice by rank-one alignment."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("operand", F(1))),),
     counts=("count",),
     terms_kind="bound",
     lean_identity="""
-∀ (Tq Tk d : ℕ) (factor : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (a : Fin Tq → Fin d → ℝ)
-  (V : Fin Tk → Finset (Fin Tq)), (∀ q k, q ∉ V k → dS q k = 0) →
-  (∀ k c, (Ops.contractBackB factor dS a k c) ^ 2
-      ≤ factor ^ 2 * ((∑ q ∈ V k, dS q k ^ 2) * ∑ q ∈ V k, a q c ^ 2)) ∧
-  (∀ k c (l : ℝ), (∀ q ∈ V k, a q c = l * dS q k) →
-    (Ops.contractBackB factor dS a k c) ^ 2
-      = factor ^ 2 * ((∑ q ∈ V k, dS q k ^ 2) * ∑ q ∈ V k, a q c ^ 2)) ∧
-  ∀ E : ℝ, (∀ k, ∑ q ∈ V k, ∑ c, a q c ^ 2 ≤ E) →
-    ∑ k, ∑ c, (Ops.contractBackB factor dS a k c) ^ 2
-      ≤ factor ^ 2 * ((∑ k, ∑ q ∈ V k, dS q k ^ 2) * E)
+∀ (S Tq Tk d : ℕ) (factor : ℝ) (dS : Fin S → Fin Tq → Fin Tk → ℝ) (a : Fin S → Fin Tq → Fin d → ℝ),
+  ∑ s, ∑ k, ∑ c, (Ops.contractBackB factor (dS s) (a s) k c) ^ 2
+      ≤ factor ^ 2 * ((∑ s, ∑ q, ∑ k, dS s q k ^ 2) * ∑ s, ∑ q, ∑ c, a s q c ^ 2) ∧
+  ∀ V : Fin S → Fin Tk → Finset (Fin Tq), (∀ s q k, q ∉ V s k → dS s q k = 0) →
+    (∀ s k c, (Ops.contractBackB factor (dS s) (a s) k c) ^ 2
+        ≤ factor ^ 2 * ((∑ q ∈ V s k, dS s q k ^ 2) * ∑ q ∈ V s k, a s q c ^ 2)) ∧
+    (∀ s k c (l : ℝ), (∀ q ∈ V s k, a s q c = l * dS s q k) →
+      (Ops.contractBackB factor (dS s) (a s) k c) ^ 2
+        = factor ^ 2 * ((∑ q ∈ V s k, dS s q k ^ 2) * ∑ q ∈ V s k, a s q c ^ 2)) ∧
+    ∀ E : ℝ, (∀ s k, ∑ q ∈ V s k, ∑ c, a s q c ^ 2 ≤ E) →
+      ∑ s, ∑ k, ∑ c, (Ops.contractBackB factor (dS s) (a s) k c) ^ 2
+        ≤ factor ^ 2 * ((∑ s, ∑ k, ∑ q ∈ V s k, dS s q k ^ 2) * E)
 """,
     lean_scaling="""
 ∀ (N t γ κ μ : ℝ), 0 < N →
@@ -616,28 +627,32 @@ ATTEND_BACKWARD_VALUES_ALIGNED = Claim(
     name="attend_backward_values_aligned",
     bounds=Bounds.UPPER,
     used_by="rules.backward (attend: gradient to the values, its sum over the queries read aligned)",
-    statement=("The values' gradient as executed (`Ops.attendBackV`: dv_kc = sum_q g_qc p_qk) for any weights and any "
-               "output gradient, no law assumed. With V_k the queries that see key k (p_qk = 0 off V_k): dv_kc^2 <= "
-               "(sum_{q in V_k} p_qk^2)(sum_{q in V_k} g_qc^2) (Cauchy-Schwarz), with equality for gradients "
-               "proportional to the weights on V_k. Summed: if the gradients of the queries seeing any one key have "
-               "sum of squares at most E, sum_kc dv_kc^2 <= (sum_k sum_{q in V_k} p_qk^2) E. With K = N^count "
-               "queries per key, W^2 the mean square of the visible weights and E = K d G^2: ms(dv) <= K^2 W^2 G^2, "
-               "exponent weight + count + grad, the scales read as RMS. The weight read is the softmax rule's "
-               "(spread attention: a row concentrated on one key has a larger mean square); under the causal mask "
-               "V_k is q >= k (`Ops.causalSoftmaxRow` and `Ops.causalSinkRow` vanish on k > q, the last two "
-               "conjuncts) and the visible weights' mean square is a log factor above the flat one. An upper bound: "
-               "its attainment is the alignment the rule states. `attend_backward_values` is the incoherent reading."),
+    statement=("The values' gradient as executed (`Ops.attendBackV`: dv_kc = sum_q g_qc p_qk, per slice s of the head "
+               "dims, per example) for any weights and any "
+               "output gradient. Over the whole tensor, no law assumed: sum_skc dv^2 <= (sum_sqk p^2)(sum_sqc g^2), "
+               "i.e. ms(dv) <= S Tq^2 ms(p) ms(g) with Tq query positions, every mean square over its whole tensor "
+               "(masked weights count as zeros): exponent weight + count + grad, the tracked scales read as "
+               "whole-tensor RMS (the weights': the softmax rule's spread-attention reading; a causal mask's visible "
+               "mean square is a log factor above it), where count is all the query positions and the slices do not "
+               "grow: the rule reads this claim only there; outside that guard its exponent is unchanged and rests "
+               "on `no local concentration`. Locally, with V the queries that see key k in slice s (p = 0 off V): "
+               "dv_skc^2 <= (sum_{q in V} p^2)(sum_{q in V} g^2), with equality for gradients proportional to the "
+               "weights, and the summed form with a bound E on every visible set's gradients; a narrower count or "
+               "growing slices need E at its share (no concentration). The executed causal and sink softmax rows "
+               "vanish on k > q (the last two conjuncts). An upper bound, attained per slice by rank-one alignment."),
     terms=((("weight", F(1)), ("count", F(1)), ("grad", F(1))),),
     counts=("count",),
     terms_kind="bound",
     lean_identity="""
-(∀ (Tq Tk d : ℕ) (p : Fin Tq → Fin Tk → ℝ) (g : Fin Tq → Fin d → ℝ)
-    (V : Fin Tk → Finset (Fin Tq)), (∀ q k, q ∉ V k → p q k = 0) →
-    (∀ k c, (Ops.attendBackV p g k c) ^ 2 ≤ (∑ q ∈ V k, p q k ^ 2) * ∑ q ∈ V k, g q c ^ 2) ∧
-    (∀ k c (l : ℝ), (∀ q ∈ V k, g q c = l * p q k) →
-      (Ops.attendBackV p g k c) ^ 2 = (∑ q ∈ V k, p q k ^ 2) * ∑ q ∈ V k, g q c ^ 2) ∧
-    ∀ E : ℝ, (∀ k, ∑ q ∈ V k, ∑ c, g q c ^ 2 ≤ E) →
-      ∑ k, ∑ c, (Ops.attendBackV p g k c) ^ 2 ≤ (∑ k, ∑ q ∈ V k, p q k ^ 2) * E) ∧
+(∀ (S Tq Tk d : ℕ) (p : Fin S → Fin Tq → Fin Tk → ℝ) (g : Fin S → Fin Tq → Fin d → ℝ),
+    ∑ s, ∑ k, ∑ c, (Ops.attendBackV (p s) (g s) k c) ^ 2
+        ≤ (∑ s, ∑ q, ∑ k, p s q k ^ 2) * ∑ s, ∑ q, ∑ c, g s q c ^ 2 ∧
+    ∀ V : Fin S → Fin Tk → Finset (Fin Tq), (∀ s q k, q ∉ V s k → p s q k = 0) →
+      (∀ s k c, (Ops.attendBackV (p s) (g s) k c) ^ 2 ≤ (∑ q ∈ V s k, p s q k ^ 2) * ∑ q ∈ V s k, g s q c ^ 2) ∧
+      (∀ s k c (l : ℝ), (∀ q ∈ V s k, g s q c = l * p s q k) →
+        (Ops.attendBackV (p s) (g s) k c) ^ 2 = (∑ q ∈ V s k, p s q k ^ 2) * ∑ q ∈ V s k, g s q c ^ 2) ∧
+      ∀ E : ℝ, (∀ s k, ∑ q ∈ V s k, ∑ c, g s q c ^ 2 ≤ E) →
+        ∑ s, ∑ k, ∑ c, (Ops.attendBackV (p s) (g s) k c) ^ 2 ≤ (∑ s, ∑ k, ∑ q ∈ V s k, p s q k ^ 2) * E) ∧
   (∀ (T : ℕ) (s : Fin T → ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSoftmaxRow q s k = 0) ∧
   ∀ (T : ℕ) (s : Fin T → ℝ) (β : ℝ) (q k : Fin T), ¬ k ≤ q → Ops.causalSinkRow q s β k = 0
 """,
@@ -652,21 +667,29 @@ ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
     name="attend_backward_probs_aligned",
     bounds=Bounds.UPPER,
     used_by="rules.backward (attend: gradient to the weights, its sum over the value dims read aligned)",
-    statement=("The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc, over the D value dims) "
-               "for any output gradient and any values, no law assumed: dp_qk^2 <= (sum_c g_qc^2)(sum_c v_kc^2) "
-               "(Cauchy-Schwarz), with equality for values proportional to the gradient. Summed: sum_qk dp_qk^2 <= "
-               "(sum_qc g_qc^2)(sum_kc v_kc^2), i.e. ms(dp) <= D^2 ms(g) ms(v): exponent grad + count + values, "
-               "D = N^count, the scales read as RMS. An upper bound: its attainment is the alignment the rule "
-               "states. `attend_backward_probs` is the incoherent reading."),
+    statement=("The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc, over the D value dims, "
+               "per slice s of the head dims, per example) for "
+               "any output gradient and any values. Per entry, no law assumed: dp_sqk^2 <= (sum_c g_sqc^2)(sum_c "
+               "v_skc^2) (Cauchy-Schwarz), with equality for values proportional to the gradient. Over the whole "
+               "tensor: sum_sqk dp^2 <= (sum_sqc g^2)(sum_skc v^2), i.e. ms(dp) <= S D^2 ms(g) ms(v): exponent grad + "
+               "count + values, D = N^count, the tracked scales read as whole-tensor RMS (the output gradient's: the "
+               "softmax rule's spread-attention reading), where the slices do not grow: the rule reads this claim "
+               "only there; outside that guard its exponent is unchanged and rests on `no local concentration`. Over "
+               "growing slices the bound needs the values' (or the gradient's) energy spread over them: with E "
+               "bounding every slice's values, sum dp^2 <= (sum g^2) E; it fails by S^1/2 for a tensor concentrated "
+               "in one head. An upper bound, attained per slice by rank-one alignment."),
     terms=((("grad", F(1)), ("count", F(1)), ("values", F(1))),),
     counts=("count",),
     terms_kind="bound",
     lean_identity="""
-∀ (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (v : Fin Tk → Fin d → ℝ),
-  (∀ q k, (Ops.attendBackP g v q k) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2) ∧
-  (∀ q k (l : ℝ), (∀ c, v k c = l * g q c) →
-    (Ops.attendBackP g v q k) ^ 2 = (∑ c, g q c ^ 2) * ∑ c, v k c ^ 2) ∧
-  ∑ q, ∑ k, (Ops.attendBackP g v q k) ^ 2 ≤ (∑ q, ∑ c, g q c ^ 2) * ∑ k, ∑ c, v k c ^ 2
+∀ (S Tq Tk d : ℕ) (g : Fin S → Fin Tq → Fin d → ℝ) (v : Fin S → Fin Tk → Fin d → ℝ),
+  (∀ s q k, (Ops.attendBackP (g s) (v s) q k) ^ 2 ≤ (∑ c, g s q c ^ 2) * ∑ c, v s k c ^ 2) ∧
+  (∀ s q k (l : ℝ), (∀ c, v s k c = l * g s q c) →
+    (Ops.attendBackP (g s) (v s) q k) ^ 2 = (∑ c, g s q c ^ 2) * ∑ c, v s k c ^ 2) ∧
+  ∑ s, ∑ q, ∑ k, (Ops.attendBackP (g s) (v s) q k) ^ 2
+      ≤ (∑ s, ∑ q, ∑ c, g s q c ^ 2) * ∑ s, ∑ k, ∑ c, v s k c ^ 2 ∧
+  ∀ E : ℝ, (∀ s, ∑ k, ∑ c, v s k c ^ 2 ≤ E) →
+    ∑ s, ∑ q, ∑ k, (Ops.attendBackP (g s) (v s) q k) ^ 2 ≤ (∑ s, ∑ q, ∑ c, g s q c ^ 2) * E
 """,
     lean_scaling="""
 ∀ (N t γ μ : ℝ), 0 < N →

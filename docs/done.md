@@ -1,10 +1,11 @@
 # Done
-- **Attention's aligned backward sums read law-free claims (O6, 2026-12-01).** Where a contraction's or an attention average's
-  backward sum is read aligned (K_eff one: training's, or the init coherence's; a count shrinking along no axis),
-  the rule reads `contract_backward_{keys,queries}_aligned` / `attend_backward_{values,probs}_aligned`: Cauchy–Schwarz
-  on the executed backward ops, per entry and summed (RMS), no hypothesis on the operands (Lean; credited `rule`).
-  The two-term claims stay for the incoherent reading. No exponent or stated assumption moves; the release dense Llama
-  (`formalization_map --credit-order`'s trace) reads 28 uncredited claims, down from 32.
+- **Attention's aligned backward sums read law-free claims where the whole-tensor bound holds (O6, 2026-12-02).**
+  `contract_backward_{keys,queries}_aligned` / `attend_backward_{values,probs}_aligned` are Cauchy-Schwarz on the
+  executed backward ops, no hypothesis on the operands (Lean; credited `rule`). The rule reads them
+  (`rulelang.aligned_reading`) only where K_eff is one, the count shrinks along no axis, the shared slices (heads) do
+  not grow and, for a sum over positions, the pairs are the operands' executed position counts and no mask or read
+  narrowed them (`base.whole_pairs`); elsewhere the two-term claims give the same exponent, now stating `no local
+  concentration` where the sum is read aligned. No exponent moves.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

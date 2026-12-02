@@ -879,8 +879,7 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square "
     "(T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr "
     "overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) "
-    "reading takes as dS completely aligned with the operand: an upper bound by Cauchy-Schwarz, attained under that "
-    "alignment",
+    "reading takes as dS completely aligned with the operand",
     consequence=("contract_backward_keys", "contract_backward_queries"))
 
 COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
@@ -958,6 +957,17 @@ VALUES_GRADIENT_INDEPENDENCE = Stated(
     "queries) is read with the gradients independent of the weights at init (attention: a common part per "
     "value_independence) and completely aligned with them in training",
     consequence=("attend_backward_values",))
+
+NO_LOCAL_CONCENTRATION = Stated(
+    "no local concentration",
+    "an attention backward sum read aligned over fewer positions than its axis holds (a mask's or a read's count), or "
+    "over slices its operands share that grow (heads), reads every visible window's and every slice's mean squares at "
+    "the tensors' own: no operand's energy concentrates in one window or one slice. Cauchy-Schwarz over the whole "
+    "tensors allows (positions / count)^1/2 or slices^1/2 more, attained by tensors concentrated in one window or "
+    "head (executed: tests/test_claims_attention.py). A count declared below the positions its operand executes, with "
+    "no mask, is outside it: that reading is low by their ratio for any tensors",
+    consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
+                 "attend_backward_probs"))
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",

@@ -2458,6 +2458,23 @@ def contracted_pairs(t) -> PairCounts | None:
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 
+def whole_pairs(op) -> bool:
+    """Whether ``op``'s pair counts are its unrestricted scores' own, which are the executed position counts of the
+    operands (`Contract.contract`'s ``positions_match``): no mask or read narrowed them (False where it has no such
+    contraction). An input's scores are the logits its producer normalises
+    (`Primitive.normalises`)."""
+    from . import of
+
+    def behind(t):
+        norm = None if t.producer is None else of(t.producer).normalises
+        return [c for x in ([t.producer.inputs[i] for i in norm[1]] if norm and norm[1] else [t])
+                for c in pairwise_contractions(x)]
+    contractions = (op,) if of(op).contracts_pairs else dict.fromkeys(c for x in op.inputs for c in behind(x))
+    own = [(c.attrs.get("positions_match"), own_counts(c)) for c in contractions]
+    return bool(own) and all(match and op.attrs.get("keys") == p.keys and op.attrs.get("queries") == p.queries
+                             for match, p in own)
+
+
 def unmasked(t: Tensor) -> bool:
     """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
     exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""

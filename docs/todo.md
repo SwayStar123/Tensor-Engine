@@ -164,9 +164,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-    Attention group: the four backward claims' aligned readings are credited (`*_aligned`); `contract_init_forward` and
-    `attend_mean_plus_noise` stay conditional (the moments premise, the values' beta): crediting a claim whose premises a
-    use decides (`Derivation.decided`) needs credit per use, which `verification.credited` does not have.
+    Attention group: the four backward claims' aligned readings are credited (`*_aligned`, read only over whole tensors
+    with fixed head slices and whole pairs: elsewhere the two-term claims read the same exponent, stated as `no local
+    concentration`); `contract_init_forward`
+    and `attend_mean_plus_noise` stay conditional (the moments premise, the values' beta): crediting a claim whose
+    premises a use decides (`Derivation.decided`) needs credit per use, which `verification.credited` does not have.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

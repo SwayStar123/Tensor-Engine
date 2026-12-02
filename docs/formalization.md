@@ -213,9 +213,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
-  A sum read aligned reads `contract_backward_{keys,queries}_aligned`: Cauchy–Schwarz on the visible set, per entry and summed
-  (ms(da) ≤ factor² K² ms(dS) ms(b)), no hypothesis on dS or the operand; the causal and sink softmax backward vanish
-  on masked keys
+  A sum read aligned reads `contract_backward_{keys,queries}_aligned`: Cauchy–Schwarz over whole tensors (ms(da) ≤
+  factor² S Tk² ms(dS) ms(b)), no hypothesis on dS or the operand, where the slices S do not grow and the Tk keys are
+  the executed ones, unnarrowed (`whole_pairs`); elsewhere `no local concentration` is stated
 - [x] softmax backward: `Ops.causalSoftmaxBackRow` is the VJP and (symmetric Jacobian) the JVP; rows sum to 0;
   at constant scores dS = (dP − mean dP)/(q+1), Σ dS² ≤ Σ dP²/K² (`softmax_derivative`). Round 3, any scores:
   Σ dS² = Σ P_k²(v_k − D)² exactly, ≤ ¼ Σ v²; worst-case gain Θ(p_max(1 − p_max)) (upper bound and attaining v);
@@ -224,7 +224,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   through attend the W_q / W_k lrs still hold (findings 2026-10-29)
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
-  A sum read aligned reads `attend_backward_{values,probs}_aligned`: the same law-free bounds (ms(dp) ≤ D² ms(g) ms(v))
+  A sum read aligned reads `attend_backward_{values,probs}_aligned`: the same whole-tensor bounds (ms(dp) ≤ S D²
+  ms(g) ms(v)) under the same slice and `whole_pairs` guards
 - [x] mul / gain / residual / expand backward
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)

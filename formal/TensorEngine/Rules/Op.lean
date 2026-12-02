@@ -81,6 +81,7 @@ structure OpInfo where
   normalize : Bool := false          -- attrs.get("normalize")
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   selectsAll : Bool := false         -- route: k = N at every size (`route._exposure`)
+  wholePairs : Bool := false         -- the pair counts are the unrestricted scores' own (no mask or read narrowed them)
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false

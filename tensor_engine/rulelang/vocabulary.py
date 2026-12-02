@@ -167,6 +167,11 @@ def _floor_bound(env) -> bool:
     return floor_bound(env.op)
 
 
+def _whole_pairs(env) -> bool:
+    from ..primitives.base import whole_pairs
+    return whole_pairs(env.op)
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
@@ -256,6 +261,8 @@ FLAGS: dict[str, Callable] = {
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
     # route: k = N at every size (`route._exposure`)
     "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
+    # contract / attend: its pair counts are its unrestricted scores' own (`primitives.base.whole_pairs`)
+    "whole_pairs": _whole_pairs,
     # the step's top-k selections are held (`Assumptions.held_selection`)
     "held_selection": lambda env: env.a.held_selection,
     # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)

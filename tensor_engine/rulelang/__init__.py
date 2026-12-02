@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT, Stated
+from ..assumptions import ACTIVATION_ALIGNMENT, NO_LOCAL_CONCENTRATION, Stated
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -454,15 +454,19 @@ def trained_common(size: Expr, init) -> Expr:
     return If(TRAINING, common_part(size, "aligned"), common_part(size, init))
 
 
-def aligned_sum(size: Expr, how, trained: bool = False) -> Cond:
-    """Where `common_part(size, how)` is zero (K_eff is one), or, with ``trained``, `trained_common(size, how)` is, and
-    ``size`` shrinks along no axis: the sum is read aligned and its aligned term dominates its noise term (count/2) on
-    every ray, so the one-term `_ALIGNED` claim gives the same exponent."""
+def aligned_reading(aligned: Expr, two_term: Expr, size: Expr, how, slices: Expr, positions: bool,
+                    trained: bool = False) -> Expr:
+    """``aligned`` (the one-term `_ALIGNED` claim) where the sum is read aligned (`common_part(size, how)` zero, with
+    ``trained`` `trained_common`) over a ``size`` shrinking along no axis, the ``slices`` the operands share do not
+    grow, and a sum over ``positions`` has them all (`whole_pairs`): the whole-tensor Cauchy-Schwarz bound is the
+    reading. Read aligned without that, ``two_term`` gives the same exponent resting on `NO_LOCAL_CONCENTRATION`."""
     def one(coherence) -> Cond:
         effective = EffectiveCount(size, coherence)
         return And(Le(effective, ONE_), Le(ONE_, effective))
-    read = Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how))) if trained else one(how)
-    return And(Le(ONE_, size), read)
+    aligned_read = And(Le(ONE_, size), Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how)))
+                       if trained else one(how))
+    whole = And(Le(slices, ONE_), Flag("whole_pairs")) if positions else Le(slices, ONE_)
+    return If(And(aligned_read, whole), aligned, If(aligned_read, Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
 
 
 def aligned_gain(size: Expr, how) -> Expr:

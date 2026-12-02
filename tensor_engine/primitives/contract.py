@@ -11,12 +11,13 @@ from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_GRADIENT_INDEPENDENCE,
                            PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
+from ..counts import position_scale
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Under, Var, activation_gain, aligned_sum, claim, present, semantics,
+                        SumGains, Under, Var, activation_gain, aligned_reading, claim, present, semantics,
                         trained_common)
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
@@ -71,13 +72,13 @@ SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
 
 def _score_gradient(name: str, aligned: str, other: Expr, count: Expr) -> Expr:
     """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
-    for b) of the score gradient times the other operand, as claim ``aligned`` where the sum is read aligned, else
+    for b) of the score gradient times the other operand, as claim ``aligned`` where `aligned_reading` takes it, else
     ``name``. `Under` is on the aligned arm only: the two-term claim logs its own regime."""
-    return If(aligned_sum(count, Str("value_independence"), trained=True),
-              Under((CONTRACT_GRADIENT_INDEPENDENCE,),
-                    claim(aligned, grad=G, factor=K, count=count, operand=other), count),
-              claim(name, grad=G, factor=K, count=count, noise=other,
-                    mean=Sum(other, trained_common(count, Str("value_independence")))))
+    return aligned_reading(
+        Under((CONTRACT_GRADIENT_INDEPENDENCE,), claim(aligned, grad=G, factor=K, count=count, operand=other), count),
+        claim(name, grad=G, factor=K, count=count, noise=other,
+              mean=Sum(other, trained_common(count, Str("value_independence")))),
+        count, Str("value_independence"), Var("output_size"), True, trained=True)
 
 
 class Contract(Primitive):
@@ -120,7 +121,8 @@ class Contract(Primitive):
                  keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
         (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
-        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`); ``key_count``: the key
+        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`; ``positions_match`` records
+        whether they are the operands' executed position counts, `base.whole_pairs`); ``key_count``: the key
         positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
@@ -129,9 +131,12 @@ class Contract(Primitive):
         """
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
+        keys, queries = graph.seq if keys is None else keys, graph.seq if queries is None else queries
+        executed = (position_scale(graph, b, key_count, building=True), position_scale(graph, a, building=True))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
+                         factor=scale, free_axes=free_axes, keys=keys, queries=queries,
+                         positions_match=None not in executed and executed == (keys, queries),
+                         **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -158,8 +163,9 @@ class Contract(Primitive):
         # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
         # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
         # of relative size T^-beta/2 (value_independence), T the count of its sum. Read aligned (K_eff one: training's,
-        # or value_independence's; over a count that shrinks along no axis) the sum takes the `_ALIGNED` claim, else
-        # the two-term one.
+        # or value_independence's; over whole positions, a count shrinking along no axis, slices not growing) the sum
+        # takes the whole-tensor `_ALIGNED` claim, else the two-term one (resting on `NO_LOCAL_CONCENTRATION` where read
+        # aligned).
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", "CONTRACT_BACKWARD_KEYS_ALIGNED", Input(1),
                                   softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", "CONTRACT_BACKWARD_QUERIES_ALIGNED", X,

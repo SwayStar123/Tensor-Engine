@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
+
+The training reading of a contract / attend backward sum (`contract_backward_*_aligned`, `attend_backward_*_aligned`)
+is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is over the whole tensor, with S head slices,
+Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
+ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
+position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
+stated as `no local concentration`. Three executed counterexamples (shipped ops under autograd, deterministic):
+- A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
+  on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
+  gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
+- H heads, one value coordinate each (fixed positions): g and v in one head at sqrt H, RMS 1 both, executed dp RMS
+  sqrt H, one-term reading 1: short by H^1/2, bound attained.
+- A contraction declared over `keys=ONE` whose keys are the T sequence positions (dS = 1/T everywhere, keys all 1):
+  executed rms(da) = 1, one-term reading 1/T: short by T.
+The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
+axis, slices not growing, `whole_pairs` for position sums: declared counts equal the operands' executed extents,
+unnarrowed). Read aligned outside them, the two-term claims give the same exponent and the derivation states
+`no local concentration`.
+(`tests/test_claims_attention.py`)
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
