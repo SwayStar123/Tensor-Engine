@@ -83,11 +83,11 @@ def held(lock) -> Iterator[None]:
 
 @contextmanager
 def reading(serial: list, workers: int = 2) -> Iterator[Path]:
-    """``workers`` forked workers and an ``_own_row`` logging one claim per row; read in a worker, a row named for it
-    is killed by SIGKILL (at once, or once this process has received a result: `_marking_reads`), killed just after its
-    result, or beside a bystander process (killed at once with it), segfaults, exits, raises (after ``late`` seconds, or once a message failed to unpickle here), sleeps, waits
-    for good on a lock ("stuck"), or returns what does not pickle or not unpickle; read here, it joins ``serial``.
-    Yields the directory of the marks."""
+    """``workers`` forked workers and an ``_own_row`` logging one claim per row; read in a worker, a row named for it is
+    killed by SIGKILL (at once, or once this process has received a result: `_marking_reads`), killed just after its
+    result, or beside a bystander process (killed at once with it), segfaults, exits, raises (after ``late`` seconds, or
+    once a message failed to unpickle here), sleeps, waits for good on a lock ("stuck"), or returns what does not pickle
+    or not unpickle; read here, it joins ``serial``. Yields the directory of the marks."""
     parent = os.getpid()
 
     def row(name, *args):
@@ -100,10 +100,10 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
             if name == "killed after a result":
                 _await(marks / "received")
                 os.kill(os.getpid(), signal.SIGKILL)
-            if name == "stuck":
+            if name == "stuck":       # for ten minutes: an orphan (its parent gone) ends by itself
                 lock = threading.Lock()
                 lock.acquire()
-                lock.acquire()
+                lock.acquire(timeout=600)
             if name == "dies after":        # once its result is sent
                 threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGKILL)).start()
             if name == "segfaults":
@@ -259,12 +259,14 @@ def test_another_threads_fork_takes_and_releases_none_of_the_holders_locks():
     none of this thread's taken ones and mark nothing missed; this thread's take them all, by its deadline."""
     with fork_locks.holding(time.monotonic() + 60) as holder:
         fork_locks._take()      # this thread's fork
-        other = threading.Thread(target=lambda: (fork_locks._take(), fork_locks._release()))
-        other.start()
-        other.join()
-        assert holder.taken == fork_locks._LOCKS and not holder.missed
-        assert all(lock.locked() for lock in fork_locks._LOCKS)
-        fork_locks._release()
+        try:
+            other = threading.Thread(target=lambda: (fork_locks._take(), fork_locks._release()))
+            other.start()
+            other.join()
+            assert holder.taken == fork_locks._LOCKS and not holder.missed
+            assert all(lock.locked() for lock in fork_locks._LOCKS)
+        finally:
+            fork_locks._release()
     assert not any(lock.locked() for lock in fork_locks._LOCKS)
 
 

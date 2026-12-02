@@ -1980,7 +1980,8 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                step: int = 1, allowance: float = SMALL_SIZES, **kwargs) -> list[Check]:
+                step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
+                **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -1994,6 +1995,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
         allowance: The gate's finite-size allowance, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read
             (`aligned_rows`).
+        own_row_budget: The seconds a forked worker may take over one own row (`_own_rows`; default
+            `OWN_ROW_BUDGET`).
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
@@ -2013,7 +2016,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
-    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
+                     own_row_budget=own_row_budget)
     return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
 
 
@@ -2537,16 +2541,19 @@ OWN_ROW_BUDGET = 12_000.0
 
 def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
-    each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
-    what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
-    recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a
-    worker never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
+    each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay what
+    they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a recording
+    must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a worker
+    never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
     ``budget`` seconds for the fork lock and every fork's locks together, else it raises). A worker holding a row past
-    ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another thread held at the fork, inside torch, HiGHS or an import). A row
-    whose worker is killed by SIGKILL (the kernel for memory, or an external kill: not told apart) is left to be read
-    here, with a warning; the first row in order that fails otherwise raises (a message that does not unpickle, or any
-    other end, fails its row), the rows after it unread."""
+    ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another
+    thread held at the fork, inside torch, HiGHS or an import). A row whose worker is killed by SIGKILL (the kernel for
+    memory, or an external kill: not told apart) is left to be read here, with a warning; the first row in order that
+    fails otherwise raises (a message that does not unpickle, or any other end, fails its row), the rows after it
+    unread."""
     names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
+    if not 0 < budget < math.inf:
+        raise ValueError(f"own rows: a row budget is a positive finite number of seconds, not {budget}")
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
     if (count < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
@@ -4061,14 +4068,15 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
-            executed: Executed | None = None) -> list[Check]:
+            executed: Executed | None = None, own_row_budget: float | None = None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``executed.steps``, and parameter gradients given the rendered ``rules``, against
     the derivation at its own gradient scale. The data must come from passes holding the measured step's selections
     (`HeldSelection`), as `_checks` reads the change rows held. ``executed``: what the measurement ran (`Executed`, as
     `measure` returns it: its fitted log sizes, first step, varying rows, and the damped rows' optimizer, row keys, steps
     and unmeasured units, its floored divisors' evidence); None: step 1 fitted over log ``ratios``, the gradient rows
-    at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread)."""
+    at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread).
+    ``own_row_budget``: the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
@@ -4077,7 +4085,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
                                ratios)
         executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True, earliest=earliest)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=executed.steps)
+                   step=executed.steps, own_row_budget=own_row_budget)
 
 
 def _literal_starts(graph) -> dict[str, str]:

@@ -39,15 +39,17 @@ def _held() -> Holding | None:
 def _take() -> None:
     if (held := _held()) is None:
         return
-    try:
-        for lock in _LOCKS:
-            if not lock.acquire(timeout=max(0.0, held.until - monotonic())):
+    for lock in _LOCKS:
+        taken = False
+        try:
+            taken = lock.acquire(timeout=max(0.0, held.until - monotonic()))
+        finally:        # an interrupt included: the fork goes on, so the caller stops its child
+            if taken:
+                held.taken.append(lock)
+            else:
                 held.missed = True
-                return
-            held.taken.append(lock)
-    except BaseException:       # an interrupt: the fork goes on, so the caller stops its child
-        held.missed = True
-        raise
+        if not taken:
+            return
 
 
 def _release() -> None:

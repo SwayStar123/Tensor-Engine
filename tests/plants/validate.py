@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -319,6 +320,8 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                 Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
                 Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
                       raises=OSError),
+                Plant(lambda: validate._own_rows(["a", "b"], budget=math.inf), lambda: _read_ahead("a", "b"),
+                      raises=ValueError),
                 Plant(lambda: _read_ahead("a", "b", lock=validate._FORKING), lambda: _read_ahead("a", "b"),
                       raises=TimeoutError),
                 Plant(lambda: _read_ahead("a", "b", lock=exponents._EMPTY_CONES_LOCK), lambda: _read_ahead("a", "b"),

@@ -13,12 +13,15 @@ times a margin of 4.
   (R2 `perf-ae65z5/p1-14c3733/resume/`) received it at 07:18:39 and 08:08:33.
 - **What else was seen:** the other serial read, `enc.0.attn.body.sink`, took about 25 min. Rows read in workers
   cannot be timed one by one from that store. Whole own-row phases took 960–2,782 s per axis.
-- **What the margin covers:** VM variance (measurement differs up to 30 % between VMs) and a worker's share of the
-  cores.
+- **What the margin covers:** VM variance and a worker's share of the cores. Measurement on identical code took 8,280 s
+  and 10,756 s for DeepSeek depth on two VMs (c543fc2, 14c3733), about 30 %.
 - **Why one torch thread does not matter:** own rows are symbolic. Llama dense's 39 own rows, read serially under torch
-  dispatch and function modes, dispatched 0 torch ops (68.6 s).
-- **Open:** a user model whose correct own row takes longer fails with a timeout. `module_conformance(own_row_budget=)`
-  declares another budget.
+  dispatch and function modes, dispatched 0 torch ops (68.6 s). DeepSeek's are extrapolated from that: they run the same
+  code path, but were not checked.
+- **The startup wait reuses the row budget:** the fork lock and each fork's engine locks are waited for within it. It
+  has no basis of its own: those locks guard short critical sections, and no hold time was measured.
+- **Open:** a user model whose correct own row takes longer fails with a timeout. `module_conformance`, `conformance`
+  and `compare` take `own_row_budget=` to declare another budget.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
