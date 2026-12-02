@@ -948,10 +948,14 @@ class Config:
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
 def _unsupported_norm(op: Op) -> str | None:
-    """Why a norm has no reading (only an RMSNorm over its trailing feature dims has one), or None."""
+    """Why a norm has no reading under the certificate's RMS operation and constants."""
     kind = op.attrs["norm_kind"]
     if kind != "rms":
         return {"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}")
+    if op.attrs.get("constant_gain", 1.0) != 1.0:
+        return "a non-unit constant gain"
+    if op.attrs.get("default_eps") or op.attrs["eps"] != POINT["eps_norm"]:
+        return "an epsilon other than the certificate's eps_norm"
     return None if op.attrs["over"].axes is None else f"a norm over executed axes {op.attrs['over']}"
 
 

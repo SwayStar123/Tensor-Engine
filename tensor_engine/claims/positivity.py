@@ -20,8 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
+from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NORM_GAIN_GRADIENT_PRODUCT,
+                           NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -643,7 +644,8 @@ def _orthogonal_inputs(op, init) -> bool:
 
 def _constant_step(op, init) -> bool:
     """The step (the op's parameter) starts at a nonzero constant."""
-    return op.param is not None and init.fresh(op.param)
+    from ..primitives.residual import uniform_step
+    return op.param is not None and init.fresh(op.param) and uniform_step(op)
 
 
 def _renormalised_inputs(op, init) -> bool:
@@ -1220,7 +1222,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'param_activation', 'gain_param_gradient', 0, role):
        ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
         'estimates)') for role in ('1', 'x0')},
-    **{('norm', 'param_activation', 'gain_param_gradient', 1, role): 'exact' for role in ('1', 'x0')},
+    **{('norm', 'param_activation', 'gain_param_gradient', 1, role):
+       f'conditional: gain_param_gradient given {NORM_GAIN_GRADIENT_PRODUCT.name}' for role in ('1', 'x0')},
     ('norm', 'param_activation', 'l2_norm_output', 0, '1'): 'exact',
     # ----- offset -----
     ('offset', 'forward', 'add_forward', 0, 'x0'): 'lower: offset_lower',
@@ -1323,7 +1326,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('residual', 'param_activation', 'gain_param_gradient', 0, role):
        'upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-estimates)'
        for role in ('factor+x0', 'factor+x1')},
-    **{('residual', 'param_activation', 'gain_param_gradient', 1, role): 'exact'
+    **{('residual', 'param_activation', 'gain_param_gradient', 1, role):
+       f'conditional: gain_param_gradient given {NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT.name}'
        for role in ('factor+x0', 'factor+x1')},
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',

@@ -1925,6 +1925,16 @@ NORM_GAIN_UPDATE = Stated(
     consequence=("rms_norm_output", "l2_norm_output", "rms_norm_output_nonuniform"))
 
 
+NORM_GAIN_GRADIENT_PRODUCT = Stated(
+    "norm gain gradient weighted product",
+    "At init and in training the per-use product of the executed normalised entries (including any fixed gain) "
+    "and the incoming cotangent has RMS at most a scale-independent multiple of the read activation RMS times "
+    "the read cotangent RMS. Where the noise term is read as attained, the mean-zero part under the use law "
+    "has RMS at least a positive scale-independent multiple of the same product of scales, before copy reduction. "
+    "Shared support can violate the upper bound, and disjoint support or vanishing fluctuations the lower bound.",
+    consequence=("gain_param_gradient",))
+
+
 def norm_input_change(name: str) -> Stated:
     return Stated(
         "norm input-change divisor",
@@ -2063,7 +2073,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
 NORMALIZED_RESIDUAL_ENERGY = Stated(
     "normalized residual mix energy",
     "when the output scale is read as unit order, the average over executed groups of m/(m + eps) stays bounded "
-    "below by a positive scale-independent constant, with m the mix mean square and each divisor positive. "
+    "below by a positive scale-independent constant, with m the mix mean square, eps the effective floor, and "
+    "each divisor positive. "
     "This may fail at init or in training through cancellation even with unit-order inputs.",
     consequence=("normalized_residual_forward",))
 
@@ -2081,13 +2092,23 @@ NORMALIZED_RESIDUAL_BRANCH_VJP = Stated(
     "|factor| times the step RMS. These give the branch VJP upper reading; the retained cotangent can vanish.",
     consequence=("normalized_residual_backward",))
 
+NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT = Stated(
+    "normalized residual step gradient weighted product",
+    "At init and in training the per-use product (branch - stream) times the RMS normalisation VJP at the mix "
+    "(the incoming cotangent after its radial correction and division by the mix divisor) has RMS at most a "
+    "scale-independent multiple of max(RMS(stream), RMS(branch)) times RMS(incoming cotangent). Where the noise "
+    "term is read as attained, the mean-zero part under the use law has RMS at least a positive scale-independent "
+    "multiple of those read scales, before copy reduction. The residual factor multiplies the product separately.",
+    consequence=("gain_param_gradient",))
+
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`). "
-    "The uniform init steps, initial stream and every branch must satisfy that bound's shared lower floor a > 0, "
-    "a <= 1 - 4 eps, and the weighted cross moments must be at most a/4.",
+    "For a shared scale-independent a > 0 with a <= 1 - 4 eps, the initial stream and every branch must have "
+    "mean square at least a in each group. For the uniform effective step c = factor*step each group's cross "
+    "moment must satisfy 2 |c(1-c)| |mean(stream * branch)| <= a/4.",
     consequence=("normalized_residual_forward",))
 
 SYMMETRIC_ACT_INPUT = Stated(
@@ -2147,8 +2168,9 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
-    consequence=("centred_mean_square",))
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`). The output and change "
+    "apply the RMS reading to centred vectors, with the centred moment of the read order where used as a divisor.",
+    consequence=("centred_mean_square", "rms_norm_output"))
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(

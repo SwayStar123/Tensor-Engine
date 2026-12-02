@@ -10,12 +10,12 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, CLAMPED_NORM_DIVISOR,
                           DELTA_RULE_ROWS, FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
-                          NORM_EPS_NEGLIGIBLE, NORM_GAIN_UPDATE, NORM_POSITIVE_DIVISOR, NORMALISER_TAIL,
-                          SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, norm_gain_scale,
-                          norm_input_change)
+                          NORM_EPS_NEGLIGIBLE, NORM_GAIN_GRADIENT_PRODUCT, NORM_GAIN_UPDATE, NORM_POSITIVE_DIVISOR,
+                          NORMALISER_TAIL, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated,
+                          norm_gain_scale, norm_input_change)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
@@ -120,7 +120,7 @@ GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
 # the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
 L2_LENGTH = Sub(ONE_, L2_SHIFT)
-# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
+# The RMS cap applies after centring for LayerNorm and with the group-size conversion for L2.
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 # the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
 ROOT = Sum(Input(0), L2_LENGTH)
@@ -148,8 +148,9 @@ def _eps(op, ctx=None) -> float:
 def _effective_eps(op, dtype) -> float:
     """The representable floor for the execution reader's dtype."""
     import torch
+    from ..torch_ops import effective_eps
     eps = torch.finfo(dtype).eps if op.attrs.get("default_eps") else _eps(op)
-    return torch.tensor(eps, dtype=dtype).item()
+    return effective_eps(eps, dtype)
 
 
 Kind = Literal["rms", "l2", "layer"]
@@ -263,6 +264,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                             change=norm_input_change(op.output.name))
         if op.param is not None and op.param.trainable and d.delta.get(op.output.name) is not None:
             stated += (NORM_GAIN_UPDATE,)
+        if op.param is not None and not op.attrs.get("parameter_detached") and d.grad.get(op.output.name) is not None:
+            stated += (NORM_GAIN_GRADIENT_PRODUCT,)
         return stated
 
     def row_multiple(self, op, over):
@@ -636,6 +639,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return _per_statistic(op, x.pow(2), mean).sqrt()
 
     def run(self, op, xs, w, ctx):
+        if xs[0].dtype != ctx.dtype:
+            raise UnsupportedMeasurementError(f"norm {op.output.name}: normalisation requires {ctx.dtype} input")
         return _normalise(op, xs[0], w, ctx)
 
     def channel_law(self, op, inner):
@@ -763,6 +768,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
 
         def gradient(g):
+            sc.state(NORM_GAIN_GRADIENT_PRODUCT)
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,

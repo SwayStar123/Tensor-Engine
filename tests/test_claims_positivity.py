@@ -933,6 +933,15 @@ def test_known_cancellation_cases_are_upper_only():
         assert attains(*key)[0] == "upper_only", key
     tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
     assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
+
+
+def test_norm_gain_and_residual_step_noise_require_the_weighted_product_lower_reading():
+    from tensor_engine.assumptions import NORM_GAIN_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT
+
+    for kind, role, premise in (("norm", "1", NORM_GAIN_GRADIENT_PRODUCT),
+                                ("residual", "factor+x1", NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT)):
+        assert attains(kind, "param_activation", "gain_param_gradient", 1, role) == (
+            "conditional", f"gain_param_gradient given {premise.name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):
@@ -1032,13 +1041,15 @@ NORMALIZED_KEY = ("residual", "forward", "normalized_residual_forward", 0, "1")
 ALL_MET = frozenset({"orthogonal inputs", "constant step", "renormalised inputs"})
 
 
-def _normalized_stream(*branches, start_norm=True, zero_embed=False):
+def _normalized_stream(*branches, start_norm=True, zero_embed=False, step_law=None):
     """nGPT blocks on a stream started by embed (normalised or not): one residual per ``branch(g, h, d, name)``."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed", zero_init=zero_embed)
     h = g.stream(g.norm(x, "n0", gain=False) if start_norm else x, "stream", depth=Mono.of(depth=1))
     for k, branch in enumerate(branches, 1):
+        if step_law is not None:
+            g.init_laws[f"step{k}"] = step_law
         h = g.residual(h, branch(g, h, d, f"W{k}"), f"res{k}", normalized=f"step{k}")
     g.loss(g.linear(h, vocab, "unembed"))
     return g
@@ -1312,6 +1323,30 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
     assert "forward scales of W_down," in tied["attained divisors"]
     assert "init stream/branch orthogonality" not in tied
+
+
+@pytest.mark.parametrize("step_law", [None, "normal"])
+def test_solver_requires_a_uniform_init_step_for_the_residual_lower_reading(step_law):
+    from tensor_engine import torch_ops
+    from tensor_engine.assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, NORMALIZED_RESIDUAL_ENERGY
+    from tensor_engine.claims import NORMALIZED_RESIDUAL_FORWARD
+
+    graph = _normalized_stream(_normed("tanh"), step_law=step_law)
+    d = derive_for(graph, ADAM)
+    op = d.graph.tensors["res1"].producer
+    init = attainment.InitStructure(d.graph, *zero_at_init(d.graph))
+    uniform = step_law is None
+    assert init.met(op) == (ALL_MET if uniform else ALL_MET - {"constant step"})
+    assert attainment.Unattained(d.graph, lambda: init).terms(NORMALIZED_RESIDUAL_FORWARD, op, "forward") == (
+        set() if uniform else {0})
+    assert NORMALIZED_RESIDUAL_ENERGY in d.stated
+    assert (INIT_STREAM_BRANCH_ORTHOGONALITY in d.stated) is uniform
+
+    x = torch.tensor([2 ** 0.5, 0.], dtype=torch.float64)
+    branch = x.flip(0)
+    assert x.square().mean().item() == pytest.approx(1) and (x * branch).mean() == 0
+    y = torch_ops.normalized_residual(x, branch, x.new_tensor([1., 0.]))
+    assert torch.equal(y, torch.zeros_like(x))
 
 
 def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):

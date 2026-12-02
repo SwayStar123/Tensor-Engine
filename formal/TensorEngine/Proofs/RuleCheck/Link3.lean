@@ -148,35 +148,36 @@ theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measu
 
 /-- An RMS norm with a uniform gain g and positive group divisor: ms ≤ g². -/
 theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2") {σ : Exp} {μ g : Option Exp}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hrms : op.normKind = "rms") {σ : Exp} {μ g : Option Exp}
     {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hpos : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (X N ω) + eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) :=
-  FwdHypPrim.normRms hk hfb hl hg (fun N _ => sq_nonneg _) 1 (fun N hN => by
+  FwdHypPrim.normRms hk hfb (by simp [hrms]) hg (fun N _ => sq_nonneg _) 1 (fun N hN => by
     rw [one_mul]
     exact EQ_le_const _ _ N (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω)
       (heps N) (hpos N hN ω)).2.1))
 
 /-- An RMS norm without a gain, from claims.RMS_NORM_OUTPUT with g = 1: ms ≤ 1. -/
 theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2") {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hrms : op.normKind = "rms") {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
     (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hpos : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (X N ω) + eps N) :
     FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.rmsnorm (eps N) (X N ω)) :=
-  FwdHypPrim.normRmsNoGain hk hfb hl 1 (fun N hN => EQ_le_const _ 1 N (fun ω => by
+  FwdHypPrim.normRmsNoGain hk hfb (by simp [hrms]) 1 (fun N hN => EQ_le_const _ 1 N (fun ω => by
     have h := (rms_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N) (hpos N hN ω)).2.1
     have he : Ops.rmsnormGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.rmsnorm (eps N) (X N ω) := by
       funext i; simp [Ops.rmsnormGain]
     rw [he] at h
     simpa using h))
 
-/-- A unit-L2 norm with uniform gain g, D entries of order N^o, and a positive executed divisor: ms · D ≤ g². -/
+/-- Additive L2 norm with uniform gain g and D entries of order N^o: ms · D ≤ g² at a positive divisor. -/
 theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o σ : Exp}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2")
+    (_hadditive : op.normClamp = false) {o σ : Exp}
     (ho : op.over = some o) {μ g : Option Exp}
     {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (hn : SizeTheta A r n o)
@@ -203,9 +204,10 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
         mul_le_mul_of_nonneg_right (h1.trans h2) hP.le
     _ = 1 / c1 * gv N ^ 2 := by field_simp
 
-/-- A unit-L2 norm without a gain and with a positive executed divisor, from claims.L2_NORM_OUTPUT with g = 1. -/
+/-- Additive L2 norm with a positive divisor, from claims.L2_NORM_OUTPUT with g = 1. -/
 theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o)
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2")
+    (_hadditive : op.normClamp = false) {o : Exp} (ho : op.over = some o)
     {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hn : SizeTheta A r n o)

@@ -101,6 +101,41 @@ def test_unsupported_norm_diagnostic_names_the_norm_variant(kind, diagnostic):
     assert other not in backward.reason
 
 
+@pytest.mark.parametrize("gain,eps,expected_ms,reason", [
+    (2.0, 1e-12, 4.0 / (1 + 1e-12), "non-unit constant gain"),
+    (1.0, 1.0, 0.5, "certificate's eps_norm"),
+])
+def test_coefficient_norm_refuses_uncovered_executed_constants(gain, eps, expected_ms, reason):
+    from tensor_engine import Graph
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=4)
+    x = graph.input("x", width, encoding="dense")
+    baseline = graph.norm(x, "baseline", gain=False)
+    y = graph.norm(x, "y", gain=False, constant_gain=gain, eps=eps)
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"width": 4}, {"width": 1.0}, {})).double()
+    row = torch.ones(1, 1, 4, dtype=torch.float64, requires_grad=True)
+    (out,), _ = model(None, inputs={"x": row})
+    assert out.square().mean().item() == pytest.approx(expected_ms)
+    cotangent = row.new_tensor([1., -1., 1., -1.]).reshape_as(row)
+    (dx,) = torch.autograd.grad(out, row, cotangent)
+    assert dx.square().mean().item() == pytest.approx(expected_ms)
+
+    moment = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+    fwd = {x.name: moment}
+    reference = cc._forward(baseline.producer, [moment], None)
+    assert isinstance(reference, cc.Reading)
+    assert isinstance(cc._norm_backward(baseline.producer, moment, fwd, None), cc.Reading)
+    if gain == 2:
+        assert expected_ms > cc.value(reference.ms_hi.e, cc.POINT)
+    else:
+        assert expected_ms < cc.value(reference.ms.e, cc.POINT)
+    for reading in (cc._forward(y.producer, [moment], None), cc._norm_backward(y.producer, moment, fwd, None)):
+        assert isinstance(reading, cc.Unavailable) and reason in reading.reason
+
+
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
     from tensor_engine import UnitInit, derive_for
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity

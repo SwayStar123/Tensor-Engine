@@ -19,8 +19,8 @@ magnitude and its Lipschitz constant in every graph input and every parameter. C
 expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
-for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
-1/sqrt(eps), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`) replaces it. An op
+for the model's mode (in training, dropout's 1/(1 - p)). Normalisation bounds use the effective execution floor and
+require positive group divisors at both endpoints when that floor vanishes (`normaliser`, `measured_floors`). An op
 reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
 grows with the head count; a stated bound on every head's RMS to its slot's (`spread`; `measured_spreads` reads one
 at a shape, it is not derived from the rules, and training can concentrate a head) replaces it.
@@ -620,7 +620,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
     position-index inputs have l1 norm 1. ``dtype``: the execution dtype whose overflow an on-range activation's
-    known range must stay below (default: the model's)."""
+    known range must stay below (default: the model's). Normalisation bounds apply at that execution dtype."""
     ctx = replace(model.ctx, seq_len=seq_len, **({} if dtype is None else {"dtype": dtype}))
     given = dict(inputs or {})
     weights = {}
@@ -764,7 +764,7 @@ def _operands(model, inputs: Mapping, names: set[str]) -> dict:
 
     def run(op, layer):
         if op.output.name in names:
-            out[op, layer] = [values[t].detach().double() for t in op.inputs]
+            out[op, layer] = [values[t].detach() for t in op.inputs]
         model._run(op, values, layer, None)
 
     with torch.no_grad():
@@ -780,16 +780,18 @@ def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[st
     wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
     smallest = dict.fromkeys(wanted, math.inf)
     for (op, layer), xs in _operands(model, inputs, {s[len(FLOOR):] for s in wanted}).items():
-        w = None if op.param is None else model.used_parameter(op, layer).detach().double()
-        smallest[FLOOR + op.output.name] = min(smallest[FLOOR + op.output.name],
-                                               of(op).normalised_rms(op, xs, w, model.ctx).min().item())
+        w = None if op.param is None else model.used_parameter(op, layer).detach()
+        rms = of(op).normalised_rms(op, xs, w, model.ctx).min().item()
+        key = FLOOR + op.output.name
+        smallest[key] = min(smallest[key], rms if math.isfinite(rms) else 0.0)
     return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}
 
 
 def spread_operands(certificate: Certificate, model, inputs: Mapping) -> dict:
     """The executed inputs of every op whose spread premise (`spread`) the outputs' bounds read, per (op, layer), on
     ``inputs`` at the model's current parameters, for `measured_spreads`."""
-    return _operands(model, inputs, {s[len(SPREAD):] for s in certificate.premises if s.startswith(SPREAD)})
+    operands = _operands(model, inputs, {s[len(SPREAD):] for s in certificate.premises if s.startswith(SPREAD)})
+    return {key: [x.double() for x in xs] for key, xs in operands.items()}
 
 
 def measured_spreads(certificate: Certificate, model, first: dict, second: dict) -> dict[str, float]:

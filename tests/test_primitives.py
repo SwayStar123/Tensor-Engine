@@ -1238,10 +1238,11 @@ def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_w
 def test_residual_backward_claims_and_attainment_follow_the_executed_variant(normalized):
     from tensor_engine import ADAM, Mono, derive_for, rules, verification
     from tensor_engine.assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY,
-                                           NORMALIZED_RESIDUAL_STREAM_VJP)
+                                           NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STREAM_VJP)
     from tensor_engine.claims import NORMALIZED_RESIDUAL_FORWARD, attainment
     from tensor_engine.claims.core import claims_used
     from tensor_engine.onset import zero_at_init
+    from tensor_engine.solve import evaluate
 
     d = derive_for(_stream_graph(normalized), ADAM)
     op = d.graph.tensors["res"].producer
@@ -1258,6 +1259,10 @@ def test_residual_backward_claims_and_attainment_follow_the_executed_variant(nor
                                    NORMALIZED_RESIDUAL_ENERGY), (*used, NORMALIZED_RESIDUAL_FORWARD)):
             assert premise in d.stated and claim.name in premise.consequence
             assert claim.name in verification.verified(d).uncredited
+        fixed = evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+        for reading in (d, fixed):
+            assert reading.grad["res"] is not None
+            assert NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT in reading.stated
     else:
         assert [c.name for c in used] == ["add_backward", "residual_backward"]
         assert unattained.inputs(op, used, "backward") == set()
@@ -1265,7 +1270,65 @@ def test_residual_backward_claims_and_attainment_follow_the_executed_variant(nor
                     NORMALIZED_RESIDUAL_ENERGY} & set(d.stated)
 
 
-def test_an_eps_free_norm_reads_input_change_through_a_detached_path():
+@pytest.mark.parametrize("normalized", [False, True])
+def test_graph_residual_refuses_the_broadcast_branch_its_vjp_would_have_to_reduce(normalized):
+    import torch
+
+    from tensor_engine import Graph, Mono, torch_ops
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    features = graph.dim("features", base_size=2)
+    x = graph.input("x", features, encoding="dense")
+    b = graph.input("b", features, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono())
+    graph.loss(graph.residual(stream, b, "res", scale=Mono(), normalized="step" if normalized else None))
+    if normalized:
+        graph.freeze("step")
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {"stream": 1}), {"step": 0.5}).double()
+
+    copies = 8
+    rows = torch.ones(1, copies, 2, dtype=torch.float64)
+    branch = torch.ones(1, 1, 2, dtype=rows.dtype, requires_grad=True)
+    cotangent = rows.new_tensor([1., -1.]).expand_as(rows)
+    if normalized:
+        y = torch_ops.normalized_residual(rows, branch, rows.new_full((2,), 0.5))
+        one_row = 0.5 / (1 + torch_ops.NORMALIZED_EPS) ** 0.5
+    else:
+        y = torch_ops.residual(rows, branch)
+        one_row = 1.0
+    (db,) = torch.autograd.grad(y, branch, cotangent)
+    torch.testing.assert_close(db, copies * one_row * cotangent[:, :1])
+    model(None, inputs={"x": rows, "b": branch.expand_as(rows)})
+    with pytest.raises(UnsupportedMeasurementError, match="not laid out as its stream"):
+        model(None, inputs={"x": rows, "b": branch})
+
+
+def test_normalized_residual_step_gradient_can_concentrate_on_the_cotangent():
+    import torch
+
+    from tensor_engine import torch_ops
+
+    widths, gradients = (16, 64), []
+    for n in widths:
+        stream = torch.ones(n, dtype=torch.float64)
+        branch = stream.clone()
+        stream[0], branch[0] = -n ** 0.5 / 2, n ** 0.5 / 2
+        step = torch.full_like(stream, 0.5, requires_grad=True)
+        cotangent = torch.zeros_like(stream)
+        cotangent[0] = n ** 0.5
+        y = torch_ops.normalized_residual(stream, branch, step)
+        (grad,) = torch.autograd.grad(y, step, cotangent)
+        mix_ms = 1 - 1 / n
+        expected = (n / (mix_ms + torch_ops.NORMALIZED_EPS)) ** 0.5
+        assert grad.square().mean().sqrt().item() == pytest.approx(expected)
+        gradients.append(grad.square().mean().sqrt().item())
+    assert gradients[1] > 1.9 * gradients[0]
+
+
+@pytest.mark.parametrize("kind", ["rms", "l2"])
+def test_an_eps_free_norm_reads_input_change_through_a_detached_path(kind):
     import torch
 
     from tensor_engine import ADAM, Graph, derive_for, torch_ops
@@ -1276,19 +1339,23 @@ def test_an_eps_free_norm_reads_input_change_through_a_detached_path():
     trunk = g.linear(g.input("x", data, encoding="dense"), width, "trunk")
     g.loss(g.linear(trunk, out, "readout"))
     held = g.stop_gradient(trunk, "held")
-    g.return_inputs.append(g.norm(held, "norm", eps=0.0, gain=False))
+    g.return_inputs.append(g.norm(held, "norm", eps=0.0, gain=False, kind=kind))
     d = derive_for(g, ADAM)
     premise = norm_input_change("norm")
     assert d.grad.get("norm") is None and d.delta.get("held") is not None and d.delta.get("norm") is not None
     assert premise in d.stated and "rms_norm_output" in premise.consequence
     assert floor_attained("gradient", "norm") not in d.stated
+    assert d.attained_delta.get("held") is not None
+    assert d.attained_delta.get("norm") is None and d.unattained_delta["norm"] == d.delta["norm"]
 
     n = 64
     x = torch.tensor([[1 / n, 0], [1, 0]], dtype=torch.float64)
     dx = torch.tensor([[0, 1 / n], [0, 0]], dtype=x.dtype)
-    before, after = (torch_ops.norm(z, (-1,), eps=0.0) for z in (x, x + dx))
-    assert (after - before).square().mean() > 0.25
+    before, after = (torch_ops.norm(z, (-1,), kind=kind, eps=0.0) for z in (x, x + dx))
+    assert (after - before).square().mean() > 0.125
     assert (after - before).square().mean() > 4 * dx.square().mean() / x.square().mean()
+    radial = 0.1 * x
+    torch.testing.assert_close(torch_ops.norm(x + radial, (-1,), kind=kind, eps=0.0), before)
 
 
 def test_graph_builders_are_the_primitives():

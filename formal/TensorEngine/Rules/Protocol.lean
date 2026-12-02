@@ -63,7 +63,8 @@
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
-     its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
+     its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none),
+     norm_clamp (bool: whether the L2 divisor is clamped), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
      batched, erase (bool: the attribute), inserts_constant (bool, computed for an op with a transform: its padding inserts
      a nonzero constant); fixed_sums (boolList, sent for an op with a copy axis, `-` otherwise: per input, whether its
@@ -264,7 +265,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
-           normKind := str f "norm_kind", zeroGain := bool f "zero_gain", over := ← opt f "over",
+           normKind := str f "norm_kind", normClamp := bool f "norm_clamp",
+           zeroGain := bool f "zero_gain", over := ← opt f "over",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
            rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",

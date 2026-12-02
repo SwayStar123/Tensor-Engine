@@ -225,7 +225,7 @@ private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 
     calc T ^ 2 * (2 - m / R) ≤ (n * meanSquare n u * (n * m)) * (2 - m / R) :=
           mul_le_mul_of_nonneg_right hcs (by linarith)
       _ = m / R * (2 - m / R) * (meanSquare n u / R) * ((n : ℝ) ^ 2 * R ^ 2) := by
-          field_simp
+          field_simp [hR.ne'] <;> ring
   have hrho : 1 - m / R = eps / R := by
     field_simp [hR.ne'] <;> linarith [hRdef, hmdef]
   have hlower : meanSquare n u * eps ^ 2 / R ^ 3 ≤ meanSquare n (rmsnormVjp eps u x) := calc
@@ -241,7 +241,7 @@ private lemma rms_vjp_floor {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn : 0 
     linarith [div_le_div_of_nonneg_left hmu heps (show eps ≤ R by linarith)]
   have hr2 : m / R ≤ 1 / 2 := by
     rw [div_le_iff₀ hR]; linarith
-  have hq : m / R * (2 - m / R) ≤ 3 / 4 := by nlinarith
+  have hq : m / R * (2 - m / R) ≤ 3 / 4 := by nlinarith [sq_nonneg (m / R - 1 / 2)]
   have hmuR : 0 ≤ meanSquare n u / R := div_nonneg hmu hR.le
   have hfin : meanSquare n u / (8 * eps) ≤ meanSquare n u / R / 4 := by
     rw [div_div]; exact div_le_div_of_nonneg_left hmu (by positivity) (by linarith)

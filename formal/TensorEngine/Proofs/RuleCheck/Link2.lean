@@ -27,9 +27,9 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- RMS norm with a uniform gain, from claims.RMS_NORM_OUTPUT: ms(rmsnormGain eps g x) ≤ g² at a positive group divisor. -/
+/-- RMS norm with uniform gain: the positive group divisor gives ms ≤ g². A nonzero row and gain attain it at ε = 0. -/
 theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
-    (hl : op.normKind ≠ "l2") (x σ : Exp)
+    (hrms : op.normKind = "rms") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (xv : ∀ N, Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
@@ -37,7 +37,8 @@ theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hfb : o
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     ∃ m, maxList ts = some m ∧
       Upper A r (fun N => Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (xv N))) m :=
-  forward_norm_rms_sound op hk hfb hl x σ rest μ g ctx s ts s' h _ (fun N => gv N ^ 2) hg (fun N _ => sq_nonneg _) 1
+  forward_norm_rms_sound op hk hfb (by simp [hrms]) x σ rest μ g ctx s ts s' h _ (fun N => gv N ^ 2) hg
+    (fun N _ => sq_nonneg _) 1
     (fun N hN => by
       rw [one_mul]
       exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N) (hpos N hN)).2.1)

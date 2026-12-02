@@ -184,11 +184,8 @@ def _names_operands(op: Op, role: str) -> bool:
 
 
 class Unattained:
-    """Where a graph's claim readings are not attained. A claim with `Claim.unattained`: where the op says so
-    (`Primitive.unattained_inputs`). An UPPER claim (`Claim.bounds`): at each term whose ATTAINS entries at the op (its
-    role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one; a conditional entry is
-    attained, its premise stated (`positivity.READINGS`). A term with no entry while another term has one reads
-    unattained (conservative: an equal-valued alternative of a listed term, or one with no lower bound)."""
+    """Where a graph's claim readings are upper-only by `Claim.unattained` or the gated ATTAINS rows.
+    EXACT claims can have upper-only uses. Only UPPER claims require rows for every read term."""
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
@@ -197,20 +194,19 @@ class Unattained:
             self.rows.setdefault(key[:4], []).append((Key(*key), value))
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
-        """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
-        with `Claim.unattained`); a reading no term of which has an entry raises."""
-        if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
+        """The upper-only keys at this use. An unlisted UPPER term gets a key with role None."""
+        if claim.bounds is Bounds.LOWER or claim.unattained or not claim.terms or requirement_read():
             return frozenset()          # no term read, or a requirement's: it reaches no result
         prefix = role_prefix(op)
         rows = {i: [(key, value) for key, value in self.rows.get((op.kind, direction, claim.name, i), ())
                     if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
                 for i in claim.term_indices or range(len(claim.terms))}
-        if not any(rows.values()):
+        if claim.bounds is Bounds.UPPER and not any(rows.values()):
             raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
                                   "with no positivity.ATTAINS entry there")
         out = set()
         for i, listed in rows.items():
-            if not listed:
+            if claim.bounds is Bounds.UPPER and not listed:
                 out.add(Key(op.kind, direction, claim.name, i, None))
             out |= {key for key, value in listed
                     if gated(key, value, lambda: self.structure().met(op))[0] == "upper_only"}

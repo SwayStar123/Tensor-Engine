@@ -297,6 +297,11 @@ def channel_gain(w: torch.Tensor, channel: int, rank: int) -> torch.Tensor:
     return w.reshape([w.numel() if k == channel % rank else 1 for k in range(rank)])
 
 
+def effective_eps(eps: float, dtype: torch.dtype) -> float:
+    """The scalar floor represented in the statistic's execution dtype."""
+    return torch.tensor(eps, dtype=dtype, device="cpu").item()
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
          split: tuple[int, int] | None = None) -> torch.Tensor:

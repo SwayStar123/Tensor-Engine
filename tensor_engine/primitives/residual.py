@@ -11,6 +11,7 @@ import weakref
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STREAM_VJP,
+                          NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,
                           NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -126,6 +127,14 @@ def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
 
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
+
+
+def uniform_step(op) -> bool:
+    """The actual init use fills a constant vector, read without a parameter map."""
+    from . import of
+    start = op.param.init_use or op
+    return (of(start).constant_param and unknown_value(start) is None
+            and "parameter_map" not in op.attrs)
 
 
 class _DerivedScales(dict):
@@ -290,6 +299,8 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         if not _normalized(op):
             return ()
         stated = (NORMALIZED_RESIDUAL_ENERGY,) if reads_scale(op, d, readers) else ()
+        if not op.attrs.get("parameter_detached") and d.grad.get(op.output.name) is not None:
+            stated += (NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,)
         caps = (NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP)
         return stated + tuple(cap for i, cap in enumerate(caps) if gradient_formed(op, d, i))
 
@@ -302,7 +313,7 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         d = rows.d
         if not _normalized(op):
             return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
-        if over != op.output.dims or unknown_value(op) is not None:
+        if over != op.output.dims or not uniform_step(op):
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
 
@@ -382,9 +393,10 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         if w is None:
             raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
                                               "executor does not read")
-        from ..torch_ops import NORMALIZED_EPS, interpolated
-        h = interpolated(xs[0].double(), xs[1].double(), w.double(), ctx.factor(op))
-        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS, 0.0
+        from ..torch_ops import NORMALIZED_EPS, effective_eps, interpolated
+        h = interpolated(*xs, w, ctx.factor(op))
+        moment = h.double().pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True)
+        return moment, effective_eps(NORMALIZED_EPS, h.dtype), 0.0
 
     def renormalises_output(self, op):
         return _normalized(op)
@@ -468,14 +480,15 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
             return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
         # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
         # whose output has RMS at most 1
-        from ..torch_ops import NORMALIZED_EPS
-        renorm = normaliser(op, NORMALIZED_EPS)
+        from ..torch_ops import NORMALIZED_EPS, effective_eps
+        renorm = normaliser(op, effective_eps(NORMALIZED_EPS, ctx.dtype))
         return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
                        weight=k * (x + b) * renorm)
 
     def normalised_rms(self, op, xs, w, ctx):
-        x, b = xs
-        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
+        from ..torch_ops import interpolated
+        h = interpolated(*xs, w, ctx.factor(op))
+        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -483,14 +496,15 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         if op.output not in _KEY_AXES:
             _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
         keys = _KEY_AXES[op.output]
-        # refused: at equal rank, a misfit or key axes that differ (one side's unknown included); else a longer branch
-        # or a trailing broadcast where either may have a key axis
-        if (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
-                if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False)):
+        # Both branch VJP rules are entrywise and assume there is no broadcast reduction.
+        if stream != branch or keys[0] != keys[1]:
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
                                               f"{tuple(branch)} is not laid out as its stream "
                                               f"{op.inputs[0].name} {tuple(stream)}")
         if _normalized(op):
+            if any(t.dtype != ctx.dtype for t in (*xs, w)):
+                raise UnsupportedMeasurementError(f"residual {op.output.name}: normalisation requires {ctx.dtype} "
+                                                  "operands")
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 

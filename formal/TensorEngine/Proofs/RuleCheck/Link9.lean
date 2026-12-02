@@ -85,7 +85,7 @@ theorem lowHyp_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = 
 /-- An RMS norm with a uniform gain g, from claims.RMS_NORM_OUTPUT_LOWER: g²/2 ≤ ms(out) when the input's mean
     square is positive and at least eps for every draw (the output's mean square integrable). -/
 theorem lowHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hfb : op.floorBound = false)
-    (hl : op.normKind ≠ "l2") {σ : Exp}
+    (hrms : op.normKind = "rms") {σ : Exp}
     {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ)
     (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hpos : ∀ N ω, 0 < Ops.meanSquare (n N) (X N ω)) (hge : ∀ N ω, eps N ≤ Ops.meanSquare (n N) (X N ω))
@@ -93,7 +93,7 @@ theorem lowHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hfb : op.
     (hg : Lower A r (fun N => gv N ^ 2) σ) :
     LowHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) := by
-  refine LowHyp.normRms hk hfb hl hg (1 / 2) (by norm_num) (fun N _ => ?_)
+  refine LowHyp.normRms hk hfb (by simp [hrms]) hg (1 / 2) (by norm_num) (fun N _ => ?_)
   unfold EQ
   have h : ∀ ω, gv N ^ 2 / 2 ≤ Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) := fun ω =>
     ((rms_norm_output_lower_identity_holds.{0}.1 (n N) (eps N) (gv N ^ 2) (fun _ => gv N) (X N ω) (heps N) (hpos N ω)

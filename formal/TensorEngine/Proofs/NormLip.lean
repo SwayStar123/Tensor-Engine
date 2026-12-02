@@ -91,7 +91,8 @@ theorem rmsnorm_change_le_total (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : 
         ≤ 2 * ((u i - v i) / b) ^ 2 + 2 * (u i ^ 2 * ((b - a) / (a * b)) ^ 2) := by
       intro i
       rw [Ops.rmsnorm_apply, Ops.rmsnorm_apply]
-      have e : u i / a - v i / b = (u i - v i) / b + u i * ((b - a) / (a * b)) := by field_simp; ring
+      have e : u i / a - v i / b = (u i - v i) / b + u i * ((b - a) / (a * b)) := by
+        field_simp [ha0, hb0] <;> ring
       rw [e]
       nlinarith [sq_nonneg ((u i - v i) / b - u i * ((b - a) / (a * b)))]
     have hsum : Ops.meanSquare n (fun i => Ops.rmsnorm eps u i - Ops.rmsnorm eps v i)
@@ -155,7 +156,8 @@ theorem rmsnorm_change_le_total (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : 
     rw [div_le_div_iff_of_pos_right hv]
     linarith
 
-/-- For ε ≥ 0 and positive endpoint divisors, the executed RMS change has ms ≤ 4 ms(u - v) / (ms v + ε). -/
+/-- For ε ≥ 0 and positive endpoint divisors, the executed RMS change has ms ≤ 4 ms(u - v) / (ms v + ε).
+    At zero ε either endpoint can become singular. Nonzero orthogonal endpoints give a nonzero change. -/
 theorem rmsnorm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
     (_hu : 0 < Ops.meanSquare n u + eps) (hv : 0 < Ops.meanSquare n v + eps) :
     Ops.meanSquare n (fun i => Ops.rmsnorm eps u i - Ops.rmsnorm eps v i)

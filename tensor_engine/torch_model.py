@@ -552,8 +552,8 @@ class GraphModel(torch.nn.Module):
         Graph inputs are built by their encoding (`Graph.input`): one-hot inputs from ``tokens`` (batch,
         positions), position-index inputs from the positions, dense inputs only from ``inputs`` (name ->
         (batch, positions, *dims)), which may also give any other input directly.
-        With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
-        gradients after ``backward()``, for gradient diagnostics.
+        Normalisation requires statistic inputs in the model dtype. With ``retain_grad`` the recorded tensors
+        stay in the autograd graph and keep their gradients after ``backward()``, for gradient diagnostics.
         """
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}

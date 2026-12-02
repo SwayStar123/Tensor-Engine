@@ -2427,12 +2427,13 @@ def test_layer_norm_states_its_centring_assumption(source):
     assumption = next(item for item in stated if item.name == "LayerNorm uncorrelated coordinates")
     assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs
     assert "a common mean" in assumption.statement and "earlier LayerNorm" in assumption.statement
-    assert assumption.consequence == ("centred_mean_square",)
+    assert assumption.consequence == ("centred_mean_square", "rms_norm_output")
 
 
 def test_constant_norm_gain_scales_learned_gain_gradient_law():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
+    from tensor_engine.assumptions import NORM_GAIN_GRADIENT_PRODUCT
     from tensor_engine.step_constants import Stat
 
     graph = Graph()
@@ -2441,8 +2442,9 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
+    stated = []
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=stated.append)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
@@ -2450,6 +2452,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     rule = Norm().first_step(op, [Stat(1.0)], (3.0, 0.0), sc)
     law = rule.gradient(Stat(1.0))
     assert gain.grad.square().sum().item() == pytest.approx(law.grad_f2(), rel=1e-12)
+    assert stated == [NORM_GAIN_GRADIENT_PRODUCT]
 
 
 @pytest.mark.parametrize("width", [32, 128, 512])

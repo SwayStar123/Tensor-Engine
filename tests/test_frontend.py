@@ -2055,7 +2055,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     with caller_mode():
         assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=lambda premise: None)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)

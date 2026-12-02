@@ -181,6 +181,118 @@ def test_rms_execution_reader_uses_the_representable_floor(eps, dtype, singular)
         assert torch.equal(y, x) and cap == pytest.approx(1 / math.sqrt(effective))
 
 
+def test_a_norm_certificate_checks_the_dtype_of_its_executed_statistic():
+    from tensor_engine import torch_ops
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    graph.loss(graph.norm(x, "y", gain=False))
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).float()
+    row = torch.zeros(1, 1, 2, dtype=torch.float16)
+    assert torch_ops.norm(row, (-1,)).isnan().all()
+    certificate = lipschitz.certify(model, 1)
+    bound = certificate.input_lipschitz("y")["x"]
+    assert math.isfinite(bound.evaluate(lipschitz.weight_norms(certificate, model)))
+    with pytest.raises(UnsupportedMeasurementError, match="normalisation requires torch.float32 input"):
+        lipschitz.measured_floors(certificate, model, {"x": row})
+    (out,), _ = model(None, inputs={"x": row.float()})
+    assert torch.equal(out, row.float())
+
+
+def test_eps_free_layer_norm_certificate_reads_the_centred_floor():
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    graph.loss(graph.norm(x, "y", gain=False, kind="layer", eps=0.0))
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).double()
+    row = torch.ones(1, 1, 2, dtype=torch.float64)
+    (out,), _ = model(None, inputs={"x": row})
+    assert row.square().mean() == 1 and out.isnan().all()
+    certificate = lipschitz.certify(model, 1)
+    values = lipschitz.measured_floors(certificate, model, {"x": row})
+    assert values[lipschitz.FLOOR + "y"] == math.inf
+    assert certificate.input_lipschitz("y")["x"].evaluate(values) == math.inf
+
+
+def test_residual_certificate_requires_positive_executed_mix_when_the_floor_vanishes():
+    graph = Graph()
+    features = graph.dim("features", base_size=2)
+    x = graph.input("x", features, encoding="dense")
+    b = graph.input("b", features, encoding="dense")
+    stream = graph.stream(x, "stream", depth=ONE)
+    graph.loss(graph.residual(stream, b, "res", normalized="step"))
+    graph.freeze("step")
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {"stream": 1}), {"step": 0.5}).half()
+    row = torch.ones(1, 1, 2, dtype=torch.float16)
+    inputs = {"x": row, "b": -row}
+    (out,), _ = model(None, inputs=inputs)
+    assert out.isnan().all()
+    certificate = lipschitz.certify(model, 1)
+    bound = certificate.input_lipschitz("res")["x"]
+    weights = lipschitz.weight_norms(certificate, model)
+    floors = lipschitz.measured_floors(certificate, model, inputs)
+    assert floors[lipschitz.FLOOR + "res"] == math.inf
+    assert bound.evaluate(weights | floors) == math.inf
+    positive = lipschitz.measured_floors(certificate, model, {"x": row, "b": row})
+    assert positive[lipschitz.FLOOR + "res"] == 1
+    assert math.isfinite(bound.evaluate(weights | positive))
+
+
+def test_norm_gain_gradient_can_concentrate_on_the_cotangent_at_one_use():
+    from tensor_engine import torch_ops
+
+    gradients = []
+    for n in (16, 64):
+        x = torch.zeros(n, dtype=torch.float64)
+        x[:2] = (n / 2) ** 0.5
+        cotangent = x.clone()
+        cotangent[1] *= -1
+        gain = torch.ones_like(x, requires_grad=True)
+        y = torch_ops.norm(x, (-1,), gain=gain)
+        (grad,) = torch.autograd.grad(y, gain, cotangent)
+        assert x.square().mean().item() == pytest.approx(1)
+        assert cotangent.square().mean().item() == pytest.approx(1) and (x * cotangent).sum() == 0
+        rms = grad.square().mean().sqrt().item()
+        assert rms == pytest.approx(n ** 0.5 / (2 * (1 + 1e-12) ** 0.5))
+        gradients.append(rms)
+    assert gradients[1] == pytest.approx(2 * gradients[0])
+
+
+def test_norm_gain_gradient_premise_reaches_a_scale_invariant_consumer():
+    from collections import defaultdict
+
+    from tensor_engine.assumptions import NORM_GAIN_GRADIENT_PRODUCT
+    from tensor_engine.primitives.base import reads_scale
+    from tensor_engine.solve import evaluate
+
+    graph = Graph()
+    width, out = graph.dim("width", width=1), graph.dim("out")
+    x = graph.input("x", width, encoding="dense")
+    gained = graph.norm(x, "gained")
+    normalized = graph.norm(gained, "normalized", gain=False, eps=0.0)
+    graph.loss(graph.linear(normalized, out, "head"))
+    d = derive_for(graph, ADAM)
+    for reading in (d, evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)):
+        gained = reading.graph.tensors["gained"]
+        consumer = reading.graph.tensors["normalized"].producer
+        assert not reads_scale(gained.producer, reading, defaultdict(list, {gained: [consumer]}))
+        assert reading.params[gained.name].grad is not None
+        assert NORM_GAIN_GRADIENT_PRODUCT in reading.stated
+
+
+def test_first_step_report_states_the_norm_gain_gradient_product():
+    from tensor_engine.assumptions import NORM_GAIN_GRADIENT_PRODUCT
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+
+    graph = _norm_mlp("rms", 1e-12)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(NORM_MLP, {"width": 1.0}, {}))
+    report = step_constants(model, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
+    assert ("norm", 0) in report.params
+    assert NORM_GAIN_GRADIENT_PRODUCT in report.stated
+
+
 @pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)],
                          ids=["rms", "layer", "l2", "l2_clamped"])
 def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind, clamp):

@@ -10,6 +10,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.NormLip
 import TensorEngine.Proofs.TrainedDeep.HypCore
 import TensorEngine.Proofs.TrainedDeep.Meas
 import TensorEngine.Proofs.TrainedDeep.ThmOne
