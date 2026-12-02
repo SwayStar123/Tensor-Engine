@@ -1,14 +1,15 @@
 """The DeepSeek-V4.1 replica's router logits s = W x over one engine-parameterised Adam step, split into the router's
-own step (dW x), its input's change through the init weight (W dx) and the total (findings 2026-12-02).
+own step (dW x), its input's change through the init weight (W0 dx) and the total (findings 2026-12-02).
 
 Top-k selections are held over the step as conformance holds them (`validate.HeldSelection`; ``--free`` re-selects in
 the after-step pass: a different quantity, which adds the flip term). Each open lr envelope runs on its coherent
-branch at every ratio, as conformance's sweep past the meetings does. Per router: the seeds' mean slope of each term
-with its standard error (its base value in brackets), kappa = rms(W dx) rms(x) / (rms(s) rms(dx)) (1: dx random
-against W's rows) and, at each ratio, the P_eff at which the sign action law (`finite_width.SignAction`, damping 0)
-gives the measured own term (the routers read a unit-RMS input at multiplier 1). ``--plant q`` steps every router at
-ratio^q times its derived lr (the planted fault: the own term moves by q, the total by less); ``--init c`` scales
-every router's init (the own term does not move, the input term moves by c).
+branch at every ratio, as conformance's sweep past the meetings does, with the rules' past-crossover guards and the
+floored-divisor crossovers lifted so that every ratio executes. Per router: the mean over seeds of each term's
+per-seed slope with its standard error over seeds (its base value in brackets), kappa = rms(W0 dx) rms(x) /
+(rms(s) rms(dx)) (1: dx random against W0's rows) and, at each ratio, the P_eff at which the sign action law
+(`finite_width.SignAction`, damping 0) gives the measured own term over the entry step and the input's RMS.
+``--plant q`` steps every router at ratio^q times its derived lr (the planted fault: the own term moves by q, the
+total by less); ``--init c`` scales every router's init (the own term does not move, the input term moves by c).
 
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8 --plant 0.5
@@ -52,7 +53,7 @@ def _coherent(rules):
 
 def _p_eff(action: float, fan_in: int) -> float:
     """The P_eff at which the sign limit's action law, m1^2 n^2 / P_eff + V n at fan-in n, gives ``action``: the own
-    term's mean square over the entry step's square."""
+    term's mean square over the entry step's and the input's."""
     m1, m2, m3 = SignAction(declared(1.0, "the law's moments only")).moments
     return (m1 * m1 * fan_in ** 2 + (m3 - m2 - m1 * m1) * fan_in) / (action - m2 * fan_in)
 
@@ -102,7 +103,7 @@ def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free
                 found.setdefault(k, {}).setdefault(ratio, []).append({
                     "own": own, "input": _rms(moved), "total": _rms(F.linear(x1, w1) - s0),
                     "dx": _rms(x1 - x0), "kappa": _rms(moved) * _rms(x0) / (_rms(s0) * _rms(x1 - x0)),
-                    "action": (own / lrs[k]) ** 2, "fan_in": w0.shape[1]})
+                    "action": (own / (lrs[k] * _rms(x0))) ** 2, "fan_in": w0.shape[1]})
             for hook in hooks:
                 hook.remove()
     return found

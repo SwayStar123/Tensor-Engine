@@ -6,51 +6,47 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — The replica router's width slope is its own step plus its input's change through the init weight
 
 The DeepSeek-V4.1 replica's decoder router use changed like n^(-0.43 ± 0.02) against 0 (todo O21). The rule stands;
-the two-sided reading of that row at 0 was the check's defect. Derived first, with predictions written before each
-run, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .. 256, selections held):
+the two-sided reading of that row at 0 was the check's defect. The law was derived before measuring, its P_eff
+corrected after (below); `experiments/router_change_terms.py`, 8 seeds, widths 64 .. 256, selections held:
 
 - **Law.** ds = dW x + W0 dx + dW dx. The own step dW x is the sign action (`finite_width.SignAction`): coherent part
   n^0, the row's exponent, incoherent part n^-1/2, meeting at pi P_eff / 2 - 1. W0 dx is the init logits (n^-1/2 by
-  the init rule) times the input's relative change: it carries the router's init, not its lr. The built part of dx
-  (through W0^T) has share n^-1/2 at the init reading; the engine reads it at 1 (`UNIT_CROSSOVER_CONSTANT`).
+  the init rule) times the input's relative change: it carries the router's init, not its lr.
 - **Measured** (enc.0, enc.1, dec.0, dec.1): own -0.243 ± 0.013, -0.259 ± 0.011, -0.257 ± 0.018, -0.232 ± 0.008;
   W0 dx -0.434 ± 0.037, -0.526 ± 0.019, -0.527 ± 0.039, -0.508 ± 0.018, at 0.45, 1.23, 2.06, 2.84 times the own term
   at the base; total -0.283 ± 0.014, -0.396 ± 0.016, -0.447 ± 0.040, -0.459 ± 0.018. kappa = rms(W0 dx) rms(x) /
-  (rms(s) rms(dx)) = 1.00 ± 0.03 and dx is flat (± 0.02): dx is random against W0. dW dx is about 1 % of the row.
-- **Own term.** At the declared P_eff = 128 the law gives -0.303, measured -0.23 .. -0.26 (3-6 SE flatter). The
-  inputs' Gram carries a width-free excess 1 / V (V = 256 ids over P = 128 positions): repeated ids share their
-  input, so P_eff = P / (1 + (P - 1) / V) = 85.6, at which the law gives -0.255 and the base amplitude 9.70e-3
-  (measured 9.70e-3; inverted from dec.0's own term: 84.5 / 84.6 / 86.2). Found after measuring. `finite_width.counted`
-  declares 128 under `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
+  (rms(s) rms(dx)) is 0.96 .. 1.01 and dx is flat (± 0.02): dx is random against W0. Predicted and missed: W0 dx at
+  -0.75 (dx was expected to fall).
+- **Own term.** At the declared P_eff = 128 the law gives -0.303; measured -0.23 .. -0.26, a miss of 3-6 SE.
+  Identified after seeing it: repeated ids share their input (V = 256 ids over P = 128 positions), so
+  P_eff = P / (1 + (P - 1) / V) = 85.6, at which the law gives -0.255 and the base amplitude 9.70e-3 (measured
+  9.70e-3; the script prints the P_eff the law needs for each own term). `finite_width.counted` declares 128 under
+  `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
 - **Not O30's cause.** The own term is the only path for the scores' backward or the top-k order statistic; at the
   routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it
   (-0.256, -0.268, -0.260, -0.257). The excess is linear in the init logits.
 - **Planted fault** (`--plant q`: every router's lr x ratio^q). The own term moves by q exactly; W0 dx does not move;
   the total moves by less: dec.0 -0.447 to -0.195 ± 0.036 (q = 1/2) and -0.561 ± 0.041 (q = -1/2). A two-sided
   reading at 0 with the 0.25 allowance fails the derived lr and passes one wrong by n^1/2.
-- **Past the declared meetings** (`--seeds 4 --ratios 8 12 16`; ratio 32 does not fit 16 GB). Predicted before the
-  run from the law (the own term at P_eff 85.6, W0 dx falling like n^-1/2 from its base value): own -0.08, totals
-  -0.10, -0.17, -0.29, -0.35. Measured: own -0.131 ± 0.070, -0.105 ± 0.025, -0.100 ± 0.047, -0.098 ± 0.024 (at
-  width 512: 6.0e-3 .. 6.3e-3 for the law's 6.2e-3); totals -0.145 ± 0.077, -0.198 ± 0.021, -0.239 ± 0.032,
-  -0.339 ± 0.065. W0 dx falls slower than assumed on three routers (-0.22, -0.37, -0.35, -0.53): dx rises there
-  (+0.32 .. +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
-- **Muon** (on paper, the polar step): own^2 = r^2 (n^2 / P_eff + n), r the step's entry RMS, meeting at n = P_eff.
-  Measured on the envelope's n^-1 branch only (own within 1-3 % at P_eff 85.6): the rule's branch was not run.
-- **Gate.** On the replica the present gate reads neither row at widths 64 .. 256 (both cross declared meetings) and
-  credits the router's lr through its update row (-1.00 ± 0.000), so the cell stays listed until widths past 6.25x
-  fit.
-- **Check, prototyped and not landed** (branch `claude/softmax-router-width-slope-bi8zak-floor`,
-  `validate.dropped_term_led`). At step one, a use's change row whose own rule holds a crossover placed only by a unit
-  constant is read as an upper bound floored at its dropped term where its own row is decided, two-sided and carries
-  too little of the row's energy for the allowance; planted lr and init faults each fail another row. It derives
-  what the suite hand-lists as `depth_read.HEAD_CHANGE` (a head's change approaching its limit from below: the
-  transformer's unembedding's own step carries 0.01 of its change's energy), so the cases listing it (`grouped`,
-  `depth_read`, `delta_rule`, the transformer's width head) refuse their deviation as already derived, and tests
-  pinning such a row two-sided fail. Landing it is deleting those listings case by case (todo O21).
-- **Open.** W0 dx's base amplitude (the input's relative change: 0.008 at enc.0 to 0.047 at dec.1), why it is flat
-  under Adam, and so its crossover with the coherent own term (near 12x the base for dec.0, from measured
-  amplitudes); the collision count through a stream; dec.1's own slope, 2.9 SE off that count; dec.0's own reading
-  does not evaluate (`Unsettled`), so its row would stay two-sided past the meetings.
+- **Past the declared meetings** (`--seeds 4 --ratios 8 12 16`; ratio 32 does not fit 16 GB). Predicted before this
+  run, with P_eff 85.6 and W0 dx's base values taken from the 64 .. 256 data and W0 dx assumed to keep falling like
+  n^-1/2: own -0.08, totals -0.10, -0.17, -0.29, -0.35. Measured: own -0.131 ± 0.070, -0.105 ± 0.025,
+  -0.100 ± 0.047, -0.098 ± 0.024 (steeper, each within 1 SE; at width 512 6.0e-3 .. 6.3e-3 for the law's 6.2e-3);
+  totals -0.145 ± 0.077, -0.198 ± 0.021, -0.239 ± 0.032, -0.339 ± 0.065 (within 1.6 SE). The assumption missed on
+  enc.0, enc.1 and dec.0: W0 dx reads -0.22, -0.37, -0.35 (dec.1 -0.53) because dx rises (+0.32, +0.12, +0.08;
+  dec.1 +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
+- **Gate.** The present gate reads neither row on the replica at widths 64 .. 256 (both cross declared meetings) and
+  credits the router's lr through its update row (-1.00 ± 0.000, 8 seeds).
+- **Check, prototyped and not landed** (`validate.dropped_term_led` at 3f6ea117e, branch
+  `claude/softmax-router-width-slope-bi8zak-floor`): such a row read as an upper bound floored at its dropped term
+  where its own row is decided, two-sided and carries too little of the row's energy. There its planted lr and init
+  faults each fail another row (`tests/test_unit_crossover_bound.py`), and at least 12 conformance tests fail: it
+  bounds rows they hand-list as `depth_read.HEAD_CHANGE` deviations, which `expect` then refuses as derived, or pin
+  two-sided. Landing it is reworking those (todo O21).
+- **Open.** W0 dx's base amplitude (the input's relative change: 0.008 at enc.0 to 0.047 at dec.1) and its width
+  dependence, so its crossover with the coherent own term (near 12x the base for dec.0, from measured amplitudes);
+  the collision count through a stream (dec.1's own slope sits 2.9 SE off it); Muon (on paper the polar step's
+  meeting sits at n = P_eff; not measured by this script); dec.0's own reading does not evaluate (`Unsettled`).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
