@@ -13,6 +13,7 @@ from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENC
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
+from ..counts import position_scale
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
@@ -140,11 +141,13 @@ class Attend(Primitive):
                queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
         default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
-        trailing dims."""
+        trailing dims. ``positions_match`` records whether the keys are the values' derived position count
+        (`counts.position_scale`, `base.whole_pairs`): values of another count are broadcast over the keys."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
+                         positions_match=position_scale(graph, v, building=True) == shown.keys,
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):

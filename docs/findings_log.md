@@ -10,7 +10,7 @@ is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is ove
 Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
 ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
 position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
-stated as `no local concentration`. Eleven executed counterexamples (shipped ops under autograd, deterministic):
+stated as `no local concentration`. Thirteen executed counterexamples (shipped ops under autograd, deterministic):
 - A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
   on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
   gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
@@ -31,6 +31,15 @@ stated as `no local concentration`. Eleven executed counterexamples (shipped ops
 - A softmax declaring seq^2 keys over a contraction of seq keys: rms(p) = 1/T, rms(dv) = 1, reading 1/T: short by T.
 - Heads H = h with D = h value coordinates, both operands in one head at sqrt H: weights gradient RMS D sqrt H against
   the reading D: short by sqrt H, on a ray where the count D shrinks along heads yet K_eff is one.
+- Square causal attention (T queries and keys, zero logits, alternating values, a unit output gradient at query 2,
+  keys 1 and -1 at the first two positions): rms(dP) = T^-1/2, query 2's score gradients +-1/2, executed query gradient
+  RMS T^-1/2, reading T * rms(dP) / T * rms(keys) = sqrt 2 / T: short by sqrt(T / 2). The whole-tensor bound holds at
+  the executed score gradient; the softmax rule's 1 / keys reads it low, since row q has q keys. A causal softmax or
+  sink softmax over growing keys withholds its contraction's reading (`short_rows`); the attend's stays (the weights'
+  whole-tensor RMS is 1 / keys up to a log).
+- Values of one position broadcast over T keys (weights (1, T, T), values (1, 1, D), uniform weights, unit gradients):
+  value gradient T per coordinate, reading 1: short by T. An attend is whole only where its values' derived position
+  count is its keys'; the rule does not read the broadcast's sum over the keys (not fixed: low for any tensors).
 The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and

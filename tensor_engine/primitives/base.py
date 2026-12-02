@@ -1057,6 +1057,11 @@ class Primitive:
         ``own`` counts (a causal mask's over more keys than queries, `softmax.causal_narrows`)."""
         return False
 
+    def short_rows(self, op: Op, own: "PairCounts") -> bool:
+        """Whether some of ``op``'s rows normalise over fewer keys than the ``own.keys`` its backward rule divides the
+        cotangent by (a causal mask's first rows over growing keys, `softmax.causal_short_rows`)."""
+        return False
+
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
         an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
@@ -2464,11 +2469,12 @@ def contracted_pairs(t) -> PairCounts | None:
 
 
 def whole_pairs(op) -> bool:
-    """Whether ``op`` sums over all the pairs of its scores' contractions: each has its operands' derived position
-    counts (`Contract.contract`'s ``positions_match``), every consumer of its scores left them whole (`consume`'s
-    ``narrowed``), and ``op``'s declared counts are the contraction's own. ``op`` is the contraction, or every input
-    it does not carry (`Primitive.carried`), i.e. its weights, is what a normaliser makes of contractions' scores
-    directly (`Primitive.normalises`); False for anything else."""
+    """Whether ``op`` sums over all the pairs of its scores' contractions, at the whole-tensor scales its rule reads:
+    its own positions are the derived ones (``positions_match``: a contraction's operands', an attend's values'), each
+    contraction has them, every consumer of its scores left them whole (`consume`'s ``narrowed``), and ``op``'s declared
+    counts are the contraction's own. ``op`` is a contraction whose score gradient no short row carries (`consume`'s
+    ``short_rows``), or every input it does not carry (`Primitive.carried`), i.e. its weights, is what a normaliser
+    makes of contractions' scores directly (`Primitive.normalises`); False for anything else."""
     from . import of
 
     def behind(t):          # the contractions a normaliser makes ``t`` of; None in place of anything else
@@ -2476,11 +2482,11 @@ def whole_pairs(op) -> bool:
         return [c if c is not None and of(c).contracts_pairs else None
                 for c in (t.producer.inputs[i].producer for i in logits or ())] or [None]
     if of(op).contracts_pairs:
-        contractions = [op]
+        contractions = [] if op.attrs.get("short_rows") else [op]
     else:
         carried = {id(x) for x in of(op).carried(op)}
         contractions = [c for x in op.inputs if id(x) not in carried for c in behind(x)]
-    return bool(contractions) and all(
+    return bool(contractions) and bool(op.attrs.get("positions_match")) and all(
         c is not None and c.attrs.get("positions_match") and not c.attrs.get("narrowed")
         and (op.attrs.get("keys"), op.attrs.get("queries")) == own_counts(c)[:2] for c in contractions)
 
@@ -2522,7 +2528,9 @@ def read_by(op) -> None:
 def consume(t, reader=None, index: int | None = None) -> None:
     """Mark ``narrowed`` (never reset) the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes
     them as input ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask hiding
-    none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs."""
+    none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs. Such
+    a normaliser with rows shorter than those counts (`Primitive.short_rows`) marks it ``short_rows``: the score
+    gradient it returns is not bounded at the scale its rule reads."""
     from . import of
     c = t.producer
     if c is None or not of(c).contracts_pairs:
@@ -2532,6 +2540,8 @@ def consume(t, reader=None, index: int | None = None) -> None:
     if primitive is None or index not in ((primitive.normalises or (None, None))[1] or ()) or (
             reader.attrs.get("keys"), reader.attrs.get("queries")) != own[:2] or primitive.narrows(reader, own):
         c.attrs["narrowed"] = True
+    elif primitive.short_rows(reader, own):
+        c.attrs["short_rows"] = True
 
 
 def read_pairs(t) -> None:

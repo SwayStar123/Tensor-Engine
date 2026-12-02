@@ -6,8 +6,11 @@
   not grow and, for a sum over positions, the pairs are the operands' extents derived from their layouts
   (`counts.position_scale`, never a declared count) and every consumer of the scores is their normaliser, at the
   contraction's own counts, with a mask hiding none of them (a causal mask over more keys than queries hides some;
-  any other consumer marks the contraction `narrowed` for good: `base.consume`, `base.whole_pairs`). Elsewhere the rule reads the two-term claim, as before, and states `no local concentration`
-  wherever K_eff is one. Credit only: no exponent moves.
+  any other consumer marks the contraction `narrowed` for good: `base.consume`, `base.whole_pairs`). A causal mask
+  over growing keys withholds the contraction's reading (`short_rows`: its first rows' score gradient exceeds the
+  softmax rule's 1 / keys), and an attend's needs its values' derived position count to be its keys'. Elsewhere the
+  rule reads the two-term claim, as before, and states `no local concentration` wherever K_eff is one. Credit only:
+  no exponent moves.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
