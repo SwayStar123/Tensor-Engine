@@ -172,15 +172,11 @@ class Lerp(Primitive):
         uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
         # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
         # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        from ..scalar_integrals import gaussian_root
+        from ..scalar_integrals import interpolation_root
 
         energy = ma + s * s * (ma + mb)
         second_energy = ma * ma + s * s * (6 * ma * ma + 2 * ma * mb) + 3 * s ** 4 * (ma + mb) ** 2
-        if ma + mb == 0:
-            root = 0.0
-        else:
-            root = gaussian_root([[s * s * (ma + mb)]], [ma / math.sqrt(ma + mb)], offset=ma * mb / (ma + mb))
-        abs_mean = math.sqrt(2 / math.pi) * root
+        abs_mean = math.sqrt(2 / math.pi) * interpolation_root(s, ma, mb)
         kurt = 3 * second_energy / energy ** 2 if energy else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),

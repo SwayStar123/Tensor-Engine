@@ -4,10 +4,12 @@ from __future__ import annotations
 from fractions import Fraction as F
 from unittest import mock
 
+from flint import arb
+
 from tensor_engine import constants
 from tensor_engine.errors import DerivationError
 from tensor_engine.gaussian_forms import ErfForm, Piecewise, _erf_inner, certified_corr
-from tensor_engine.scalar_integrals import gaussian_root, laplace_root
+from tensor_engine.scalar_integrals import determined, interpolation_root
 from tensor_engine.step_constants import Column
 from tests.plants import guards
 
@@ -32,11 +34,8 @@ PLANTS = {
     "tensor_engine.gaussian_forms:_erf_inner": guards(lambda s: _erf_inner(GELU, ErfForm((), (0, 1), (), s), 1),
                                                       (F(1),), [(F(2),)]),
     "tensor_engine.gaussian_forms:certified_corr": guards(certified_corr, (RELU, 1.0, 0.5), [(RELU, 1.0, 1.5)]),
-    "tensor_engine.scalar_integrals:laplace_root": guards(
-        lambda mean, third, tolerance=2e-13: laplace_root(lambda t: -t * mean, mean, third, tolerance), (1.0, 1.0),
-        [(-1.0, 1.0), (1.0, 0.5), (1.0, 1.0, 0.0)]),
-    "tensor_engine.scalar_integrals:gaussian_root": guards(
-        lambda covariance, mean=None, offset=0.0: gaussian_root(covariance, mean, offset=offset), ([[1.0]],),
-        [([[1.0]], None, -1.0), ([1.0],), ([[1.0, 0.5], [0.0, 1.0]],), ([[1.0]], [1.0, 2.0]),
-         ([[1.0, 2.0], [2.0, 1.0]],)]),
+    "tensor_engine.scalar_integrals:determined": guards(
+        lambda radius: determined(arb(1.5, radius)), (2.0 ** -54,), [(2.0 ** -52,)], DerivationError),
+    "tensor_engine.scalar_integrals:interpolation_root": guards(interpolation_root, (0.5, 1.0, 1.0),
+                                                                [(-0.5, 1.0, 1.0), (0.5, -1.0, 1.0)]),
 }

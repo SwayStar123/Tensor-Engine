@@ -14,7 +14,9 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.formats import E4M3, E5M2, BlockScaled
 from tensor_engine.gaussian_forms import Exponential, Piecewise, certified_corr
 from tensor_engine.precision.range import block_fractions
-from tensor_engine.scalar_integrals import gaussian_root, laplace_root
+from tensor_engine import scalar_integrals
+from tensor_engine.scalar_integrals import interpolation_root
+from tests import bands
 from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, block_rank_one_step,
                                           dense_columns, expected_l1)
 
@@ -107,55 +109,43 @@ def test_declared_halfline_kernels_against_arccosine_and_arcsine(rho):
                 2e-15)
 
 
-def test_laplace_simpson_bound_holds_for_a_discrete_energy_law():
-    value, error = laplace_root(lambda t: np.logaddexp(math.log(0.3) - t, math.log(0.7) - 4 * t), 3.1, 45.1)
-    assert abs(value - 1.7) <= error + 2e-15
-    assert error <= 2e-12 * math.sqrt(3.1)
-    assert abs(value - 1.8) > error
+INTERPOLATIONS = [(0.7, 1.2, 0.4), (0.7, 1.0, 1e-12), (0.7, 1.0, 0.0), (0.7, 0.0, 1.0), (1e-6, 1.0, 1.0),
+                  (1e3, 1.0, 1e-30), (2.0, 1e-100, 3e-100), (0.0, 2.0, 5.0)]
 
 
-@pytest.mark.parametrize("covariance,mean", [
-    ([[2.0]], None),
-    ([[1.0, 1.0], [1.0, 1.0]], None),
-    ([[2.0, 0.4], [0.4, 0.5]], [0.3, -0.7]),
-])
-def test_gaussian_norm_against_high_precision_laplace_integral(covariance, mean):
-    with mp.workdps(60):
-        sigma = mp.matrix(covariance)
-        shift = mp.matrix(mean or [0] * len(covariance))
-        eigenvalues, vectors = mp.eigsy(sigma)
-        projected = vectors.T * shift
-
-        def integrand(v):
-            if v == 0:
-                return sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0]
-            log_laplace = sum(-mp.log1p(2 * v * v * eigenvalues[i]) / 2
-                              - v * v * projected[i] ** 2 / (1 + 2 * v * v * eigenvalues[i])
-                              for i in range(len(covariance)))
-            return -mp.expm1(log_laplace) / (v * v)
-
-        reference = mp.quad(integrand, [0, 1, mp.inf]) / mp.sqrt(mp.pi)
-        value, error = gaussian_root(covariance, mean, error=True)
-        assert abs(mp.mpf(value) - reference) <= error + mp.mpf("3e-15") * reference
-        energy = sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0]
-        assert error <= 2e-12 * math.sqrt(float(energy))
-        checked(value, reference, 3e-12)
+def _interpolation_reference(s, ma, mb):
+    """E sqrt((1 - sZ)^2 ma + (sZ)^2 mb) by 40-digit mpmath quadrature at unit ma + mb, split at 0 and where the
+    energy is least."""
+    with mp.workdps(40):
+        s, ma, mb = mp.mpf(s), mp.mpf(ma), mp.mpf(mb)
+        if s == 0:
+            return mp.sqrt(ma)
+        scale, ma, mb = ma + mb, ma / (ma + mb), mb / (ma + mb)
+        return mp.sqrt(scale) * mp.quad(lambda z: mp.sqrt((1 - s * z) ** 2 * ma + (s * z) ** 2 * mb) * mp.npdf(z),
+                       [-mp.inf, *sorted({mp.mpf(0), ma / (s * (ma + mb))}), mp.inf])
 
 
-def test_gaussian_norm_degenerate_and_invalid_covariances():
-    checked(gaussian_root([[0.0]], [3.0], offset=7), 4.0, 2e-15)
-    for covariance in ([[1, 2], [2, 1]], [[1, 0.1], [0, 1]], [1, 2]):
-        with pytest.raises(ValueError):
-            gaussian_root(covariance)
+@pytest.mark.parametrize("s,ma,mb", INTERPOLATIONS)
+def test_interpolation_root_is_within_a_float_spacing_of_high_precision_quadrature(s, ma, mb):
+    value = interpolation_root(s, ma, mb)
+    assert abs(mp.mpf(value) - _interpolation_reference(s, ma, mb)) <= math.ulp(value)
 
 
-@pytest.mark.parametrize("scale", [1e-100, 1.0, 1e100])
-def test_gaussian_norm_is_homogeneous_without_moment_overflow(scale):
-    with mp.workdps(60):
-        reference = mp.mpf(scale) * mp.sqrt(mp.pi / 2)
-        value, error = gaussian_root(np.eye(2) * scale ** 2, error=True)
-        assert abs(mp.mpf(value) - reference) <= error + 3e-15 * reference
-        assert abs(mp.mpf(value) - reference * mp.mpf("1.001")) > error
+def test_interpolation_root_against_monte_carlo():
+    s, ma, mb = INTERPOLATIONS[0]
+    w = s * np.random.default_rng(5).standard_normal(2_000_000)
+    draws = np.sqrt((1 - w) ** 2 * ma + w ** 2 * mb)
+    assert abs(draws.mean() - interpolation_root(s, ma, mb)) <= bands.mean(draws)
+
+
+def test_the_interpolation_reference_rejects_an_integrand_blind_to_its_branch_cut(monkeypatch):
+    """Planted: an integrand ignoring `acb.integral`'s analytic flag (its square root's branch points 1e-6 off the
+    line) returns a narrow, wrong ball, which the reference comparison above rejects."""
+    real = scalar_integrals.integral
+    monkeypatch.setattr(scalar_integrals, "integral",
+                        lambda integrand, ends: real(lambda z, analytic: integrand(z, False), ends))
+    value = interpolation_root(*INTERPOLATIONS[1])
+    assert abs(mp.mpf(value) - _interpolation_reference(*INTERPOLATIONS[1])) > math.ulp(value)
 
 
 def test_norm_readings_are_exact_where_the_law_is_known_and_stated_elsewhere():
@@ -234,7 +224,7 @@ def test_lerp_first_step_against_gaussian_integrals(monkeypatch, scale, ma, mb):
     from tensor_engine.primitives.lerp import Lerp
     from tensor_engine.step_constants import StepContext
 
-    monkeypatch.setattr("tensor_engine.primitives.base.weight_std", lambda op, ctx: scale)
+    monkeypatch.setattr("tensor_engine.primitives.lerp.weight_std", lambda op, ctx: scale)
     sc = StepContext(SimpleNamespace(), 1, 1, frozenset())
     rule = Lerp().first_step(None, [Stat(math.sqrt(ma)), Stat(math.sqrt(mb))], None, sc)
     with mp.workdps(60):
