@@ -969,6 +969,46 @@ def test_the_held_build_decides_a_routed_damped_rows_selection_tail():
     moving = replace(c, base=(replace(c.base[0], size=c.base[0].size + Mono.of(depth=1)), *c.base[1:]))
     assert _held_located(moving, {"depth": 2.0}).crossover is None
     assert _held_located(moving, {"depth": 1.0}) is moving and _held_located(c, {"depth": 2.0}) is c
+    count = replace(c.base[0], size=c.base[0].size + Mono.of(width=1, depth=1))     # moving along the swept axis too
+    assert _held_located(replace(c, others=(count,)), {"depth": 2.0}).crossover is None
+
+
+class _TwoLatents(nn.Module):
+    """`test_norm_eps_dominance._LatentModule` with a second fixed latent norm (``latent2``) read through a width
+    projection of the first: its region is where ``latent``'s reading holds."""
+
+    def __init__(self, width: int = 32):
+        super().__init__()
+        self.embed, self.w = nn.Embedding(64, width), nn.Linear(width, width, bias=False)
+        self.h, self.kv, self.latent = nn.RMSNorm(width), nn.Linear(width, 16, bias=False), nn.RMSNorm(16)
+        self.up, self.g = nn.Linear(16, width, bias=False), nn.RMSNorm(width)
+        self.kv2, self.latent2, self.u = nn.Linear(width, 16, bias=False), nn.RMSNorm(16), nn.Linear(16, 64)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.w(F.gelu(x))
+        y = self.latent(self.kv(self.h(x)))
+        return self.u(self.latent2(self.kv2(self.g(x + self.up(y)))))
+
+
+def test_a_floored_divisors_location_is_unlocated_by_its_own_or_an_upstream_moment_moving_along_a_held_axis():
+    """A floored divisor's crossover (`solve._eps_crossovers`) is located from its moment and, through the region it is
+    read over, its upstream divisors' moments: both are in `Crossover.others`. Placed at 2x, it stays located with the
+    depth held off its base while neither moves along depth, and is unknown there once either does (planted)."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import _held_located
+    traced = trace(_TwoLatents, lambda m: (torch.randint(0, 64, (4, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64)})
+    (c,) = {c for cs in derive_for(traced.graph, ADAM).crossovers.values() for c in cs
+            if c.claim == FLOORED_DIVISOR and c.tensor == "latent2.weight"}
+    assert [b.what for b in c.others] == ["latent2.weight's eps moment", "latent.weight's eps moment"]
+    located = replace(c, crossover=2.0)
+    assert _held_located(located, {"depth": 2.0}) is located
+    for index in (0, 1):
+        moved = replace(located, others=tuple(replace(b, size=b.size + Mono.of(depth=1)) if i == index else b
+                                              for i, b in enumerate(located.others)))
+        assert _held_located(moved, {"depth": 2.0}).crossover is None, index
+        assert _held_located(moved, {"depth": 1.0}) is moved
 
 
 def test_a_selection_tail_is_an_unplaceable_crossing():
@@ -1017,6 +1057,45 @@ def test_a_depth_stack_measured_along_width_reads_its_locations_at_the_held_dept
     assert split == {(2.0, None)}, split
     assert 0.0625 in {c.crossover for cs in d.crossovers.values() for c in cs if c.tensor.startswith("depth_read")
                       and c.claim == "propagation_split" and c.axis == "width"}          # located at the base
+
+
+def test_a_meeting_located_from_a_count_moving_along_the_held_depth_leaves_its_rows_crossed_at_an_unknown_ratio():
+    """End to end: the depth stack's declared derivation (`finite_width.declare`), its w2 sign read's fan-in (a count
+    moving along width, `Crossover.others`) given a depth factor as a fan-in of n L would have (planted: the frontend
+    refuses a size along depth beside a depth stack, so no traced model has one), measured along width
+    at depth 2 (`Executed.held`). Its P_eff base moves along no axis, so at the base its meeting sits before the sweep,
+    crossing no row; its fan-in at the held build is not the base's, so the rows reading it are crossed at an unknown
+    ratio (`_held_located` over `Crossover.located_by`)."""
+    from tests.test_attnres_residual_reading import BATCH, SEQ, VOCAB, Net
+    w2 = "blocks.0.mlp.w2.weight"
+
+    def build(width, depth):
+        return Net(width, depth, True)
+
+    def example(m):
+        return (torch.randint(0, VOCAB, (BATCH, SEQ)),)
+
+    def deep(c):
+        return replace(c, others=tuple(replace(b, size=b.size + Mono.of(depth=1)) for b in c.others)) if (
+            c.tensor == w2) else c
+    torch.manual_seed(0)
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    declared_d = finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0)
+    moved = replace(declared_d, crossovers={k: tuple(map(deep, cs)) for k, cs in declared_d.crossovers.items()})
+    (read,) = {c for cs in moved.crossovers.values() for c in cs
+               if c.tensor == w2 and c.claim == "sign_update_coherence" and c.regime == "step one"}
+    (fan_in,) = (b for b in read.others if b.input == "fan_in")
+    assert not any(b.size.axes & {"depth"} for b in read.base) and {"depth", "width"} <= fan_in.size.axes
+    assert read.crossover < 1 and not read.crossed_by(1.0, validate.DEFAULT_RATIOS[-1], validate.SMALL_SIZES)
+    result = validate.module_conformance(build, example, traced, moved, parameterize(d, ADAM), ADAM, seeds=2,
+                                         axes=("width",), ratios={"width": validate.DEFAULT_RATIOS,
+                                                                  "depth": (2.0, 4.0, 8.0)}, allow_unobservable=True)
+    rows = [c for c in result["width"] if isinstance(c, Check) and any(x.tensor == w2 for x in c.crossings)]
+    assert {(c.quantity, c.name) for c in rows} >= {("step", w2), ("own", w2), ("delta", w2)}, rows
+    for row in rows:
+        assert row.undetermined is not None and validate.Unresolved.CROSSOVER in row.unresolved, row
+        assert {x.crossover for x in row.crossings if x.tensor == w2} == {None}, row.crossings
 
 
 def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep():

@@ -2241,7 +2241,97 @@ def test_a_divisors_rows_run_in_the_mode_the_frontend_checked(width, applies):
     (name,) = reading.held if applies else reading.unmeasured
     assert name.startswith("rms_norm")
     if not applies:
-        assert "eval mode" in reading.unmeasured[name] and "(16, 1.0)" in reading.unmeasured[name]
+        assert "in eval mode" in reading.unmeasured[name] and "eps 1.0, checked None" in reading.unmeasured[name]
+
+
+class _CausalInTraining(_LatentModule):
+    """`_LatentModule` with self-attention ahead of its norms, causal in training mode only."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + F.scaled_dot_product_attention(x, x, x, is_causal=self.training)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+class _EvalLeafEps(_LatentModule):
+    """`_LatentModule` whose ``train`` sets its latent norm module's eps: the default in training, 1 in eval mode."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.latent.eps = None if mode else 1.0
+        return self
+
+
+def _module_at_base(build) -> UserModule:
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+
+
+@pytest.mark.parametrize("build, changed", [(_CausalInTraining, "is_causal False, checked True"),
+                                            (_EvalLeafEps, "attribute eps 1.0, checked None")],
+                         ids=["causal_flag", "leaf_eps"])
+def test_a_flag_or_module_attribute_eval_mode_changes_leaves_the_rows_unmeasured(build, changed):
+    """A causal mask dropped in eval mode ahead of the latent norm, or the norm module's eps set by its parent's
+    ``train``, changes the forward the frontend checked: the divisor's rows, and a use's gradient, are unread, naming
+    the change."""
+    from tensor_engine.validate import divisor_rows
+    module = _module_at_base(build)
+    reading = divisor_rows(module)
+    assert not reading.held and reading.unmeasured
+    assert all("in eval mode" in why and changed in why for why in reading.unmeasured.values())
+    ops = [op for op in module.derivation.graph.ops if op.output.name == "latent.weight"]
+    uses = module.gradients(ops, ("u.weight",), 0)
+    assert changed in uses.uses[ops[0]] and changed in uses.stored["u.weight"]
+
+
+class _EvalBuffer(_LatentModule):
+    """`_LatentModule` scaling its stream by a buffer its ``train`` fills in place: 1 in training, 2 in eval mode."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+        self.register_buffer("gain", torch.ones(()))
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.gain.fill_(1.0 if mode else 2.0)
+        return self
+
+    def forward(self, idx):
+        x = self.embed(idx) * self.gain
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+def test_a_buffer_eval_mode_refills_leaves_the_rows_unmeasured():
+    """The buffer is one tensor object in both modes, filled in place: compared by its entries as each mode read them,
+    the divisor's rows are unread, naming the buffer's value."""
+    from tensor_engine.validate import divisor_rows
+    reading = divisor_rows(_module_at_base(_EvalBuffer))
+    assert not reading.held and reading.unmeasured
+    assert all("value a torch.float32 tensor of shape ()" in why for why in reading.unmeasured.values())
+
+
+def test_a_function_taking_a_target_argument_is_compared_by_its_own_target():
+    """A loss's ``target`` argument is kept apart from the node's target: a function swapped in eval mode is refused,
+    and the error names it."""
+    from torch import fx
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.validate import _checked_mode, _configuration
+    mse = _configuration(fx.symbolic_trace(lambda x, y: F.mse_loss(x, y)))
+    l1 = _configuration(fx.symbolic_trace(lambda x, y: F.l1_loss(x, y)))
+    _checked_mode(mse, mse)
+    with pytest.raises(UnsupportedMeasurementError, match="target 'torch.nn.functional.l1_loss', checked "
+                                                          "'torch.nn.functional.mse_loss'"):
+        _checked_mode(l1, mse)
 
 
 def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():

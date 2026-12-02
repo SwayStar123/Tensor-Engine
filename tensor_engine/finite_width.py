@@ -323,8 +323,10 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
     ray = {c.axis: Fraction(1)}
     if c.axis in dict(law.positions.built):
         return f"P_eff is not fixed along {c.axis} (its law's counts move along it)"
-    if fan_in is not None and (off := sorted(a for a, r in law.positions.built if r != 1 and a in fan_in.size.axes)):
-        return f"its fan-in moves along {', '.join(off)}, which its law's build holds off the base"
+    others = [b.size for b in c.located_by if b.input != law.reads] + ([] if fan_in is None else [fan_in.size])
+    if off := sorted({a for a, r in law.positions.built if r != 1} & {a for size in others for a in size.axes}):
+        return (f"its fan-in or another count its location reads moves along {', '.join(off)}, which its law's build "
+                "holds off the base")
     if c.holds != "above":
         return "its crossover holds below"
     if c.regime != "any":

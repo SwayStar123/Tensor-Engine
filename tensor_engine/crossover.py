@@ -68,8 +68,9 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`); ``held``: the build its law's counts were read at
-    (`EffectivePositions.built`): the span is that build's, unknown at another (`validate._held_located`)."""
+    before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
+    or of base 1; `located_by`); ``held``: the build its law's count was read at (`EffectivePositions.built`): the
+    span is that build's, unknown at another (`validate._held_located`)."""
     tensor: str
     quantity: str
     axis: str
@@ -87,6 +88,7 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    others: tuple[BaseCount, ...] = ()
     held: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self):
@@ -112,6 +114,11 @@ class Crossover:
     def exact(self) -> bool:
         """Whether a finite law places it at one value (`span` a point)."""
         return self.span is not None and self.span[0] == self.span[1]
+
+    @property
+    def located_by(self) -> tuple[BaseCount, ...]:
+        """Every count its location is computed from."""
+        return self.base + self.others
 
     def unlocated(self) -> "Crossover":
         """It with its location unknown (a law's: undetermined, `span` (0, inf))."""
@@ -598,9 +605,10 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
                 found = [p for j, r in enumerate(rates) if r == top
                          if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
                 if found:
-                    out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate,
-                                         *min(found, key=lambda p: math.inf if p[1] is None else p[1]),
-                                         under=(claim.identity_under,) if claim.identity_under else ()))
+                    *located, others = min(found, key=lambda p: math.inf if p[1] is None else p[1])
+                    out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate, *located,
+                                         under=(claim.identity_under,) if claim.identity_under else (),
+                                         others=others))
     return list(dict.fromkeys(out))
 
 
@@ -620,8 +628,8 @@ def _read(claim, name: str, value, counts: tuple[BaseCount, ...]) -> BaseCount:
 
 
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
-    """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
-    count fixed along ``ray`` sets it."""
+    """(base, crossover, power, constant, unit, conservative, others) of leading term j over dropped term k, or None
+    where no count fixed along ``ray`` sets it; ``others``: the rest of the counts the location reads."""
     lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
     diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
     diff = {name: c for name, c in diff.items() if c}
@@ -639,4 +647,5 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
         crossover = certified.bound([*terms, (constant or Fraction(1), -1 / (claim.power * gap))], True)
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
-    return fixed, crossover, claim.power, constant, unit, conservative
+    others = tuple(dict.fromkeys(c for c in read.values() if c not in fixed))
+    return fixed, crossover, claim.power, constant, unit, conservative, others

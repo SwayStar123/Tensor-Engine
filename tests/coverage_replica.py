@@ -5,6 +5,8 @@ tests (`replica_conformance`)."""
 import hashlib
 import os
 import pickle
+import re
+from functools import partial
 from pathlib import Path
 
 import torch
@@ -71,23 +73,53 @@ def counted(model: str) -> dict:
 # plus four coverage workers at 2-3 GB each
 MEMORY_GB = "TENSOR_ENGINE_RUNNER_MEMORY_GB"
 WIDEST = {16: (16.0, 13), 64: (None, 50)}
-# each cgroup hierarchy's memory limit file under /sys/fs/cgroup: v2 (pure, or hybrid's "unified"), v1's controller
-CGROUP_LIMITS = {"": ("memory.max", ("", "unified")), "memory": ("memory.limit_in_bytes", ("memory",))}
+# each memory-carrying cgroup hierarchy (`/proc/self/cgroup`'s controllers: "" is v2's) and its limit file
+CGROUP_LIMITS = {"": "memory.max", "memory": "memory.limit_in_bytes"}
+
+
+def _mounts(root: Path) -> list[tuple[str, str, Path]]:
+    """Each cgroup mount (`/proc/self/mountinfo`) as (its hierarchy's `CGROUP_LIMITS` key, the hierarchy path it is
+    rooted at, its mount point under ``root``)."""
+    unescape = partial(re.compile(r"\\([0-7]{3})").sub, lambda m: chr(int(m[1], 8)))
+    found = []
+    for line in (root / "proc/self/mountinfo").read_text().splitlines():
+        fields = line.split(" ")
+        fstype, *_, options = fields[fields.index("-") + 1:]
+        key = "" if fstype == "cgroup2" else "memory" if fstype == "cgroup" and "memory" in options.split(",") else None
+        if key is not None:
+            found.append((key, unescape(fields[3]), root / unescape(fields[4]).lstrip("/")))
+    return found
+
+
+def _limits(root: Path, controller: str, path: str) -> list[int]:
+    """The limits on cgroup ``path`` of ``controller``'s hierarchy, ancestors included as far as its mount shows them.
+    Fails closed, deliberately: a memory group no mount shows, or with no limit readable, is refused."""
+    name = CGROUP_LIMITS[controller]
+    for key, top, point in _mounts(root):
+        if key != controller or not (path == top or path.startswith(top.rstrip("/") + "/")):
+            continue
+        group = point / path[len(top):].lstrip("/")
+        if not group.is_dir():
+            continue
+        files = [f for d in (group, *group.parents) if d.is_relative_to(point) and (f := d / name).is_file()]
+        if files:
+            return [int(text) for f in files if (text := f.read_text().strip()) != "max"]
+        listed = group / "cgroup.controllers"       # a v2 group's: memory absent there, it has no memory.max
+        if path == "/" or (not controller and listed.is_file() and "memory" not in listed.read_text().split()):
+            return []
+        raise ValueError(f"cgroup {path} carries memory but no {name} is readable on its path under {point}")
+    raise ValueError(f"cgroup {path} ({controller or 'v2'}) is on no mount that shows it")
 
 
 def memory_gb(root: Path = Path("/")) -> float:
     """The memory this process may use, in GB: the least of physical memory and every cgroup limit on its path
-    (`CGROUP_LIMITS`, ancestors included, read under ``root``)."""
+    (`CGROUP_LIMITS`, ancestors included, found through the mounts in ``root``'s `/proc/self/mountinfo`)."""
     limits = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
     membership = root / "proc/self/cgroup"
     for line in membership.read_text().splitlines() if membership.exists() else ():
         _, controllers, path = line.split(":", 2)
         for controller in set(controllers.split(",")) & CGROUP_LIMITS.keys():
-            name, mounts = CGROUP_LIMITS[controller]
-            for top in (root / "sys/fs/cgroup" / mount for mount in mounts):
-                group = top / path.lstrip("/")
-                limits += [int(text) for d in (group, *group.parents) if d.is_relative_to(top)
-                           and (f := d / name).is_file() and (text := f.read_text().strip()) != "max"]
+            limits += _limits(root, controller, path)
     return min(limits) / 1e9
 
 

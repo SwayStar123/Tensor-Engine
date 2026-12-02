@@ -751,4 +751,4 @@ def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
         "P_eff is not fixed along batch (its law's counts move along it)")
     wide = fw.SignAction(replace(law, built=(("width", 2.0),)))     # a build holding the fan-in's axis off its base
     assert fw._unread(along, wide, fw.fan_in(op, d.graph)) == (
-        "its fan-in moves along width, which its law's build holds off the base")
+        "its fan-in or another count its location reads moves along width, which its law's build holds off the base")

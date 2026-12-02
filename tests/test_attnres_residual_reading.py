@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Mono, MultiplierFree, derive_for, parameterize, trace
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
+from tensor_engine.crossover import BaseCount
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
@@ -284,6 +285,17 @@ def test_a_reads_bound_is_its_builds_and_unknown_at_another():
     along = replace(behind, base=tuple(replace(b, size=b.size + Mono.of(depth=1)) for b in behind.base))
     assert _held_located(along, {"depth": 2.0}) is along                            # its law read the count there
     assert _held_located(replace(along, held=()), {"depth": 2.0}).crossover is None     # a base count's: unknown
+    # the other counts its location reads (`Crossover.others`) are base values: one moving along an axis held off
+    # base that the law does not name is unknown, and a law whose build would move one is not read at all
+    other = BaseCount("fan_in", "another count", Mono.of(experts=1), 4)
+    beside = replace(behind, others=(*behind.others, other))
+    assert _held_located(beside, {"depth": 2.0}) is beside
+    assert _held_located(beside, {"depth": 2.0, "experts": 2.0}).crossover is None
+    hard = next(c for c in d.crossovers[("delta", norm.output.name)] if c.tensor == final.output.name
+                and finite_width._hard(c, finite_width.SignAction))
+    deep = replace(hard, others=(*hard.others, replace(other, size=Mono.of(depth=1))))
+    assert "another count its location reads moves along depth" in finite_width._unread(
+        deep, finite_width.SignAction(counted[final.output.name]), None)
 
 
 def test_a_reads_undetermined_own_row_does_not_hide_its_meeting_from_the_second_sweep():

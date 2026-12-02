@@ -464,8 +464,11 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
         high = math.inf if c.crossover is None else c.crossover
         if c.span:
             low, high = c.span
-        held = dict(c.held)     # a law's build decides the axes it names; the base counts' the others
-        moved = {a for b in c.base for a in b.size.axes if a not in held and ratios.get(a, 1) != 1 and a != c.axis}
+        # the meeting is read in fan-in terms, at the target over every axis: only its other counts can move it (the
+        # claim's fan-in count is `fan_in`'s, of the same size); a law's build decides the axes it names
+        held = dict(c.held)
+        moved = {a for b in c.located_by if b.size != count.size for a in b.size.axes
+                 if a not in held and ratios.get(a, 1) != 1 and a != c.axis}
         off = ({"base"} if any(r != 1 for r in held.values()) else set()) | (
             {"target"} if any(ratios.get(a, 1) != r for a, r in held.items()) else set())
         read = reads.setdefault(c.tensor, (op, count, [], set(), set()))
