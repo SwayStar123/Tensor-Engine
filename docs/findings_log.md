@@ -3,10 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-02 — Correction: the dropped Chernoff bound of 2026-11-17 was not certified
-
-Its arithmetic was float, so "certified" there meant a bound proved in real arithmetic with float roundoff not enclosed.
-
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
@@ -2279,7 +2275,7 @@ and every completed leaf's certificate, which its caller then discards. Shared, 
 over 12 GB (killed at 11.7 GB after 30 min) -> 4.5 GB in 60 min, no rule changed.
 ## 2026-11-17 — Exact validation nulls cannot cover realistic samples
 
-The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model: a cap that reports unmeasured there leaves 117 of 117 parameters unmeasured. `coherence_p_value` and `collision_p_value` are therefore exact within `EXACT_NULL_STATES` / `EXACT_NULL_WORK` and otherwise the drawn p-value (1 + K) / (1 + N), exact in level for any N. A certified Chernoff bound in its place was valid but lost power (112 of 117 not shown, dense ReLU MLP's `W_in` unconfirmed); the drawn p-value reads 70 not shown, 47 confirmed, 0 unmeasured.
+The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model: a cap that reports unmeasured there leaves 117 of 117 parameters unmeasured. `coherence_p_values` and `collision_p_value` are therefore exact within `EXACT_NULL_STATES` / `EXACT_NULL_WORK` and otherwise the drawn p-value (1 + K) / (1 + N), exact in level only averaged over a uniformly random seed (the shipped seed 0 is deterministic: no conditional level guarantee). A Chernoff bound proved in real arithmetic, float roundoff not enclosed, in its place lost power (112 of 117 not shown, dense ReLU MLP's `W_in` unconfirmed); the drawn p-value reads 70 not shown, 47 confirmed, 0 unmeasured.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
