@@ -73,6 +73,7 @@ class SinkSoftmax(Primitive):
 
     assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
+    counts_shown_pairs = True
 
     builders = ("sink_softmax",)
 
@@ -93,9 +94,6 @@ class SinkSoftmax(Primitive):
                          **softmax_pairs(graph, x, mask, keys, queries))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def narrows(self, op, own):
-        return False      # as softmax's
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + row_stated(op)
 

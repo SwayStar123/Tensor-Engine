@@ -713,16 +713,16 @@ SOFTMAX_ROW_COUNT = Claim(
     statement=("Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = "
                "r i + 1 keys k <= r i; r = the identity for square causal rows, r i = min(i, Tk - 1) for Tq queries "
                "over Tk keys, top-left as torch's is_causal). (i) At constant scores the weights' energy is exactly "
-               "sum_i 1/K_i. (ii) At any scores whose range on each row's visible keys is at most 2M the score "
-               "gradient's energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the "
-               "row law (each row's visible cotangent energy at most K_i rho^2) it is at most e^{4M} rho^2 sum_i "
-               "1/K_i. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible cotangent energy) for "
-               "any bound pmax_i on row i's visible weights. (v) Without the row law no aggregate holds: a unit "
-               "cotangent (1, -1) on a 2-key row at constant scores gives energy 1/2, a quarter of its own, whatever "
-               "the other rows. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and sum_q (q+1) = T(T+1)/2, so "
-               "the per-visible-pair mean squares (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log T)/(T(T+1)): the exponent "
-               "-2 keys up to a log. The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i: min(queries, keys) "
-               "up to a log, under the row law for the score gradient."),
+               "sum_i 1/K_i. (ii) At scores whose range on each row's visible keys is at most 2M the score gradient's "
+               "energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the row law (each "
+               "row's visible cotangent energy at most K_i rho^2, one rho for all rows) it is at most e^{4M} rho^2 "
+               "sum_i 1/K_i: an upper bound. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible "
+               "cotangent energy) for any bound pmax_i on row i's visible weights (pmax_i ~ 1/K_i is not proved here). "
+               "(v) Without the row law the aggregate fails: a cotangent (1, -1) on a 2-key row at constant scores keeps "
+               "energy 1/2, a quarter of its own 2, whatever T. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and "
+               "sum_q (q+1) = T(T+1)/2, so the per-visible-pair mean square (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log "
+               "T)/(T(T+1)). The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i, min(queries, keys) up to a "
+               "log; for rectangular rows that asymptotic is not proved here."),
     terms=(),
     lean_identity="""
 (∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),

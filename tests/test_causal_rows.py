@@ -91,10 +91,13 @@ def test_rectangular_causal_rows_read_their_aggregate(queries, rows):
     """Causal rows over T keys (top-left, as torch's is_causal): 4 fixed queries see at most 4 keys, so the rows' count
     is ONE; T^2 queries see min(q + 1, T), the count T. Executed at zero logits through the shipped softmax, the
     weights' mean square per visible pair, sum_q 1/K_q / sum_q K_q (claims.SOFTMAX_ROW_COUNT (i)), is the count's
-    T^-2e within the claim's log factor, and not the key extent's T^-2 where the count is fixed."""
+    T^-2e within the claim's log factor, and not the key extent's T^-2 where the count is fixed. So is the score
+    gradient's of an i.i.d. unit cotangent (the row law), sum_q (K_q - 1) / K_q^2 / sum_q K_q, executed within its
+    seed band, which the softmax's backward reads at T^-e per unit cotangent."""
     probs = next(op for op in _rectangular(queries).ops if op.kind == "softmax")
     e = probs.attrs["keys"].get("seq")
     assert probs.attrs["key_extent"] == Mono.of(seq=1) and e == (0 if queries == ONE else 1)
+    assert of(probs).backward(probs, [ONE], ONE, None, None, None) == [Mono.of(seq=-e)]
     for T in (16, 64, 256):
         weights = softmax(torch.zeros(1, rows(T), T, dtype=torch.float64), "causal")
         K = torch.ones(rows(T), T, dtype=torch.bool).tril().sum(1).double()
@@ -103,3 +106,18 @@ def test_rectangular_causal_rows_read_their_aggregate(queries, rows):
         assert 1 / (2 * (1 + math.log(T))) <= per_pair * T ** (2 * e) <= 2 * (1 + math.log(T))
         if e == 0:
             assert per_pair * T ** 2 > 2 * (1 + math.log(T))      # outside the key extent's T^-2 band
+        aggregate = _row_energy(K.tolist()) / float(K.sum())
+        assert 1 / 16 <= aggregate * T ** (2 * e) <= 2 * (1 + math.log(T))
+        ratios = Mean.of([math.log(_score_gradient_ratio(rows(T), T, 1000 * s + T) / aggregate) for s in range(SEEDS)])
+        full = math.log((T - 1) / T ** 3 / aggregate)      # every row seeing all T keys
+        assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0)
+
+
+def _score_gradient_ratio(queries: int, keys: int, seed: int) -> float:
+    """Executed per-visible-pair ms of the shipped causal softmax's score gradient at zero logits, i.i.d. cotangent."""
+    g, batch = torch.Generator().manual_seed(seed), max(4, 2 ** 20 // (queries * keys))
+    scores = torch.zeros(batch, queries, keys, dtype=torch.float64, requires_grad=True)
+    weights = softmax(scores, "causal")
+    (ds,) = torch.autograd.grad(weights, scores, torch.randn(weights.shape, dtype=torch.float64, generator=g))
+    pairs = float(torch.ones(queries, keys, dtype=torch.bool).tril().sum())
+    return float(ds.square().sum()) / (batch * pairs)

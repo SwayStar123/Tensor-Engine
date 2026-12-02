@@ -80,6 +80,7 @@ class Softmax(Primitive):
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
+    counts_shown_pairs = True
 
     def keeps_entries(self, op):
         return False
@@ -111,9 +112,6 @@ class Softmax(Primitive):
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def narrows(self, op, own):
-        return False      # its counts are its rows' (`row_count`): a mask hiding pairs shows fewer than ``own``
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + row_stated(op)
 
@@ -343,10 +341,11 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 ROW_LAW = Stated(
     "row cotangent law",
-    "a causal mask's rows see different key counts K_q; the score gradient's mean square is read as their aggregate "
-    "(`row_count`): each row's cotangent energy on its visible keys is at most K_q times the mean square over all "
-    "visible pairs. A cotangent concentrated on the first rows breaks it (a 2-key row's gain is 1/4 whatever the "
-    "keys, claims.SOFTMAX_ROW_COUNT; executed: short by (keys / 2)^1/2, tests/test_claims_attention.py)",
+    "a causal mask's rows see different key counts K_q; the score gradient's mean square is read, as an upper bound, "
+    "at their aggregate (`row_count`): each row's cotangent energy on its visible keys is at most K_q rho^2 for one "
+    "rho, the cotangent's per-pair scale. A cotangent concentrated on the first rows breaks it (a 2-key row's gain is "
+    "1/4 whatever the keys, claims.SOFTMAX_ROW_COUNT; executed: short by (keys / 2)^1/2, "
+    "tests/test_claims_attention.py)",
     consequence=("softmax_row_count", "softmax_derivative"))
 
 

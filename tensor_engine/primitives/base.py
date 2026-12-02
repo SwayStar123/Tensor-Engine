@@ -1053,11 +1053,9 @@ class Primitive:
     # a pairwise contraction: its backward sums over the pairs read
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
-    def narrows(self, op: Op, own: "PairCounts") -> bool:
-        """Whether ``op``'s own mask shows its readers fewer pairs of the contraction behind its logits, ``own`` counts,
-        than the counts it declares (a normaliser says where it does not: `Softmax.narrows`).
-        Top: pairs hidden, `whole_pairs` then holds for no reader."""
-        return True
+    # a normaliser whose declared counts are the pairs its mask shows (`softmax.row_count`), so `consume` sees a mask
+    # hiding pairs as counts below the contraction's own
+    counts_shown_pairs: bool = False    # Top: pairs hidden, `whole_pairs` then holds for no reader
 
     # (input, own count's field): the inputs whose exact derived position count the op declares (`positions_match`)
     positioned: tuple[tuple[int, str], ...] = ()    # Top: none, the op records no ``positions_match``: never whole
@@ -2609,7 +2607,7 @@ def read_by(op) -> None:
 def consume(t, reader=None, index: int | None = None) -> None:
     """Mark ``narrowed`` (never reset) the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes
     them as input ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask hiding
-    none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs."""
+    none of them (`Primitive.counts_shown_pairs`): any other consumer, gradient or not, may show a later reader fewer pairs."""
     from . import of
     c = t.producer
     if c is None or not of(c).contracts_pairs:
@@ -2618,7 +2616,7 @@ def consume(t, reader=None, index: int | None = None) -> None:
     primitive = None if reader is None else of(reader)
     normalised = primitive is not None and index in ((primitive.normalises or (None, None))[1] or ()) and (
         reader.attrs.get("keys"), reader.attrs.get("queries")) == own[:2]
-    if not normalised or primitive.narrows(reader, own):
+    if not normalised or not primitive.counts_shown_pairs:
         c.attrs["narrowed"] = True
 
 

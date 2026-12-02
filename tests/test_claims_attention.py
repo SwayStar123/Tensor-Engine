@@ -857,19 +857,14 @@ def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term
 
 
 def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_row_law():
-    """Negative control of `softmax.ROW_LAW` behind a square causal softmax: T queries and keys, zero logits,
-    alternating values, a unit output gradient at query 2 only, keys 1 and -1 at the first two positions, through the
-    shipped contract, causal softmax and attend under autograd. The weights' gradient has RMS T^-1/2, query 2's two
-    visible score gradients are +-1/2, and the executed query gradient RMS is T^-1/2, against the reading count (T) *
-    rms(dP) / T * rms(keys) = sqrt 2 / T: short by sqrt(T / 2), slope 1/2. The whole-tensor bound holds, attained, at
-    the executed score gradient, which the softmax rule's rows' count T reads low by the same factor: the cotangent
-    sits on one 2-key row, which the row law excludes. The engine reads the contraction whole (aligned claims) behind
-    a causal softmax or sink softmax over growing keys, the softmax stating `ROW_LAW`; over a fixed count it states
-    none. The init branch (random keys, value_independence 1) falls short alike: query 2's score gradients are +-1/2
-    whatever the keys, so rms(dq) ~ T^-1/2 against sqrt T * rms(dP) / T ~ T^-1. The attend's whole reading needs no
-    operator norm: Cauchy-Schwarz over the whole tensors at the weights' exact energy sum_q 1/q (claims.SOFTMAX_ROW_COUNT
-    (i)), T^2 ms(p) = H_T, here attained up to the log for unit gradients. The law follows the graph's own scales: keys that shrink and grow only along a `Graph.along` ray
-    state it there."""
+    """Negative control of `softmax.ROW_LAW`: square causal attention at zero logits, alternating values, a unit
+    output gradient at query 2 only, keys +-1 at the first two positions, through the shipped ops. Query 2's two score
+    gradients are +-1/2, so rms(dq) = T^-1/2 against the reading T * rms(dP) / T * rms(keys) = sqrt 2 / T: short by
+    sqrt(T / 2), the cotangent sitting on one 2-key row. The init branch (random keys) falls short alike: rms(dq) ~
+    T^-1/2 against sqrt T * rms(dP) / T ~ T^-1. The engine reads the contraction whole behind a causal softmax or sink
+    softmax over growing keys, the softmax stating the law (also on a `Graph.along` ray growing them), none over a
+    fixed count. The attend's whole reading needs no operator norm: T^2 ms(p) = H_T exactly (claims.SOFTMAX_ROW_COUNT
+    (i)) bounds rms(dv)^2 for unit gradients."""
     import torch
     from tensor_engine import torch_ops
     from tensor_engine.primitives.softmax import softmax

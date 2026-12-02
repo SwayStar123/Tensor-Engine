@@ -705,7 +705,7 @@ before they are relied on.
 
 - [An aligned attention backward sum is Cauchy-Schwarz only over whole tensors](findings_log.md#2026-12-02--an-aligned-attention-backward-sum-is-cauchy-schwarz-only-over-whole-tensors)
 - [A causal softmax's rows read as their aggregate: K^2 = sum K_q / sum 1/K_q](findings_log.md#2026-12-02--a-causal-softmaxs-rows-read-as-their-aggregate-k2--sum-k_q--sum-1k_q)
-- [The softmax weight exponent -keys is wrong under a causal mask whose keys outgrow its queries](findings_log.md#2026-12-02--an-aligned-attention-backward-sum-is-cauchy-schwarz-only-over-whole-tensors)
+- [The softmax weight exponent -keys is wrong under a causal mask whose keys outgrow its queries (fixed: rows' aggregate)](findings_log.md#2026-12-02--an-aligned-attention-backward-sum-is-cauchy-schwarz-only-over-whole-tensors)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)
