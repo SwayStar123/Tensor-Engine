@@ -23,8 +23,8 @@ from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
-                                  seed_mean)
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, _ratios, _unrefused, at_measurement, conformance,
+                                  expect, fired, gate, measure, off, seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
@@ -319,7 +319,7 @@ STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
     at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
-    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived upper bound, the second's is its derived
+    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived exponent, the second's is its derived
     upper bound, closed above."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
@@ -347,12 +347,13 @@ def _closed_above(check) -> bool:
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
     members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
-    routers passes the gate against its derived exponent. Each router's change rests on an unattained claim (an upper
-    bound); the first's is gated on the case's deviation above it (measured above the bound: `WEIGHTS_CHANGE`)."""
+    routers passes the gate against its derived exponent. The first's change is two-sided (the block softmax's
+    derivative under `SPREAD_MEMBERS`), gated on the case's deviation above it (`WEIGHTS_CHANGE`); the second's rests
+    on an unattained part (an upper bound)."""
     rows = {(c.quantity, c.name): c for c in _stacked_rows(optimizer)}
     assert set(rows) == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
     first, second = rows["delta", "scores"], rows.get(("delta", "scores1"))
-    assert first.bound.side == UPPER and first.expected.side == first.side == LOWER, first
+    assert first.bound is None and first.expected.side == first.side == LOWER, first
     assert second is None or second.bound.side == second.side == UPPER and second.expected is None, second
     assert gate(list(rows.values()), FeatureSoftmax().conformance_case().allowance) == ([], [])
 
@@ -581,13 +582,29 @@ JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -
 JOINT_RAY_SEEDS = 24
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
+SHARP_CHANGE = ("the weights' change's sharpness factor over the members at the logits' predicted RMS: its slope down to "
+                "`sharpness_bracket`'s low end (a model without the self term), not derived")
+
+
+def _change_sharpness(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: int) -> tuple:
+    """Where the change's factor (`sharpness_bracket` over the members and the logits' predicted RMS at each ratio) can
+    fall beyond the allowance, the change's lower side opens, capped at the bracket's low end."""
+    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=seq), optimizer, init_independent_of=("depth",))
+    rules, op = _unrefused(parameterize(d, optimizer)), d.graph.tensors["p"].producer
+    sizes, rms = [], []
+    for r in ratios:
+        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), {}))
+        sizes.append(model.ctx.size(op.attrs["over"]))
+        rms.append(math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[op.inputs[0].name]))))
+    low = sharpness_bracket(sizes, rms, ratios)[0]
+    return (Deviation("delta", "p", UPPER, SHARP_CHANGE, axis=axis, cap=-low),) if low < -SMALL_SIZES else ()
 
 
 @cache
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as
     `solve` samples it, fastest axis at 1) over ``ratios``, by (quantity, name), the forward with its derived
-    `sharpness_deviation` attached."""
+    `sharpness_deviation` attached, the change with `_change_sharpness`."""
     graph = joint_router()
     if axis == "ray":
         op = graph.tensors["p"].producer
@@ -596,16 +613,17 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    return {(c.quantity, c.name): c for c in expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
-                                                     axis)}
+    deviations = (*sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
+                  *_change_sharpness(graph, optimizer, axis, **kwargs))
+    return {(c.quantity, c.name): c for c in expect(checks, deviations, axis)}
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change is gated alone, a listed miss
-    xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    (0). The forward, with its derived sharpness offset attached, must pass; the change is gated alone (its lower side
+    open where its sharpness factor can leave the band: `_change_sharpness`), a listed miss xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -625,14 +643,15 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
     offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
-    attached, and an exponent 1/2 off fires on either toward a row's closed side (the change is an upper bound)."""
+    attached, the change two-sided (its sharpness bracket within the allowance there), and an exponent 1/2 off fires on
+    either toward a row's closed side."""
     near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
     far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows
     assert gate(rows, SMALL_SIZES) == ([], []), rows
-    assert rows[1].side == UPPER, rows
+    assert rows[1].side is None and rows[1].bound is None, rows
     for c in rows:
         for shift in (0.5, -0.5) if c.side is None else (-0.5,) if c.side == UPPER else (0.5,):
             assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
