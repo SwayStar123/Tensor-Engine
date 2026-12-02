@@ -619,9 +619,9 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
     gradients dP_ts = dO_t . v_s with dO's rows correlated by a non-equicorrelated Lambda. The query gradient
     Sum_s dS_ts k_s (independent keys and values, score RMS 2) has `ScoreRows.query`'s covariance; the key gradient
     Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s for values with a common part (exchangeable V) at score
-    RMS 2 and a non-exchangeable V at uniform weights and at score RMS 3. Diagonal and off-diagonal parts within 3% of
-    their own norms; a key no row sees gets exactly zero. This checks the algebra under the stated law, not executed
-    attention, and guards the cross-row term."""
+    RMS 2 and a non-exchangeable V at uniform weights and at score RMS 3. The law's moments are exact, so every entry
+    lies within its simulation's band (its per-sample SE, Bonferroni over the entries); a key no row sees gets exactly
+    zero. This checks the algebra under the stated law, not executed attention, and guards the cross-row term."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from tensor_engine.primitives.softmax import softmax
     from tensor_engine.use_kernels import equicorrelated
@@ -655,11 +655,11 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
         assert (dk[:, ~visible.any(axis=0)] == 0).all()
         checks.append((dk, rows(score_rms, values).source(weights * query_cov)))
     for executed, predicted in checks:
-        measured = (torch.einsum("ntc,nuc->tu", executed, executed) / (n * c)).numpy()
-        off = ~np.eye(len(measured), dtype=bool)
-        for part in (~off, off):
-            assert np.linalg.norm(predicted[part] - measured[part]) <= 0.03 * np.linalg.norm(measured[part]), (
-                predicted, measured)
+        per_sample = (torch.einsum("ntc,nuc->ntu", executed, executed) / c).numpy()
+        measured = per_sample.mean(0)
+        band = bands.z(tests=len(checks) * measured.size) * per_sample.std(0, ddof=1) / np.sqrt(n) \
+            + 64 * np.finfo(float).eps * np.abs(measured).max()
+        assert np.all(np.abs(predicted - measured) <= band), ((predicted - measured) / band, predicted, measured)
 
 
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
