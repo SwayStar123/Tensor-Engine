@@ -1,7 +1,7 @@
 """Exact verification of parametric LP certificates and atlas coverage."""
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from fractions import Fraction
 from dataclasses import replace
 from itertools import chain, combinations, product
@@ -12,7 +12,7 @@ from .lp import Row, combination, satisfies
 from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          NarrowingCertificate, ParameterRegion, ParametricAtlas, ParametricFamily,
-                         RegionalCertificate, UnboundedCertificate, World)
+                         RegionalCertificate, UnboundedCertificate, Witness, World, WorldBounds)
 from ._parametric_affine import (_affine_combination, _affine_difference, _affine_scale, _affine_slack,
                                  _has_symbolic_bounds, _linear_cell, _memoised_feasibility, _parameter_point,
                                  _region_failures, _region_inequalities, _strict_feasible)
@@ -535,7 +535,7 @@ def _proves(rows: Sequence[Row], objective: dict[int, Fraction], limit: Fraction
             multipliers: dict[int, Fraction]) -> bool:
     """Whether nonnegative ``multipliers`` combine ``rows`` into ``objective`` <= ``limit`` (any bound when None), or
     into 0 <= a negative number (the rows are empty)."""
-    if any(type(row) is not int or row < 0 or row >= len(rows) or value < 0 for row, value in multipliers.items()):
+    if any(row < 0 or row >= len(rows) or value < 0 for row, value in multipliers.items()):
         return False
     combined = {i: c for i, c in combination(rows, multipliers).items() if c}
     bound = combined_bound(rows, multipliers)
@@ -548,39 +548,76 @@ def rational(value) -> bool:
     return type(value) in (int, Fraction)
 
 
-def _numbers(family: ParametricFamily, region_box: Sequence[tuple[Fraction, Fraction]], renderer: Row,
-             certificate: NarrowingCertificate) -> Iterator:
-    """Every number a narrowing check reads, dictionary keys and indices included."""
+def _indices(values) -> bool:
+    """Whether ``values`` is a tuple of int indices."""
+    return type(values) is tuple and all(type(value) is int for value in values)
+
+
+def _form(form) -> bool:
+    """Whether ``form`` is a dict from int indices to exact rationals."""
+    return type(form) is dict and all(type(i) is int and rational(c) for i, c in form.items())
+
+
+def exact_row(row) -> bool:
+    """Whether ``row`` is an exact (form, bound) pair."""
+    return type(row) is tuple and len(row) == 2 and _form(row[0]) and rational(row[1])
+
+
+def _affine(bound, k: int) -> bool:
+    return (type(bound) is tuple and len(bound) == 2 and rational(bound[0]) and type(bound[1]) is tuple
+            and len(bound[1]) == k and all(map(rational, bound[1])))
+
+
+def _world(world) -> bool:
+    return type(world) is tuple and len(world) == 2 and all(map(_indices, world))
+
+
+def _box(box) -> bool:
+    return type(box) is tuple and all(type(interval) is tuple and len(interval) == 2 and all(map(rational, interval))
+                                      for interval in box)
+
+
+def _witness(witness) -> bool:
+    return (type(witness) is Witness and _world(witness.world) and type(witness.vertex) is tuple
+            and type(witness.point) is tuple and all(map(rational, witness.vertex + witness.point)))
+
+
+def _proofs(world, proofs) -> bool:
+    return _world(world) and type(proofs) is WorldBounds and all(
+        type(part) is tuple and all(map(_form, part)) for part in (proofs.prefix, proofs.render, proofs.later))
+
+
+def _shape_problems(family: ParametricFamily, region_box, renderer, certificate: NarrowingCertificate) -> list[str]:
+    """What a narrowing check cannot read exactly: indices that are not ints, numbers that are not exact rationals,
+    bounds that are not affine, a malformed renderer, box or certificate."""
     branches = [branch for group in family.disjunctions for branch in group]
     rows = [*family.rows, *(row for branch in branches for row in branch.rows)]
     pins = [*family.pins, *(pin for branch in branches for pin in branch.pins)]
-    multipliers = [proof for bounds in certificate.bounds.values()
-                   for proof in (*bounds.prefix, *bounds.render, *bounds.later)]
-    for form in [row.form for row in rows] + [renderer[0]] + multipliers:
-        yield from chain(form, form.values())
-    for bound in [row.bound for row in rows] + [pin.value for pin in pins]:
-        yield from (bound[0], *bound[1]) if isinstance(bound, tuple) else ()
-    yield from chain((pin.variable for pin in pins), family.order, chain.from_iterable(family.failures),
-                     chain.from_iterable(region_box), (renderer[1], certificate.value), certificate.values)
-    for world in certificate.bounds:
-        yield from chain(*world)
-    for witness in certificate.witnesses:
-        yield from chain(*witness.world, witness.vertex, witness.point)
+    problems = []
+    if not (all(_form(row.form) for row in rows) and all(type(pin.variable) is int for pin in pins)
+            and _indices(family.order) and type(family.failures) is tuple and all(map(_indices, family.failures))):
+        problems.append("an index is not an int, or a coefficient not an int or a Fraction")
+    if not all(_affine(bound, len(family.parameters)) for bound in [row.bound for row in rows]
+               + [pin.value for pin in pins]):
+        problems.append("a bound is not an exact affine form")
+    if not (exact_row(renderer) and _box(region_box)):
+        problems.append("the renderer or the box is not exact")
+    if not (type(certificate.values) is tuple and all(map(rational, certificate.values))
+            and rational(certificate.value) and type(certificate.witnesses) is tuple
+            and all(map(_witness, certificate.witnesses)) and type(certificate.bounds) is dict
+            and all(_proofs(world, proofs) for world, proofs in certificate.bounds.items())):
+        problems.append("the certificate is not exact")
+    return problems
 
 
 def verify_narrowing(family: ParametricFamily, region_box: Sequence[tuple[Fraction, Fraction]], renderer: Row,
                      certificate: NarrowingCertificate) -> list[str]:
     """Re-check exactly that every world (failure choice, parameter in the box) attains the certified prefix, none
     exceeds it, the renderer is pinned there and every later stage is bounded, so each world's optimum renders it."""
-    if not all(map(rational, _numbers(family, region_box, renderer, certificate))):
-        return ["a number is not an int or a Fraction"]
+    if problems := _shape_problems(family, region_box, renderer, certificate):
+        return problems
     problems = _family_structure_problems(family)
     n, values, order = len(family.names), certificate.values, family.order
-    bounds = [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
-    bounds += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
-    if any(not isinstance(bound, tuple) for bound in bounds + [row.bound for row in family.rows]
-           + [pin.value for pin in family.pins]):
-        problems.append("a bound is not affine")
     if any(i < 0 or i >= n for i in chain(order, renderer[0])):
         problems.append("objective order or renderer refers to an absent variable")
     if len(region_box) != len(family.parameters) or any(not lo <= 0 <= hi for lo, hi in region_box):
@@ -592,8 +629,7 @@ def verify_narrowing(family: ParametricFamily, region_box: Sequence[tuple[Fracti
     vertices, every = box_vertices(region_box), worlds(family)
     covered: dict[World, set] = {}
     for index, witness in enumerate(certificate.witnesses):
-        if witness.world in every and witness.vertex in vertices and type(witness.point) is tuple and len(
-                witness.point) == n and satisfies(
+        if witness.world in every and witness.vertex in vertices and len(witness.point) == n and satisfies(
                 joint_system(family, region_box, witness.world, values), witness.point + witness.vertex):
             covered.setdefault(witness.world, set()).add(witness.vertex)
         else:
