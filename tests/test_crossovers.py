@@ -18,7 +18,8 @@ from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_PERSISTS, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES,
-                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
+                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers,
+                                     reach)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, freed, is_mono, mono_max, mono_min
 from tensor_engine.primitives.route import moe_block
