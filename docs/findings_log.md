@@ -17,8 +17,9 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   8 rows was +5.3% (a shifted activation input), with it +0.9%; rank one is exact.
 - **Certified bounds** (Gauss / Gauss-Radau on six exact Wick moments, over the floats' rationals) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.
-  A negative power is refused where its expectation is infinite at the sizes (power <= -(gap + 1) / 2); near that
-  the equivalent is far off (2.3x at gap 3, power -1), since it does not carry the smallest values' law.
+  A negative power reads the smallest values, whose law at the sizes the equivalent does not carry (2.3x off at
+  power -1, 3 above the rank): power -1 is exact instead (the Wishart inverse mean, refused where infinite), any
+  other refused.
 - **The coherence ratio of a spectral step** reads the mean response alone: a lower bound, 0.92-0.95 of the
   expectation closure at uses <= min(rows, cols) / 8, 0.7-0.8 at uses = min / 2, 0.15 for flat uses at 4 min. The
   fluctuation part has no derivation (tr(D^2)-type closures fail below the rank and on shared directions).

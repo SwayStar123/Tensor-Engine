@@ -239,7 +239,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
     reached master). Open: a spectral step's coherence ratio is its mean response alone, a lower bound (0.15-0.95 of
     the closure's); Sign-then-Newton-Schulz (AdaMuon) on several uses and matrix steps with a population mean
-    refuse; a post-moment over Muon reads the fixed-uses limit only; certified bounds cover power statistics from 6
+    refuse, as do negative powers other than -1; a post-moment over Muon reads the fixed-uses limit only; certified bounds cover power statistics from 6
     moments (half-width 3-8%), not the quintic; the ensemble's rows and columns are Gaussian (Adafactor's two listed
     misses). Unverified: `Coherence.sign_action` against the executed sign step on correlated uses (24 vs 10 measured).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`

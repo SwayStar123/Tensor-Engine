@@ -116,7 +116,7 @@ class SpectralLaw:
             moved = 1.0 + self.tau[i] * (xi - 1.0)
             tau = self.tau[None, :] / moved[:, None]
             tau[:, i] *= xi
-            # no singular value exceeds ||G||_F (the first-order motion of the others can)
+            # no singular value exceeds ||G||_F; the others' motion is first order only and can, at small xi
             out += weight @ (moved[:, None] ** power * f(np.minimum(tau, 1.0))) - base
         return out
 

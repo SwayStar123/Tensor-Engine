@@ -1575,6 +1575,25 @@ def test_the_inverse_step_has_the_exact_wishart_size_and_the_rank_as_gain(name):
         np.sum(1 / population) / scale / ((rows - uses - 1) * (cols - uses - 1)), rel=1e-9)
     planted = np.sum(1 / population) / scale / ((rows - uses) * (cols - uses))
     assert abs(planted - mean) > INVERSE_BAND * error
+    # chi = 1: the mean response is C_d^-1 on the signals' own Gram, R = 1; uncorrelated uses carry none
+    assert response.shared is None if signals is None else response.shared == pytest.approx(1.0, rel=1e-6)
+
+
+def test_a_power_statistic_outside_its_certified_bounds_is_held_at_them():
+    """4 uses on 16 x 16: the equivalent's nuclear norm lies above the Gauss rule of the six exact moments (a
+    certified upper bound of E ||G||_*), so the polar step's gain is that bound; a power-1/2 step's gain and squared
+    size are held likewise, each inside `gain_bounds`."""
+    from tensor_engine.step_constants import gain_bounds, gradient_spectrum, spectral_response
+    law = _law(uses=4)
+    spectrum, frob = gradient_spectrum(law)
+    polar = spectral_response(law, 0.0)
+    assert polar.bounds == gain_bounds(law, 0.5)
+    assert frob * spectrum.sum(np.sqrt, 0.5) > polar.bounds[1] == polar.gain
+    root = spectral_response(law, 0.5)
+    lower, upper = gain_bounds(law, 0.5)
+    raw_size = frob * spectrum.sum(np.sqrt, 0.5)
+    assert root.bounds == gain_bounds(law, 0.75) and root.bounds[0] <= root.gain <= root.bounds[1]
+    assert root.fro ** 2 == pytest.approx(min(max(raw_size, lower), upper), rel=1e-12) != pytest.approx(raw_size, rel=1e-6)
 
 
 def test_transform_first_steps_are_spectral_functions_of_the_law():

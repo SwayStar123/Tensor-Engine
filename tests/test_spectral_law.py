@@ -201,9 +201,9 @@ def test_the_second_moment_converges_to_the_exact_wick_moment_at_order_one_over_
     first = spectral_law(*cases[0])
     assert abs(first.sum(square_tau) / exact_second_moment(*cases[0]) - 1.0) > 1e3 * RELATIVE
 
-    """Planted: the same check on a law whose rows are doubled (an O(1) gap that does not fall)."""
+
 def test_the_second_moment_check_fails_for_a_law_of_the_wrong_ensemble():
-    """Planted: the same check on a law whose rows are halved (O(1) gap that does not fall)."""
+    """Planted: the same check on a law whose rows are doubled (an O(1) gap that does not fall)."""
     gaps = []
     for scale in (SIZES[0], SIZES[2]):
         base, (rows, cols) = nonflat(scale)
