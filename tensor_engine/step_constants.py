@@ -76,6 +76,7 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .errors import DerivationError, FirstStepRefused
+from .scalar_integrals import GAUSSIAN, GaussianImage, laplace_root
 from .objectives import law as objective_law
 from .objectives import at_shape as objective_at_shape
 
@@ -234,12 +235,21 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default (assumption
+    # (1)) while no rule derives other moments (kurt 3, abs_mean None); else as a rule declares it (`declared`), at the
+    # (kurt, abs_mean, rms) of ``law_at``. Any change of those drops it (`__post_init__`): a law is never carried
+    # through a rule that changed the entries' moments
+    law: GaussianImage | None = field(default=GAUSSIAN, compare=False, repr=False)
+    law_at: tuple | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
             uses = np.asarray(self.key_uses).view(_KeyUses)
             uses.source = key_source
             object.__setattr__(self, "key_uses", uses)
+        default = self.law_at is None and self.law == GAUSSIAN and (self.kurt, self.abs_mean) == (3.0, None)
+        if not default and self.law_at != (self.kurt, self.abs_mean, self.rms):
+            object.__setattr__(self, "law", None)
 
     @property
     def abs(self) -> float:
@@ -248,10 +258,13 @@ class Stat:
 
     @property
     def gaussian(self) -> bool:
-        """Read as a Gaussian: its moments are a Gaussian's up to rounding (kurtosis 3, E|x| = sqrt(2/pi) rms), the law
-        the rules read where they derive no other (assumption (1) above, `gaussian_read`)."""
-        return (math.isclose(self.kurt, 3.0, rel_tol=1e-12)
-                and (self.abs_mean is None or math.isclose(self.abs_mean, sign_mean() * self.rms, rel_tol=1e-12)))
+        """Its law is Gaussian (`Stat.law`)."""
+        return self.law == GAUSSIAN
+
+
+def declared(stat: Stat, law: GaussianImage | None) -> Stat:
+    """``stat`` with its entries' law declared ``law`` (`Stat.law`) at its present moments."""
+    return replace(stat, law=law, law_at=(stat.kurt, stat.abs_mean, stat.rms))
 
 
 def profile_root(stat: Stat) -> float:
@@ -305,16 +318,20 @@ def gaussian(ms: float) -> Stat:
 def sum_kurtosis(a: Stat, b: Stat) -> float:
     """The kurtosis of a sum of independent tensors (odd cross moments dropped: both read as symmetric): (m4_a + 6 ms_a ms_b +
     m4_b) / (ms_a + ms_b)^2."""
+    if a.gaussian and b.gaussian:
+        return 3.0                      # a sum of independent Gaussians is Gaussian (`Stat.law`)
     ma, mb = a.rms ** 2, b.rms ** 2
     return (a.kurt * ma ** 2 + 6 * ma * mb + b.kurt * mb ** 2) / (ma + mb) ** 2 if ma + mb > 0 else 3.0
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis, the correlations
+    and the law do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    out = replace(stat, rms=abs(factor) * stat.rms,
+                  abs_mean=None if stat.abs_mean is None else abs(factor) * stat.abs_mean, **atoms)
+    return out if stat.law_at is None else declared(out, stat.law)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -322,7 +339,7 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0)
+    return replace(g, abs_mean=None, kurt=3.0, law=GAUSSIAN, law_at=None)
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
@@ -474,10 +491,12 @@ class Column:
 
 MOMENT_MATCHED_NORM = Stated(
     "moment-matched norm",
-    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm) is "
-    "read from the Gamma law with their mean and variance (`norm_root`; fractional k by continuation). Moments do not "
-    "determine it (tests/test_o17_constants.py); for integer k >= 2 every law with them lies in "
-    "[sqrt(E S / (1 + nu / k)), sqrt(E S)], nu the unit-mean energy's variance: relative error below nu / (2k)")
+    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant, whose entry law is not "
+    "enclosed (`Stat.law`, `scalar_integrals.laplace_root`) or whose count k is fractional, is read from the Gamma law "
+    "with their mean and variance (`norm_root`; fractional k by continuation). Moments do not determine it "
+    "(tests/test_o17_constants.py); for integer k >= 2 every law with them lies in [sqrt(E S / (1 + nu / k)), "
+    "sqrt(E S)], nu the unit-mean energy's variance: relative error below 1 - (1 + nu / k)^-1/2 (51% for gelu at k = 2, "
+    "where the match is 0.7% off)")
 SCALE_MIXTURE_SIGNAL = Stated(
     "scale-mixture signal",
     "a non-Gaussian backward signal summed over several uses is read as a Gaussian scale mixture delta = s g, its "
@@ -488,16 +507,19 @@ EFFECTIVE_USES_NORM = Stated(
     "E sqrt(Sum_u w_u) (`expected_l1`): exact only for uncorrelated uses; no bound")
 
 
-def norm_root(k: float, nu: float, gaussian: bool, context: StepContext | None) -> float:
-    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. unit-mean energies w of variance ``nu``: sqrt(k) for constant energies (nu
-    = 0) and the chi mean (claim `step_norm_mean`) for squared standard Gaussians (``gaussian``), exactly; otherwise the
+def norm_root(k: float, nu: float, law: GaussianImage | None, context: StepContext | None) -> float:
+    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. unit-mean energies w of variance ``nu`` and entry law ``law`` (`Stat.law`;
+    None: not derived): sqrt(k) for constant energies (nu = 0), the chi mean (claim `step_norm_mean`) for a Gaussian, and
+    for an integer k of an enclosed law its Laplace integral (`scalar_integrals.laplace_root`), exactly; otherwise the
     Gamma-matched sqrt(nu) Gamma(k / nu + 1/2) / Gamma(k / nu), stated in ``context`` (`MOMENT_MATCHED_NORM`)."""
     if k <= 0:
         return 0.0
     if nu <= 0:
         return math.sqrt(k)
-    if gaussian:
+    if law == GAUSSIAN:
         return chi_mean(k)
+    if law is not None and law.enclosed and float(k).is_integer():
+        return laplace_root(law, int(k))
     if context is not None:
         context.state(MOMENT_MATCHED_NORM)
     return math.sqrt(k) * gamma_ratio(k / nu)
@@ -607,7 +629,7 @@ def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
     if count == 1 or stat.rms == 0:
         return stat.abs
     nu = (stat.kurt - 1.0) * profile_square(stat)
-    return stat.rms * norm_root(count, nu, stat.gaussian and stat.profile is None, context)
+    return stat.rms * norm_root(count, nu, stat.law if stat.profile is None else None, context)
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
@@ -824,7 +846,7 @@ def expected_l1(law: GradientLaw) -> float:
         if law.effective_uses != law.uses:
             law.context.state(EFFECTIVE_USES_NORM)
     nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
-    root = norm_root(law.effective_uses, nu, d.gaussian and x.gaussian, law.context)
+    root = norm_root(law.effective_uses, nu, x.law if d.gaussian else None, law.context)
     return rows * law.cols * k * c * d.rms * x.rms * root
 
 
@@ -894,6 +916,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    law: GaussianImage | None = None    # its output entries' law where the rule derives it (`Stat.law`, `declared`)
 
 
 @dataclass
@@ -1871,7 +1894,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, **atoms))
-    return rule, stat
+    return rule, stat if rule.law is None else declared(stat, rule.law)
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:

@@ -15,7 +15,7 @@ from tensor_engine.formats import E4M3, E5M2, BlockScaled
 from tensor_engine.gaussian_forms import Exponential, Piecewise, certified_corr
 from tensor_engine.precision.range import block_fractions
 from tensor_engine import scalar_integrals
-from tensor_engine.scalar_integrals import interpolation_root
+from tensor_engine.scalar_integrals import GaussianImage, interpolation_root, laplace_root
 from tests import bands
 from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, block_rank_one_step,
                                           dense_columns, expected_l1)
@@ -178,13 +178,15 @@ def test_norm_readings_are_exact_where_the_law_is_known_and_stated_elsewhere():
 
 
 def test_derived_gaussians_stay_gaussian_and_other_readings_are_stated():
-    """A sum of Gaussians (its kurtosis rounds near 3) and a scaled Gaussian are still read as Gaussians; a non-Gaussian
-    signal and correlated uses state their readings; a zero tensor's norm is 0."""
-    from tensor_engine.step_constants import (EFFECTIVE_USES_NORM, SCALE_MIXTURE_SIGNAL, scaled, sum_kurtosis,
-                                              vector_norm)
+    """A sum of Gaussians and a scaled Gaussian keep the Gaussian law (propagated, not inferred: Gaussian moments given
+    as numbers do not make one); a non-Gaussian signal and correlated uses state their readings; a zero tensor's norm
+    is 0."""
+    from tensor_engine.step_constants import (EFFECTIVE_USES_NORM, SCALE_MIXTURE_SIGNAL, scaled, sign_mean,
+                                              sum_kurtosis, vector_norm)
     summed = Stat(math.sqrt(0.3 ** 2 + 0.7 ** 2), kurt=sum_kurtosis(Stat(0.3), Stat(0.7)))
-    assert summed.kurt != 3 and summed.gaussian and scaled(Stat(0.4), 3.7).gaussian
+    assert summed.gaussian and scaled(Stat(0.4), 3.7).gaussian
     assert not Stat(0.4, kurt=3.001).gaussian and not Stat(0.4, abs_mean=0.3).gaussian
+    assert not Stat(0.4, abs_mean=sign_mean() * 0.4).gaussian
     sc = StepContext(None, 1, 1, frozenset())
     assert vector_norm(Stat(0.0, abs_mean=0.0, kurt=0.0), 5, sc) == 0.0
     x, heavy = Stat(0.4), Stat(0.3, abs_mean=0.2, kurt=6)
@@ -207,6 +209,137 @@ def test_identical_supplied_moments_do_not_determine_the_norm_mean():
                     1e-15)
         norm = lambda ps: sum(p * q * mp.sqrt(i * i + j * j) for i, p in enumerate(ps) for j, q in enumerate(ps))
         assert abs(norm(base) - norm(other)) > mp.mpf("1e-6")
+
+
+# ----- the mean norm of i.i.d. entries by the Laplace transform (`scalar_integrals.laplace_root`) -----------------------
+
+NORM_LAWS = [("relu", 1.0), (key("leaky_relu", {"negative_slope": 0.2}), 1.3), ("abs", 0.7), ("relu6", 3.0),
+             ("hardsigmoid", 2.0), ("relu6", 300.0)]
+
+
+def _image(name, r):
+    return GaussianImage(ACTIVATIONS[name].gaussian_form, r)
+
+
+def _mp_pieces(form, r):
+    """(lo, hi, alpha, b) of f(rz) = alpha z + b in mpmath (None: infinite)."""
+    edges = [None, *(mp.mpf(e.numerator) / e.denominator / r for e in form.edges), None]
+    for lo, hi, p in zip(edges, edges[1:], form.pieces):
+        p = [mp.mpf(F(c).numerator) / F(c).denominator for c in p] + [0, 0]
+        yield lo, hi, p[1] * r, p[0]
+
+
+def _mp_law(form, r):
+    """f(rz) and the breakpoints in z, in mpmath."""
+    pieces = list(_mp_pieces(form, mp.mpf(r)))
+
+    def f(z):
+        return next(a * z + b for lo, hi, a, b in pieces if (lo is None or z >= lo) and (hi is None or z <= hi))
+    return f, [-mp.inf, *(hi for _, hi, _, _ in pieces[:-1]), mp.inf]
+
+
+@pytest.mark.parametrize("name,r", NORM_LAWS)
+def test_laplace_transform_encloses_direct_quadrature(name, r):
+    """The completed-square closed form of E exp(-t w) holds the 40-digit quadrature of its definition."""
+    from flint import acb, arb
+    law = _image(name, r)
+    with mp.workdps(40):
+        f, kinks = _mp_law(law.form, r)
+        energy = mp.quad(lambda z: f(z) ** 2 * mp.npdf(z), kinks)
+        for t in ("0.001", "1", "37.5", "1e6"):
+            reference, error = mp.quad(lambda z: mp.exp(-mp.mpf(t) * f(z) ** 2 / energy) * mp.npdf(z), kinks,
+                                       error=True)
+            ball = law.laplace(acb(arb(t)), False).real
+            assert abs(mp.mpf(ball.mid().str(40, radius=False)) - reference) <= float(ball.rad()) + error
+
+
+@pytest.mark.parametrize("name,r", NORM_LAWS)
+def test_one_entry_s_norm_is_its_absolute_mean(name, r):
+    with mp.workdps(40):
+        f, kinks = _mp_law(ACTIVATIONS[name].gaussian_form, r)
+        reference = (mp.quad(lambda z: abs(f(z)) * mp.npdf(z), kinks)
+                     / mp.sqrt(mp.quad(lambda z: f(z) ** 2 * mp.npdf(z), kinks)))
+    value = laplace_root(_image(name, r), 1)
+    assert abs(mp.mpf(value) - reference) <= math.ulp(value)
+
+
+@pytest.mark.parametrize("k", [2, 8, 64])
+def test_relu_and_abs_norms_are_chi_mixtures(k):
+    """relu(Z)^2 / E relu^2 = 2 Z^2 on a Binomial(k, 1/2) count of entries: E sqrt(S) = Sum_j C(k, j) 2^-k sqrt(2) chi_j;
+    |Z|'s is the chi mean."""
+    with mp.workdps(40):
+        chi = lambda j: mp.sqrt(2) * mp.gamma(mp.mpf(j + 1) / 2) / mp.gamma(mp.mpf(j) / 2) if j else 0
+        relu = sum(mp.binomial(k, j) * mp.mpf(2) ** -k * mp.sqrt(2) * chi(j) for j in range(k + 1))
+        for value, reference in ((laplace_root(_image("relu", 0.6), k), relu), (laplace_root(_image("abs", 2.0), k),
+                                                                                 chi(k))):
+            assert abs(mp.mpf(value) - reference) <= math.ulp(value)
+
+
+def test_laplace_norm_against_a_high_precision_outer_integral(name="relu6", r=3.0, k=2):
+    """(2 sqrt(pi))^-1 Int_0^inf 2 (1 - L(v^2)^k) v^-2 dv at 25 digits, L by quadrature of its definition."""
+    with mp.workdps(25):
+        f, kinks = _mp_law(ACTIVATIONS[name].gaussian_form, r)
+        energy = mp.quad(lambda z: f(z) ** 2 * mp.npdf(z), kinks)
+
+        def outer(v):
+            if v == 0:
+                return 2 * k
+            laplace = mp.quad(lambda z: mp.exp(-v * v * f(z) ** 2 / energy) * mp.npdf(z), kinks)
+            return 2 * -mp.expm1(k * mp.log(laplace)) / (v * v)
+        reference, error = mp.quad(outer, [0, 0.25, 0.5, 1, 2, 4, 8, 16, 64, mp.inf], error=True)
+        value = laplace_root(_image(name, r), k)
+        assert abs(mp.mpf(value) - reference / (2 * mp.sqrt(mp.pi))) <= math.ulp(value) + error
+
+
+@pytest.mark.parametrize("name,r,k", [("relu", 1.0, 2), ("relu6", 3.0, 8), ("hardsigmoid", 2.0, 2)])
+def test_laplace_norm_against_monte_carlo(name, r, k):
+    f = ACTIVATIONS[name].gaussian_form
+    rng = np.random.default_rng(11)
+    draws = np.concatenate([np.sqrt((f(r * rng.standard_normal((200_000, k))) ** 2).sum(1)) for _ in range(10)])
+    with mp.workdps(30):
+        g, kinks = _mp_law(f, r)
+        rms = float(mp.sqrt(mp.quad(lambda z: g(z) ** 2 * mp.npdf(z), kinks)))
+    assert abs(draws.mean() - rms * laplace_root(_image(name, r), k)) <= bands.mean(draws, tests=3)
+
+
+def test_laplace_norm_reads_the_atom_and_refuses_an_overstated_one():
+    """relu's atom at 0 (P = 1/2) sets the upper tail bound. Planted: an atom dropped from it leaves a looser bound that
+    still holds the value; one overstated (above L(t) at the cut) is refused."""
+    from flint import arb
+
+    class Dropped(GaussianImage):
+        def zero(self):
+            return arb(0)
+
+    class Overstated(GaussianImage):
+        def zero(self):
+            return arb(3) / 4
+    relu = ACTIVATIONS["relu"].gaussian_form
+    assert laplace_root(Dropped(relu, 1.0), 2) == laplace_root(_image("relu", 1.0), 2)
+    with pytest.raises(DerivationError, match="atom above"):
+        laplace_root(Overstated(relu, 1.0), 2)
+
+
+def test_norm_root_reads_a_declared_law_exactly_and_drops_it_with_the_moments():
+    """An activation output's declared law (`Stat.law`) gives the exact Laplace norm, unstated, through a rescaling;
+    a rule that changes its moments drops it (Moment-matched, stated). Planted: the law kept through such a change
+    reads the relu value where the entries are relu(Z) times an independent N(0, 1) factor, off its own Monte Carlo."""
+    from tensor_engine.step_constants import declared, scaled, sign_mean, vector_norm
+    law = _image("relu", 1.0)
+    relu = declared(Stat(math.sqrt(0.5), abs_mean=1 / math.sqrt(2 * math.pi), kurt=6.0), law)
+    sc = StepContext(None, 1, 1, frozenset())
+    assert vector_norm(scaled(relu, 3.0), 2, sc) == 3.0 * math.sqrt(0.5) * laplace_root(law, 2)
+    assert not sc.stated
+    times = replace(relu, abs_mean=relu.abs * sign_mean(), kurt=3 * relu.kurt)    # relu(Z) Z', Z' an N(0, 1) factor
+    assert times.law is None
+    matched = vector_norm(times, 2, sc)
+    assert list(sc.stated) == [MOMENT_MATCHED_NORM]
+    rng = np.random.default_rng(12)
+    draws = np.sqrt(((np.maximum(rng.standard_normal((2_000_000, 2)), 0) * rng.standard_normal((2_000_000, 2))) ** 2)
+                    .sum(1))
+    kept = vector_norm(replace(times, law=law, law_at=(times.kurt, times.abs_mean, times.rms)), 2, sc)
+    assert abs(draws.mean() - kept) > bands.mean(draws, tests=2)
+    assert abs(draws.mean() - matched) > bands.mean(draws, tests=2)      # moments do not determine it either
 
 
 def test_zero_energy_variance_determines_norms_without_a_gaussian_declaration():

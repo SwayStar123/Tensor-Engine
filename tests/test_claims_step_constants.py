@@ -215,7 +215,7 @@ def test_the_norm_root_readings():
     assert list(context.stated) == [sc.MOMENT_MATCHED_NORM]
     exact = sc.StepContext(None, 1, 1, frozenset())
     assert sc.vector_norm(sc.Stat(1.0), 8, exact) == sc.chi_mean(8)
-    assert sc.norm_root(7, 0.0, False, exact) == math.sqrt(7)
+    assert sc.norm_root(7, 0.0, None, exact) == math.sqrt(7)
     assert sc.vector_norm(sc.Stat(1.0, abs_mean=0.7), 1, exact) == 0.7
     assert not exact.stated
 

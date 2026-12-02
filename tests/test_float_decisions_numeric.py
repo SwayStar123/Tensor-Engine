@@ -320,7 +320,7 @@ def test_gamma_ratio_is_accurate_at_large_and_small_shape():
         k, nu = 10.0 ** rng.uniform(0, 9), 10.0 ** rng.uniform(-12, 3)
         shape = mp.mpf(k) / nu
         exact = mp.sqrt(nu) * mp.exp(mp.loggamma(shape + mp.mpf(1) / 2) - mp.loggamma(shape))
-        assert abs(norm_root(k, nu, False, None) / float(exact) - 1) <= 1e-14, (k, nu)
+        assert abs(norm_root(k, nu, None, None) / float(exact) - 1) <= 1e-14, (k, nu)
         exact = mp.sqrt(2) * mp.exp(mp.loggamma((mp.mpf(k) + 1) / 2) - mp.loggamma(mp.mpf(k) / 2))
         assert abs(chi_mean(k) / float(exact) - 1) <= 1e-14, k
 
