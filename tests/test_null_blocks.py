@@ -114,7 +114,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
 
-def _every_slice(stepper, positions, changed_null, residues):
+def _every_slice(stepper, positions, changed_null):
     return frozenset(key[1] for key in changed_null if key[0] == "grad")
 
 
@@ -135,6 +135,26 @@ def test_an_unrecorded_slice_unchecks_only_the_rows_resting_on_it():
     kept = validate._without_slices(flags, {"on_slice": frozenset({"s"}), "on_params": frozenset()}, frozenset({"s"}),
                                     "forced", unchecked)
     assert kept == {("delta", "on_params"): (True, False)} and set(unchecked) == {("delta", "on_slice")}
+
+
+def test_a_slice_no_kept_row_rests_on_is_dropped_and_left_unchecked(monkeypatch):
+    """A row resting on slices s1 and s2, s1 unrecorded: the row and both slices are dropped, so s2 is neither read
+    nor checked to cancel (no float64 rerun is forced for zero omissions); a slice a kept row rests on stays."""
+    flags = {("delta", "both"): (True, False), ("grad", "s1"): (True, False), ("grad", "s2"): (True, False),
+             ("delta", "own"): (True, False), ("grad", "s3"): (True, False)}
+    rests = {"both": frozenset({"s1", "s2"}), "own": frozenset({"s3"})}
+    grads = {"s1": [None, None], "s2": [torch.zeros(3), torch.ones(3)], "s3": [torch.zeros(3), torch.ones(3)]}
+
+    def recorded(stepper, name, *position):
+        xs = [torch.zeros(3, requires_grad=True) for _ in grads[name]]
+        for x, g in zip(xs, grads[name]):
+            x.grad = g
+        return xs
+    monkeypatch.setattr(validate, "_recorded_values", recorded)
+    read, residues, unchecked = set(), {}, {}
+    kept = validate._read_slices(None, dict.fromkeys(grads, ()), flags, rests, read, residues, unchecked)
+    assert kept == {("delta", "own"): (True, False), ("grad", "s3"): (True, False)}
+    assert read == {"s3"} and set(residues) == {("grad", "s3", 0)} and set(unchecked) == {("delta", "both")}
 
 
 def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
@@ -271,29 +291,34 @@ def _sliced_gate(variant: str | None = None):
     fused coefficient projection). ``variant``: "overlapped", the branch also reads every row of it (live); "gain", a
     learned gain feeds the projection (live through the write gate's rows); "tied", a bias on the projection's rows
     before the slices is tied over depth (every block's gradient steps it); "cross", a second stream of copies whose
-    read gate is the first's (as a decoder reads an encoder)."""
+    read gate is the first's (as a decoder reads an encoder); "cross_slice", the second stream's read gate a third of
+    the first's projection rows, sliced inside its own block."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     from tensor_engine.objectives import CROSS_ENTROPY
     g = Graph()
-    vocab, d, n, rows = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("rows", base_size=8)
+    parts = 3 if variant == "cross_slice" else 2
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    rows = g.dim("rows", base_size=4 * parts)
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
     proj = g.linear(g.gain(xh, "g", (d,)) if variant == "gain" else xh, rows, "W")
     if variant == "tied":
         proj = g.bias(proj, "b_rows")
-    A = g.act(g.slice(proj, (n,), "pre", select={0: (Fraction(0), Fraction(1, 2))}), "sigmoid", name="A")
-    C = g.act(g.slice(proj, (n,), "post", select={0: (Fraction(1, 2), Fraction(1))}), "sigmoid", name="C")
+    A = g.act(g.slice(proj, (n,), "pre", select={0: (Fraction(0), Fraction(1, parts))}), "sigmoid", name="A")
+    C = g.act(g.slice(proj, (n,), "post", select={0: (Fraction(1, parts), Fraction(2, parts))}), "sigmoid", name="C")
     B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     if variant == "overlapped":
         h = g.add(h, g.linear(proj, d, "all_rows"), "both")
     X = g.hyper_residual(X, B, C, g.linear(h, d, "W_down"), "res")
-    if variant == "cross":
+    if variant in ("cross", "cross_slice"):
         start = g.linear(g.norm(g.mix(C, X, n, "enc_out"), "enc_ln"), d, "bridge")
         Y = g.stream(g.expand(start, (n, d), "dec_copies", new=(0,)), "dec", depth=Mono.of(depth=1))
+        if variant == "cross_slice":
+            A = g.act(g.slice(proj, (n,), "dpre", select={0: (Fraction(2, 3), Fraction(1))}), "sigmoid", name="Ad")
         yh = g.norm(Y, "yh", gain=False)
         Cd = g.act(g.linear(yh, (n,), "W_dpost"), "sigmoid", name="Cd")
         Bd = g.sinkhorn(g.linear(yh, (n, n), "W_dres"), n, n, "Bd")
@@ -319,6 +344,25 @@ def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
     # a second stream reading the first's gate reads it at the first's last block, not at its own block 0
     cross = onset.null_changes(_sliced_gate("cross"), _everywhere).flags
     assert ("delta", "pre") in cross and ("delta", "cross") not in cross
+
+
+def test_negative_control_a_slice_of_another_streams_projection_is_not_null():
+    """The second stream's read gate slices rows of the first stream's projection inside its own block: its gradient
+    cancels at the second stream's block 0, but the rows are the first stream's last block's, stepped by the second
+    stream's later blocks, so the slice and the rows reading it are live there (executed: those rows get a gradient);
+    the first stream's own slices stay null."""
+    graph = _sliced_gate("cross_slice")
+    found = onset.null_changes(graph, _everywhere)
+    assert ("delta", "pre") in found.flags and found.rests["pre"] == {"pre"}
+    assert not {key for key in found.flags if key[1] in ("dpre", "Ad", "cross")}, found.flags
+    d = derive_for(graph, ADAM, init_independent_of=())
+    shape = Shape({"vocab": 64, "d": 32, "n": 4, "rows": 12}, validate._ratios("depth", 1), {"stream": 2, "dec": 2})
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), shape)
+    torch.manual_seed(0)
+    logits, _ = model(None, inputs=validate._inputs(d.graph, shape, 2, 4))
+    validate.mean_loss(d.graph, logits, torch.randint(0, 64, (2, 4)), 2).backward()
+    grad = model.params[GraphModel.key("W", 1)].grad        # the first stream's last block's, which the second reads
+    assert grad[8:].abs().max() > 1e-3 * grad.abs().max(), grad[8:]       # the third the second stream's slice reads
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():

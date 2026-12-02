@@ -443,8 +443,8 @@ class NullChanges(NamedTuple):
 def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable[str] = ()) -> NullChanges:
     """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
     upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
-    a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero), whose rows
-    then take no step where ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no
+    a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero; its split
+    tree used only in this stream's block, one copy per block), whose rows then take no step where ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no
     whole-matrix manifold); a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed
     as its "delta" row, per block as `null_blocks`; each row slice it rests on as its "grad" row, whose null blocks the
     caller checks to cancel (`validate._cancellations`): the slice's invariance at copies is read as its zero gradient
@@ -456,8 +456,13 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
     def stepped(p: str) -> bool:
         return p in graph.depth_tied or p in outside
 
-    rows = {t: root for t, (root, tree) in row_slices(graph).items()
-            if all(steps_rows(p) and not stepped(p) for p in tree)}
+    uses: dict[str, list[Op]] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, []).append(op)
+    # each slice -> (the use it slices, the streams whose block holds every use of its split tree's parameters)
+    rows = {t: (root, frozenset.intersection(*(frozenset(inside.get(id(op), ())) for p in tree for op in uses[p])))
+            for t, (root, tree) in row_slices(graph).items() if all(steps_rows(p) and not stepped(p) for p in tree)}
     flags, rests = {}, {}
     for op in graph.ops:
         if id(op) in inside:
@@ -472,13 +477,14 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
     return NullChanges(flags, rests)
 
 
-def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, Op], stepped: Callable[[str], bool]
-                    ) -> frozenset[str] | None:
-    """The row slices (``rows``: each -> the use it slices) ``t``'s null own steps rest on, where some block
-    parameter's own step reaches ``t`` through the block and every one is null at ``found`` (its gradient cancels
-    there, or the path passes a row slice the loss ignores there, whose use's input is read on); else None. The walk
-    stays in ``t``'s own streams' blocks: another stream's ops (an encoder a decoder reads) are read at that stream's
-    last block, not this block's, and step no parameter of this one."""
+def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, tuple[Op, frozenset[str]]],
+                    stepped: Callable[[str], bool]) -> frozenset[str] | None:
+    """The row slices (``rows``: each -> the use it slices and the streams holding its split tree) ``t``'s null own
+    steps rest on, where some block parameter's own step reaches ``t`` through the block and every one is null at
+    ``found`` (its gradient cancels there, or the path passes a row slice of a split tree in ``t``'s streams the loss
+    ignores there, whose use's input is read on); else None. The walk stays in ``t``'s own streams' blocks: another
+    stream's ops (an encoder a decoder reads) are read at that stream's last block, not this block's, and step no
+    parameter of this one; a slice of another stream's tree reads rows every block of this one steps."""
     streams = set(inside[id(t.producer)])
     reached, slices, pending, seen = set(), set(), [t], set()
     while pending:
@@ -487,10 +493,10 @@ def _own_steps_null(t, found: Invariances, inside: dict, rows: dict[str, Op], st
         if op is None or not streams & set(inside.get(id(op), ())) or id(x) in seen:
             continue
         seen.add(id(x))
-        if x.name in rows and ANY in found.kinds[x.name]:     # its rows take no step: on to the projection's input
+        if x.name in rows and streams & rows[x.name][1] and ANY in found.kinds[x.name]:   # its rows take no step
             reached.add(False)
             slices.add(x.name)
-            pending += rows[x.name].inputs
+            pending += rows[x.name][0].inputs        # on to the projection's input
             continue
         if op.param is not None:
             reached.add(stepped(op.param.name) or not found.null.get(op.param.name, False))
