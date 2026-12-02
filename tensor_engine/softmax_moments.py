@@ -188,8 +188,11 @@ def _tilted(sigma, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
     d, h = d[np.arange(len(best)), best], steps[np.arange(len(best)), best]
     log_ratio = Box.of(d).square() * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + excess
     strip = _relative_strip(log_ratio, d, h)
-    centre = np.zeros_like(u)
-    for _ in range(30):                     # the integrand's mode: -w - a - sigma e^(y + sigma w) = 0, decreasing in w
+    # the integrand's mode: g(w) = -w - a - sigma e^(y + sigma w) = 0, g concave and decreasing, so Newton from a point
+    # where g <= 0 (where the exponential alone is -a, or 0) converges monotonically
+    with np.errstate(divide="ignore"):
+        centre = np.maximum((np.log(np.maximum(-a.hi, 0.0) / sf) - y.hi) / sf, 0.0)
+    for _ in range(30):
         grow = np.exp(np.minimum(y.hi + sf * centre, 700.0))
         centre = centre + (-centre - a.hi - sf * grow) / (1 + sf * sf * grow)
 
