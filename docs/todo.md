@@ -289,10 +289,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     write (b = -x + u is stated and refuted, its exponents still derived: needs a signed lower bound on E|h|^2); (b)
     the exact shift invariances `invariance` lists for other readers (softmax over keys, attention scores) are not read
     past (`shift_invariant` is the norm's alone); (c) a common part the walk cannot see and negligible at the base build
-    passes the check: only the beyond-sample statement covers it; (d) the centred-share check refutes a LayerNorm after
-    ReLU / GELU (share 0.67 / 0.80, a constant-level miss of `centred_mean_square`; exponents conform); (e)
-    `keeps_stream_moment` (O26) reads `centred_write` in expectation over draws: a fixed-size draw shared across the
-    width does not self-average (cos ~ 1/hd per draw).
+    passes the check: only the beyond-sample statement covers it, and the refusal follows single-operand elementwise
+    maps only (mul(x + c, x + c) and a map followed by another walked shift derive; scale, stop_gradient and identity
+    after a dominated shift are refused though the walk could pass them exactly); (d) the centred-share check refutes
+    a LayerNorm after ReLU / GELU (share 0.67 / 0.80, a constant-level miss of `centred_mean_square`; exponents
+    conform); (e) `keeps_stream_moment` (O26) reads `centred_write` in expectation over draws: a fixed-size draw
+    shared across the width does not self-average (cos ~ 1/hd per draw).
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
