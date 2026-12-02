@@ -4597,8 +4597,8 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked on the base build, which the premise is about (the base value it
     places a location from is the base build's): per Sinkhorn it names, each seed's ratio of its derived bound H* to
-    the largest executed |logit| (inf for zero logits), and the streams' premised values held as executed
-    (`_premised_values`), all at least 1 (`_on_base_build` for what is unmeasured). A non-finite logit raises."""
+    the largest executed |logit| (inf for zero logits), then the stream values its premise places (`_premised_values`):
+    held where every one is at least 1; ``failures`` names the side that fails. A non-finite logit raises."""
     graph = model.derivation.graph
     bounds: dict = {}       # a Sinkhorn under several premises (streams of other depths) is held to the tightest
     for p in (p for found in _premised(model.derivation).values() for p in found if p.check == SINKHORN_RANGE_CHECK):
@@ -4611,11 +4611,14 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
             raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
         return bounds[op] / largest if largest else math.inf
     logits = _on_base_build(model, list(bounds), margin, seeds, first_seed)
-    # a range conditioned on by the run need not keep an upstream write's centring (Codex on #549): read the values too
     values = _premised_values(model, SINKHORN_RANGE_CHECK, seeds, first_seed)
     unmeasured = {**values.unmeasured, **logits.unmeasured}
-    return CheckReading({name: logits.margins[name] + values.margins[name] for name in logits.margins
-                         if name not in unmeasured}, unmeasured)
+    read = [name for name in logits.margins if name not in unmeasured]
+    sides = (("logits past H*", logits), ("stream below its premised value", values))
+    failures = {name: "; ".join(why for why, side in sides if name in side.refuted) for name in read
+                if any(name in side.refuted for _, side in sides)}
+    return CheckReading({name: logits.margins[name] + values.margins[name] for name in read}, unmeasured,
+                        failures=failures)
 
 
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
@@ -4657,14 +4660,13 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     margins: dict[str, tuple[float, ...]] = {}
     for source, found in reads.items():
         def margin(op, xs, found=found) -> float:
-            least = math.inf
+            ratios = []
             for i, value, rank, axes in found[op]:
                 x = xs[i].double()
                 if x.ndim != rank:
                     return math.nan
-                for y in (x, *((x.mean(dim=axes),) if axes else ())):
-                    least = min(least, y.pow(2).mean().sqrt().item() / value)
-            return least
+                ratios += [y.pow(2).mean().sqrt().item() / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
+            return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it
         by_op = _on_base_build(model, list(found), margin, seeds, first_seed)
         if by_op.unmeasured:
             unmeasured.setdefault(source, "; ".join(f"{op}: {why}" for op, why in by_op.unmeasured.items()))

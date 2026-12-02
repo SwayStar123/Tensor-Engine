@@ -16,6 +16,7 @@ from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
+from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives.base import AT_LEAST, Premise, declared_base, lower_premises, premised_base
 from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
@@ -192,17 +193,24 @@ def _checked(ratio=2, overlap=False, output_factor=1.0, cancelling=False):
     d = derive_for(g, ADAM)
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
 
-    def planted(op, xs):
-        if op.kind == "pool" and cancelling:
-            sign = (-1.0) ** torch.arange(xs[0].shape[1]).view(1, -1, *[1] * (xs[0].ndim - 2))
-            return (sign * torch.ones_like(xs[0]), torch.ones_like(xs[1]), *xs[2:])
-        if op.output.name == "s":
-            return (xs[0] * (0.0 if cancelling else output_factor), *xs[1:])
-        return xs
+    pooling = next(o for o in d.graph.ops if o.kind == "pool")
+
+    def cancelling_inputs(xs):
+        sign = (-1.0) ** torch.arange(xs[0].shape[1]).view(1, -1, *[1] * (xs[0].ndim - 2))
+        return (sign * torch.ones_like(xs[0]), torch.ones_like(xs[1]), *xs[2:])
 
     def executions(ops, seed):
-        return {op: [(planted(op, xs), w, ctx) for xs, w, ctx in found]
-                for op, found in shipped.executions(ops, seed).items()}
+        found = shipped.executions([*ops, pooling], seed)
+        if cancelling:      # Codex's inputs executed by the pool; s reads its output
+            found[pooling] = [(cancelling_inputs(xs), w, ctx) for xs, w, ctx in found[pooling]]
+            outs = [PRIMITIVES["pool"].run(pooling, xs, w, ctx) for xs, w, ctx in found[pooling]]
+
+        def read(op, i, xs):
+            if op.output.name != "s":
+                return xs
+            return (outs[i] if cancelling else xs[0] * output_factor, *xs[1:])
+        return {op: [(read(op, i, xs), w, ctx) for i, (xs, w, ctx) in enumerate(execs)]
+                for op, execs in found.items() if op in ops}
     return pool_output_floor(Replayed(d, executions), seeds=SEEDS), d, executions
 
 
@@ -216,6 +224,12 @@ def test_the_pool_output_check_confirms_its_executed_output_and_refutes_a_shrunk
     factor = 0.9 / max(found)
     (shrunk,) = (scaled := _checked(ratio, overlap, factor)[0]).margins.values()
     assert shrunk == pytest.approx(tuple(factor * m for m in found), rel=1e-9) and not scaled.confirmed
+
+
+def test_a_non_finite_pool_output_refutes_its_premise():
+    """A NaN output is no evidence the floor holds: refuted, never skipped."""
+    reading = _checked(output_factor=math.nan)[0]
+    assert reading.refuted and all(math.isnan(m) for ms in reading.margins.values() for m in ms)
 
 
 def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_keep_their_floors():

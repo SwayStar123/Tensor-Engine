@@ -2374,12 +2374,9 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert spread / mean <= n.base_size * (n.base_size - 1)
 
 
-@pytest.mark.parametrize("collapse", [1.0, 1e-3])
-def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_though_every_logit_is_in_range(collapse):
-    """Logits within H* on a run need not keep the upstream write's centring the chained bound rests on: the second
-    stream as executed at its reader, shrunk 1e3 below its premised value (logits unchanged, in range), refutes the
-    Sinkhorn that introduces its premise (cB) and leaves the first's (aB) held; unshrunk, both hold. The final norm
-    is an L2 one with eps 1e-6, so its crossover is located under both premises."""
+def _collapsed_chain(collapse: float):
+    """`sinkhorn_logit_range` of the chained stream (its final norm L2 with eps 1e-6, so its crossover is located under
+    both premises) on its executions with the second stream as every op reads it times ``collapse``."""
     from tensor_engine.validate import sinkhorn_logit_range
     g = _two_updates("chained")
     g.tensors["out"].producer.attrs.update(norm_kind="l2", eps=1e-6)
@@ -2391,9 +2388,18 @@ def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_tho
     def executions(ops, seed):
         return {op: [(tuple(x * collapse if t is stream2 else x for t, x in zip(op.inputs, xs)), *rest)
                      for xs, *rest in found] for op, found in shipped.executions(ops, seed).items()}
-    found = sinkhorn_logit_range(Replayed(d, executions), seeds=1)
+    return sinkhorn_logit_range(Replayed(d, executions), seeds=1)
+
+
+@pytest.mark.parametrize("collapse", [1.0, 1e-3])
+def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_though_every_logit_is_in_range(collapse):
+    """Logits within H* on a run need not keep the upstream write's centring the chained bound rests on: the second
+    stream shrunk 1e3 below its premised value (its logits unchanged or smaller, in range) refutes the Sinkhorn that
+    introduces its premise (cB), naming the stream's side, and leaves the first's (aB) held; unshrunk, both hold."""
+    found = _collapsed_chain(collapse)
     assert set(found.margins) == {"aB", "cB"} and not found.unmeasured
     assert found.held == ({"aB", "cB"} if collapse == 1.0 else {"aB"})
+    assert dict(found.failures) == ({} if collapse == 1.0 else {"cB": "stream below its premised value"})
 
 
 @pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
