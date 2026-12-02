@@ -7038,9 +7038,10 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     solved at the deviations, then the deviations they imply). The rounds reach it within their counted number
     (`_Sweeps`), or `_solved` decides it with a whole round as its sweep: the round's map on the deviations above the
     last iterate, extracted and checked monotone as a stream sweep's is, so the rounds rise from the iterate to its
-    least fixed point there and no premise is left. A round whose own loops need an exact solve is not extractable:
-    refused. A round without a result has no next round. Inside `fixpoint.bounded`, what is derived or solved above a
-    round read at a bound is the bound's: refused (`_bound_read`).
+    least fixed point there and no premise is left. A round whose own loops need an exact solve that reads the
+    deviations is not extractable: refused. A round without a result has no next round. Inside `fixpoint.bounded`,
+    copy rounds one of which read a bound are refused, settled or not (`_bound_read`: their order is not established,
+    and a divergence there is the bound's).
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
@@ -7077,6 +7078,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
             ctx, fwd, change, streams, found = round_(deviations, like)
             like = ctx
             if not ctx.settled or found == deviations:      # a round without a result has no next round
+                if ctx.settled and deviations and (bound := _bound_read()) is not None:
+                    ctx.unsettle(f"copy rounds read at a bound ({bound}) bound their limit only if the rounds keep "
+                                 f"the order, which nothing establishes: no bound is read", REFUSED)
                 return ctx, fwd, change, streams
             deviations = found
             count.count(deviations)
@@ -8460,15 +8464,13 @@ PROBE_HOPS, MAX_PERIOD = 32, 4
 
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's and a floored divisor's branch change are no claim reading to probe: across one the row is
-    not derived, `Derivation.crossed_along`). The derivation's sweep is re-run at its scales on the ray
-    (`provenance.along_ray`), checked to give its rows, with the crossover's claim readings lowered and raised by
-    `crossover.PROBE` of the gap and lowered by the whole gap (`crossover.probe`, `crossover.CROSSOVER_PROBE`); a row is
-    reached where a probe moves its slope. A raised sweep derived to diverge (every reason `DIVERGES`) is hopped
-    (`_hop_rates`): rows growing for good read their growth per hop (`crossover.CYCLE_RATE`; sampled, also
-    `crossover.CYCLE_PERSISTS`). Any other probe that fails or does not settle, and hops refuted or growing no row,
-    leave the crossover's `rests_on` rows mixed, `Reach.why` naming the cause; so does a derivation that does not
-    settle."""
+    one, the rank reading's and a floored divisor's branch change are no claim reading to probe: `crossed_along`).
+    The derivation's sweep, re-run on the ray (`provenance.along_ray`) and checked to give its rows, is probed
+    (`crossover.probe`, `crossover.CROSSOVER_PROBE`): a row is reached where a probe moves its slope. A raised sweep
+    derived to diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth
+    per hop (`crossover.CYCLE_RATE`; sampled, also `crossover.CYCLE_PERSISTS`). Any other probe that fails or does
+    not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
+    `rests_on` rows mixed, `Reach.why` naming the cause."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
@@ -8515,8 +8517,8 @@ def _reach(d: Derivation, axis: str) -> dict:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None and hopped.rates is None:
-                failed.append(f"its raised probe's sweep diverges (derived) and its hops' growth does not persist: "
-                              f"{hopped.why}")
+                failed.append(f"its raised probe's sweep diverges (derived) and its hops' growth is not certified to "
+                              f"persist: {hopped.why}")
             elif hopped is not None and hopped.grown:
                 raised, grown, sampled = hopped.rates, hopped.grown, bool(hopped.why)
             elif not failed:    # a divergence without a growing row is no reading either
@@ -8575,8 +8577,9 @@ def _hop_state(streams: dict, deviations: dict, parts: dict, leaves: dict) -> tu
 
 
 class _Hops(NamedTuple):
-    """A hopped probe's reading (`_hop_rates`): {row: slope} (None: refuted, the growth does not persist) and the rows
-    growing. ``why``: the refutation, or why the growth is sampled (`crossover.CYCLE_PERSISTS`); "" where certified."""
+    """A hopped probe's reading (`_hop_rates`): {row: slope} (None: the extracted period is not the growth on every
+    slice, so it is not certified to persist) and the rows growing. ``why``: that failure, or why the growth is
+    sampled (`crossover.CYCLE_PERSISTS`); "" where certified."""
     rates: dict | None
     grown: set
     why: str = ""
@@ -8630,7 +8633,8 @@ def _certified_rates(along, state: tuple, period: int, growth: dict, base: dict)
     (``period``, ``growth`` per leaf) is certified: ``period`` hops run once from every state "last + k periods of
     growth" (k an `exponents.free` axis, as `_least_fixed_point` sweeps) give exactly that state at k + 1, leaf by
     leaf, and each row one monomial in t and k at every hop. The orbit is then affine in the hops for good, a row
-    rising by its power of k per period. Refuted (rates None) otherwise; why, where the map is not extractable.
+    rising by its power of k per period. Not certified (rates None) otherwise (every slice k >= 0 is required, the
+    orbit visits whole ones); why, where the map is not extractable.
     ``base``: the fixed point's row slopes."""
     streams, deviations, ctx = state
     axis = f":free {len(sweeping())}.periods"

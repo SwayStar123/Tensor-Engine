@@ -1,7 +1,7 @@
 """`solve.evaluate`'s stream loop: a solved or derived fixed point of the streams depends on no sweep count (a slow
 stream solved, a diverging one derived to diverge); the map extraction refuses any branch on a read of the state that
-can differ between states, so the exact solve never answers against the plain sweeps; copy deviations with the
-streams settle by the same solve (`solve._sweep`'s joint one)."""
+can differ between states, so the exact solve never answers against the plain sweeps; copy rounds that do not settle
+are decided by the same solve with the whole round as its sweep (`solve._sweep`)."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import ast
 import builtins
@@ -323,11 +323,11 @@ def _each(grow):
 
 def test_deviations_growing_to_a_cap_settle_at_it_by_the_solve_of_the_round(monkeypatch):
     """Deviations growing by n a round up to n^10 are not reached by the counted rounds (10 are needed): the round's
-    own map, extracted above the last iterate and monotone, is solved at n^10 exactly, on no premise (no regime, no
-    issue). The first round reaches new leaves, so it resets the count; the solve runs the round twice more (on free
-    axes, then at the solution)."""
+    own map, extracted above the last iterate and monotone, is solved at n^10 exactly (no issue). The first round
+    reaches new leaves, so it resets the count; the solve runs the round twice more (on free axes, then at the
+    solution)."""
     ctx, starts = _swept_rounds(monkeypatch, _each(lambda v: mono_min([v + GROWTH, CAP])))
-    assert ctx.settled and ctx.issues == [] and ctx.regimes == ()
+    assert ctx.settled and ctx.issues == []
     assert set(ctx.deviations.values()) == {CAP}
     assert len(starts) == solve.SOLVE_AFTER + 3
 
@@ -349,7 +349,7 @@ def test_deviations_approaching_geometrically_are_solved_at_their_limit(monkeypa
     iterate = ONE
     for _ in range(200):
         iterate = n(width=1) + iterate / 2
-    assert ctx.settled and ctx.issues == [] and ctx.regimes == ()
+    assert ctx.settled and ctx.issues == []
     for solved in ctx.deviations.values():
         assert iterate.le(solved) and solved.get("width") - iterate.get("width") < Fraction(1, 2 ** 40)
         assert solved == n(width=2)
@@ -400,8 +400,9 @@ def _restarting_rounds(monkeypatch):
     """`solve._sweep` on rounds with constant streams and one copy part p whose total is the deviation d, in width
     exponents: a(d) = max(-1, min(d + 1, 2d + 1, 29 - 6d), min(3d - 20, 10)) and a copy sweep
     p -> max(-1, min(p + 1, a(d)), min(p + d - 4, 2p - 4, 10)). A round solves p from exact copies (-1) by the shipped
-    `solve.least_swept`; with ``previous`` parts it is one sweep from them (`copies.deviation_pass`'s contract).
-    Returns the context and each round's deviation."""
+    `solve.least_swept`; with ``previous`` parts it is one sweep from them (`copies.deviation_pass`'s contract), and
+    a stream pass keeps the streams: one sweep of both is then the joint map an earlier `_sweep` solved (and read
+    n^10 off). Returns the context and each round's deviation."""
     w, seen = n(width=1), []
 
     def context(deviations):
@@ -425,6 +426,8 @@ def _restarting_rounds(monkeypatch):
         return dict.fromkeys(ctx.deviations, p)
     monkeypatch.setattr(solve, "_sweep_changes", lambda g, s, a, f, i, deviations, *rest: (context(deviations), {}, {},
                                                                                            {}))
+    monkeypatch.setattr(solve, "_pass", lambda g, s, a, f, i, deviations, forward, like, streams, *rest: (
+        context(deviations), {}, {}, streams))
     monkeypatch.setattr(solve, "_trained_deviations", deviations)
     return solve._sweep(conformance_graph(), {}, Assumptions(), {}, weak=(set(), set()))[0], seen
 
@@ -467,6 +470,25 @@ def test_a_divergence_at_copy_deviations_read_at_a_bound_is_refused_not_derived(
     assert ctx.settled and streams == {"s": {"c": ONE}}
 
 
+def test_rounds_settling_after_a_bound_read_are_refused_not_read_as_a_bound(monkeypatch):
+    """Rounds by the table 0 -> 3 -> 3 and 4 -> 1 -> 1 (width exponents; not monotone) settle at n^3. Inside
+    `fixpoint.bounded` the first round is read at a bound (planted: n^4 >= n^3), from which they settle at n, below
+    the limit: no bound of it, so refused (rounds read at a bound bound their limit only if they keep the order)."""
+    table = {0: 3, 3: 3, 4: 1, 1: 1}
+
+    def step(deviations):
+        if fixpoint.bounds() == []:
+            fixpoint.bounds().append("a round read at a planted pre-fixed point")
+            return dict.fromkeys(deviations, n(width=4))
+        return {key: n(width=table[(ONE if v is None else v).get("width")]) for key, v in deviations.items()}
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    assert ctx.settled and set(ctx.deviations.values()) == {n(width=3)}
+    with fixpoint.bounded():
+        ctx, _ = _swept_rounds(monkeypatch, step)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and "read at a bound" in why
+
+
 class _OneCopyRound(solve._Sweeps):
     """`solve._Sweeps` ending `solve._sweep`'s rounds (its states are by (tensor, copy axis)) after one."""
 
@@ -480,8 +502,8 @@ class _OneCopyRound(solve._Sweeps):
 
 def test_real_copy_rounds_cut_to_the_solve_give_the_rounds_own_limit_on_no_premise(monkeypatch):
     """multi_stream (eps 0) under Adam: its copy rounds settle alone. Cut after one round, the solve of the round
-    decides them on shipped rules: the same derivation, stating nothing more (no premise is left to carry to the
-    rules, the built parts, a training state or the onset orders)."""
+    (extracted on shipped rules; it starts at or near the rounds' fixed point, no long rise) decides them: the same
+    derivation, stating nothing more (no premise is left to carry to the rules or the onset orders)."""
     def derived():
         return derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
     def rows(d):

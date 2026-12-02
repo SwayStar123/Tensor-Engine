@@ -18,8 +18,8 @@ from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_PERSISTS, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES,
-                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers,
-                                     reach)
+                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio,
+                                     crossovers, reach)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, freed, is_mono, mono_max, mono_min
 from tensor_engine.primitives.route import moe_block
@@ -545,7 +545,7 @@ def _stub_hops(monkeypatch, step, certified=True):
     return solve._hop_rates(None, start, ({}, -PROBE))
 
 
-def test_hops_growing_only_until_a_cap_beyond_the_trail_are_refuted(monkeypatch):
+def test_hops_growing_only_until_a_cap_beyond_the_trail_are_not_certified(monkeypatch):
     """The trail's 32 hops show x and y both rising by 1 a hop; the certificate's period run from "last + k periods"
     gives y = min(y + k + 1, t^100), not y + k + 1: the growth does not persist, so no row is read as a cycle's (x's
     growth alone does not make the state's orbit affine)."""
@@ -615,14 +615,14 @@ def _hopped_head(monkeypatch, step):
 
 
 @pytest.mark.parametrize("step", [_divergent_and_capped, _affine, _type_tested])
-def test_the_reach_reads_hops_certified_sampled_or_refuted(monkeypatch, step):
+def test_the_reach_reads_hops_certified_sampled_or_not_at_all(monkeypatch, step):
     """Refuted hops give no reading, naming why; certified ones mark the growing rows' reach a cycle's on
     `CYCLE_RATE`; ones whose map is not extractable do too, sampled, on `CYCLE_PERSISTS` as well."""
     d, reached = _hopped_head(monkeypatch, step)
     reaches = [r for rs in reached.values() for r in rs]
     if step is _divergent_and_capped:
-        assert reaches and all(r.direction == MIXED and "its hops' growth does not persist: a period of hops does "
-                               "not advance the state" in r.why for r in reaches)
+        cause = "its hops' growth is not certified to persist: a period of hops does not advance the state"
+        assert reaches and all(r.direction == MIXED and cause in r.why for r in reaches)
         assert CYCLE_RATE not in d.stated and not any(r.cycle for r in reaches)
         return
     sampled = step is _type_tested

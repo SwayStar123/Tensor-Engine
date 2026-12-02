@@ -220,6 +220,7 @@ def test_stream_memo_accounts_for_solver_context():
         "rule_memo._ONCE": "`_stream_solve` calls its own `OnceMemo` directly. The solver never calls `once`.",
         "rule_memo._POOL": "The solver does no interning of rule terms or logs through `_pooled`.",
         "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
+        "solve._BOUND_MARK": "The solver does not read it: `solve._outcome` reads it once a solve has returned.",
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
