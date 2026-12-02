@@ -15,7 +15,7 @@ def statedTable : List (String × List String) :=
    ("feature_softmax", ["spread feature softmax"]),
    ("gain", ["product change moments", "multiplier scale bounds"]),
    ("hyper_residual", ["mixing independent of the writes", "product change moments"]),
-   ("keymask", ["selection fixed over a step", "balanced exposure"]),
+   ("keymask", ["selection fixed over a step", "balanced exposure", "uniform top-k selection at init"]),
    ("lerp", ["product change moments"]),
    ("mix", ["orthogonal mixed terms", "product change moments"]),
    ("mul", ["product change moments"]),

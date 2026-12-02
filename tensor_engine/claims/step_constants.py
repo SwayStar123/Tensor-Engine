@@ -314,8 +314,8 @@ WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
     statement=("For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's "
                "softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = "
                "3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum "
-               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not "
-               "part of it."),
+               "(`SignStein.sum_fourth`). The weights' law, over which the engine takes the exact row moments "
+               "(`pool._slot_moments`), is not part of it."),
     terms=(),
     formula=weighted_sum_fourth_moment,
     lean_identity=PROBABILITY + """

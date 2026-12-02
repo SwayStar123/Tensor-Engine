@@ -83,8 +83,7 @@ def step_norm_mean_identity : Prop :=
 
 /-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
-    Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.softmax.Softmax.first_step.
-    Mentioned, not read, by (generated): primitives.feature_softmax.sharpness_factors, primitives.pool._shared_gram_energy. -/
+    Read by (generated): primitives.feature_softmax.member_moments, primitives.feature_softmax.sharpness_factors, primitives.pool.Pool.first_step, primitives.softmax.Softmax.first_step. -/
 def softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
@@ -110,9 +109,8 @@ def sink_softmax_backward_second_moment_identity : Prop :=
     ∫ ω, (Ops.causalSinkBackSink q s b (fun k' => dP k' ω)) ^ 2
       = σ ^ 2 * (Ops.causalSinkWeight q s b) ^ 2 * ∑ j, (Ops.causalSinkRow q s b j) ^ 2
 
-/-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not part of it.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
-    Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
+/-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, over which the engine takes the exact row moments (`pool._slot_moments`), is not part of it.
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`). -/
 def weighted_sum_fourth_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
