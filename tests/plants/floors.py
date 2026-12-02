@@ -16,8 +16,8 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, divisor_rows,
-                                   floor_branch, upstream_floor_rows)
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _Same,
+                                   divisor_rows, floor_branch, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -125,6 +125,9 @@ def _norm(eps: float | None, shift: bool = False) -> list[dict]:
     return _configuration(fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps)))
 
 
+_SAME = torch.zeros(2)     # one tensor: `_Same` holds it as itself
+
+
 def _dropout(training: bool) -> list[dict]:
     """The `_configuration` of a functional dropout masking when ``training``."""
     return _configuration(fx.symbolic_trace(lambda x: F.dropout(x, 0.1, training=training)))
@@ -133,6 +136,19 @@ def _dropout(training: bool) -> list[dict]:
 def _dropout_module(training: bool) -> list[dict]:
     """The `_configuration` of a dropout module in mode ``training``."""
     return _configuration(fx.symbolic_trace(torch.nn.Sequential(torch.nn.Dropout(0.1))).train(training))
+
+
+def _attention(change: str = "") -> tuple[list[dict], list[dict]]:
+    """(executed, checked) `_configuration`s of a self-attention leaf, its output projection between them kept, its
+    bias refilled in place (``change`` "bias") or swapped for a same-shaped one ("swap")."""
+    attention = torch.nn.MultiheadAttention(4, 2, batch_first=True)
+    module = torch.nn.Sequential(attention)
+    checked = _configuration(fx.symbolic_trace(module))
+    if change == "bias":
+        torch.nn.init.constant_(attention.out_proj.bias, 1.0)
+    if change == "swap":
+        attention.out_proj = torch.nn.modules.linear.NonDynamicallyQuantizableLinear(4, 4)
+    return _configuration(fx.symbolic_trace(module)), checked
 
 
 def _loss(function) -> list[dict]:
@@ -206,12 +222,18 @@ PLANTS = {
     + guards(_checked_mode, (_dropout(False), _dropout(True)), [(_dropout(True), _dropout(False))],
              raises=UnsupportedMeasurementError)
     + guards(_checked_mode, (_dropout_module(False), _dropout_module(True)),
-             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError),
+             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError)
+    # an opaque leaf's submodules: their values and identity
+    + guards(_checked_mode, _attention(), [_attention("bias"), _attention("swap")],
+             raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
                                                                    raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),
                                                     lambda: _Entries(torch.zeros(2)) == _Entries(torch.zeros(2)),
                                                     fired=lambda equal: not equal, silent=bool),
+    "tensor_engine.validate:_Same.__eq__": Plant(lambda: _Same(torch.zeros(2)) == _Same(torch.zeros(2)),
+                                                 lambda: _Same(_SAME) == _Same(_SAME),
+                                                 fired=lambda equal: not equal, silent=bool),
     "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),

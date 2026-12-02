@@ -117,7 +117,8 @@ def _limits(root: Path, controller: str, path: str) -> list[int]:
 
 def memory_gb(root: Path = Path("/")) -> float:
     """The memory this process may use, in GB: the least of physical memory and every cgroup limit on its path
-    (`CGROUP_LIMITS`, ancestors included, found through the mounts in ``root``'s `/proc/self/mountinfo`)."""
+    (`CGROUP_LIMITS`, ancestors included, found through the mounts in ``root``'s `/proc/self/mountinfo`). A limit
+    enforced by an invisible ancestor is not seen; the run then fails loudly by OOM, never with a wrong verdict."""
     limits = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
     membership = root / "proc/self/cgroup"
     for line in membership.read_text().splitlines() if membership.exists() else ():

@@ -2317,9 +2317,48 @@ class _Ellipsis(_LatentModule):
         return self.u(self.latent(self.kv(self.h(x))[..., :16]))
 
 
-@pytest.mark.parametrize("build", [_Ellipsis, _Dropped], ids=["ellipsis", "dropout_off_in_eval"])
+class _BatchStatistics(_LatentModule):
+    """`_LatentModule` with a batch norm on its stream that keeps no running statistics, built in eval mode: it
+    normalises by its batch in either mode (`Traced.held_modes` holds it in training mode)."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+        self.bn = torch.nn.BatchNorm1d(width, track_running_stats=False)
+        self.eval()
+
+    def forward(self, idx):
+        x = self.bn(self.embed(idx).transpose(1, 2)).transpose(1, 2)
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+class _EvalSwapsProjection(_LatentModule):
+    """`_LatentModule` with self-attention whose ``train`` swaps its output projection (inside the attention leaf's
+    call) for a fresh one of the same shape in eval mode."""
+
+    def __init__(self, width: int = 32):
+        super().__init__(width, None)
+        self.attn = torch.nn.MultiheadAttention(width, 2, batch_first=True)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if not mode:
+            self.attn.out_proj = torch.nn.modules.linear.NonDynamicallyQuantizableLinear(self.w.in_features,
+                                                                                         self.w.in_features)
+        return self
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        x = x + self.attn(x, x, x, need_weights=False)[0]
+        x = x + self.w(F.gelu(x))
+        return self.u(self.latent(self.kv(self.h(x))))
+
+
+@pytest.mark.parametrize("build", [_Ellipsis, _Dropped, _BatchStatistics],
+                         ids=["ellipsis", "dropout_off_in_eval", "batch_statistics_built_in_eval"])
 def test_an_eval_mode_forward_unchanged_but_for_a_dropped_mask_measures_the_divisors_rows(build):
-    """Controls: an ellipsis index, and a dropout masking in training only, leave the checked forward: rows are read."""
+    """Controls: an ellipsis index, a dropout masking in training only, and a batch norm on batch statistics in both
+    modes (compared in its held mode) leave the checked forward: rows are read."""
     from tensor_engine.validate import divisor_rows
     reading = divisor_rows(_module_at_base(build))
     assert reading.held and not reading.unmeasured, reading.unmeasured
@@ -2329,8 +2368,9 @@ def test_an_eval_mode_forward_unchanged_but_for_a_dropped_mask_measures_the_divi
                                             (_EvalLeafEps, "attribute eps 1.0, checked None"),
                                             (_EvalSwapsLeaf, "class 'torch.nn.modules.activation.Sigmoid', checked "
                                                              "'torch.nn.modules.activation.Tanh'"),
-                                            (lambda width=32: _Dropped(width, True), "training True, checked False")],
-                         ids=["causal_flag", "leaf_eps", "leaf_class", "dropout_on_in_eval"])
+                                            (lambda width=32: _Dropped(width, True), "training True, checked False"),
+                                            (_EvalSwapsProjection, "identity out_proj weight tensor object")],
+                         ids=["causal_flag", "leaf_eps", "leaf_class", "dropout_on_in_eval", "leaf_submodule"])
 def test_a_flag_or_module_attribute_eval_mode_changes_leaves_the_rows_unmeasured(build, changed):
     """A flag, a leaf's eps or class, or a mask switched on in eval mode changes the checked forward: the divisor's
     rows and a use's gradient are unread, naming the change."""
