@@ -20,7 +20,7 @@ from tests.child_process import REPO, child_env
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 # the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
-THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
+THIRD_PARTY = ("filelock", "flint", "highspy", "mpmath", "numpy", "pytest", "scipy", "torch")
 DECLARED: dict[str, str] = {}   # entry name -> the fixture declaring its build (`tests.prebuild.shared_build`)
 reading: frozenset | None = None    # the builds the running test requests; None: not a test run (a builder, a tool)
 

@@ -174,11 +174,11 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _derivative_corr(fn, rms, rho=0.5, constant=False):
-    """`constants._derivative_corr`, of a constant activation (zero derivative everywhere: none is registered) if
-    ``constant``."""
-    with mock.patch.object(constants, "_numpy", return_value=np.ones_like) if constant else mock.MagicMock():
-        return constants._derivative_corr(fn, rms, rho)
+def _correlation(fn, rms, rho=0.5, constant=False):
+    """`constants._correlation` of ``fn``'s derivative, estimated (tanh: no declared form), of zero second moment (a
+    constant activation: none is registered) if ``constant``."""
+    with mock.patch.object(constants, "act_derivative_rms", return_value=0.0) if constant else mock.MagicMock():
+        return constants._correlation(fn, rms, rho, True)
 
 
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
@@ -235,9 +235,9 @@ def _gram(inputs, layer, derivatives=None):
 
 
 NUMERICS = {
-    "tensor_engine.constants:_derivative_corr": (
-        *guards(_derivative_corr, ("gelu", 1.0), [("gelu", 1.0, 1.5)]),
-        *guards(_derivative_corr, ("gelu", 1.0), [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError)),
+    "tensor_engine.constants:_correlation": (
+        *guards(_correlation, ("tanh", 1.0), [("tanh", 1.0, 1.5)]),
+        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(

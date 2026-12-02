@@ -1986,9 +1986,18 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     """Adam-mini's row blocks on G = k delta x^T step sign(delta_i) x sqrt(n) / ||x||: the executed gain is |k|
     ||delta||_1 sqrt(n) ||x||_2 (columns: |k| ||x||_1 sqrt(m) ||delta||_2) on a softmax residual delta (one entry near -1,
     kurtosis 8), and the law's first step is its expectation, not the Gaussian draw's ||delta||_1 / ||delta||_2 over m =
-    10 entries (26% high on an MLP readout before)."""
+    10 entries (26% high on an MLP readout before). Neither factor is Gaussian: the norms are Gamma-matched, inside
+    Hoelder's bracket, and the step context states it (`MOMENT_MATCHED_NORM`)."""
+    import mpmath as mp
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step, gamma_root
+    from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, dense_columns,
+                                              drawn_step)
+
+    def gamma_matched(k, rms, kurt):
+        shape = mp.mpf(k) / (kurt - 1)
+        root = rms * mp.sqrt(kurt - 1) * mp.gamma(shape + mp.mpf(1) / 2) / mp.gamma(shape)
+        assert rms * mp.sqrt(k / (1 + mp.mpf(kurt - 1) / k)) < root < rms * mp.sqrt(k)
+        return float(root)
     gen = torch.Generator().manual_seed(3)
     delta = torch.full((10,), 0.1, dtype=torch.float64)
     delta[4] = -0.9
@@ -1999,14 +2008,16 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
         u = Elementwise(moment=moment).execute(g, {}, 1, DEFAULT_BETAS, 0.0)
         assert float((g * u).sum()) == pytest.approx(float(gain), rel=1e-12)
     xs, residual = Stat(0.4, abs_mean=0.26, kurt=7.5), Stat(0.3, abs_mean=0.18, kurt=8.1)
-    law = GradientLaw(10, dense_columns(128, 1, xs), -2.0, residual, 1.0, True, xs)
+    sc = StepContext(None, 1, 1, frozenset())
+    law = GradientLaw(10, dense_columns(128, 1, xs), -2.0, residual, 1.0, True, xs, context=sc)
     rows = Elementwise(moment="rows")
     step = rows.first_step(law, DEFAULT_BETAS)
-    assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_root(128, 0.4, 7.5)),
+    assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_matched(128, 0.4, 7.5)),
                                      pytest.approx(math.sqrt(1280)))
+    assert list(sc.stated) == [MOMENT_MATCHED_NORM]
     assert drawn_step(law, rows, DEFAULT_BETAS).gain > 1.2 * step.gain          # the draw this replaced
     columns = Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
-    assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
+    assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_matched(10, 0.3, 8.1))
 
 
 @pytest.mark.parametrize("block", ["rows", "columns"])
@@ -2015,7 +2026,7 @@ def test_a_block_step_on_one_use_is_the_mean_of_executed_gains(block, heavy):
     """`block_rank_one_step` against the mean executed gain over draws of G = delta x^T, delta and x independent (x
     Gaussian, delta Gaussian or heavy-tailed, `_mixture`): within the sampling margin where the law is exact (E|delta|,
     and the chi mean of a Gaussian's norm); where a heavy-tailed delta's E||delta||_2 is read by its Gamma-matched root
-    (`gamma_root`, columns), that root and the true mean both lie in Hoelder's interval [sqrt(m ms) / h, sqrt(m ms)],
+    (`norm_root`, columns), that root and the true mean both lie in Hoelder's interval [sqrt(m ms) / h, sqrt(m ms)],
     h = sqrt(1 + (kurt - 1) / m), so the law is within a factor h of the mean."""
     from tensor_engine.calculus import Elementwise
     from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, dense_columns
@@ -2046,13 +2057,15 @@ def test_a_block_step_on_a_one_hot_or_constant_input_reads_its_l1_norm(block):
     for one use, whose ||x||_1 is fixed (1 or n). The executed gain of one draw is |k| ||delta||_1 sqrt(n) ||x||_2
     (columns: |k| ||x||_1 sqrt(m) ||delta||_2, the unselected columns not stepping), and the law's is its expectation."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import Column, GradientLaw, Stat, block_rank_one_step, gamma_root, lookup_columns
+    import mpmath as mp
+    from tensor_engine.step_constants import Column, GradientLaw, Stat, StepContext, block_rank_one_step, lookup_columns
     m, n = 16, 24
     delta = Stat(0.1)
     rng = np.random.default_rng(5)
     d = rng.standard_normal(m) * 0.1
     for columns, x in ((lookup_columns([1] + [0] * (n - 1), delta), np.eye(n)[0]), ((Column(n, 1.0, 1.0),), np.ones(n))):
-        law = GradientLaw(m, columns, 1.0, delta, 1.0, True, None)
+        sc = StepContext(None, 1, 1, frozenset())
+        law = GradientLaw(m, columns, 1.0, delta, 1.0, True, None, context=sc)
         g = torch.from_numpy(np.outer(d, x))
         u = Elementwise(moment=block).execute(g, {}, 1, DEFAULT_BETAS, 1e-300)       # eps: an unselected column is 0 / 0
         one = np.abs(d).sum() * math.sqrt(n) * np.linalg.norm(x) if block == "rows" else (
@@ -2060,8 +2073,10 @@ def test_a_block_step_on_a_one_hot_or_constant_input_reads_its_l1_norm(block):
         assert float((g * u).sum()) == pytest.approx(one, rel=1e-9)
         step = block_rank_one_step(law, rows=block == "rows")
         expected = (m * delta.abs * math.sqrt(n) * np.linalg.norm(x) if block == "rows"
-                    else np.abs(x).sum() * math.sqrt(m) * gamma_root(m, 0.1, 3.0))
+                    else np.abs(x).sum() * math.sqrt(m) * 0.1 * float(mp.sqrt(2) * mp.gamma(mp.mpf(m + 1) / 2)
+                                                                       / mp.gamma(mp.mpf(m) / 2)))
         assert step.gain == pytest.approx(expected, rel=1e-12)
+        assert not sc.stated            # a Gaussian signal's norm is the chi mean, exactly
         assert step.fro == pytest.approx(float(u.norm()), rel=1e-9)
 
 

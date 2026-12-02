@@ -113,7 +113,7 @@ def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch
 @pytest.mark.parametrize(("k", "effective", "kurt"), [(2, 0.5, 3.0), (8, 2.0, 3.0), (8, 8.78, 5.0), (128, 405.0, 3.0)])
 def test_a_degenerate_latent_reproduces_the_at_mean_rule(k, effective, kurt):
     """Every draw the same law (a latent that changes nothing): the mixed law's sign and SGD gains are the at-mean
-    closed form's (`gamma_root_var` at K_eff uses, `_noise_f2`), whatever the uses' coherent excess K_eff - K."""
+    closed form's (`norm_root` at K_eff uses, `_noise_f2`), whatever the uses' coherent excess K_eff - K."""
     x = Stat(1.0, kurt=kurt)
     law = GradientLaw(4, dense_columns(4, k, x), 1.0, Stat(1.0), k, True, x,
                       coherence=Coherence(effective, 1.0, 1.0, batch=2))

@@ -199,9 +199,9 @@ def test_the_norm_mean():
         assert float(norms.mean()) == pytest.approx(sc.chi_mean(K), rel=bands.mean_rel(norms, sc.chi_mean(K), tests=len(ks)))
 
 
-def test_the_gamma_matched_root_mean():
-    """E sqrt(sum of K i.i.d. energies) for a heavy-tailed entry (a gelu output, kurtosis 7), within 1% of Monte Carlo; the
-    Gaussian case is the chi mean."""
+def test_the_norm_root_readings():
+    """E sqrt(sum of K i.i.d. energies) for a heavy-tailed entry (a gelu output, kurtosis 7), Gamma-matched and stated:
+    within 1% of Monte Carlo; the Gaussian case is the chi mean and constant energies give sqrt(K), both unstated."""
     from tensor_engine import constants
     r = 1.0
     ms = constants.act_rms("gelu", r) ** 2
@@ -209,9 +209,15 @@ def test_the_gamma_matched_root_mean():
     g = torch.Generator().manual_seed(4)
     z = torch.randn(400_000, 8, generator=g, dtype=D)
     x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
-    assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)
-    assert sc.gamma_root(8, 1.0, 3.0) == pytest.approx(sc.chi_mean(8), rel=1e-12)
-    assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
+    context = sc.StepContext(None, 1, 1, frozenset())
+    heavy = sc.Stat(math.sqrt(ms), abs_mean=constants.act_abs("gelu", r), kurt=kurt)
+    assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.vector_norm(heavy, 8, context), rel=0.01)
+    assert list(context.stated) == [sc.MOMENT_MATCHED_NORM]
+    exact = sc.StepContext(None, 1, 1, frozenset())
+    assert sc.vector_norm(sc.Stat(1.0), 8, exact) == sc.chi_mean(8)
+    assert sc.norm_root(7, 0.0, False, exact) == math.sqrt(7)
+    assert sc.vector_norm(sc.Stat(1.0, abs_mean=0.7), 1, exact) == 0.7
+    assert not exact.stated
 
 
 # ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------

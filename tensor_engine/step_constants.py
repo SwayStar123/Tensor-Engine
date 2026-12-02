@@ -75,7 +75,7 @@ from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
-from .errors import FirstStepRefused
+from .errors import DerivationError, FirstStepRefused
 from .objectives import law as objective_law
 from .objectives import at_shape as objective_at_shape
 
@@ -164,7 +164,7 @@ class Stat:
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
-    kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a Gamma-matched energy needs it (`gamma_root`)
+    kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a norm mean reads it (`norm_root`)
     rho_across: float | None = None     # correlation of two uses in different sequences (None: as ``rho``)
     # the full correlation structure of the uses when it is not equicorrelated (`use_kernels.Uses`); None: ``rho``, ``rho_across``
     uses: Uses | None = field(default=None, compare=False, repr=False)
@@ -245,6 +245,13 @@ class Stat:
     def abs(self) -> float:
         """E|x|: given, else that of a Gaussian of this RMS."""
         return sign_mean() * self.rms if self.abs_mean is None else self.abs_mean
+
+    @property
+    def gaussian(self) -> bool:
+        """Read as a Gaussian: its moments are a Gaussian's up to rounding (kurtosis 3, E|x| = sqrt(2/pi) rms), the law
+        the rules read where they derive no other (assumption (1) above, `gaussian_read`)."""
+        return (math.isclose(self.kurt, 3.0, rel_tol=1e-12)
+                and (self.abs_mean is None or math.isclose(self.abs_mean, sign_mean() * self.rms, rel_tol=1e-12)))
 
 
 def profile_root(stat: Stat) -> float:
@@ -448,16 +455,51 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))
 
 
-def gamma_root_var(k: float, nu: float) -> float:
-    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. positive unit-mean energies w of variance ``nu``: Gamma-matched (shape k / nu, scale
-    nu), sqrt(nu) Gamma(shape + 1/2) / Gamma(shape); sqrt(k) for nu = 0, the chi mean (claim `step_norm_mean`) for
-    nu = 2 (a squared standard Gaussian)."""
+@dataclass(frozen=True)
+class Column:
+    """``count`` input columns of a weight with the same law of their energy X = Sum_u x_uj^2 over the K uses:
+    its mean ``energy`` E X, the optional root mean ``root`` E sqrt(X), and the fraction ``active`` of them that are
+    not identically zero (a one-hot input's column that no position selects has X = 0)."""
+    count: float
+    energy: float
+    root: float | None
+    active: float = 1.0
+
+    def root_mean(self) -> float:
+        """``root``, refused where it is not derived (`dense_columns`)."""
+        if self.root is None:
+            raise DerivationError("dense column norm: E sqrt(Sum_u x_u^2) over several uses is not derived")
+        return self.root
+
+
+MOMENT_MATCHED_NORM = Stated(
+    "moment-matched norm",
+    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm) is read "
+    "from the Gamma law with their mean and variance (`norm_root`; fractional k by continuation). Moments do not "
+    "determine it (tests/test_o17_constants.py); for integer k >= 2 every law with them lies in "
+    "[sqrt(E S / (1 + nu / k)), sqrt(E S)], nu the unit-mean energy's variance: relative error below nu / (2k)")
+SCALE_MIXTURE_SIGNAL = Stated(
+    "scale-mixture signal",
+    "a non-Gaussian backward signal summed over several uses is read as a Gaussian scale mixture delta = s g, its "
+    "mixing energy of variance kurt_delta kurt_x / 3 - 1 (`expected_l1`): unbounded error, none where kurt_delta < 3")
+EFFECTIVE_USES_NORM = Stated(
+    "effective-uses norm",
+    "the energy of K correlated uses is read as that of K_eff i.i.d. uses (`GradientLaw.effective_uses`) in "
+    "E sqrt(Sum_u w_u) (`expected_l1`): exact only for uncorrelated uses; no bound")
+
+
+def norm_root(k: float, nu: float, gaussian: bool, context: StepContext | None) -> float:
+    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. unit-mean energies w of variance ``nu``: sqrt(k) for constant energies (nu
+    = 0) and the chi mean (claim `step_norm_mean`) for squared standard Gaussians (``gaussian``), exactly; otherwise the
+    Gamma-matched sqrt(nu) Gamma(k / nu + 1/2) / Gamma(k / nu), stated in ``context`` (`MOMENT_MATCHED_NORM`)."""
     if k <= 0:
         return 0.0
     if nu <= 0:
         return math.sqrt(k)
-    if abs(nu - 2.0) < 1e-12:
+    if gaussian:
         return chi_mean(k)
+    if context is not None:
+        context.state(MOMENT_MATCHED_NORM)
     return math.sqrt(k) * gamma_ratio(k / nu)
 
 
@@ -530,14 +572,6 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
-def gamma_root(k: float, rms: float, kurt: float) -> float:
-    """E sqrt(Sum_{u <= k} z_u^2) for k i.i.d. entries z of RMS ``rms`` and kurtosis ``kurt``: the energy's mean k ms and variance
-    k (kurt - 1) ms^2 are matched by a Gamma law (shape k / (kurt - 1), scale (kurt - 1) ms), whose root mean is
-    sqrt(scale) Gamma(shape + 1/2) / Gamma(shape). For a Gaussian (kurt 3) this IS the chi mean of claim `step_norm_mean`; a
-    heavier-tailed entry (a gelu output: kurtosis 7) has a smaller root mean (measured: within 0.5% at k = 8, Gaussian 7% high)."""
-    return rms * gamma_root_var(k, kurt - 1.0)
-
-
 def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) -> float:
     """E h(m) for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries of mean square ``ms``) and h
     varying on the scale of m + eps (as 1 / (m + eps)). Quadrature over w = log(m / ms), whose density is proportional to
@@ -566,21 +600,19 @@ def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) ->
     return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
 
 
-@dataclass(frozen=True)
-class Column:
-    """``count`` input columns of a weight with the same law of their energy X = Sum_u x_uj^2 over the K uses:
-    its mean ``energy`` E X, the mean of its square root ``root`` E sqrt(X), and the fraction ``active`` of them that are
-    not identically zero (a one-hot input's column that no position selects has X = 0)."""
-    count: float
-    energy: float
-    root: float
-    active: float = 1.0
+def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
+    """E ||v|| of ``count`` entries of law ``stat`` (independent, row i's scaled by its ``profile``): E|v| for one, 0 for
+    a zero tensor, else `norm_root` of the energy Sum_i profile_i z_i^2, of variance count (kurt - 1) mean(profile^2)."""
+    if count == 1 or stat.rms == 0:
+        return stat.abs
+    nu = (stat.kurt - 1.0) * profile_square(stat)
+    return stat.rms * norm_root(count, nu, stat.gaussian and stat.profile is None, context)
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
-    """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X) = E|x| for
-    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian)."""
-    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
+    """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X)
+    = E|x| for one use (no reader takes it on several)."""
+    root = x.abs if uses == 1 else None
     return (Column(n, uses * x.rms ** 2, root),)
 
 
@@ -767,25 +799,31 @@ def folded_mean(mean: float, sd: float) -> float:
 
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
-    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
-    Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
-    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: given the energies a
+    Gaussian signal makes the entries Gaussian, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u = x_u^2
+    / ms_x of variance kurt_x - 1 (`norm_root`: exact for a Gaussian or constant-magnitude input); a non-Gaussian signal
+    is read as a Gaussian scale mixture delta = s g (variance kurt_delta kurt_x / 3 - 1), or the law's own root over a
+    latent (`GradientLaw.root`); a lookup's inputs are the given counts and the roots carry the signals' law (`sum_root`;
+    claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
         return entries * folded_mean(law.mean, noise)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
-    columns = sum(col.count * col.root for col in law.columns)
     rows = law.rows * profile_root(d)                   # Sum_i sqrt(profile_i): row i's entries scale by its root
-    if x is None:
-        return rows * k * c * d.rms * columns
-    if law.uses == 1:
-        return rows * k * d.abs * columns
-    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
+    if x is None or law.uses == 1:
+        columns = sum(col.count * col.root_mean() for col in law.columns)
+        return rows * k * (c * d.rms if x is None else d.abs) * columns
+    if law.root is not None:
+        return rows * law.cols * k * c * d.rms * x.rms * law.root
+    if law.context is not None:
+        if not d.gaussian:
+            law.context.state(SCALE_MIXTURE_SIGNAL)
+        if law.effective_uses != law.uses:
+            law.context.state(EFFECTIVE_USES_NORM)
+    nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+    root = norm_root(law.effective_uses, nu, d.gaussian and x.gaussian, law.context)
     return rows * law.cols * k * c * d.rms * x.rms * root
 
 
@@ -1245,25 +1283,21 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
     sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
-    independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
-    its spread to the energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other
-    atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
-    would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
-    expectation."""
+    independent, as `expected_l1`, with the norms' means (`vector_norm`; a signal profile's rows add its spread to the
+    energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other atom at zero), as
+    `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw would read
+    ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its expectation."""
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
     if x is None:
-        # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
-        # upper bound, exact where ||x||_1 is fixed (one use of a one-hot or constant input)
+        # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1), fixed at one use
         x_l1 = sum(c.count * c.energy for c in law.columns)
         x_l2 = math.sqrt(x_l1)
     else:
-        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
+        x_l1, x_l2 = n * x.abs, vector_norm(x, n, law.context) if rows else None
     if rows:
         return StepResponse(k * m * profile_root(d) * d.abs * math.sqrt(n) * x_l2,
                             math.sqrt(m * profile_active(d) * n))
-    # ||delta||^2 = Sum_i profile_i z_i^2: mean m ms, variance m (kurt - 1) ms^2 mean(profile^2), Gamma-matched
-    delta_l2 = d.rms * gamma_root_var(m, (d.kurt - 1.0) * profile_square(d))
-    return StepResponse(k * x_l1 * math.sqrt(m) * delta_l2, math.sqrt(m * law.active_cols()))
+    return StepResponse(k * x_l1 * math.sqrt(m) * vector_norm(d, m, law.context), math.sqrt(m * law.active_cols()))
 
 
 def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:

@@ -28,7 +28,7 @@ from tensor_engine.param_geometry import ParamNorm
 from tensor_engine.precision.stagnation import StepLaw, stall_ratio, unchanged_fraction
 from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, Undetermined, _fixed_offset_assumption
 from tensor_engine.seeded import EscapeScaling, momentum_log_growth
-from tensor_engine.step_constants import chi_mean, gamma_ratio, gamma_root_var
+from tensor_engine.step_constants import chi_mean, gamma_ratio, norm_root
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.tp.nulltest import FIRST_BUDGET, GROWTH, threshold
 from tensor_engine.use_kernels import Uses, coherence, equicorrelated
@@ -310,7 +310,7 @@ def test_escape_steps_decide_growth_on_the_exact_coupling():
 
 
 def test_gamma_ratio_is_accurate_at_large_and_small_shape():
-    """Master: gamma_root_var(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference cancels."""
+    """Master: norm_root(1e4, 1e-9) = 103.375 (mpmath 99.99999999999875): the log-gamma difference cancels."""
     rng = random.Random(7)
     for _ in range(300):
         s = 10.0 ** rng.uniform(-322, 18)
@@ -320,7 +320,7 @@ def test_gamma_ratio_is_accurate_at_large_and_small_shape():
         k, nu = 10.0 ** rng.uniform(0, 9), 10.0 ** rng.uniform(-12, 3)
         shape = mp.mpf(k) / nu
         exact = mp.sqrt(nu) * mp.exp(mp.loggamma(shape + mp.mpf(1) / 2) - mp.loggamma(shape))
-        assert abs(gamma_root_var(k, nu) / float(exact) - 1) <= 1e-14, (k, nu)
+        assert abs(norm_root(k, nu, False, None) / float(exact) - 1) <= 1e-14, (k, nu)
         exact = mp.sqrt(2) * mp.exp(mp.loggamma((mp.mpf(k) + 1) / 2) - mp.loggamma(mp.mpf(k) / 2))
         assert abs(chi_mean(k) / float(exact) - 1) <= 1e-14, k
 

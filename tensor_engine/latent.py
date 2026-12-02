@@ -542,15 +542,15 @@ def _excess(energy: np.ndarray, excess: np.ndarray) -> np.ndarray:
 
 def _group_root(energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: float) -> float:
     """E[sqrt(S) | c] over the rows from one group's draws (draws x rows; ``excess``: each draw's K_eff - K): S's mean
-    V = K m + excess a^2 (m the rows' mean energy, a^2 `_amplitude_square`), Gamma-matched as `gamma_root_var` matches
-    K_eff uses: V / m uses of energy m and relative variance nu, sqrt(m) gamma_root_var(V / m, nu)."""
+    V = K m + excess a^2 (m the rows' mean energy, a^2 `_amplitude_square`), Gamma-matched as `norm_root` matches
+    K_eff uses: V / m uses of energy m and relative variance nu, sqrt(m) norm_root(V / m, nu)."""
     m = energy.mean(0)
     # an unbiased amplitude product of a finite group can exceed m: an excess near -K then leaves V below 0
     variance = np.maximum(k * m + _excess(energy, excess) * _amplitude_square(energy), 0.0)
     live = m > 1e-100           # energies in units of their mean: a row below this has no energy to read
     # nu capped where a row's energy sits in one draw (nu -> inf): its shape then ~0, as is its root
     nu = np.clip(np.where(live, fourth.mean(0) / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
-    # gamma_root_var(s nu, nu) / sqrt(s nu) = `gamma_ratio`(s), s = V / (m nu); 1 for nu = 0
+    # norm_root(s nu, nu) / sqrt(s nu) = `gamma_ratio`(s), s = V / (m nu); 1 for nu = 0
     shape = variance / np.where(live, m, 1.0) / np.maximum(nu, 1e-300)
     ratio = gamma_ratio(shape)
     return float(np.mean(np.where(variance > 0, np.sqrt(variance) * ratio, 0.0)))
