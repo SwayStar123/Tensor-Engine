@@ -15,6 +15,7 @@ from tensor_engine.claims.positivity import READINGS, SELECTION_KEYS
 from tensor_engine.counts import Positions, position_counts
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.primitives import of
 from tensor_engine.primitives.base import visible_keys
 from tensor_engine.rulelang.lean import dispatch
 from tensor_engine.torch_ops import indexed_bias
@@ -551,9 +552,30 @@ def test_shape_rules_read_masked_logits_over_visible_entries_or_refuse(reader, n
             with claims_used() as used:
                 read = max(e.value({"width": n}) for e in call())
             assert {claim.name for claim in used} == {"concat_forward"}
-            assert value[~hidden].square().mean().sqrt().item() == pytest.approx(n**-0.5) == pytest.approx(read)
+            assert value[~hidden].square().mean().sqrt().item() == pytest.approx(n**-0.5)
+            assert read == pytest.approx(n**-0.5)
         return
     for call in _rms_reads(output.producer, scales):
+        with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
+            call()
+        assert not used
+
+
+@pytest.mark.parametrize("join", ["batch", "queries", "nan_keys"])
+def test_concat_refuses_masked_logits_off_the_key_axis_or_with_nan(join):
+    """Only a key join reads masked logits over their visible entries; a batch or query join, or a part that may
+    hold NaN (an empty-row softmax), still has no finite whole-tensor reading."""
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    scores = graph.contract(x, x, over=d, name="scores")
+    masked = graph.keymask(scores, "masked", "blocks", block=graph.dim("block", base_size=2))
+    if join == "nan_keys":
+        masked = graph.softmax(masked, "probs", mask="none")
+    axis = {"batch": 0, "queries": 1, "nan_keys": 2}[join]
+    output = graph.concat([masked, scores], (), "joined", along="positions", physical_axis=axis)
+    assert of(output.producer).reads_visible_entries(output.producer) is (join == "nan_keys")
+    for call in _rms_reads(output.producer, [ONE, ONE]):
         with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
             call()
         assert not used

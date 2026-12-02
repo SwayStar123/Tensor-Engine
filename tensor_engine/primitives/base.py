@@ -2207,7 +2207,7 @@ def may_be_nonfinite(t: Tensor) -> bool:
 
 
 def may_be_nan(t: Tensor) -> bool:
-    """Whether ``t`` may hold NaN (non-finite entries other than masked logits' -inf)."""
+    """Whether ``t`` may hold NaN."""
     return _key_state(t)[1]
 
 
