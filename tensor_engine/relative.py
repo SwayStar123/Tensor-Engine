@@ -29,12 +29,12 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "slowly against the optimizer's memory, so RMS(W) is a deterministic lr factor in the width, batch and duration "
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
     "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction), and takes the init "
-    "reading of `weight_decay_equilibrium` whatever the radius asked: lr wd at the squared step-to-radius ratio "
-    "(exponent 2 (mu - sigma)), the step's own relative growth of ||W||^2. A step of gradient degree 0 (the trust "
-    "ratio, or an unnormalised Adam or clipped inner) is lr RMS(W) whatever the gradient, so lr wd = lr^2, and growth "
-    "and decay are both in proportion to ||W||^2: no radius is restoring (clamp not binding). Over an inner of "
-    "gradient degree d > 0 (SGD) the step carries the gradient it is sized by: lr wd is lr^2 times that stored "
-    "gradient to the power 2 d, and whether a radius restores is not derived.",
+    "reading of `weight_decay_equilibrium` whatever the radius asked: lr wd = (lr q)^2, the squared step-to-radius "
+    "ratio (exponent 2 (mu - sigma)) and the step's own relative growth of ||W||^2, q the step's entry per unit "
+    "RMS(W) at the gradient it is sized by (`step_gradient`). q = 1, so lr wd = lr^2, for the trust ratio and an "
+    "unnormalised Adam or clipped inner; an unnormalised spectral inner's q reads the fans, SGD's the gradient. "
+    "Where q reads no gradient, growth and decay are both in proportion to ||W||^2: no radius is restoring (clamp "
+    "not binding); otherwise whether one restores is not derived.",
     consequence=("weight_decay_equilibrium",))
 
 

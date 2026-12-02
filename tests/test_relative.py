@@ -8,19 +8,20 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale, step_degree
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Orthogonal, Wrapper, _weight_scale
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.relative import RELATIVE_WEIGHT_SCALE, Relative, started_matrices
 from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
 
 BETAS = (0.9, 0.99)
 ADAM_RELATIVE = Chain(Relative(Elementwise(), normalised=False), "adam_relative")
 SGD_RELATIVE = Chain(Relative(Identity(), normalised=False), "sgd_relative")
+MUON_RELATIVE = Chain(Relative(Orthogonal(), normalised=False), "muon_relative")
 
 
 def _rms(x):
@@ -100,18 +101,21 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
         assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
 
 
-@pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE, SGD_RELATIVE], ids=lambda o: o.name)
-def test_relative_decay_is_the_init_readings_balance(optimizer):
-    """`RELATIVE_WEIGHT_SCALE`: lr wd is the squared step-to-radius ratio (`weight_decay_equilibrium` at the init
-    radius), so wd is lr times the stored sizing gradient to twice the step's gradient degree: lr wd = lr^2 for a
-    degree-0 step (the trust ratio, relative Adam), not over SGD."""
+@pytest.mark.parametrize("optimizer,unit", [(LAMB, True), (LARS, True), (ADAM_RELATIVE, True), (SGD_RELATIVE, False),
+                                            (MUON_RELATIVE, False)], ids=lambda v: getattr(v, "name", None))
+def test_relative_decay_is_the_init_readings_balance(optimizer, unit):
+    """`RELATIVE_WEIGHT_SCALE`: lr wd = (lr q)^2, `weight_decay_equilibrium` at the init radius, q the step's entry per
+    unit RMS(W) at its sizing gradient: 1 (lr wd = lr^2) for the trust ratio and relative Adam, the gradient's for
+    relative SGD, the fans' for relative Muon."""
     d = derive_for(mlp(zero_bias=False), optimizer)
     r = d.params["W_h1"]
-    degree = step_degree(optimizer.transform, None)
+    transform = optimizer.transform_for(r.param, r.geometry)
     for gauge in (MultiplierFree(), UnitInit()):
         rule = parameterize(d, optimizer, gauge)["W_h1"]
+        q = transform.entry(*Chain._stored(r, gauge.multiplier(r), optimizer.step_gradient(r)))
         assert rule.weight_decay == WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=r.mu - r.sigma, lr=rule.lr)[0]
-        assert rule.weight_decay == rule.lr + (gauge.multiplier(r) + optimizer.step_gradient(r)) * (2 * degree)
+        assert rule.weight_decay == rule.lr + q * 2
+        assert (q == ONE) == unit
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
