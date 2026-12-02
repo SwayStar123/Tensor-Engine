@@ -1304,7 +1304,8 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 RESHAPE_BACKWARD_REPEATED = Claim(
     name="reshape_backward_repeated",
     bounds=Bounds.UPPER,
-    used_by="rules.backward (a position selection whose fixed table may repeat a position: `reshape.repeats_positions`)",
+    used_by=("rules.backward (a position selection whose fixed table may repeat a position: "
+             "`graph.repeats_positions`)"),
     statement=("The backward of a selection of m output entries from n input entries whose table names each input "
                "at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has "
                "n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is "

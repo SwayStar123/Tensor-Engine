@@ -14,7 +14,7 @@ from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, total_size
+from ..graph import Dim, Graph, Tensor, count_value, repeats_positions, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
@@ -288,15 +288,16 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     # the backward scatters the output gradient: an identity for an injective selection (a slice, a permutation, a
-    # regrouping), an upper bound where the table repeats a position (`repeats_positions`, `REPEATED_SELECTION`)
+    # regrouping), an upper bound where the table repeats a position (`repeats_positions`). Both read each input
+    # entry's multiplicity as fixed: r copies give m <= r n, so an output outgrowing its input has no fixed r
     rule_set = rulelang.RuleSet(
         "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
         backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
                      If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=OUTPUT_SIZE,
                                        input_size=INPUT_SIZE),
                         claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
-                     Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
-                          "the input")),))
+                     Fail("{name}: the scatter backward reads each input entry selected a fixed number of times, "
+                          "but the output outgrows the input")),))
     claims = rule_set.claims()
 
     def own_stated(self, op, assumptions=None):
@@ -782,13 +783,3 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
 
-
-def repeats_positions(op) -> bool:
-    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
-    indices (which may coincide; the extent is not read)."""
-    index = op.attrs.get("position_index")
-    index = index[1] if isinstance(index, tuple) else index
-    if index is None or isinstance(index, (Integral, slice)):
-        return False
-    table = np.asarray(index)
-    return table.dtype != bool and (len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any()))

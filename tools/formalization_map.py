@@ -468,9 +468,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
-                           "its copies' gradients: the scatter's exponent is an upper bound (reshape_backward_repeated, "
-                           "Cauchy-Schwarz over the table's fixed multiplicity), read as attained (the copies do not "
-                           "cancel)"),
+                           "its copies' gradients: the scatter's exponent is an upper bound "
+                           "(reshape_backward_repeated, Cauchy-Schwarz over the table's fixed multiplicity), read as "
+                           "attained (the copies do not cancel): an attainment reading, premise of no claim"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "

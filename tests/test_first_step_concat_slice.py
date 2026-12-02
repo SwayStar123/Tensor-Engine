@@ -379,6 +379,9 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     # the claim read, on the executed gradient: n ms(scatter) = m ms(dy) injective, <= r m ms(dy) for r repeats
     r = max(np.bincount(np.asarray(index) % 3))
     energy, bound = (x.grad ** 2).sum().item(), (gate ** 2).sum().item()
-    assert energy == pytest.approx(bound) if distinct else energy <= r * bound
+    if distinct:
+        assert energy == pytest.approx(bound)
+    else:
+        assert energy <= r * bound
     picked.producer.attrs["position_index"] = (1, [0, 2, 1])
     assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves

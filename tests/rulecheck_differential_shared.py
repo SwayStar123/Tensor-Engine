@@ -149,7 +149,7 @@ def floor_bound_graph() -> Graph:
 
 def repeated_selection_graph() -> Graph:
     """Two position selections, one table distinct and one naming a position twice: the backward reads the scatter's
-    identity and the repeated table's bound (`reshape.repeats_positions`)."""
+    identity and the repeated table's bound (`graph.repeats_positions`)."""
     g = Graph()
     width = g.dim("hidden", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
@@ -1850,7 +1850,8 @@ def test_lean_takes_the_repeated_selection_arms_python_takes():
     graphs = ("frontier_repeated_selection",)
     queries = _flag_queries(graphs)
     seen = {(rule, read["repeated_selection"]) for rule, read in queries.values() if "repeated_selection" in read}
-    assert seen == {("backward", False), ("backward", True)}, seen
+    # a rule call that evaluates the selection's rules (another op's forward or delta) reads the flag too
+    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
     module = importlib.import_module(__name__)
@@ -2867,8 +2868,8 @@ def _attribute_accesses(active_reads):
 
     def unrecorded(flag):
         # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`,
-        # `test_lean_takes_the_repeated_selection_arms_python_takes`)
+        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
+        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_takes_the_repeated_selection_arms_python_takes`)
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:

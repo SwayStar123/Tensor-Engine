@@ -738,7 +738,7 @@ def reshape_backward_scatter_scaling : Prop :=
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
 /-- The backward of a selection of m output entries from n input entries whose table names each input at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is named exactly r times and dy is constant; r = 1 is the injective case (`reshape_backward_scatter`). The table is fixed, so r (at most its length) is a constant, exponent 0: the input gradient's RMS exponent is at most g + (output_size - input_size) / 2.
-    Used by: rules.backward (a position selection whose fixed table may repeat a position: `reshape.repeats_positions`).
+    Used by: rules.backward (a position selection whose fixed table may repeat a position: `graph.repeats_positions`).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def reshape_backward_repeated_identity : Prop :=
   (∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),

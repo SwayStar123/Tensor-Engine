@@ -9,7 +9,7 @@ from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
-from ..graph import as_dims, total_size
+from ..graph import as_dims, repeats_positions, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
 from ..errors import DerivationError
 
@@ -162,11 +162,6 @@ def _feature_size(env, index):
     return dims[-1].size if dims else None
 
 
-def _repeated_selection(env) -> bool:
-    from ..primitives.reshape import repeats_positions
-    return repeats_positions(env.op)
-
-
 def _floor_bound(env) -> bool:
     from ..primitives.base import floor_bound
     return floor_bound(env.op)
@@ -238,8 +233,8 @@ FLAGS: dict[str, Callable] = {
     "zero_gain": lambda env: env.op.attrs.get("constant_gain", 1.0) == 0,
     # the op's divisor is at or below its fixed epsilon at the base build (`primitives.base.floor_bound`)
     "floor_bound": _floor_bound,
-    # reshape: a position table that may name a position twice (`primitives.reshape.repeats_positions`)
-    "repeated_selection": _repeated_selection,
+    # reshape: a position table that may name a position twice (`graph.repeats_positions`)
+    "repeated_selection": lambda env: repeats_positions(env.op),
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

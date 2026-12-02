@@ -27,6 +27,7 @@ from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LO
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from ..graph import repeats_positions
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
 
@@ -661,19 +662,16 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
-def _repeats_positions(op, init) -> bool:
-    from ..primitives.reshape import repeats_positions  # Import cycle: primitives -> rules -> claims -> positivity.
-    return repeats_positions(op)
-
-
+# a repeated table's backward (claims.RESHAPE_BACKWARD_REPEATED)
+REPEATED_KEY = ('reshape', 'backward', 'reshape_backward_repeated', 0, 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    # stated only where the table repeats (`REPEATED_SELECTION_READINGS`)
-    ('reshape', 'backward', 'reshape_backward_repeated', 0, 'in0: g'): {"repeated table": _repeats_positions},
+    # its reading stated only where the table repeats
+    REPEATED_KEY: {"repeated table": lambda op, init: repeats_positions(op)},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -758,7 +756,6 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
-REPEATED_SELECTION_READINGS = {('reshape', 'backward', 'reshape_backward_repeated', 0, 'in0: g'): REPEATED_SELECTION}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -1255,7 +1252,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     # a repeated table's accumulated copies: attained where they do not cancel (`REPEATED_SELECTION`)
-    **{key: f'conditional: {key[2]} given {REPEATED_SELECTION.name}' for key in REPEATED_SELECTION_READINGS},
+    REPEATED_KEY: f'conditional: {REPEATED_KEY[2]} given {REPEATED_SELECTION.name}',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
@@ -1427,7 +1424,7 @@ def tie_readings(entries: dict) -> dict:
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **REPEATED_SELECTION_READINGS}
+            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, REPEATED_KEY: REPEATED_SELECTION}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated

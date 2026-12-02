@@ -126,7 +126,7 @@ BRIDGES = {
     'quintic_divided_difference': 'rule',
     'rank_one_frobenius': 'undeclared',
     'readout_coherence': 'undeclared',
-    'reshape_backward_repeated': 'conditional',
+    'reshape_backward_repeated': 'rule',
     'reshape_backward_scatter': 'rule',
     'reshape_forward': 'rule',
     'residual_backward': 'rule',

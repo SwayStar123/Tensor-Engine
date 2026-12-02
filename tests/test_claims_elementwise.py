@@ -559,8 +559,12 @@ def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
     graph = Graph()
     source = graph.input("source", graph.dim("source_width"))
     grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
-    with pytest.raises(DerivationError, match="injective selection"):
+    with pytest.raises(DerivationError, match="selected a fixed number of times"):
         rules.backward(grown, [X], G, None, None, TRAINING)
+    # a repeated table too: its copies' count would grow, not the fixed r claims.RESHAPE_BACKWARD_REPEATED reads
+    repeated = graph.slice(source, (graph.dims["grown_width"],), "repeated", position_index=(1, [0, 0])).producer
+    with pytest.raises(DerivationError, match="selected a fixed number of times"):
+        rules.backward(repeated, [X], G, None, None, TRAINING)
 
 
 # needs rule integration

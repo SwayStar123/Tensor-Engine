@@ -77,7 +77,7 @@
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`).
-     floor_bound (bool: `primitives.base.floor_bound`), repeated_selection (bool: `reshape.repeats_positions`).
+     floor_bound (bool: `primitives.base.floor_bound`), repeated_selection (bool: `graph.repeats_positions`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),

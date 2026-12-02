@@ -22,7 +22,10 @@ import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections.abc import Callable
+from numbers import Integral
 from typing import Any, Union
+
+import numpy as np
 
 from .assumptions import Stated
 from .errors import DerivationError
@@ -142,6 +145,18 @@ def selected_positions(selector) -> range | None:
     if step == 1 and start is not None and start < 0 and (stop is None or stop < 0):    # counted from the end
         return range(start, 0 if stop is None else stop)
     return None
+
+
+def repeats_positions(op) -> bool:
+    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
+    indices (which may coincide; the extent is not read)."""
+    index = op.attrs.get("position_index")
+    index = index[1] if isinstance(index, tuple) else index
+    if index is None or isinstance(index, (Integral, slice)):
+        return False
+    table = np.asarray(index)
+    return table.dtype != bool and (len(np.unique(table)) < table.size
+                                    or bool((table < 0).any() and (table >= 0).any()))
 
 
 @dataclass(frozen=True)
