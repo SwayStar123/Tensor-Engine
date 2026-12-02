@@ -182,8 +182,11 @@ PLANTS = {
     "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
         lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
         raises=FloatingPointError),
-    "tensor_engine.validate:pool_logit_scale": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
-    "tensor_engine.validate:_on_base_build": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
+    "tensor_engine.validate:pool_output_floor": Plant(lambda: pools._checked(cancelling=True)[0],
+                                                       lambda: pools._checked()[0]),
+    "tensor_engine.validate:_premised_values": Plant(lambda: pools._checked(output_factor=1e-3)[0],
+                                                     lambda: pools._checked()[0]),
+    "tensor_engine.validate:_on_base_build": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
