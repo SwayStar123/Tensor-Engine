@@ -378,6 +378,28 @@ def test_a_block_invoked_twice_is_written_once_per_module_with_every_invocation_
     assert _numeric_sites(_symbolic_trace(model, example(model), use_export=True), block_of) == []
 
 
+def test_numeric_writes_are_found_once_per_forward_state(monkeypatch):
+    """Two builds with other parameter entries share their writes (traced once); a build whose own state differs (an
+    attribute its forward's module holds) is traced again, to the same writes."""
+    from tensor_engine import frontend
+    from tests.setup_cases import HeldBlock, MHC
+    _, example, kwargs, _ = CASES["held"]
+    traced = trace(lambda **s: MHC(s["width"], s["depth"], block=HeldBlock), example, None, kwargs["layouts"],
+                   axes=kwargs["axes"])
+    values = {(op.output.name, "eps"): 1e-7 for op in traced.graph.ops if op.kind == "sinkhorn"}
+    traces, trace_ = [], frontend._symbolic_trace
+    monkeypatch.setattr(frontend, "_symbolic_trace", lambda *a, **k: traces.append(None) or trace_(*a, **k))
+    found = []
+    for seed, note in ((0, None), (1, None), (1, "another state")):
+        torch.manual_seed(seed)
+        model = MHC(32, 3, block=HeldBlock)
+        model.note = note
+        before = len(traces)
+        found.append((traced.numeric_writes(model, values), len(traces) - before))
+    assert [writes for writes, _ in found] == [found[0][0]] * 3 and found[0][0]
+    assert [bool(count) for _, count in found] == [True, False, True]
+
+
 class _LiftedShift(nn.Module):
     """Adds a plain tensor attribute built from its float setting ``shift``: Dynamo lifts it to a graph constant."""
 
