@@ -1160,9 +1160,13 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     centred writes); its keys' are not (the blocks' sums have no base value), so a deeper build is refused, naming the
     keys alone and the check that admits them. `validate.own_floor_rows` executed at depth 3 (the shipped model of the
     traced graph there, its derived coefficients scaled to 3) holds every key: passed as confirmed, the crossovers
-    admit that build, and its depth-moving inits, lrs and eps are the base values times 3 to the rule's exponents. Every parameter's group but q_out's: its eps envelope's branches move apart along
-    depth and width alike (open constants, refused at every build off the base, independent of the crossovers).
+    admit that build, its groups and init carry the Stated each admitted key rests on (the base build's none), and
+    its depth-moving inits, lrs and eps are the base values times 3 to the rule's exponents. Every parameter's group
+    but q_out's: its eps envelope's branches move apart along depth and width alike (open constants, refused at every
+    build off the base, independent of the crossovers). A trainable zero query's keys set no read's output at init
+    (its weights are 1/n), so the norms after the reads are placed though the keys are not; in training they do.
     Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
+    from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
     from tensor_engine.errors import OpenBranchConstants
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.validate import ShippedModel, at_measurement, own_floor_rows
@@ -1198,8 +1202,14 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
         return past, [(order[name][1], p.at is None) for name, p in sorted(past.items(), key=lambda x: order[x[0]])]
     measured = derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=2, seq=16), ADAM)
     past, found = divisors(d, rules)
-    assert found == divisors(measured, parameterize(measured, ADAM))[1] == [("depth_read", True), ("norm", False)] * 5
+    assert found == divisors(measured, parameterize(measured, ADAM))[1]
     keys = {name for name, p in past.items() if p.at is None}
+    kind = {op.output.name: op.kind for op in t.graph.ops}
+    assert {kind[name] for name in keys} == {"depth_read"} and {kind[name] for name in past.keys() - keys} == {"norm"}
+    for name in keys:
+        op = t.graph.tensors[name].producer
+        assert op.param.zero_init and op.param.trainable and not primitives.of(op).divisor_sets_output(op)
+        assert depth_read_module._weights_read_keys(op, trained=True)
     for p in past.values():
         if p.at is not None:
             assert not p.excludes({"width": 1, "depth": 3}) and p.excludes({"width": 1, "depth": 2 * p.at}), p
@@ -1225,6 +1235,13 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
         params, rules, at, 1e-3, 1e-8, base_betas=(0.9, 0.99), graph=t.graph, engine_name=t.engine_name,
         transposed=t.transposed, confirmed=held, branch_ratios=at, stock=True)}
     assert groups.keys() == params.keys()
+    admitted = {own_floor_rows_stated(name) for name in keys}
+    assert all(set(g["stated"]) == admitted for g in groups.values())
+    assert not any("stated" in g for g in t.param_groups(
+        AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=t.bases,
+        stock=True))
+    assert admitted <= set(t.init_(AttnResGPT(32, 3), rules, {"width": 32, "depth": 3}, confirmed=held))
+    assert not admitted & set(t.init_(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}))
     base = {name: value for name, _, value in t.init_plan(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1})}
     deep = {name: value for name, _, value in t.init_plan(model, rules, {"width": 32, "depth": 3}, confirmed=held)}
     for layer in range(3):

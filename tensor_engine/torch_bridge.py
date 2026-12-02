@@ -67,7 +67,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
-    build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
+    build's sizes over the derivation's base build where each branch is selected (default ``ratios``); a group
+    admitted past a branch's end by it carries what that rests on (key "stated", `PastCrossover.admitted`).
     ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
@@ -103,8 +104,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
-        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
-                       branch_reference, base_steps)
+        admitted = require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
+                                  branch_reference, base_steps)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read
@@ -151,6 +152,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
+        if admitted:        # past a branch's end on an executed reading (`PastCrossover.admitted`)
+            group["stated"] = admitted
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:

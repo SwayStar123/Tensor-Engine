@@ -14,7 +14,7 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
+from tensor_engine.validate import ShippedModel, _at_base, floor_branch, own_floor_rows, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -109,11 +109,15 @@ def _upstream(input_factor: float):
                                seeds=eps.SEEDS)
 
 
-def _own(width: float):
-    """B's divisor's own rows at ``width`` times its base width: its eps-free branch ends at 100x."""
+def _shipped(ratios) -> ShippedModel:
+    """B executed at ``ratios`` to its base build: its eps-free branch ends at 100x the base width."""
     d = derive_for(eps._scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
-    return own_floor_rows(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, ratios={"width": width}),
-                          seeds=eps.SEEDS)
+    return ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, ratios=ratios)
+
+
+def _own(width: float):
+    """B's divisor's own rows at ``width`` times its base width."""
+    return own_floor_rows(_shipped({"width": width}), seeds=eps.SEEDS)
 
 
 def _unexecuted():
@@ -144,14 +148,19 @@ PLANTS = {
                                                   lambda: _rows("summed", "W_in", "W_mid"), **NONE),
     "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine(), torch.float32),
                                                      lambda: other_eps(*_machine(), torch.float64)),
-    "tensor_engine.parameterization:require_branch": guards(
-        lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
+    "tensor_engine.parameterization:require_branch": (
+        *guards(lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)],
+                raises=DerivationError),
+        *guards(lambda held: require_branch(_ended(), {"width": 128}, STEP_FIELDS, held), (frozenset({"norm"}),),
+                [(frozenset({"another"}),)], raises=DerivationError)),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:own_floor_rows": Plant(lambda: _own(128), lambda: _own(1)),
+    "tensor_engine.validate:_at_base": guards(lambda ratios: _at_base(_shipped(ratios), "floor_branch"), (None,),
+                                              [({"width": 2},)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

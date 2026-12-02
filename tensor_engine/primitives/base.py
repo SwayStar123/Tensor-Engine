@@ -1682,14 +1682,13 @@ class Base(NamedTuple):
     `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
     places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
     and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
-    entry's share of the moment. ``premise``: (a, b, offset) triples of tensor names and orders: a lower side proved at
-    every build at b's derived forward order plus offset holds at a's derived order only where that is at most it
-    (`extrapolates`)."""
+    entry's share of the moment. ``proved_at``: (a, b, offset) triples of tensor names and orders: a lower side proved
+    at every larger build at b's derived forward order plus offset, read at a's (`extrapolates`)."""
     value: float
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
-    premise: frozenset = frozenset()
+    proved_at: frozenset = frozenset()
 
     def scaled(self, factor: float) -> "Base":
         return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
@@ -1698,19 +1697,22 @@ class Base(NamedTuple):
         """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
         if self.side != AT_MOST:
             return self
-        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred, premise=self.premise)
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred,
+                                                    proved_at=self.proved_at)
 
     def extrapolates(self, order) -> "Base | None":
-        """Itself where each premise holds at the derived forward orders ``order`` (a tensor name's), else None: read
-        at the derived order a lower side proved at a lower one overstates the moment past the base."""
+        """Itself where at the derived forward orders ``order`` (a tensor name's) each order it is read at is at most
+        the one it is proved at, else None: past the base (larger builds only) a lower side read at a slower fall
+        overstates the moment."""
         held = all((a := order(x)) is not None and (b := order(y)) is not None and a.le(b + offset)
-                   for x, y, offset in self.premise)
+                   for x, y, offset in self.proved_at)
         return self if held else None
 
 
 def at_least(bound: "Base", out: Tensor, term: Tensor, offset: Mono = ONE, **fields) -> "Base":
-    """A lower side ``bound``'s value at every build, proved at ``term``'s forward order plus ``offset``, on ``out``."""
-    return Base(bound.value, AT_LEAST, premise=bound.premise | {(out.name, term.name, offset)}, **fields)
+    """A lower side ``bound``'s value at every larger build, proved at ``term``'s forward order plus ``offset``, on
+    ``out``."""
+    return Base(bound.value, AT_LEAST, proved_at=bound.proved_at | {(out.name, term.name, offset)}, **fields)
 
 
 def bounding(*sides: str) -> str:

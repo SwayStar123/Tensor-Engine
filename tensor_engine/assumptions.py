@@ -1923,15 +1923,15 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
 
 
 def own_floor_rows(name: str) -> Stated:
-    """What admitting a build past the end of ``name``'s eps-free base branch rests on (`PastCrossover.excludes` with
-    ``name`` confirmed): no coefficient reads it."""
+    """What applying coefficients at a build past ``name``'s eps-free base branch's end rests on
+    (`parameterization.PastCrossover.admitted`)."""
     return Stated("own floored rows above eps",
-                  f"{name}: every row of its normalising moment is above its epsilon at the target build, executed "
-                  "there at init: that build is on the eps-free branch its base moment selects, and the moment being "
-                  "a monotone power of the size ratios, so is every build between it and the base. It admits that "
-                  "build whether the branch's end is located or not and sets no coefficient (the derived eps-free "
-                  "ones apply). It admits no build past an onset or off an eps-dominated base branch (rows above eps "
-                  "say nothing there).", check="own_floor_rows")
+                  f"{name}: at the target build at init every row of its normalising moment is above its epsilon, so "
+                  "that build is on the eps-free branch its derived coefficients rest on; set by none. Read at init, "
+                  "as the base branch is (`floored divisor base branch`: training keeps the branch init selects). "
+                  "Read on the engine's model of the traced graph at that build (`validate.ShippedModel` with "
+                  "ratios), which is the user's module only where the graph equals it at that size.",
+                  check="own_floor_rows")
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:

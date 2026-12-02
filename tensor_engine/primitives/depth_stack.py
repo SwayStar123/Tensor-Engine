@@ -28,7 +28,7 @@ from ..rulelang import DX, G, X
 from ..index_maps import position_wise
 from .base import first_order, MOVES_COORDINATES, BaseValue, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
-from .stream import Stream
+from .stream import stream_base
 
 
 def stack_start(t: Tensor):
@@ -87,8 +87,8 @@ class DepthStack(BaseValue, Gather, Primitive):
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
-    # the state is a residual stream started at its first entry and pushed its entries (a stream's base value)
-    base_value = Stream.base_value
+    def base_value(self, op, bases, graph):
+        return stream_base(op, bases, graph)    # its state: a residual stream started at its first entry
 
     def stream_depth(self, op):
         return op.attrs["depth"]

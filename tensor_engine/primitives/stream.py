@@ -7,8 +7,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import (first_order, at_least, AT_LEAST, CARRIES, EXACT, BaseValue, Dependence, InitRows, KeepsStreamMoment,
-                   Primitive, Sums, centred_write, own_first, rescaled, same_axes)
+from .base import (first_order, at_least, AT_LEAST, CARRIES, EXACT, Base, BaseValue, Dependence, InitRows,
+                   KeepsStreamMoment, Primitive, Sums, centred_write, own_first, rescaled, same_axes)
 from .base import ForwardSum
 
 
@@ -62,17 +62,7 @@ class Stream(InitRows, BaseValue, Primitive):
         return Identity()
 
     def base_value(self, op, bases, graph):
-        """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
-        induction over the layers each typical layer's is; centred where its start and every write are."""
-        from . import of
-        start = bases[0]
-        if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
-            return None
-        updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
-        if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
-            return None
-        centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
-        return at_least(start, op.output, op.inputs[0], centred=centred)
+        return stream_base(op, bases, graph)
 
     def stream_depth(self, op):
         return op.attrs["depth"]
@@ -148,3 +138,18 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def stream_base(op, bases, graph) -> Base | None:
+    """A stream's base value (`Stream`, `depth_stack.DepthStack`): at least its start's where every update keeps the
+    stream's mean square (`keeps_stream_moment`): by induction over the layers each typical layer's is; centred where
+    its start and every write are."""
+    from . import of
+    start = bases[0]
+    if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
+        return None
+    updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+    if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
+        return None
+    centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
+    return at_least(start, op.output, op.inputs[0], centred=centred)

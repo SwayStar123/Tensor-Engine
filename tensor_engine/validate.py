@@ -4474,11 +4474,17 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
+def _at_base(model, check: str) -> None:
+    """Refuse a model executing a build past its base (`ShippedModel.ratios`) for a check about the base build."""
+    if getattr(model, "ratios", None):
+        raise ValueError(f"{check} reads the base build: pass the model at it, not at ratios {dict(model.ratios)}")
+
+
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """A diagnostic for users and tests, no premise (the branch the rules read is `floor_branch`'s): at init, at the
-    base build, per op with an eps moment (`Primitive.eps_moment`), each seed's smallest ratio of a sampled row's
-    normalising moment to its epsilon (at least 1: every sampled row is above its floor, attenuated by at most
-    1/2)."""
+    build ``model`` executes, per op with an eps moment (`Primitive.eps_moment`), each seed's smallest ratio of a
+    sampled row's normalising moment to its epsilon (at least 1: every sampled row is above its floor, attenuated by
+    at most 1/2)."""
     d = model.derivation
     return _row_margins(model, {op: None for op in d.graph.ops if of(op).eps_moment(
         op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
@@ -4490,6 +4496,7 @@ def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed
     does: E m over eps on the eps-free side, eps over E m on the floor-bound one. Where the base value is not derived
     the op is read eps-free (stated "not derived"), and this check is the only evidence for that side. It places the
     recorded crossover; it sets no coefficient."""
+    _at_base(model, "floor_branch")
     d = model.derivation
     stating = {op: floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
     return _row_margins(model, stating, seeds, first_seed, branch=True)
@@ -5281,6 +5288,7 @@ def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     Where the overlaps lead (nu >= 1) one build cannot read how they scale along an axis, which `module_conformance`
     reads (`_alignment_verdict`): partial, not refuted. Its inputs' law decides nu: read where the inputs are declared
     data (`undeclared`)."""
+    _at_base(model, "first_step_alignment")
     d = model.derivation
     stating = sorted(name for name, r in d.params.items() if states_first_step_alignment(r))
     ops = {name: param_uses(d.graph, name) for name in stating}

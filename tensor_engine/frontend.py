@@ -1391,18 +1391,19 @@ class Traced:
         return tuple(writes)
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
-                        confirmed: frozenset[str] = frozenset()) -> None:
+                        confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``)."""
+        ``confirmed``); returns what the factors admitted past a branch's end rest on."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
         names = [name for name in self.multiplier_names if name in factors]
         ratios = self.ratios(scale, set())
-        require_factor_branch(branches, names, ratios, confirmed)
+        admitted = require_factor_branch(branches, names, ratios, confirmed)
         set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
+        return admitted
 
 
 def _manual_seed(seed: int) -> None:

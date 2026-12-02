@@ -50,9 +50,9 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, at_least, AT_LEAST, EXACT, UNIT, BaseValue, Dependence, Primitive, Sums, backward_sum,
-                   centred_write, floor_ratio, floor_read, gradient_formed, product_sum, weight_gradient, same_axes,
-                   use_positions, declared_positions)
+from .base import (first_order, at_least, AT_LEAST, AT_MOST, EXACT, UNIT, BaseValue, Dependence, Primitive, Sums,
+                   backward_sum, centred_write, floor_ratio, floor_read, gradient_formed, product_sum, weight_gradient,
+                   same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -181,6 +181,12 @@ def _zero_query(op) -> bool:
     return op.param.zero_init and op.param.pretrained is None
 
 
+def _weights_read_keys(op, trained: bool) -> bool:
+    """Whether its weights depend on the keys: at init unless its query starts at zero (weights 1/n); in training also
+    once a trainable query moves."""
+    return not _zero_query(op) or trained and op.param.trainable
+
+
 class DepthRead(BaseValue, Primitive):
     kind = "depth_read"
     sums_operands = False
@@ -287,11 +293,12 @@ class DepthRead(BaseValue, Primitive):
         return super().own_stated(op, assumptions) + random + update
 
     def post_solve_premises(self, op, d, readers):
-        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
-        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
+        """The keys' divisor: their attenuation where the query's logits read them (in training), their backward to
+        the sources."""
+        return floor_read(op, d, readers, output=_weights_read_keys(op, trained=True))
 
     def divisor_sets_output(self, op):
-        return not _zero_query(op)          # weights 1/n whatever the keys
+        return _weights_read_keys(op, trained=False)        # placements are read at init
 
     def eps_sources(self, op, graph):
         """Every source its keys normalise: the stack's entries (its start's and each push's) and the partial sum."""
@@ -302,14 +309,20 @@ class DepthRead(BaseValue, Primitive):
         return (start.inputs[0], *pushed, *op.inputs[1:])
 
     def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps): the smallest source's moment. Its base value is at least the
-        least of the sources' where each is exact or a lower bound (the moving source's is among them); else not
-        derived (unit, the eps-free branch)."""
+        """Each source's keys divide by sqrt(ms + eps), and the first source to change regime ends the reading: on the
+        eps-free branch (every source's base exact or a lower bound above eps) the fastest-falling, at the least base
+        (exact where every one is, else at least); on the floor-bound one (every source's base exact, at or below eps)
+        the fastest-rising, at most the largest base. Mixed or other sides: not derived (unit, read eps-free)."""
+        known = all(b is not None and b.side in (EXACT, AT_LEAST) for b in bases)
+        if known and all(b.side == EXACT and floor_ratio(KEY_EPS, b) >= 1 for b in bases):
+            largest = max(bases, key=lambda b: b.value)
+            return (functools.reduce(Mono.max, ins) * 2, floor_ratio(KEY_EPS, largest),
+                    EXACT if len(bases) == 1 else AT_MOST)
         moment = functools.reduce(Mono.min, ins) * 2
-        if any(b is None or b.side not in (EXACT, AT_LEAST) for b in bases):
+        least = min(bases, key=lambda b: b.value) if known else None
+        if least is None or floor_ratio(KEY_EPS, least) >= 1:
             return moment, KEY_EPS, UNIT
-        least = min(bases, key=lambda b: b.value)
-        return moment, floor_ratio(KEY_EPS, least), EXACT if len(bases) == 1 else AT_LEAST
+        return moment, floor_ratio(KEY_EPS, least), EXACT if all(b.side == EXACT for b in bases) else AT_LEAST
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

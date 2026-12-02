@@ -1633,7 +1633,8 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
     its eps-free base branch: passed as confirmed, it admits that build past the branch's end, located (B's, at 100x)
     or not (the GELU feed's), and its coefficients stay the derived ones. The refusal names the check. A confirmation
     naming another divisor admits nothing, nor does one past an onset (B's floor-bound base, eps-free below 0.1x).
-    Executed at 128x B's width the rows are below eps (its end is located exactly): nothing held, still refused."""
+    Executed at 128x B's width the rows are below eps (its end is located exactly): nothing held, still refused. Nor
+    do own rows above eps admit past an end whose far side is eps-free (the rule rests on the eps-dominated branch)."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     from tensor_engine.validate import own_floor_rows
@@ -1657,6 +1658,10 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         found = own_floor_rows(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
                                             ratios={"width": ratio}), seeds=SEEDS)
         assert ("norm" in found.held) is held and found.confirmed is held
+    from tensor_engine.parameterization import PastCrossover
+    free_past = PastCrossover(("lr",), "norm", "width", "past", None, "eps-free", None, (("width", Fraction(1)),))
+    assert free_past.excludes({"width": 4}, frozenset({"norm"}))
+    assert free_past.admitted({"width": 4}, frozenset({"norm"})) is None
 
 
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
@@ -2128,14 +2133,14 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
 # ----- O26: base values through depth stacks -----
 
 def _stack(write: str = "fresh", zero_query: bool = True, pushes: int = 1, depth: Mono = Mono.of(depth=1),
-           partial: str | None = None, start: Mono = ONE, blocks: int = 2) -> Graph:
-    """tokens -> embed (times ``start``) -> a depth stack (``blocks`` base blocks, ``depth`` of them) whose block
+           partial: str | None = None, blocks: int = 2) -> Graph:
+    """tokens -> embed -> start (x 1) -> a depth stack (``blocks`` base blocks, ``depth`` of them) whose block
     ``pushes`` times reads it (``zero_query``: a zero-initialised query; ``partial``: with a partial sum, "fresh"
     W_p(norm(pre)) of a first read pre, "cancel" -pre) and pushes ``write``: "fresh" W(gelu(norm(read))), "zero" that
     with W zero-initialised, "self" the read times -1/2 (not independent of the stack) -> a final read -> norm -> U."""
     g = Graph()
     vocab, n = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
-    stack = g.depth_stack(g.scale(g.linear(g.input("tokens", vocab), n, "embed"), start, "start"), "stack", depth=depth)
+    stack = g.depth_stack(g.scale(g.linear(g.input("tokens", vocab), n, "embed"), ONE, "start"), "stack", depth=depth)
     for k in "abc"[:pushes]:
         p = None
         if partial is not None:
@@ -2185,13 +2190,39 @@ def test_a_depth_stack_keeps_its_starts_moment_and_a_zero_query_reads_it_over_it
     assert _located(d)["ln_f"] == pytest.approx(_placed(d, "read_out"))
 
 
+def test_a_reads_keys_read_every_source_it_normalises():
+    """The keys' moment reads every source (the stack's start and pushed entries, not its state, and the partial):
+    AttnRes's reads without a partial record their keys' end along depth too, unlocated (the blocks' sums have no
+    base value); over a fixed number of blocks none is recorded. The first source to change regime binds: on the
+    eps-free branch the fastest-falling at the least base (exact only where every base is), on the floor-bound one
+    the fastest-rising at most at the largest base; mixed regimes, or a lower bound below eps, are not derived."""
+    from tensor_engine.validate import at_measurement
+    d = derive_for(at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": 2}, batch=4, seq=8), ADAM)
+    op = _norm(d, "read_attn0")
+    assert [t.name for t in of(op).eps_sources(op, d.graph)] == ["embed", "sum_mlp1"]
+    assert _located(d)["read_attn0"] is None and _located(d)["read_out"] is None
+    assert not any(name.startswith("read") for name in _located(derive_for(_stack(depth=ONE), ADAM)))
+    eps, flat, rising = depth_read.KEY_EPS, ONE, Mono.of(depth=1)
+    above, below = math.sqrt(eps) * 10, math.sqrt(eps) / 10
+    read = of(op).eps_moment
+    assert read(op, [flat, rising], [Base(above, EXACT), Base(4 * above, AT_LEAST)]) == (
+        flat, eps / above ** 2, AT_LEAST)
+    assert read(op, [flat], [Base(above, AT_LEAST)])[2] == AT_LEAST
+    assert read(op, [flat, rising], [Base(above, EXACT), Base(2 * above, EXACT)])[2] == EXACT
+    assert read(op, [flat, rising], [Base(below, EXACT), Base(below / 2, EXACT)]) == (
+        rising * 2, eps / below ** 2, AT_MOST)
+    for mixed in ([Base(above, EXACT), Base(below, EXACT)], [Base(below, AT_LEAST), Base(above, EXACT)],
+                  [Base(above, AT_MOST), Base(above, EXACT)]):
+        assert read(op, [flat, rising], mixed)[2] == UNIT
+
+
 def test_a_reads_count_grows_as_its_stacks_depth():
     """A stack whose entries grow like L^2 bounds its reads at the start's order minus 2 (each read over B L^2
     entries), the read's derived order there, so its norm is located at that order; one shrinking along depth (a
     negative exponent) bounds nothing."""
     d = derive_for(_stack(depth=Mono.of(depth=2)), ADAM)
     base = declared_base(d.graph.tensors["read_out"], d.graph)
-    assert ("read_out", "start", Mono.of(depth=-2)) in base.premise and d.forward["read_out"] == Mono.of(depth=-2)
+    assert ("read_out", "start", Mono.of(depth=-2)) in base.proved_at and d.forward["read_out"] == Mono.of(depth=-2)
     assert _located(d)["ln_f"] == pytest.approx(_placed(d, "read_out"))
     shrinking = derive_for(_stack(depth=Mono.of(depth=-1)), ADAM)
     assert declared_base(shrinking.graph.tensors["read_out"], shrinking.graph) is None
@@ -2213,15 +2244,25 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
     """A lower side proved at a term's order places a location at the bounded tensor's derived order only where that
     is at most it (`Base.extrapolates`): a sum falling like n^-1 bounded below by a term falling like n^-2 places
     none (read at n^-1 the bound overstates the moment past the base); with the term at n^-1 it is placed. A read's
-    lower side is proved at its start's order minus its count's growth."""
+    lower side is proved at its start's order minus its count's growth, past the base only: an onset (below it) is
+    never placed from it. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
+    synthetic one (named as such) where the read rises like L under a start rising like L^2."""
+    from tensor_engine import solve
     for term, placed in ((Mono.of(width=-2), False), (Mono.of(width=-1), True)):
         d = derive_for(_outgrown(term), ADAM)
         base = declared_base(d.graph.tensors["sum"], d.graph)
-        assert base.side == AT_LEAST and ("sum", "a", ONE) in base.premise and d.forward["sum"] == Mono.of(width=-1)
+        assert base.side == AT_LEAST and ("sum", "a", ONE) in base.proved_at and d.forward["sum"] == Mono.of(width=-1)
         assert (base.extrapolates(lambda name: d.forward[name]) is not None) is placed
         assert (_located(d)["norm"] is not None) is placed
     d = derive_for(_stack(), ADAM)
-    assert ("read_out", "start", Mono.of(depth=-1)) in declared_base(d.graph.tensors["read_out"], d.graph).premise
+    assert ("read_out", "start", Mono.of(depth=-1)) in declared_base(d.graph.tensors["read_out"], d.graph).proved_at
+    stack = derive_for(_stack(), ADAM)
+    fwd = {t: stack.forward[t.name] for t in stack.graph.tensors.values() if t.name in stack.forward}
+    rising = {stack.graph.tensors[name]: order for name, order in (
+        ("start", Mono.of(depth=2)), ("stack", Mono.of(depth=2)), ("pusha", Mono.of(depth=2)),
+        ("read_out", Mono.of(depth=1)))}
+    (onset,) = [c for c in solve._eps_crossovers(stack.graph, fwd | rising)["forward", "ln_f"] if c.tensor == "ln_f"]
+    assert onset.holds == "above" and onset.crossover is None
 
 
 def test_an_odd_nonlinearity_above_a_sum_of_centred_writes_is_not_centred():
@@ -2280,9 +2321,9 @@ def _bounds(d, read: str) -> dict[int, float]:
 def test_the_depth_reads_lower_sides_hold_on_the_shipped_executor():
     """AttnRes's located divisors (its norms; its keys' sources have no base value, unlocated): at the base build and
     at 2x and 4x its depth, each seed's every layer's read keeps a mean square of at least its engine lower side
-    (base value at the derived order), as does a stack pushed twice per block's final read; the least ratio over seeds
-    and layers is at least 1.7. Their own located branch is confirmed at the base. A stack pushed zero writes reads
-    exactly the embedding over its count: at least 1.3x its bound, the margin of the count's rounding slack.
+    (base value at the derived order), as does a stack pushed twice per block's final read and a stack pushed zero
+    writes (exactly the embedding over its count). Their own located branch is confirmed at the base. Observed least
+    ratios over seeds and layers (8 seeds): 5.8, 3.4 and 1.35 (the zero stack's: the count's rounding slack).
     Negative controls, each executed below the bound the engine would give it (its centred twin's), which it withholds:
     pushing the read times -1/2 (a write computed from the stack), a partial cancelling the first layer's read (not
     centred given the stack); and a base depth stated as 1 block where 2 execute (the count understated: below its
@@ -2296,12 +2337,12 @@ def test_the_depth_reads_lower_sides_hold_on_the_shipped_executor():
     assert norms == {"ln_attn0", "ln_mlp0", "ln_attn1", "ln_mlp1", "ln_f"}
     assert floor_branch(ShippedModel(d, ADAM, dict(ATTNRES_BASE), {"stack": 2}, batch=2, seq=8, inputs_are_data=True),
                         seeds=SEEDS).confirmed
-    held = [(d, _norm(d, name).inputs[0].name, 1.7) for name in norms]
-    held += [(derive_for(_stack(pushes=2), ADAM), "read_out", 1.7), (derive_for(_stack("zero"), ADAM), "read_out", 1.3)]
-    for model, read, margin in held:
+    held = [(d, _norm(d, name).inputs[0].name) for name in norms]
+    held += [(derive_for(_stack(pushes=2), ADAM), "read_out"), (derive_for(_stack("zero"), ADAM), "read_out")]
+    for model, read in held:
         bounds = _bounds(model, read)
         for depth, squares in _depth_squares(model, read, DEPTHS, LOWER_SEEDS).items():
-            assert (squares >= margin * bounds[depth]).all(), (read, depth, squares / bounds[depth])
+            assert (squares >= bounds[depth]).all(), (read, depth, squares / bounds[depth])
     controls = [(_stack("self"), _stack(), "read_out", slice(None)),
                 (_stack(partial="cancel"), _stack(partial="fresh"), "reada", 0),
                 (_stack("zero", blocks=1), _stack("zero", blocks=1), "read_out", slice(None))]

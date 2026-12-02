@@ -256,7 +256,7 @@ PLANTS = {
         _loaded, ("AdamW",), [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
     "tensor_engine.parameterization:PastCrossover.__post_init__": guards(
         lambda axis: replace(CROSSOVER, axis=axis), ("width",), [("batch",)]),
-    "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),
-                                                                     [({"width": 8},)]),
+    "tensor_engine.parameterization:PastCrossover._off": guards(
+        lambda ratios: CROSSOVER._off(ratios, frozenset(), None, None), ({"width": 8, "depth": 1},), [({"width": 8},)]),
     "tensor_engine.read_log:Reads.value": guards(_read_back, (nn.LayerNorm(4),), [(_Held(),)], raises=FrontendError),
 }
