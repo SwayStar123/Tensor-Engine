@@ -136,6 +136,95 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted, total=NO_TOTAL) == ("serves demoted", True)
 
 
+@pytest.fixture
+def probe(monkeypatch):
+    """A conditions-free copy of `linear_lookup_rows` (two terms, read by a rule) whose only ATTAINS entries are the
+    given ones (term -> how), and a reading of its bridge with ``exact_terms`` declared (None: undeclared)."""
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_LOOKUP_ROWS
+    from tensor_engine.claims.attainment import Table
+    base = replace(LINEAR_LOOKUP_ROWS, name="rows_probe", exact_terms=None)
+    read = claim_readers.readers()[LINEAR_LOOKUP_ROWS.name]
+
+    def bridge(entries: dict[int, str], terms: tuple[int, ...] | None) -> str:
+        table = Table({("linear", "param_activation", base.name, term, "factor+x0"): (how, "a reason")
+                       for term, how in entries.items()})
+        monkeypatch.setattr(fm, "attains_table", lambda: table)
+        fm._table_terms.cache_clear()
+        facts = {**base.facts, **{f"exact_term_{i}": "True" for i in terms or ()}}
+        return fm.claim_category(replace(base, exact_terms=terms, facts=facts), "Linear", read, total=NO_TOTAL)
+
+    assert not fm.conditions(base)
+    yield bridge
+    fm._table_terms.cache_clear()
+
+
+@pytest.mark.parametrize("how", ["exact", "lower", "conditional"])
+def test_an_upper_claim_keeps_its_bridge_only_when_its_declared_exact_terms_cover_every_attained_read(probe, how):
+    """`Claim.exact_terms` against the attainment tables (`_sides_proved`): an exact, lower or conditional entry reads
+    its term attained, so the claim is credited only when every such term is declared exact; undeclared (None), it
+    keeps the per-claim rule (one-sided)."""
+    assert probe({0: "upper_only", 1: how}, (1,)) == "rule"
+    assert probe({0: "upper_only", 1: how}, (0, 1)) == "rule"
+    assert probe({0: "upper_only", 1: how}, ()) == fm.ONE_SIDED
+    assert probe({0: "upper_only", 1: how}, None) == fm.ONE_SIDED
+    assert probe({0: how, 1: "exact"}, (1,)) == fm.ONE_SIDED
+    assert probe({}, (1,)) == fm.ONE_SIDED           # no table lists a term: nothing read per term
+    assert probe({0: "upper_only", 1: "upper_only"}, ()) == "rule"
+    assert probe({0: "upper_only", 1: "upper_only"}, None) == fm.ONE_SIDED
+
+
+def test_per_term_credit_is_opt_in():
+    """The UPPER claims whose every ATTAINS entry reads upper_only, read as exact and not conditional: one-sided while
+    they declare no `exact_terms`, credited by the tables once they declare ``()``."""
+    from dataclasses import replace
+    from tensor_engine.claims.attainment import attains_table
+    listed, attained = set(), set()
+    for key, (how, _) in attains_table().items():
+        (attained if how != "upper_only" else listed).add(key[2])
+    candidates = sorted(name for name in listed - attained if (c := fm.CLAIMS.get(name)) is not None
+                        and c.bounds is Bounds.UPPER and c.exact_terms is None
+                        and fm.TERMS_BOUNDS.get(c.terms_kind) is not c.bounds and not fm.conditions(c))
+    assert "act_softplus_backward" in candidates
+    for name in candidates:
+        claim = fm.CLAIMS[name]
+        assert fm._demoted(claim, "rule", NO_TOTAL) == fm.ONE_SIDED == fm.credit.BRIDGES[name], name
+        assert fm._sides_proved(replace(claim, exact_terms=())), name
+
+
+def test_a_declared_exact_term_must_conclude_exactly(tmp_path, monkeypatch):
+    """The map's check of an `exact_terms` fact against Lean's statement (`check_sides`, which `report` runs): it must
+    conclude an equation or equivalence, and a dump without it is stale."""
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_LOOKUP_ROWS
+    claim = replace(LINEAR_LOOKUP_ROWS, exact_terms=(1,), facts={"exact_term_1": "True"})
+    root = f"TensorEngine.{claim.name}_exact_term_1_holds"
+    monkeypatch.setattr(fm, "CLAIMS", {claim.name: claim})
+    dump = tmp_path / "deps.txt"
+    dump.write_text(f"requested-root {root}\nhypothesis {root} input c = 1\nconclusion {root} Eq\n", encoding="utf-8")
+    fm.check_sides(dump)
+    dump.write_text(f"requested-root {root}\nconclusion {root} LE.le\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match=claim.name):
+        fm.check_sides(dump)
+    with pytest.raises(SystemExit, match="exact_terms facts"):
+        fm.report(dump)
+    dump.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="stale dump"):
+        fm.check_sides(dump)
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"bounds": None}, "needs bounds=UPPER"), ({"exact_terms": (0, 0)}, "repeats a term"),
+    ({"exact_terms": (2,), "facts": {"exact_term_2": "True"}}, "are no terms"), ({"facts": {}}, "have no fact")])
+def test_a_declaration_of_exact_terms_is_validated(change, message):
+    from dataclasses import replace
+    from tensor_engine.claims import LINEAR_LOOKUP_ROWS
+    declared = {"exact_terms": (0,), "facts": {"exact_term_0": "True"}}
+    replace(LINEAR_LOOKUP_ROWS, **declared)
+    with pytest.raises(ValueError, match=message):
+        replace(LINEAR_LOOKUP_ROWS, **{**declared, **change})
+
+
 def test_use_credit_prefers_engine_roots_then_applied_lemmas_then_demoted_roots():
     """A theorem a demoted root uses still takes the rule credit of the area lemma its proof applies; a claim mixing
     an engine-credited and a demoted-only theorem takes the worse (serves demoted); a TP claim keeps TP."""

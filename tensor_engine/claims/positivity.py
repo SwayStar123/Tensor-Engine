@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           USE_SUM_NONCANCELLATION, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -661,7 +661,17 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+
+
+def _column_lookup(op, init) -> bool:
+    from ..param_geometry import is_lookup_input  # Import cycle: param_geometry -> graph -> primitives -> claims.
+    return is_lookup_input(op.inputs[0])
+
+
+# a lookup row's one-use floor (a linear or grouped table), attained where the row's holders do not cancel
+LOOKUP_FLOOR = tuple((kind, 'param_activation', 'linear_lookup_rows', 1, 'factor+x0') for kind in ('linear', 'grouped'))
 STRUCTURAL = {
+    **{key: {"a column lookup": _column_lookup} for key in LOOKUP_FLOOR},
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
@@ -1172,7 +1182,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
         ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
          'gradients (the training reading); linear_lookup_rows proves the bound'),
-    ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'): 'exact',
+    # the one-use floor: exact for a row held once (`linear_lookup_rows_exact_term_1`); two holders can cancel
+    ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'):
+        f'conditional: linear_lookup_rows given {USE_SUM_NONCANCELLATION.name}',
     # ----- mul -----
     ('mul', 'forward', 'mul_forward', 0, 'x0+x1'): 'lower: mul_lower_glu',
     ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): TIES_CONDITIONAL,
@@ -1416,6 +1428,7 @@ def tie_readings(entries: dict) -> dict:
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+            **dict.fromkeys(LOOKUP_FLOOR, USE_SUM_NONCANCELLATION),
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified

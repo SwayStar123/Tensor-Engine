@@ -27,7 +27,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
-   ("bound", "lower": the rules read it as that bound) keeps its bridge.
+   ("bound", "lower": the rules read it as that bound) keeps its bridge, and so does an UPPER claim declaring
+   `Claim.exact_terms` whose ATTAINS entries read attained only those terms (`_sides_proved`).
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
@@ -97,6 +98,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
+from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.core import TERMS_BOUNDS, History
 from tensor_engine.verification import CREDITED
 
@@ -1272,9 +1274,32 @@ def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
         return UNDECLARED
     if conditions(claim):
         return CONDITIONAL
-    if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
+    if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds and not _sides_proved(claim):
         return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
     return bridge
+
+
+@cache
+def _table_terms() -> dict[str, tuple[set[int], set[int]]]:
+    """Claim -> (the terms the ATTAINS tables list, those some entry reads attained: `attainment.Table.decided`)."""
+    table = attains_table()
+    out = defaultdict(lambda: (set(), set()))
+    for key in table:
+        out[key[2]][0].add(key[3])
+    for name, term in table.decided:
+        out[name][1].add(term)
+    return dict(out)
+
+
+def _sides_proved(claim) -> bool:
+    """Whether an UPPER claim declaring `exact_terms` has Lean prove each term on the side the attainment tables read
+    it: they list a term, and every term some entry reads attained (exact, lower or conditional) is declared exact (the
+    others read upper_only). Only those reads are checked (`crossover` compares the terms' exponents, attaining none).
+    A LOWER claim's attainment has no per-term upper reading, so it stays one-sided."""
+    if claim.exact_terms is None:
+        return False
+    listed, attained = _table_terms().get(claim.name, (set(), set()))
+    return bool(listed) and attained <= set(claim.exact_terms)
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
@@ -1372,6 +1397,27 @@ def demoted_roots(total: frozenset[str]) -> dict[str, str]:
     """Theorem -> its disposition outside the engine bridges, including undeclared bounds."""
     return {f"TensorEngine.{t}": _demoted(c, MODEL_BRIDGE, total) for c in CLAIMS.values()
             if _demoted(c, MODEL_BRIDGE, total) != MODEL_BRIDGE for t in c.theorems()}
+
+
+def inexact_terms(statements) -> list[str]:
+    """The claims some declared exact term's fact (`Claim.exact_terms`) of which concludes other than `EXACT_HEADS`; a
+    fact the dump lacks is a stale dump."""
+    out = []
+    for c in CLAIMS.values():
+        for i in c.exact_terms or ():
+            if (shape := statements.get(theorem := f"TensorEngine.{c.name}_exact_term_{i}_holds")) is None:
+                raise ValueError(f"{theorem}: not in the dump (a stale dump)")
+            if set(shape[1]) - set(EXACT_HEADS):
+                out.append(c.name)
+    return list(dict.fromkeys(out))
+
+
+def check_sides(deps_file: Path) -> None:
+    """Exit where Lean's statements contradict a claim's declared sides (`sidedness_mismatches`, `inexact_terms`)."""
+    if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
+        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
+    if inexact := inexact_terms(read_statements(deps_file)):
+        raise SystemExit(f"these claims' exact_terms facts conclude no equation or equivalence: {inexact}")
 
 
 def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
@@ -1660,13 +1706,12 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
         run_lean(roots(frozenset()), deps_file, None)
         found = total_claims(read_statements(deps_file))
         run_lean(roots(found), deps_file, found)
+    check_sides(deps_file)
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)
     deps = read_deps(deps_file)
     model_roots = read_model_roots(deps_file)
-    if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
-        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
     lines = line_categories(deps)
     areas = file_areas()
     readers, mentions = claim_readers.readers(), claim_readers.mentions()

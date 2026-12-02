@@ -77,17 +77,62 @@ theorem linear_lookup_rows_identity_holds : linear_lookup_rows_identity := by
       rw [ha.2, hb.2]
     exact div_le_div_of_nonneg_right (by exact_mod_cast h1) (Nat.cast_nonneg _)
 
-theorem linear_lookup_rows_scaling_holds : linear_lookup_rows_scaling := by
-  intro N s u C ρ hN hρ h
-  have hpos : ∀ a : ℝ, 0 < N ^ a := fun a => Real.rpow_pos_of_pos (by linarith) a
+/-- A bound by either alternative is a bound by their max (N ≥ 1, the bound nonnegative). -/
+theorem le_rpow_max_of_or {N C ρ a b : ℝ} (hN : 1 ≤ N) (hρ : 0 ≤ ρ)
+    (h : ρ ≤ C * N ^ a ∨ ρ ≤ C * N ^ b) : ρ ≤ C * N ^ max a b := by
+  have hpos : ∀ x : ℝ, 0 < N ^ x := fun x => Real.rpow_pos_of_pos (by linarith) x
   have hC : 0 ≤ C := by
     rcases h with h | h
     · by_contra hneg
-      nlinarith [hpos ((1 : ℝ) * s)]
+      nlinarith [hpos a]
     · by_contra hneg
-      nlinarith [hpos ((-1 : ℝ) * u)]
+      nlinarith [hpos b]
   rcases h with h | h
   · exact h.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (le_max_left _ _)) hC)
   · exact h.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (le_max_right _ _)) hC)
+
+theorem linear_lookup_rows_scaling_holds : linear_lookup_rows_scaling := by
+  intro N s u C m V U k B ids g t hN hB hg h
+  set c : Fin V → ℕ := fun t => (Finset.univ.filter (fun w => ids w = t)).card
+  have hrow := (linear_lookup_rows_identity_holds m V U k B ids g c (fun _ => rfl)).2.1 hg t
+  have hshare : 0 ≤ (c t : ℝ) / (U : ℝ) := by positivity
+  have hmax := le_rpow_max_of_or hN hshare h
+  refine hrow.trans (mul_le_mul_of_nonneg_right ?_ (by positivity))
+  exact pow_le_pow_left₀ hshare hmax 2
+
+/-- Row t held by the one use u: k g_u / U entrywise. -/
+theorem linearWeightVjp_one_holder {m V U : ℕ} (k : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (t : Fin V)
+    (u : Fin U) (h : Finset.univ.filter (fun w => ids w = t) = {u}) (i : Fin m) :
+    Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ)) (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t =
+      k * g u i / (U : ℝ) := by
+  rw [linearWeightVjp_single_row, h, Finset.sum_singleton]
+  ring
+
+theorem linear_lookup_rows_exact_term_1_holds : linear_lookup_rows_exact_term_1 := by
+  intro m V U k ids g
+  have ms : ∀ (t : Fin V) (u : Fin U), Finset.univ.filter (fun w => ids w = t) = {u} →
+      (∑ i, Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ))
+        (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) =
+      (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ))) := fun t u h => by
+    simp only [linearWeightVjp_one_holder k ids g t u h]
+    rw [show ∑ i, (k * g u i / (U : ℝ)) ^ 2 = (1 / (U : ℝ)) ^ 2 * k ^ 2 * ∑ i, g u i ^ 2 by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun i _ => by ring]
+    ring
+  refine ⟨fun t u h => ⟨linearWeightVjp_one_holder k ids g t u h, ms t u h⟩, fun hinj u => ms _ u ?_⟩
+  ext w
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
+  exact ⟨fun h => hinj h, fun h => h ▸ rfl⟩
+
+/-- Two holders of one id with opposite gradients give an exactly zero row: the one-use floor is not attained without
+    the holders' noncancellation (a row held once is exact: `linear_lookup_rows_exact_term_1_holds`). -/
+theorem linear_lookup_rows_two_holders_cancel {m V U : ℕ} (k : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ)
+    (t : Fin V) (u v : Fin U) (huv : u ≠ v) (h : Finset.univ.filter (fun w => ids w = t) = {u, v})
+    (hg : g v = -g u) (i : Fin m) :
+    Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ)) (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t =
+      0 := by
+  rw [linearWeightVjp_single_row, h, Finset.sum_pair huv, hg]
+  simp only [Pi.neg_apply]
+  ring
 
 end TensorEngine

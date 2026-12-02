@@ -198,6 +198,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
+    Its floor reads conditional on `use-sum noncancellation` (findings 2026-12-01): deciding that premise per use
+    (none for injective encodings) would credit position tables (`exact_terms` is declared).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:

@@ -20,7 +20,7 @@ from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
 from tensor_engine.claims import clt
 from tensor_engine.claims.coefficients import _smooth_readout_bracket_claim
-from tensor_engine.claims.core import Claim, regimes_read
+from tensor_engine.claims.core import Bounds, Claim, regimes_read
 from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
@@ -206,6 +206,10 @@ PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
                 {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+EXACT = {"bounds": Bounds.UPPER, "exact_terms": (0,), "facts": {"exact_term_0": "True"}}
+# one fault per refusal of `Claim._check_exact_terms`, in its order
+EXACT_FAULTS = ({"bounds": None}, {"exact_terms": (0, 0)}, {"exact_terms": (1,), "facts": {"exact_term_1": "True"}},
+                {"facts": {}})
 
 
 def _coef(gated: bool):
@@ -279,6 +283,9 @@ NUMERICS = {
           for f in CLAIM_FAULTS),
         Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
               raises=TypeError)),
+    "tensor_engine.claims.core:Claim._check_exact_terms": tuple(
+        Plant(lambda f=f: replace(CLAIM, **{**EXACT, **f}), lambda: replace(CLAIM, **EXACT), raises=ValueError)
+        for f in EXACT_FAULTS),
     "tensor_engine.claims.core:Claim._read_regime": guards(_coef, (False,), [(True,)]),
     "tensor_engine.claims.core:Claim.evaluate": guards(
         lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), (lambda constants: 1,), [(None,)]),

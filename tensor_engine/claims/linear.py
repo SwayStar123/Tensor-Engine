@@ -158,17 +158,18 @@ LINEAR_LOOKUP_ROWS = Claim(
                "with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use "
                "u): table entry (i, t) is k (sum over the c_t uses holding id t of g_u i) / U, so a row no use holds "
                "gets an exact zero and, with every use's ms(g_u) <= B (ms = mean square over the m outputs), "
-               "ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). "
-               "The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an "
-               "example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the "
-               "encoding's law, `param_geometry.LookupLaw`) or by the one-use floor C N^-uses is bounded by "
-               "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
-               "Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the "
-               "stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log "
-               "factor, balls into bins); a position index's share is 1/U by the injective case."),
+               "ms(row t) <= (c_t / U)^2 k^2 B. The counts sum to U; a read row's share c_t / U is in [1/U, 1]; "
+               "injective ids (a position index within an example) give share <= 1/U. Exponent reading "
+               "(`read_share`): a row whose share is bounded by C N^share (the encoding's law, "
+               "`param_geometry.LookupLaw`, for a token id the stated UNIFORM_IDS) or by the one-use floor C N^-uses "
+               "has ms(row) <= C^2 N^(2 max(share, -uses)) k^2 B. The floor term is exact for a row held once "
+               "(ms(row) = k^2 ms(g_u) / U^2: every read row under injective ids, a typical one when the vocabulary "
+               "outgrows the uses); a row held by c_t >= 2 uses is bounded above by it always and below only if its "
+               "holders' gradients do not cancel (`use-sum noncancellation`: g_2 = -g_1 gives an exactly zero row)."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),
     counts=("uses",),
     terms_kind="alternatives",
+    exact_terms=(1,),       # conditional today (multi-holder rows); creditable once its premise is decided per use
     lean_identity="""
 ∀ (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
   (∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card) →
@@ -184,10 +185,27 @@ LINEAR_LOOKUP_ROWS = Claim(
   (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
 """,
     lean_scaling="""
-∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →
-  (ρ ≤ C * N ^ ({c0_share} * s) ∨ ρ ≤ C * N ^ ({c1_uses} * u)) →
-  ρ ≤ C * N ^ max ({c0_share} * s) ({c1_uses} * u)
+∀ (N s u C : ℝ) (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (t : Fin V), 1 ≤ N →
+  0 ≤ B → (∀ w, (∑ i, g w i ^ 2) / (m : ℝ) ≤ B) →
+  (((Finset.univ.filter (fun w => ids w = t)).card : ℝ) / (U : ℝ) ≤ C * N ^ ({c0_share} * s) ∨
+    ((Finset.univ.filter (fun w => ids w = t)).card : ℝ) / (U : ℝ) ≤ C * N ^ ({c1_uses} * u)) →
+  (∑ i, Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ))
+      (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
+    (C * N ^ max ({c0_share} * s) ({c1_uses} * u)) ^ 2 * (k ^ 2 * B)
 """,
+    facts={"exact_term_1": """
+∀ (m V U : ℕ) (k : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ),
+  (∀ (t : Fin V) (u : Fin U), Finset.univ.filter (fun w => ids w = t) = {u} →
+    (∀ i, Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ))
+        (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t = k * g u i / (U : ℝ)) ∧
+    (∑ i, Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ))
+        (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) =
+      (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ)))) ∧
+  (Function.Injective ids → ∀ u : Fin U,
+    (∑ i, Ops.linearWeightVjp k (fun w i' => g w i' / (U : ℝ))
+        (fun w => (Pi.single (ids w) (1 : ℝ) : Fin V → ℝ)) i (ids u) ^ 2) / (m : ℝ) =
+      (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ))))
+"""},
 )
 
 LINEAR_BACKWARD_ADJOINT = Claim(
@@ -361,7 +379,10 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
 EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
                                    # vector independence implies the pairwise product independence the proofs use;
                                    # the pairwise form of `linear_init_forward` (used by Proofs/Steps.lean)
-                                   "indepFun_pair_products", "linear_init_forward_pairwise")
+                                   "indepFun_pair_products", "linear_init_forward_pairwise",
+                                   # two holders of one id with opposite gradients: an exactly zero row (the floor's
+                                   # exactness needs a row held once)
+                                   "linear_lookup_rows_two_holders_cancel")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

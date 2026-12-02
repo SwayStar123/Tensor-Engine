@@ -16,6 +16,7 @@ namespace TensorEngine
 #print axioms linear_lookup_scaling_holds
 #print axioms linear_lookup_rows_identity_holds
 #print axioms linear_lookup_rows_scaling_holds
+#print axioms linear_lookup_rows_exact_term_1_holds
 #print axioms linear_backward_adjoint_identity_holds
 #print axioms linear_backward_random_identity_holds
 #print axioms linear_backward_random_scaling_holds
@@ -25,5 +26,6 @@ namespace TensorEngine
 #print axioms linear_backward_random_independent
 #print axioms indepFun_pair_products
 #print axioms linear_init_forward_pairwise
+#print axioms linear_lookup_rows_two_holders_cancel
 
 end TensorEngine
