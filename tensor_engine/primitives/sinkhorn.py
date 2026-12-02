@@ -78,8 +78,8 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     """A lower bound rho on one block's factor on a spread-bounded stream's (`stream.spread_bounded`) mean square,
     E||mean Y||^2 >= rho E||mean X||^2, when every logit is within +-h, with n streams (claims.STREAM_MEAN_RETENTION at
     K = n (n - 1), one K for every mixing of a stream so blocks compose, phi and theta its `closed_form`); None where
-    `retention_terms` has none, a defect is zero (eps = 0: no positive theta attains the closed form), the invariant fails or n = 1 (the
-    proved closed form needs x > 0; a scalar stream is not claimed)."""
+    `retention_terms` has none, a defect is zero (eps = 0: no positive theta attains the closed form), the invariant
+    fails or n = 1 (the proved closed form needs x > 0; a scalar stream is not claimed)."""
     if n < 2:
         return None
     found = retention_terms(n, eps, iters, h)

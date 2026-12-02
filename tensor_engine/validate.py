@@ -68,10 +68,10 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
                     null_changes, onset, zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
+from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, inherited_premises, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps,
+from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
                               weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import eps_selections, selects_every_member
@@ -1969,19 +1969,20 @@ def _floored(graph) -> frozenset[str]:
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
-    """``d`` with the measured runs' evidence (`Executed`), which reads floored rows only: a premised location whose
-    floor premise the runs refute (rows below eps) is unknown; one resting on a premise they do not read (a Sinkhorn's
-    or a pool's) is read as without it, underived. An underived one whose divisor stayed on its branch at every run is
-    read as outside the measured sizes (`_held_over`)."""
-    premised = _premised(d)
-    refuted = {op.output.name for op, found in premised.items()
+    """``d`` with the measured runs' evidence (`Executed`), which reads floored rows only: a location resting on a
+    floor premise the runs refute (rows below eps, its own or an upstream divisor's it is clipped to,
+    `parameterization.inherited_premises`) is unknown; one resting on a premise they do not read (a Sinkhorn's or a
+    pool's) is read as without it, underived. An underived one whose divisor stayed on its branch at every run is read
+    as outside the measured sizes (`_held_over`)."""
+    inherited = inherited_premises(d)
+    refuted = {c for c, found in inherited.items()
                if any(p.check == FLOOR_ROWS_CHECK and p.source not in executed.above_eps for p in found)}
-    unread = {op.output.name for op, found in premised.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
+    unread = {c for c, found in inherited.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
 
     def read(c):
-        if c.premised and c.tensor in refuted:
+        if c in refuted:
             return replace(c, crossover=None)
-        if c.premised and c.tensor in unread:
+        if c in unread:
             return replace(c, crossover=None, under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
         return c
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
@@ -4610,22 +4611,29 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     return _on_base_build(model, list(bounds), margin, seeds, first_seed)
 
 
+sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
+
 
 def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.pool_logits_scaled` checked on the base build: per pool it names, each seed's executed RMS of its
-    logits over the slots each output pools from its own block (complete blocks; with overlap the second channel
-    half) over the floor the premise reads, at least 1 (`_on_base_build` for what is unmeasured)."""
+    """`assumptions.pool_logits_scaled` checked on the base build: per pool it names, each seed's smaller ratio of its
+    executed values' and logits' RMS, over the slots each output pools from its own block (complete blocks; with
+    overlap the second channel half), to `LOGIT_SHARE` times their base values (the logits' the premise's bound), at
+    least 1 (`_on_base_build` for what is unmeasured)."""
+    from .primitives.pool import LOGIT_SHARE
     graph = model.derivation.graph
     floors: dict = {}
     for p in (p for found in _premised(model.derivation).values() for p in found if p.check == POOL_LOGITS_CHECK):
         op = graph.tensors[p.source].producer
-        floors[op] = max(floors.get(op, 0.0), p.bound)
+        values = LOGIT_SHARE * premised_base(op.inputs[0], graph).value
+        floors[op] = (max(floors.get(op, (0.0, 0.0))[0], values), max(floors.get(op, (0.0, 0.0))[1], p.bound))
 
     def margin(op, xs):
-        z, r = xs[1], op.attrs["block"].base_size
-        z = z[:, :z.shape[1] // r * r]
-        z = z[..., z.shape[-1] // 2:] if op.attrs["overlap"] else z
-        return z.double().pow(2).mean().sqrt().item() / floors[op]
+        r = op.attrs["block"].base_size
+
+        def rms(x):
+            x = x[:, :x.shape[1] // r * r]
+            return (x[..., x.shape[-1] // 2:] if op.attrs["overlap"] else x).double().pow(2).mean().sqrt().item()
+        return min(rms(x) / floor for x, floor in zip(xs[:2], floors[op]))
     return _on_base_build(model, list(floors), margin, seeds, first_seed)
 
 
@@ -4665,9 +4673,6 @@ def _base_blocks(graph, op) -> int | None:
     `torch_model` walks it in; None: undeclared)."""
     streams = roles.containing(graph).get(id(op))
     return 1 if streams is None else graph.base_depths.get(streams[-1])
-
-
-sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
 def param_uses(graph, name: str) -> list:

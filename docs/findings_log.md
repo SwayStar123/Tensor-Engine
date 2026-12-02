@@ -49,9 +49,10 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
   E out^2 >= (s_v / s_z) (E (rho N - log n)_+)^2 / n at the logits' RMS rho over the slots each output pools from its
   block (Cauchy-Schwarz on the logit row's projection, Gibbs' S >= z_k - log n, Jensen). It holds for zero-mean blocks
   (alternating h, -h; rank-one zero-sum rows) executed through the shipped op, but grows with rho and is not linear in
-  the logit map's constant (nn.Linear's default 1/sqrt 3 would overstate it 2.6x at n = 2): it is read at half the
-  logits' base RMS, premised on the executed logits keeping that (`validate.pool_logit_scale`; margins ~2 at unit
-  constants). Logits of another input break it (output 0 executed): refused.
+  the logit map's constant (nn.Linear's default 1/sqrt 3 would overstate it 2.6x at n = 2): it is read in its
+  constant-free form V f(Z_0) / (Z_0 n) at half the values' and logits' base RMS, premised on the executed ones keeping
+  that over the pooled slots (`validate.pool_logit_scale`; margins ~2 at unit constants). Logits of another input break
+  it (output 0 executed): refused.
 - **A stream started from another's output.** STREAM_MEAN_RETENTION's block lemma passes on E S <= n (n - 1)
   E||mean||^2, so exact copies are only its base case: the output of a stream whose every update keeps a premised share
   holds it (`stream.spread_bounded`). A start outside it (an exactly doubly stochastic stream with a copy-centred write)
@@ -59,7 +60,7 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Premises.** A location clipped to an upstream divisor's end rests on that divisor's premises too; a Sinkhorn under
   several premises is checked against the tightest; measured runs read a location on a premise they do not read
   (Sinkhorn, pool) as underived, held over where its divisor stayed on its branch.
-- **Effect.** c_norm, kv_global_norm and dec.0 kv_norm are located at ~187x the base width (kv_global and dec at
+- **Effect.** c_norm, kv_global_norm and dec.0 kv_norm are located at ~46.6x the base width (kv_global and dec at
   c_norm's end), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32. The release
   harness confirms none, so `build` still refuses a width target there.
 

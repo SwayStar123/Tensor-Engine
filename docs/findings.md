@@ -701,7 +701,6 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
 - [An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound](findings_log.md#2026-12-01--an-executed-sinkhorn-mhc-stream-keeps-half-its-starts-mean-square-under-a-checked-logit-bound)
 - [A gate whose row slice the loss ignores at a block's copies changes by propagation alone there](findings_log.md#2026-12-01--a-gate-whose-row-slice-the-loss-ignores-at-a-blocks-copies-changes-by-propagation-alone-there)
 - [A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained](findings_log.md#2026-12-01--a-scalar-gate-on-a-width-readout-steps-at-n0-the-first-step-reads-the-readout-at-init-not-trained)

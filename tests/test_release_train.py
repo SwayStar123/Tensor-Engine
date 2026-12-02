@@ -1640,8 +1640,8 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
     target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
     target the routed rules are refused only by the mHC norms' unconfirmed premised ends (the refusal test below); at
-    the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
-    region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
+    the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves
+    the region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
     8 ln(N T / eta)."""
     from tensor_engine.exponents import joint

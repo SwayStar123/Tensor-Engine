@@ -2390,7 +2390,9 @@ def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained
 def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant_the_guard_refuses(monkeypatch):
     """The first stream's mixing declared exactly doubly stochastic keeps its mean with no spread bound, and its write
     is zero-mean with a large branch: the executed spread at its output exceeds n (n - 1) times its mean's square.
-    Only `spread_bounded` refuses the stream started from it (patched true, it has a premised base)."""
+    Only `spread_bounded` refuses the stream started from it (patched true, it has a premised base). Only the invariant
+    is shown false, not the base: the patched base (sqrt(1/2) of its start's) stays below the executed RMS of the
+    stream's copy mean (about 1 over the seeds), the bound is conservative here."""
     from dataclasses import replace
 
     from tensor_engine.primitives import stream
