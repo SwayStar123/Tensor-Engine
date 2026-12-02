@@ -663,8 +663,6 @@ DEFECTS: tuple[Site, ...] = (
          REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/dependence.py', 'copies', 'torch.Generator', 1, REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/dependence.py', 'copies', 'torch.randperm', 1, REACHED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/keymask.py', 'Visibility.mask', 'np.random.default_rng', 1,
-         REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.eps_statistic', 'import torch', 1,
          MISPLACED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.tangential_fraction', 'import torch', 1,

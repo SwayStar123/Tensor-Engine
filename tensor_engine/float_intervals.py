@@ -2,17 +2,25 @@
 an ulp of the exact result (subnormals included; past the largest float it is inf), so one `np.nextafter` step outward
 encloses it. Plain floats and arrays taken as operands are exact values. exp, log and 1 - e^-y are enclosed by series
 with proved remainders evaluated in this arithmetic (directed rounding for series of positive terms), never by libm's
-accuracy; their argument reductions are exact (`np.ldexp`, `np.frexp`, Sterbenz) or enclosed."""
+accuracy; their argument reductions are exact (`np.ldexp`, `np.frexp`, Sterbenz) or enclosed. Round-to-nearest is checked
+at import (`check_round_to_nearest`)."""
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
 
-_EXP_TERMS = 18         # e^t = Sum_{j <= 18} t^j / j! + R, 0 <= R <= 2 t^19 / 19! < 2^-86 for 0 <= t <= 0.35
+from .errors import RoundingModeError
+
+_EXP_TERMS = 18         # e^t = Sum_{j <= 18} t^j / j! + R, 0 <= R <= 2 t^19 / 19! for 0 <= t <= 0.35 (e^t < 2)
+_EXP_REMAINDER = 2.0 ** -84         # 2 t^19 / 19! at t = 0.35: 3.6e-26
+_EXPM1_REMAINDER = 2.0 ** -82       # the same over t (`_exp_minus_one`'s relative remainder): 1.02e-25
 _ATANH_TERMS = 12       # the atanh series' terms (`_log_point`)
+_ATANH_REMAINDER = 2.0 ** -70       # |s|^26 / (27 (1 - s^2)) at |s| = 0.172: 5.1e-22
 _LOG1P_TERMS = 14       # the log(1 - q) series' terms (`log_one_minus`)
+_LOG1P_REMAINDER = 2.0 ** -59       # q^14 / (15 (1 - q)) at q = 1/16: 9.9e-19
 LOG1P_REACH = 1 / 16    # the largest q `log_one_minus` takes
 
 
@@ -28,7 +36,8 @@ def up(x):
 
 @dataclass(frozen=True)
 class Box:
-    """Arrays lo <= hi enclosing exact real values."""
+    """Arrays lo <= hi enclosing exact real values (an infinite end: unbounded). The indeterminate end forms take their
+    interval values: inf - inf any real, 0 x inf 0, inf / inf any real of its sign; a NaN operand is refused."""
     lo: np.ndarray
     hi: np.ndarray
 
@@ -46,7 +55,9 @@ class Box:
 
     def __add__(self, other) -> Box:
         other = _box(other)
-        return Box(down(self.lo + other.lo), up(self.hi + other.hi))
+        with np.errstate(invalid="ignore"):
+            lo, hi = self.lo + other.lo, self.hi + other.hi
+        return Box(down(np.where(np.isnan(lo), -np.inf, lo)), up(np.where(np.isnan(hi), np.inf, hi)))
 
     __radd__ = __add__
 
@@ -61,8 +72,9 @@ class Box:
 
     def __mul__(self, other) -> Box:
         other = _box(other)
-        with np.errstate(over="ignore"):
-            products = (self.lo * other.lo, self.lo * other.hi, self.hi * other.lo, self.hi * other.hi)
+        with np.errstate(over="ignore", invalid="ignore"):
+            products = [np.nan_to_num(x * y, nan=0.0, posinf=np.inf, neginf=-np.inf)
+                        for x in (self.lo, self.hi) for y in (other.lo, other.hi)]
         return Box(down(np.minimum.reduce(products)), up(np.maximum.reduce(products)))
 
     __rmul__ = __mul__
@@ -71,9 +83,14 @@ class Box:
         other = _box(other)
         if not (np.all(other.lo > 0) or np.all(other.hi < 0)):
             raise ValueError("interval division by an interval that may hold 0")
-        with np.errstate(over="ignore", under="ignore"):
-            quotients = (self.lo / other.lo, self.lo / other.hi, self.hi / other.lo, self.hi / other.hi)
-        return Box(down(np.minimum.reduce(quotients)), up(np.maximum.reduce(quotients)))
+        low, high = [], []
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            for x in (self.lo, self.hi):
+                for y in (other.lo, other.hi):
+                    q, positive = x / y, (x > 0) == (y > 0)
+                    low.append(np.where(np.isnan(q), np.where(positive, 0.0, -np.inf), q))
+                    high.append(np.where(np.isnan(q), np.where(positive, np.inf, 0.0), q))
+        return Box(down(np.minimum.reduce(low)), up(np.maximum.reduce(high)))
 
     def __rtruediv__(self, other) -> Box:
         return _box(other) / self
@@ -87,10 +104,12 @@ class Box:
         return Box(np.where(low == 0, 0.0, down(low)), up(np.maximum(self.lo * self.lo, self.hi * self.hi)))
 
     def exp(self) -> Box:
+        _refuse_nan(self, "exp")
         return Box(_exp_point(self.lo, lower=True), _exp_point(self.hi, lower=False))
 
     def log(self) -> Box:
         """log on positive values (-inf at a lower end 0)."""
+        _refuse_nan(self, "log")
         if np.any(self.lo < 0):
             raise ValueError("log of an interval reaching below 0")
         return Box(_log_point(self.lo, lower=True), _log_point(self.hi, lower=False))
@@ -122,6 +141,11 @@ def _box(x) -> Box:
     return x if isinstance(x, Box) else Box.of(x)
 
 
+def _refuse_nan(x: Box, what: str) -> None:
+    if np.any(np.isnan(x.lo) | np.isnan(x.hi)):
+        raise ValueError(f"{what} of a NaN end: no enclosure")
+
+
 def where(mask, a: Box, b: Box) -> Box:
     return Box(np.where(mask, a.lo, b.lo), np.where(mask, a.hi, b.hi))
 
@@ -130,6 +154,7 @@ def positive_sum(x: Box, axis: int = -1) -> Box:
     """Sum of non-negative terms along ``axis``: any summation order of n terms is within (n - 1) u Sum x of the exact sum
     (Higham, Accuracy and Stability of Numerical Algorithms, 2002, eq. 4.4), so fl(Sum lo) and fl(Sum hi) move outward by
     n u (1 + 1e-6) of themselves, then one step."""
+    _refuse_nan(x, "positive_sum")
     if np.any(x.lo < 0):
         raise ValueError("positive_sum of an interval reaching below 0")
     n = x.lo.shape[axis]
@@ -148,7 +173,9 @@ def signed_sum(x: Box, axis: int = -1) -> Box:
 
 def matmul(a: Box, b: Box) -> Box:
     """a @ b by midpoint and radius: |fl(A_m B_m) - A_m B_m| <= gamma_k |A_m| |B_m| (Higham 2002, eq. 3.13), the radius
-    |A_m| B_r + A_r |B_m| + A_r B_r, both float products of non-negative terms within gamma_(k + 2) of themselves."""
+    |A_m| B_r + A_r |B_m| + A_r B_r, both float products of non-negative terms within gamma_(k + 2) of themselves. A
+    product that underflows errs by at most half the least subnormal beyond that (a sum never does: a subnormal sum is
+    exact), so each entry's radius also carries k of them."""
     def split(x):
         mid = x.lo / 2 + x.hi / 2
         return mid, up(np.maximum(up(x.hi - mid), up(mid - x.lo)))
@@ -158,13 +185,14 @@ def matmul(a: Box, b: Box) -> Box:
     with np.errstate(over="ignore", invalid="ignore"):
         centre = am @ bm
         radius = (np.abs(am) @ br + ar @ np.abs(bm) + ar @ br + gamma * (np.abs(am) @ np.abs(bm))) * (1 + gamma)
-    radius = up(up(radius) + up(np.abs(centre) * gamma))
+    radius = up(up(up(radius) + up(np.abs(centre) * gamma)) + k * _TINY)
     return Box(down(centre - radius), up(centre + radius))
 
 
 # ----- constants and elementary functions ----------------------------------------------------------------------------
 
 UNIT = np.finfo(float).eps / 2
+_TINY = np.finfo(float).smallest_subnormal
 LN2 = Box(down(0.6931471805599453), up(0.6931471805599453))     # the correctly rounded literal, one step either side
 PI = Box(down(3.141592653589793), up(3.141592653589793))
 # ln 2 = LN2_HIGH + [LN2_LOW]: LN2_HIGH has 11 trailing zero bits, so k LN2_HIGH is exact for |k| < 2^11
@@ -183,11 +211,18 @@ def _positive_series(t: np.ndarray, coefficient, terms: int):
     return h, (3 * terms + 2) * UNIT * (1 + 1e-6)
 
 
+def _widened(value: np.ndarray, slack, remainder=0.0) -> tuple[np.ndarray, np.ndarray]:
+    """(lower, upper) bounds on x + R, given fl(x) = ``value`` within relative ``slack`` of x >= 0 (the 1e-6 margin of
+    `_positive_series` covers slack^2) and 0 <= R <= ``remainder``: each added before its outward step."""
+    margin = up(value * slack)
+    return down(value - margin), up(up(value + margin) + remainder)
+
+
 def _exp_positive(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(lower, upper) bounds on e^t for 0 <= t <= 0.35: the Taylor sum to t^18 / 18! (`_positive_series`), plus for the
-    upper bound the Lagrange remainder 2 t^19 / 19! <= 2^-86 (e^t < 2)."""
+    upper bound the Lagrange remainder (`_EXP_REMAINDER`)."""
     value, slack = _positive_series(t, _FACTORIAL, _EXP_TERMS)
-    return down(value * (1 - slack)), up(up(value * (1 + slack)) + 2.0 ** -86)
+    return _widened(value, slack, _EXP_REMAINDER)
 
 
 def _FACTORIAL(j):
@@ -208,7 +243,7 @@ def _exp_point(x: np.ndarray, lower: bool) -> np.ndarray:
     x = np.asarray(x, dtype=float)
     k, r = _reduced(x)
     t = r.lo if lower else r.hi
-    with np.errstate(over="ignore", divide="ignore"):
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):     # out-of-range ends: set below
         positive = t >= 0
         small, large = _exp_positive(np.abs(t))
         magnitude = np.where(positive == lower, small, large)
@@ -226,7 +261,7 @@ def _odd(j):
 def _log_point(y: np.ndarray, lower: bool) -> np.ndarray:
     """A bound on log y, y > 0: y = m 2^e exactly with m in [1/sqrt 2, sqrt 2), log y = e ln 2 + 2 atanh s, s = (m - 1) /
     (m + 1) bounded by directed division (m - 1 exact, Sterbenz), atanh |s| = |s| Sum_{j <= 12} s^2j / (2j + 1) + R,
-    0 <= R <= |s|^27 / (27 (1 - s^2)) <= 2^-68 |s| for |s| <= 0.172."""
+    0 <= R <= |s|^27 / (27 (1 - s^2)) <= `_ATANH_REMAINDER` |s| for |s| <= 0.172."""
     y = np.asarray(y, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
         m, e = np.frexp(np.where(y > 0, y, 1.0))
@@ -238,10 +273,8 @@ def _log_point(y: np.ndarray, lower: bool) -> np.ndarray:
         s = s_low if lower else s_high
         a = np.abs(s)
         series, slack = _positive_series(a * a, _odd, _ATANH_TERMS)
-        # atanh |s| in [fl(a series)(1 - slack - u), fl(a series)(1 + slack + u)(1 + 2^-68)]
-        core = a * series
-        small_end = down(core * (1 - slack - UNIT))
-        large_end = up(core * (1 + slack + UNIT) * (1 + 2.0 ** -67))
+        # atanh |s| = a Sum + R: fl(a series) within slack + u of a Sum
+        small_end, large_end = _widened(a * series, slack + UNIT, up(a * _ATANH_REMAINDER))
         # odd: a lower bound of atanh s is the small end for s >= 0, minus the large end for s < 0
         half = np.where(s >= 0, small_end if lower else large_end, -(large_end if lower else small_end))
         scaled = Box.of(e) * LN2_HIGH + Box.of(e) * LN2_LOW
@@ -252,10 +285,10 @@ def _log_point(y: np.ndarray, lower: bool) -> np.ndarray:
 
 
 def _exp_minus_one(t: np.ndarray, lower: bool) -> np.ndarray:
-    """A bound on e^t - 1 = t Sum_{j <= 17} t^j / (j + 1)! + R for 0 <= t <= 0.35, 0 <= R <= 2 t^19 / 19! <= 2^-86 t."""
+    """A bound on e^t - 1 = t Sum_{j <= 17} t^j / (j + 1)! + R for 0 <= t <= 0.35, 0 <= R <= 2 t^19 / 19! <=
+    `_EXPM1_REMAINDER` t."""
     series, slack = _positive_series(t, lambda j: _FACTORIAL(j + 1), _EXP_TERMS - 1)
-    core = t * series
-    return down(core * (1 - slack - UNIT)) if lower else up(core * (1 + slack + UNIT) * (1 + 2.0 ** -85))
+    return _widened(t * series, slack + UNIT, up(t * _EXPM1_REMAINDER))[0 if lower else 1]
 
 
 def one_minus_exp(y: Box) -> Box:
@@ -275,12 +308,29 @@ def _integer(j):
 
 def log_one_minus(q: Box) -> Box:
     """log(1 - q) for 0 <= q <= `LOG1P_REACH` (decreasing): -(q Sum_{j <= 13} q^j / (j + 1) + R), 0 <= R <= q^15 / (15 (1 -
-    q)) <= 2^-58 q."""
+    q)) <= `_LOG1P_REMAINDER` q."""
     if np.any((q.lo < 0) | (q.hi > LOG1P_REACH)):
         raise ValueError(f"log_one_minus beyond [0, {LOG1P_REACH}]")
 
     def series(v, lower):
         h, slack = _positive_series(v, _integer, _LOG1P_TERMS - 1)
-        core = v * h
-        return down(core * (1 - slack - UNIT)) if lower else up(core * (1 + slack + UNIT) * (1 + 2.0 ** -57))
+        return _widened(v * h, slack + UNIT, up(v * _LOG1P_REMAINDER))[0 if lower else 1]
     return Box(-series(q.hi, False), -series(q.lo, True))
+
+
+def check_round_to_nearest(add=np.add, multiply=np.multiply, divide=np.divide) -> None:
+    """Raise `RoundingModeError` unless each operation's result on probes of both signs whose exact values lie between
+    floats, nearer the one above or the one below (or halfway), is a float nearest it, compared in exact arithmetic."""
+    signs, e = np.array([1.0, -1.0, 1.0, -1.0]), np.ldexp(1.0, -52)
+    probes = [(add, operator.add, np.ones(6), np.ldexp(np.array([1.0, -1.0, 2.0, -2.0, 3.0, -3.0]), -54)),
+              (multiply, operator.mul, signs * (1 + e), np.array([1 + e, 1 + e, 1 - e, 1 - e])),
+              (divide, operator.truediv, signs, np.array([3.0, 3.0, 10.0, 10.0]))]
+    for operation, exactly, x, y in probes:
+        for a, b, r in zip(x, y, operation(x, y)):
+            exact = exactly(Fraction(a), Fraction(b))
+            if any(abs(Fraction(n) - exact) < abs(Fraction(r) - exact)
+                   for n in (np.nextafter(r, -np.inf), np.nextafter(r, np.inf))):
+                raise RoundingModeError(f"float arithmetic does not round to nearest ({a!r}, {b!r} -> {r!r})")
+
+
+check_round_to_nearest()

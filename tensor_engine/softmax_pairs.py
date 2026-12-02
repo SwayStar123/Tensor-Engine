@@ -71,7 +71,7 @@ def _hermite(sigma: float, u: np.ndarray, i: int, terms: int | None = None) -> t
         d = min(theta / sigma, 2.0)
         floor = 1.0 - (s_box * d).square() * 0.5                  # <= cos(sigma d)
         shifted = _tilted(sigma, u, 2 * i, (Box.of(2.0) * floor).log())
-        log_m = [Box.of(d * d / 2) + (shifted + energy) * 0.5 for energy in _log_hermite_energy(d, TERMS)]
+        log_m = [Box.of(d).square() * 0.5 + (shifted + energy) * 0.5 for energy in _log_hermite_energy(d, TERMS)]
         excess = np.max([(m - target[k]).hi for k, m in enumerate(log_m)], axis=0)
         h = 2 * math.pi * d / (excess + math.log(2 / INNER + 1))
         better = h > best_h
@@ -250,7 +250,7 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
         if hi - lo > 1 << 10 or hi * STEP > 700:
             raise QuadratureRefused(f"pair moment {pattern} over {n} entries: no decaying majorant of the outer tails")
     d = 1.2
-    strip = _relative_strip((1.0 / (1.0 - Box.of(d * d) * 0.5)).log() * float(max(big_a, big_b)), d, STEP)
+    strip = _relative_strip((1.0 / (1.0 - Box.of(d).square() * 0.5)).log() * float(max(big_a, big_b)), d, STEP)
     s = up(2 * strip.hi + strip.hi * strip.hi)
     total = positive_sum(Box(np.maximum(value.lo, 0.0).ravel(), value.hi.ravel())) * (Box.of(STEP) * STEP)
     extra = up(Box.of(float(outside)).exp().hi * STEP * STEP)

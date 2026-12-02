@@ -9,7 +9,7 @@ import numpy as np
 from tensor_engine import float_intervals as fi
 from tensor_engine import softmax_moments as sm
 from tensor_engine import softmax_pairs as sp
-from tensor_engine.errors import QuadratureRefused
+from tensor_engine.errors import QuadratureRefused, RoundingModeError
 from tests.plants import Plant, guards
 
 U = np.array([0.0])
@@ -103,6 +103,10 @@ PLANTS = {
         lambda a: a.log(), (fi.Box.of(2.0),), [(fi.Box(np.array(-1.0), np.array(1.0)),)]),
     "tensor_engine.float_intervals:positive_sum": guards(
         fi.positive_sum, (fi.Box.of(np.ones(3)),), [(fi.Box(-np.ones(3), np.ones(3)),)]),
+    "tensor_engine.float_intervals:check_round_to_nearest": guards(
+        fi.check_round_to_nearest, (), [(lambda x, y: np.nextafter(np.add(x, y), np.inf),)], raises=RoundingModeError),
+    "tensor_engine.float_intervals:_refuse_nan": guards(
+        fi._refuse_nan, (fi.Box.of(1.0), "exp"), [(fi.Box(np.array(0.0), np.array(np.nan)), "exp")]),
     "tensor_engine.float_intervals:log_one_minus": guards(
         fi.log_one_minus, (fi.Box.of(0.01),), [(fi.Box.of(0.5),)]),
 }

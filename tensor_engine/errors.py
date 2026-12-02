@@ -15,6 +15,10 @@ class QuadratureRefused(DerivationError):
     approximately."""
 
 
+class RoundingModeError(ArithmeticError):
+    """Float arithmetic that does not round to nearest: `float_intervals`' enclosures assume it."""
+
+
 class CaseSplitLimitError(DerivationError):
     """The explicitly bounded desiderata search exhausted its case budget."""
 

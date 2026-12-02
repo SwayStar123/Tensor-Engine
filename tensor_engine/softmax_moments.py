@@ -157,7 +157,7 @@ def _tilted(sigma: float, u: np.ndarray, l: int, scale: Box | None = None) -> Bo
     steps = 2 * math.pi * d / (ratio + math.log(2 / INNER + 1))
     best = np.argmax(steps, axis=1)
     d, h = d[best], steps[np.arange(len(best)), best]
-    log_ratio = Box.of(d * d) * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + excess
+    log_ratio = Box.of(d).square() * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + excess
     strip = _relative_strip(log_ratio, d, h)
     centre = np.zeros_like(u)
     for _ in range(30):                     # the integrand's mode: -w - a - sigma e^(y + sigma w) = 0, decreasing in w
@@ -187,7 +187,7 @@ def _complement(sigma: float, u: np.ndarray) -> Box:
     candidates = np.minimum(np.linspace(0.05, 0.95, 19) * math.pi / (2 * sigma), 12.0)
     steps = 2 * math.pi * candidates / (candidates ** 2 / 2 + math.log(4 / 0.632) + math.log(2 / INNER + 1))
     d, h = float(candidates[np.argmax(steps)]), float(steps.max())
-    log_ratio = Box.of(d * d / 2) + (Box.of(2.0) / ONE_MINUS_E).log()
+    log_ratio = Box.of(d).square() * 0.5 + (Box.of(2.0) / ONE_MINUS_E).log()
     strip = _relative_strip(log_ratio, d, h)
     centre = np.full_like(u, sigma)
     for _ in range(30):                     # the mode: -z + sigma g(e^(u + sigma z)) = 0, g(x) = x / (e^x - 1)
@@ -263,7 +263,7 @@ def _upper_log_f(v: float, sigma: float) -> tuple[Box, float]:
     v' (the tangent e^s >= b (1 + s - log b)), b a float near v's optimum."""
     b = float(_omega(np.array(2 * math.log(sigma) + v))) / sigma ** 2
     log_b = Box.of(b).log()
-    return -(Box.of(b) * (1.0 + Box.of(v) - log_b)) + Box.of(sigma).square() * (b * b / 2), -b
+    return -(Box.of(b) * (1.0 + Box.of(v) - log_b)) + Box.of(sigma).square() * Box.of(b).square() * 0.5, -b
 
 
 def _closed(row: Row, m: int) -> Certified:
@@ -314,7 +314,8 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
         grow = mass * Box.of(u).exp()
         level, slope = constant + Box.of(u) * float(m) - grow, (float(m) - grow).hi
         for l in powers:
-            bound, rate = _upper_log_f(u + l * sigma ** 2, sigma)
+            # the bound decreases in its point: read it at the enclosed point's lower end
+            bound, rate = _upper_log_f(float((Box.of(u) + Box.of(float(l)) * Box.of(sigma).square()).lo), sigma)
             level, slope = level + Box.of(float(l * l)) * Box.of(sigma).square() * 0.5 + bound, up(slope + rate)
         if n:
             bound, rate = _upper_log_f(u, sigma)
@@ -345,7 +346,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
                                                       for x in np.linspace(0.05, 1.35, 27)])])
     rho = Box.of(1.0)
     for _ in range(m):
-        rho = rho / (1.0 - Box.of(d * d) * 0.5)
+        rho = rho / (1.0 - Box.of(d).square() * 0.5)
     strip = _relative_strip(rho.log(), d, STEP)
     found = _enclosed(value, STEP, outside, strip)[0].exp()
     return Certified(float(found.lo), float(found.hi))

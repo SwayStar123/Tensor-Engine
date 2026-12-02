@@ -34,6 +34,8 @@ import functools
 from dataclasses import dataclass
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
@@ -564,7 +566,6 @@ class Visibility:
     def law(self, T: int, keys: int | None = None, constant=None) -> KeyLaw:
         """The `key_law.KeyLaw` of the visible keys (``constant``: a bool per key, True at score exactly 0): a fixed
         mask's point mass; a top-k selection's uniform choice among the ``within`` groups (`UNIFORM_SELECTION`)."""
-        import numpy as np
         if self.mode == "joint":            # its parts' own keys, as `mask`'s
             sizes = [p.keys(T) for p in self.parts]
             constant = np.zeros(sum(sizes), dtype=bool) if constant is None else np.asarray(constant, dtype=bool)
@@ -582,7 +583,6 @@ class Visibility:
 
     def mask(self, T: int, keys: int | None = None):
         """The (T, keys) visible keys of a fixed visibility."""
-        import numpy as np
         if not self.fixed:
             raise DerivationError("a top-k selection's visible keys are random: no one mask, read their law "
                                   "(`Visibility.law`)")

@@ -3,13 +3,16 @@ interval by outward-rounded arithmetic. Exact identities inside the enclosures, 
 (direct integration over the scores, no Gamma identity) inside them, planted faults the reference check fires on, and
 high-draw Monte Carlo as a check only."""
 
+import operator
+from fractions import Fraction
+
 import mpmath as mp
 import numpy as np
 import pytest
 
 from tensor_engine import float_intervals, softmax_moments
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-from tensor_engine.errors import QuadratureRefused
+from tensor_engine.errors import QuadratureRefused, RoundingModeError
 from tensor_engine.float_intervals import Box, log_one_minus, one_minus_exp
 from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment, power_sum
 from tests import bands
@@ -51,9 +54,88 @@ def test_the_elementary_functions_enclose_their_values(function, reference, poin
 
 
 def test_the_exponential_enclosure_fires_on_a_truncated_series(monkeypatch):
-    """Planted fault: the Taylor sum cut at t^3 / 3!, its remainder still claimed below 2^-86."""
+    """Planted fault: the Taylor sum cut at t^3 / 3!, its remainder still claimed below `_EXP_REMAINDER`."""
     monkeypatch.setattr(float_intervals, "_EXP_TERMS", 3)
     assert not _encloses(lambda b: b.exp(), mp.exp, GRID)
+
+
+def test_the_indeterminate_end_forms_take_their_interval_values():
+    """inf - inf: any real; 0 x inf: 0; inf / inf: any real of its sign; a NaN end is refused, not enclosed."""
+    inf, box = np.inf, lambda lo, hi: Box(np.array(lo), np.array(hi))
+    for found, lo, hi in ((box(-inf, 1.0) + box(1.0, inf), -inf, inf), (box(0.0, 1.0) * box(1.0, inf), 0.0, inf),
+                          (box(-1.0, 0.0) * box(1.0, inf), -inf, 0.0), (box(1.0, inf) / box(1.0, inf), 0.0, inf),
+                          (box(-inf, -1.0) / box(1.0, inf), -inf, 0.0)):
+        assert found.lo <= lo and found.hi >= hi
+        assert np.isfinite(found.lo) == np.isfinite(lo) and np.isfinite(found.hi) == np.isfinite(hi)
+        assert all(abs(end - exact) <= 5e-324 for end, exact in ((found.lo, lo), (found.hi, hi)) if np.isfinite(exact))
+    for function in (Box.exp, Box.log):
+        with pytest.raises(ValueError, match="NaN"):
+            function(box(0.0, np.nan))
+
+
+def _series_arguments() -> dict:
+    """The largest argument each series meets: the exp reduction's |r| over x = (k + 1/2) ln 2 and its float neighbours
+    (the reduction's worst case) beside the claimed reach 0.35; |s| of the atanh series at the mantissa range's ends
+    (outward-rounded as `_log_point` bounds it) beside its claimed 0.172; q = `LOG1P_REACH`."""
+    with mp.workdps(60):
+        x = np.array([float((k + h) * mp.log(2)) for k in range(-1074, 1024, 3) for h in (-0.5, 0.5)])
+    x = np.concatenate([x, np.nextafter(x, np.inf), np.nextafter(x, -np.inf)])
+    r = float_intervals._reduced(x[(x > -745) & (x < 709)])[1]
+    m = np.array([0.7071067811865476, np.nextafter(1.4142135623730951, 0)])
+    s = np.abs(np.concatenate([float_intervals.down((m - 1) / float_intervals.up(m + 1)),
+                               float_intervals.up((m - 1) / float_intervals.down(m + 1))]))
+    return {"exp": (float(np.max(np.abs(np.concatenate([r.lo, r.hi])))), 0.35), "atanh": (float(s.max()), 0.172),
+            "log1p": (float_intervals.LOG1P_REACH, float_intervals.LOG1P_REACH)}
+
+
+def _remainders_hold() -> bool:
+    """Whether each series' true remainder at 60 digits, at the claimed reach (no less than every argument met), is
+    within its stated bound: e^t's absolute, (e^t - 1)'s over t, atanh |s|'s over |s|, -log(1 - q)'s over q."""
+    fi, reach = float_intervals, _series_arguments()
+    if any(met > claimed for met, claimed in reach.values()):
+        return False
+    with mp.workdps(60):
+        t, s, q = (mp.mpf(reach[k][1]) for k in ("exp", "atanh", "log1p"))
+        exp_sum = mp.fsum(t ** j / mp.factorial(j) for j in range(fi._EXP_TERMS + 1))
+        atanh_sum = mp.fsum(s ** (2 * j + 1) / (2 * j + 1) for j in range(fi._ATANH_TERMS + 1))
+        log_sum = mp.fsum(q ** (j + 1) / (j + 1) for j in range(fi._LOG1P_TERMS))
+        return (mp.exp(t) - exp_sum <= fi._EXP_REMAINDER and (mp.exp(t) - exp_sum) / t <= fi._EXPM1_REMAINDER
+                and (mp.atanh(s) - atanh_sum) / s <= fi._ATANH_REMAINDER
+                and (-mp.log(1 - q) - log_sum) / q <= fi._LOG1P_REMAINDER)
+
+
+def test_the_series_remainders_bound_the_true_ones():
+    assert _remainders_hold()
+
+
+@pytest.mark.parametrize("name", ["_EXP_REMAINDER", "_EXPM1_REMAINDER", "_ATANH_REMAINDER", "_LOG1P_REMAINDER"])
+def test_the_remainder_check_fires_on_a_remainder_four_times_too_small(monkeypatch, name):
+    """Planted fault: a stated remainder a quarter of its value (the old 2^-86 for e^t, 2^-84 for e^t - 1)."""
+    monkeypatch.setattr(float_intervals, name, getattr(float_intervals, name) / 4)
+    assert not _remainders_hold()
+
+
+def directed(name: str, wrong, toward: float):
+    """numpy's ``name`` operation rounded the other way wherever ``wrong(result, exact)``: a directed rounding."""
+    exactly = {"add": operator.add, "multiply": operator.mul, "divide": operator.truediv}[name]
+
+    def rounded(x, y):
+        found = getattr(np, name)(x, y)
+        return np.array([np.nextafter(r, toward) if wrong(Fraction(r), exactly(Fraction(a), Fraction(b))) else r
+                         for a, b, r in zip(x, y, found)])
+    return rounded
+
+
+DIRECTED = [(lambda r, e: r > e, -np.inf), (lambda r, e: r < e, np.inf), (lambda r, e: abs(r) > abs(e), 0.0)]
+
+
+@pytest.mark.parametrize("name", ["add", "multiply", "divide"])
+def test_the_rounding_check_fires_on_each_directed_rounding(name):
+    """Each of +, x, / rounded down, up or toward 0 is refused; the machine's own arithmetic passes."""
+    float_intervals.check_round_to_nearest()
+    for wrong, toward in DIRECTED:
+        with pytest.raises(RoundingModeError):
+            float_intervals.check_round_to_nearest(**{name: directed(name, wrong, toward)})
 
 
 @pytest.mark.parametrize("row", [Row(8, 0, 1.0), Row(4, 2, 1.3, 0.0), Row(8, 1, 3.0), Row(3, 0, 2.0, -1.0),
