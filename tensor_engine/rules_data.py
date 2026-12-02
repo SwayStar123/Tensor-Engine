@@ -25,7 +25,8 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .solve import (QUALIFYING_KINDS, Derivation, Violation, derive, eps_sized_for, gradient_coefficients,
+                    resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Part, Verification, charged, follows, verified, weakest
 
 SCHEMA_VERSION = 34
@@ -585,15 +586,16 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "refused": list(rule.refused),
             "entries": entries,
         }
-    rests_on = [_stated(item) for item in charged(derivation, rules)]
+    sized = eps_sized_for(derivation, optimizer)        # what `parameterize` rendered and charged
+    rests_on = [_stated(item) for item in charged(sized, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
-    # a factor's value is the solve's (`verification.verified`), failed by the misses every rule carries (`failed`);
-    # its conformance is its parameter's own (`verification.conformed`): not the factor's
+    # every coefficient's existence part (`follows` held each to the rendered one); a factor's value is the solve's,
+    # failed by the misses every rule carries (`failed`); its conformance is its parameter's own, not the factor's
     shared = {v.misses for rule in rules.values() for v in rule.verification.values()} or {()}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} lists of misses, not one to give the factors")
-    factor = verified(derivation)
+    factor = verified(sized)
     if misses := shared.pop():
         factor = replace(factor, misses=misses, level=Level.CONFORMANCE_FAILED)
     factors = dict.fromkeys(derivation.factors, factor)
@@ -601,7 +603,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "derivation_decided": [_decided(item) for item in derivation.decided],
+            "exists": _part(factor.exists), "derivation_rests_on": rests_on,
+            "derivation_decided": [_decided(item) for item in derivation.decided],
             "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
@@ -614,7 +617,6 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
 
 
 PART = ("uncredited", "stated", "issues")       # a `verification.Part`'s links
-LINKS = ("exists", "misses")     # an owner's `Verification`s share these, not their levels or value parts
 
 
 def _part(part: Part) -> dict:
@@ -622,12 +624,11 @@ def _part(part: Part) -> dict:
 
 
 def _links(found: Mapping[str, Verification]) -> dict:
-    """The links ``found``'s coefficients share (`verification.statuses`, `failed`)."""
-    links = {(v.exists, v.misses) for v in found.values()}
+    """The misses ``found``'s coefficients share (`verification.failed`)."""
+    links = {v.misses for v in found.values()}
     if len(links) != 1:
         raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
-    exists, misses = links.pop()
-    return {"exists": _part(exists), "misses": list(misses)}
+    return {"misses": list(links.pop())}
 
 
 def _load_conformance(notes, where: str) -> tuple:
@@ -704,22 +705,22 @@ def _strings(found) -> bool:
     return isinstance(found, list) and all(isinstance(item, str) for item in found)
 
 
-def _parts(*found) -> bool:
-    return all(isinstance(part, Mapping) and set(part) == set(PART) and all(map(_strings, part.values()))
-               for part in found)
+def _load_part(data, where: str) -> Part:
+    if not isinstance(data, Mapping) or set(data) != set(PART) or not all(map(_strings, data.values())):
+        raise ValueError(f"{where}: expected lists of strings {', '.join(PART)}")
+    return Part(**{k: tuple(data[k]) for k in PART})
 
 
-def _load_verification(level, links, value, where: str, *, undetermined: bool = False) -> Verification:
-    """A coefficient's `Verification` from its level, its owner's shared ``links`` and its ``value`` part."""
-    if (not isinstance(links, Mapping) or set(links) != set(LINKS) or not _strings(links["misses"])
-            or not _parts(links["exists"], value)):
-        raise ValueError(f"{where}.verification: expected {{exists: {{{', '.join(PART)}}}, misses}} and a value part "
-                         "of the same lists of strings")
+def _load_verification(level, links, value, exists: Part, where: str, *, undetermined: bool = False) -> Verification:
+    """A coefficient's `Verification` from its level, its owner's shared ``links`` (misses), its ``value`` part and
+    the derivation's ``exists`` part."""
+    if not isinstance(links, Mapping) or set(links) != {"misses"} or not _strings(links["misses"]):
+        raise ValueError(f"{where}.verification: expected {{misses: a list of strings}}")
+    value = _load_part(value, f"{where}.value")
     try:
         level = Level(level)
     except ValueError:
         raise ValueError(f"{where}.verification: unknown level {level!r}") from None
-    exists, value = (Part(**{k: tuple(part[k]) for k in PART}) for part in (links["exists"], value))
     if undetermined:
         expected = Level.UNDETERMINED
     elif links["misses"]:
@@ -729,6 +730,16 @@ def _load_verification(level, links, value, where: str, *, undetermined: bool = 
     if level is not expected:
         raise ValueError(f"{where}.verification: expected level {expected.value!r}, got {level.value!r}")
     return Verification(level, value, exists, tuple(links["misses"]))
+
+
+def _require_charged(owner: str, rests_on: set[str], solve: Part, found) -> None:
+    """Refuse ``owner``'s (a parameter's, or the derivation's) verification parts, the existence part ``solve`` and
+    its coefficients' ``found``, where they drop an assumption it ``rests_on`` or name one beyond it and ``solve``."""
+    named = set(solve.stated).union(*(v.value.stated for v in found))
+    if dropped := sorted(rests_on - named):
+        raise ValueError(f"{owner}: no verification part names its assumptions {dropped}")
+    if unknown := sorted(named - rests_on - set(solve.stated)):
+        raise ValueError(f"{owner}: its verification parts name assumptions {unknown} it does not rest on")
 
 
 def _capture(c: Capture) -> dict:
@@ -789,6 +800,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
     provenance = {}
+    solve = _load_part(data.get("exists"), "exists")
+    assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     for name, parameter in data["parameters"].items():
         unit = parameter.get("unit")
         if type(unit) is not bool:
@@ -837,10 +850,11 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
             if values[coefficient] is not None:
                 verification[coefficient] = replace(_load_verification(
-                    entry["level"], parameter.get("verification"), entry.get("value"), f"{name}.{coefficient}",
+                    entry["level"], parameter.get("verification"), entry.get("value"), solve, f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
+        _require_charged(name, {s.name for s in assumes}, solve, verification.values())
         exposure_data = parameter["exposure"]
         constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
         if constant <= 0:
@@ -928,7 +942,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                for name, entry in data["factors"].items()}
     used |= {axis for factor in factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
-    assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
+    _require_charged("derivation", {s.name for s in assumptions}, solve,
+                     [v for rule in result.values() for v in rule.verification.values()])
     if not isinstance(data["derivation_decided"], list):
         raise ValueError("derivation_decided: expected a list")
     decided = tuple(_load_decided(item, f"derivation_decided[{i}]")
@@ -947,7 +962,10 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
     factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), entry.get("value"),
-                                                    f"factors.{name}") for name, entry in data["factors"].items()}
+                                                    solve, f"factors.{name}")
+                           for name, entry in data["factors"].items()}
+    if unsolved := sorted(name for name, v in factor_verification.items() if v.value != solve):
+        raise ValueError(f"factors {unsolved}: a factor's value part is not the derivation's existence part (`exists`)")
     gains = data.get("base_gains")
     if (not isinstance(gains, Mapping) or bool(gains) != unit_rules(result)
             or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf

@@ -372,9 +372,11 @@ def test_innovation_laws_reach_the_exported_assumptions():
     assert {"iid Gaussian innovations, frozen parameter", "independent sign-symmetric innovations"} <= names["gaussian"]
     assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
     # the values agree; each scheduled coefficient's value part names its law's assumptions (`verification.Reads`)
-    values = {law: {c: {k: v for k, v in e.items() if k != "value"} for c, e in entry["entries"].items()}
-              for law, entry in exported.items()}
-    assert values["gaussian"] == values["sign_symmetric"] == values[None]
+    def without_value_parts(entries):
+        return {coefficient: {key: item for key, item in entry.items() if key != "value"}
+                for coefficient, entry in entries.items()}
+    rendered = {law: without_value_parts(parameter["entries"]) for law, parameter in exported.items()}
+    assert rendered["gaussian"] == rendered["sign_symmetric"] == rendered[None]
     assert all(offset_law <= set(exported["sign_symmetric"]["entries"][c]["value"]["stated"])
                for c in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
 

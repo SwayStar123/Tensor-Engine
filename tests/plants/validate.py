@@ -206,7 +206,7 @@ def _credited():
 
 def _reads(stated: bool = True):
     """What `_sgd_mlp`'s coefficients read (`parameterization._rendered`), with their rendering's assumptions or not."""
-    reads = _rendered(_sgd_mlp()[0], SGD, MultiplierFree(), None, "update", None)[1]
+    reads = _rendered(_sgd_mlp()[0], SGD, MultiplierFree(), None, "update", None)[2]
     return reads if stated else {n: {c: replace(r, stated=()) for c, r in by.items()} for n, by in reads.items()}
 
 
