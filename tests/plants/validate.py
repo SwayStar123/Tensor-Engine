@@ -28,11 +28,11 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate,
                                     law_free, layer_norm_uncorrelated, measured, misses, module_conformance,
-                                    norm_eps_dominance, off, own_bounded, spread_attention, stale, uniform_ids,
-                                    use_sum_noncancellation)
+                                    norm_eps_dominance, off, own_bounded, spread_attention, stale,
+                                    uncorrelated_writes, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import (test_centred_shift as centred_shift, test_gradient_checks as gradient,
-                   test_norm_eps_dominance as eps, test_uniform_ids as ids)
+                   test_norm_eps_dominance as eps, test_uncorrelated_writes as writes, test_uniform_ids as ids)
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
@@ -391,6 +391,11 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
+    "tensor_engine.validate:uncorrelated_writes": (
+        Plant(lambda: uncorrelated_writes(writes.shipped("minus_stream")),
+              lambda: uncorrelated_writes(writes.shipped("gained"))),
+        Plant(lambda: uncorrelated_writes(writes.shipped("gained", base={**writes.BASE, "d": 2})),
+              lambda: uncorrelated_writes(writes.shipped("gained")), fired=lambda reading: bool(reading.unmeasured))),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),

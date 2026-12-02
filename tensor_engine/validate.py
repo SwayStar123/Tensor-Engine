@@ -69,6 +69,7 @@ from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, para
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, input_moment, other_eps, weights_logits
+from .primitives.residual import UNCORRELATED_WRITES_AT_INIT
 from .primitives.softmax import plain_rows
 from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
@@ -4589,6 +4590,65 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
+
+
+def write_units(x: torch.Tensor, b: torch.Tensor, features: int) -> torch.Tensor:
+    """Per feature (an entry of the trailing ``features`` dims), the stream-write cross term x b summed over the rows
+    (examples and positions), in float64."""
+    return (x.double() * b.double()).flatten(-features).flatten(0, -2).sum(0)
+
+
+def uncorrelation_p(units: torch.Tensor) -> float:
+    """The two-sided p-value of the sum of ``units`` against independent sign-symmetric units of their magnitudes
+    (Hoeffding given the magnitudes): 2 exp(-t^2 / 2), t = |sum| / sqrt(sum of squares), at most 1 (1 for zero units).
+    That null is what `UNCORRELATED_WRITES_AT_INIT` asserts of the realised draw, not a law every write meets."""
+    square = units.pow(2).sum().item()
+    t2 = units.sum().item() ** 2 / square if square else 0.0
+    return min(1.0, 2 * math.exp(-t2 / 2))
+
+
+def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`residual.UNCORRELATED_WRITES_AT_INIT` checked at init: per op stating it, per layer, its stream x and write b
+    over the seeds as feature units (`write_units`) against independent sign-symmetric ones (`uncorrelation_p`); margin
+    p / level, `ERROR_RATE` split over the layers read. Two-sided: aligned writes refute too. An op with a layer whose
+    most extreme sample (every unit one sign and size: t^2 = n) stays above the level cannot reject: unmeasured. Reads
+    no step; its law is the inputs': unmeasured where they decide it (`model.undeclared`)."""
+    d = model.derivation
+    ops = [op for op in d.graph.ops if UNCORRELATED_WRITES_AT_INIT in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    read = [op for op in ops if op.output.name not in unmeasured]
+    units: dict[str, dict[int, list]] = {op.output.name: {} for op in read}     # per op, per layer: each seed's
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        try:
+            executed = model.executions(read, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in read}
+        for op in read:
+            found = executed[op]
+            if isinstance(found, str) or not found:
+                unmeasured.setdefault(op.output.name, found or "not executed")
+            for layer, (xs, _, _) in enumerate(() if isinstance(found, str) else found):
+                units[op.output.name].setdefault(layer, []).append(write_units(*xs, len(op.output.dims)))
+    tested = {name: by_layer for name, by_layer in units.items() if by_layer and name not in unmeasured}
+    unmeasured |= {name: "no execution read" for name in units if name not in tested and name not in unmeasured}
+    level = ERROR_RATE / max(sum(map(len, tested.values())), 1)
+    margins, failures = {}, {}
+    for name, by_layer in tested.items():
+        units_by_layer = {layer: torch.cat(found) for layer, found in by_layer.items()}
+        if (least := max(uncorrelation_p(torch.ones(len(u))) for u in units_by_layer.values())) >= level:
+            unmeasured[name] = (f"the sample cannot reject: all of its units one sign would have p {least:.3g}, not "
+                                f"below the level {level:.3g}")
+            continue
+        p = {layer: uncorrelation_p(u) for layer, u in units_by_layer.items()}
+        layer = min(p, key=p.get)
+        margins[name] = (p[layer] / level,)
+        if p[layer] < level:
+            failures[name] = (f"layer {layer}: stream and write correlate over {len(by_layer[layer])} seeds, p = "
+                              f"{p[layer]:.3g} below the level {level:.3g}")
+    return CheckReading(margins, unmeasured, failures=failures)
+
+
+uncorrelated_writes.checks = CHECKS[uncorrelated_writes.__name__]
 NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 

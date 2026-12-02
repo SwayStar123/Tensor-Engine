@@ -8,7 +8,8 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Decided, Decision,
+                           Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -45,7 +46,15 @@ UNCORRELATED_WRITES = Stated(
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
     "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
-    "declared length is then an upper bound")
+    "declared length is then an upper bound. Lineage derives only the init part (`UNCORRELATED_WRITES_AT_INIT`)")
+UNCORRELATED_WRITES_AT_INIT = Stated(
+    "normalised-stream writes uncorrelated at init",
+    "at init, on the rows sampled at the base build, a normalised residual's cross term x . b is within the noise of "
+    "independently signed feature units (|cos(x, b)| ~ n^-1/2 over its n features), not only zero in expectation over "
+    "draws; so, on average over those rows and to leading order in n, h = (1 - c) x + c b has |h|^2 >= min(|x|^2, "
+    "|b|^2) / 2 at every step c, the moment its divisor is read at (`Residual.eps_moment`). A write cancelling the "
+    "stream breaks it (b = -x + u: h = u / 2 at c = 1/2).",
+    check="uncorrelated_writes", remainder=UNCORRELATED_WRITES)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -119,6 +128,19 @@ def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
 
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
+
+
+def _centred(op) -> bool:
+    """Whether the write is centred given the stream at init (`centred_write`): E x . b = 0 at every size."""
+    return centred_write(op.inputs[1], op.inputs[0]) is not None
+
+
+def _init_derived(op) -> bool:
+    """Whether a normalised residual's `UNCORRELATED_WRITES_AT_INIT` follows from lineage: its write's entries are
+    centred and uncorrelated (`centred_write`) over every dim the renormalisation sums over, so x . b is a sum of
+    independently signed terms over the whole row."""
+    centred = centred_write(op.inputs[1], op.inputs[0])
+    return _normalized(op) and centred is not None and set(op.output.dims) <= centred
 
 
 class _DerivedScales(dict):
@@ -273,7 +295,19 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     base_counts = stream_blocks
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
+        if not _normalized(op):
+            return ()
+        return (NORMALIZED_STREAM_TRANSPORT,
+                UNCORRELATED_WRITES if _init_derived(op) else UNCORRELATED_WRITES_AT_INIT)
+
+    def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
+        """A normalised residual's `UNCORRELATED_WRITES_AT_INIT` where lineage gives it (`_init_derived`); its
+        `UNCORRELATED_WRITES` (trained writes) stays stated (`own_stated`)."""
+        if not _init_derived(op):
+            return ()
+        return (Decided(UNCORRELATED_WRITES_AT_INIT.name, Decision.DERIVED,
+                        f"{op.output.name}: its write is zero or odd in a fresh untied draw its stream is not computed "
+                        "from, centred over every dim it is renormalised over (`centred_write`)"),)
 
     def post_solve_premises(self, op, d, readers):
         return floor_read(op, d, readers) if _normalized(op) else ()
@@ -292,8 +326,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
 
     def keeps_stream_moment(self, op):
-        """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2."""
-        return not _normalized(op) and centred_write(op.inputs[1], op.inputs[0]) is not None
+        """A plain sum with a centred write (`_centred`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2."""
+        return not _normalized(op) and _centred(op)
 
     def base_value(self, op, bases, graph):
         """At least its stream input's where it keeps the stream's mean square (`keeps_stream_moment`); centred where
@@ -353,10 +387,10 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return _normalized(op) and z[0]
 
     def eps_moment(self, op, ins, bases):
-        """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
-        |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
-        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
-        grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
+        """The interpolated row h = (1 - c) x + c b's mean moment, of order at least the smaller input's at every step
+        c: for a write uncorrelated with the stream on the realised rows (`UNCORRELATED_WRITES_AT_INIT`), |h|^2 ~
+        (1 - c)^2 X + c^2 B >= X B / (X + B) >= min(X, B) / 2, at least their per-axis minimum as the axis grows. Its
+        base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
         from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None
