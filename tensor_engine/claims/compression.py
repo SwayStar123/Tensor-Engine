@@ -263,11 +263,9 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
-_SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp softmax")
-# the pooling weights' derivative: two-sided under spread weights in [a/n, b/n] for values with |v - mean v| >= eps |v|
-# (the block analogue of `softmax_derivative_noncancellation`), both of which its spread premise states: the logits'
-# gradient, the bias gradient (the logits'), and the weights' change (a factor of the change terms)
+_SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTENTION_BEYOND_SAMPLE, but trained "
+           "attention need not stay spread (findings 2026-11-10, P49: it concentrates after three updates)")
+# the pooling weights' derivative (logits' and bias gradients, weights' change): two-sided under its stated spread
 READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING
             for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
                 ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}

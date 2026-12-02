@@ -275,7 +275,7 @@ def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     assert all(not c.undetermined and c.bound.side == "lower" and "is not derived" in c.incomplete
                for c in rows.values())
     level = ERROR_RATE / n_tests(checks)
-    assert all(c.failure(case.allowance, level) is None for c in rows.values() if not c.undetermined)
+    assert all(c.failure(case.allowance, level) is None for c in rows.values())
 
 
 def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
@@ -347,6 +347,7 @@ def test_the_noise_reading_of_a_logit_maps_eps_fails(squashed_logits):
     same run."""
     from dataclasses import replace
     checks, z, coherent = squashed_logits
+    assert not z.undetermined and z.bound.side == "lower"
     noise = replace(z, engine=coherent + 0.5, bound=None, incomplete=None, undetermined=None)
     assert noise.failure(SMALL_SIZES, ERROR_RATE / n_tests(checks)) is not None, noise
 

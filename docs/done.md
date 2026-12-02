@@ -2290,9 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **MoE routers' gradients attained under their stated spread (2026-12-02).** #484 made the solver read upper_only ATTAINS
-  rows, and the block softmax's derivative (feature_softmax, pool) was typed upper_only although each op states spread
-  weights: the router gate's update went unwitnessed, its Theta(1)-in-training desideratum fell on its pinned init and
-  lint reported a conflict on every MoE router and DeepSeek's compressor gate. Those rows are now conditional on the
-  op's spread premise (`SPREAD_MEMBERS` gains the derivative's noncancellation; `SPREAD_POOLING` already stated it);
-  `test_damped`'s W_z coherent-reading check passes. Qwen3's per-head q / k norm gains are one-sided (honest, #484).
+- **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
+  pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
+  are now conditional on that premise (with the signal's noncancellation); `test_damped`'s W_z check passes. Qwen3's
+  per-head q / k norm gains are one-sided (honest since #484).

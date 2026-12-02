@@ -1749,9 +1749,10 @@ SPREAD_POOLING = Stated(
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
-    "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the signal "
+    "they map (the values, the logits' change, the positional bias's update) not concentrated on its mean over the "
+    "block (|v - mean v| >= eps |v|, eps fixed): a constant one has none at any weights",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights", "block_softmax_derivative"))
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
@@ -1759,8 +1760,10 @@ SPREAD_MEMBERS = Stated(
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
     "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
     "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`). The "
-    "derivative's lower bound also takes the logits' change and gradient not concentrated on their mean over the N "
-    "entries (|v - mean v| >= eps |v|, eps fixed): a constant one has none at any weights")
+    "derivative's lower bound also takes the signal it maps (the logits' change, the weights' output gradient) not "
+    "concentrated on its mean over the N entries (|v - mean v| >= eps |v|, eps fixed): a constant one has none at any "
+    "weights",
+    consequence=("block_softmax_weights", "block_softmax_derivative"))
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "

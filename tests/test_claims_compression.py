@@ -112,6 +112,40 @@ def test_block_softmax_derivative_by_finite_differences():
     assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
 
 
+def test_block_softmax_derivative_is_two_sided_under_its_spread_premise():
+    """The conditional ATTAINS reading (`SPREAD_MEMBERS`, `SPREAD_POOLING`) through the shipped feature_softmax op: with
+    every weight >= a / n (logits of range <= 2M, a = e^-2M) its map J (weights' change from a logit change, logits'
+    gradient from the weights' cotangent: J is symmetric) has |J v| >= (a / n) |v - mean v|, so |J v| >= (a eps / n) |v|
+    for |v - mean v| >= eps |v|. Controls: a constant v gives J v = 0 at any weights; a sharp softmax (no spread) takes
+    |J v| below (c / n) |v - mean v| for any fixed c."""
+    from tensor_engine.primitives import of
+    graph = Graph()
+    n = 8
+    experts = graph.dim("experts", base_size=n)
+    op = graph.feature_softmax(graph.input("x", experts, encoding="dense"), experts, "p").producer
+    softmax = lambda z: of(op).run(op, [z], None, None)     # noqa: E731
+    gen = torch.Generator().manual_seed(3)
+    for M in (0.0, 0.5, 2.0):
+        for _ in range(50):
+            z = (torch.rand(n, generator=gen, dtype=DT) * 2 - 1) * M
+            v = torch.randn(n, generator=gen, dtype=DT)
+            _, jv = torch.func.jvp(softmax, (z,), (v,))
+            _, vjp = torch.func.vjp(softmax, z)
+            (jtv,) = vjp(v)
+            assert torch.allclose(jv, jtv)
+            centred = float(((v - v.mean()) ** 2).sum())
+            assert float((jv ** 2).sum()) >= (math.exp(-2 * M) / n) ** 2 * centred * (1 - 1e-12)
+            assert float((jv ** 2).sum()) <= float(softmax(z).max()) ** 2 * centred * (1 + 1e-12)
+    z = torch.randn(n, generator=gen, dtype=DT)
+    assert torch.allclose(torch.func.jvp(softmax, (z,), (torch.full((n,), 0.3, dtype=DT),))[1],
+                          torch.zeros(n, dtype=DT), atol=1e-15)
+    v = torch.randn(n, generator=gen, dtype=DT)
+    sharp = torch.zeros(n, dtype=DT)
+    sharp[0] = 40.0
+    jv = torch.func.jvp(softmax, (sharp,), (v,))[1]
+    assert float((jv ** 2).sum()) < (1e-6 / n) ** 2 * float(((v - v.mean()) ** 2).sum())
+
+
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():
     """Rademacher noise (pairwise independent, mean 0, second moment s^2) over all sign patterns, exact rationals."""
     w = [F(1, 2), F(1, 3), F(1, 6)]

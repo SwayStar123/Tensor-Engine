@@ -20,8 +20,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS,
+from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS,
                            SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -751,8 +751,8 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
-# the feature softmax's derivative: two-sided under spread weights for a change / gradient not concentrated on its mean
-# (the block analogue of `softmax_derivative_noncancellation`), both of which its spread premise states
+# the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
+# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention)
 SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
                            for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
@@ -1349,11 +1349,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- softmax -----
     ('softmax', 'forward', 'softmax_uniform_init', 0, '1'): 'lower: softmax_spread_lower',
     ('softmax', 'delta', 'softmax_derivative', 0, 'dx0'):
-        ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but sharp '
-         'attention gives dS -> 0 (and ds parallel to a constant shift cancels)'),
+        ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but trained '
+         'attention need not stay spread (P49: it concentrates), giving dS -> 0 (and ds parallel to a constant shift '
+         'cancels)'),
     ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
         ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
-         "attention (softmax_derivative's e^(-4M) bound), but sharp attention gives dS -> 0 (R3)"),
+         "attention (softmax_derivative's e^(-4M) bound), but trained attention need not stay spread (P49: it "
+         "concentrates), giving dS -> 0 (R3)"),
     # ----- spatial pool -----
     ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('spatial_pool', 'delta', 'passthrough', 0, 'dx0'): 'exact',

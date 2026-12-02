@@ -110,6 +110,8 @@ def undetermined(dense, members):
 
 
 STARVED = "falls as experts^-1, and these rules do not follow it: `training=` leaves their lr, weight_decay undetermined"
+
+
 def raw_experts(*one_sided):
     return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
             ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
@@ -119,6 +121,8 @@ def raw_experts(*one_sided):
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
+
+
 def normalized_experts(*one_sided):
     return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
             *undetermined(DENSE, (*EXPERTS, ROUTER))]

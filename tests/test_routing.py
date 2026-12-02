@@ -1789,7 +1789,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="a nondegeneracy desideratum is enforced on its witnessed part alone: the second tanh's read "
                           "of a route whose witnessed change is below its whole one makes the solve infeasible, "
-                          "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness)")
+                          "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness); control: "
+                          "test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller")
 def test_a_partly_witnessed_read_is_no_stability_conflict():
     """The squashed blocks are stable (with the experts' silu change attained nothing conflicts): a read whose change is
     only partly witnessed (its rest a Lipschitz bound) is open, not a proof that no stable parameterization exists."""
