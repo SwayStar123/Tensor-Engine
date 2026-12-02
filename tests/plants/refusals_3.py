@@ -958,7 +958,10 @@ def _swept(field: str):
 
     def sweep(*args, **kwargs):
         out = real(*args, **kwargs)
-        getattr(out[0], field).append("planted")
+        if field == "unsettled":
+            out[0].unsettle("planted", solve.REFUSED)
+        else:
+            getattr(out[0], field).append("planted")
         return out
     return sweep
 

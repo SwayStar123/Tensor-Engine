@@ -362,30 +362,34 @@ def _planted_raise(monkeypatch, kind: str) -> str:
     return why
 
 
-@pytest.mark.parametrize("kind, periodic", [("diverges", True), ("diverges", False), ("jumps", True)])
-def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, periodic):
+@pytest.mark.parametrize("kind, hop", [("diverges", "grown"), ("diverges", "flat"), ("diverges", "none"),
+                                       ("jumps", "flat")])
+def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, hop):
     """`_probed_rows` carries the raised sweep's outcome, no rows (its last iterate is no result). Derived to diverge,
-    the probe is hopped (`_hop_rates`): the head's raised sweeps settle, so its hops rise by nothing and give the
-    settled probes' reach; hops that grow no period give no reading (mixed, naming it). Derived to jump (a finite
-    fixed point no scale is: no growth to hop, no slope to read), it is not hopped: mixed with the solve's reason."""
+    the probe is hopped (`_hop_rates`). The head's raised sweeps settle, so its real hops rise by nothing ("flat"):
+    no reading, as where no period fits ("none"), mixed naming it. Hops reported to grow the head's change (planted,
+    "grown") give the settled probes' reach marked a cycle's, on `CYCLE_RATE`. Derived to jump (a finite fixed point
+    no scale is: no growth to hop, no slope to read), it is not hopped: mixed with the solve's reason."""
     expected = derive_for(head(), ADAM).crossover_reach("width")
     why = _planted_raise(monkeypatch, kind)
-    hops, real = [], solve._hop_rates
-    monkeypatch.setattr(solve, "_hop_rates", lambda *args: hops.append(args) or (real(*args) if periodic else None))
+    hops, real, grown = [], solve._hop_rates, ("delta", "head")
+    hopped = {"grown": lambda *args: (real(*args)[0], {grown}), "flat": real, "none": lambda *args: None}[hop]
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: hops.append(args) or hopped(*args))
     d = derive_for(head(), ADAM)
     c = next(iter(d.crossovers["delta", "head"]))
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)[:2] == (None, {why: kind})
     reached = d.crossover_reach("width")
-    if kind == solve.DIVERGES and periodic:
-        assert hops and reached == expected
-        assert any(r.coefficient is not None for rs in expected.values() for r in rs)
-        return
     assert bool(hops) == (kind == solve.DIVERGES)
+    if hop == "grown":
+        cycles = tuple(replace(r, cycle=True) if r.coefficient is not None else r for r in expected[grown])
+        assert reached == {**expected, grown: cycles} and any(r.cycle for r in cycles) and CYCLE_RATE in d.stated
+        return
     cause = (f"its raised probe's sweep does not settle: {why}" if kind == solve.JUMPS else
-             f"its raised probe's sweep diverges (derived) and its hops do not grow periodically (periods up to "
+             f"its raised probe's sweep diverges (derived) and its hops grow no row periodically (periods up to "
              f"{solve.MAX_PERIOD}): no reading")
     assert reached and all(r.direction == MIXED and r.why == cause for rs in reached.values() for r in rs)
+    assert CYCLE_RATE not in d.stated
 
 
 def test_the_reach_states_its_probe():

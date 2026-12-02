@@ -1626,7 +1626,7 @@ def built_parts(d) -> list[BuiltPart]:
                     (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
-            ctx.unsettled, ctx.unreached = [], {}
+            ctx.unreached = {}
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
 
             def scaled_updates(budget: int):

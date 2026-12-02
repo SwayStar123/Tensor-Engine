@@ -30,7 +30,7 @@ def _run(monkeypatch, step, start):
     def sweep(state, checking):
         assert checking
         swept.append(state)
-        return SweepContext(unsettled=[], issues=[], certified_map=True), step(state)
+        return SweepContext(issues=[], certified_map=True), step(state)
 
     def stub(sweep_, state):
         solved.append(state)

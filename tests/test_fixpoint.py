@@ -337,7 +337,7 @@ def test_an_enforced_system_diverging_on_its_ray_is_derived_and_one_diverging_el
     w, d = n(width=1), n(depth=1)
     wait = mono_min([y + x - w * 9 - d * 9, w * 50 + d * 50])
     system = {"x": mono_max([ONE, mono_min([x + w - d, y + w])]), "y": mono_max([ONE, x + d - w * 2, wait])}
-    with pytest.raises(Unsolved, match="has a solution there but no scale on every ray"):
+    with pytest.raises(Unsolved, match="the system so read has no scale on every ray"):
         least_fixed_point(system)
     system["y"] = mono_max([ONE, x - w / 2, wait])
     with pytest.raises(Diverges) as error:

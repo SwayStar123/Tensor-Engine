@@ -285,7 +285,7 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
-        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"prop": new}}
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
@@ -358,7 +358,7 @@ def _swept_channels(writes, monkeypatch, ceiling: dict | None = None) -> tuple[S
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
-        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -493,7 +493,7 @@ def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         old = streams.get("s", {})
         x, y, z = _bumped(old.get("x", Mono()), old.get("y", Mono()), old.get("z", Mono()))
-        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y, "z": z}}
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y, "z": z}}
 
     state = (Mono(), Mono(), Mono())
     for _ in range(60):
@@ -514,7 +514,7 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x, y = streams.get("s", {}).get("x", Mono()), streams.get("s", {}).get("y")
         grown = [x, n(width=1) + x / 2] + ([] if y is None else [n(width=5) - y * 2])
-        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
                                                                                                "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
@@ -532,7 +532,7 @@ def test_the_ceiling_s_map_check_refuses_a_sweep_that_is_not_monotone(writes, y,
     own floor)."""
     def sweep(state, checking):
         x, y = writes(state["s"]["x"], state["s"]["y"])
-        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
+        return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
     streams = {"s": {"x": n(width="3/2"), "y": y}}
     paths = set(solve._leaves(streams))
     if monotone:
@@ -577,7 +577,7 @@ def _counted(sweep):
 def _flip(state, checking):
     """x -> 1 - x in width exponents: from 0 the plain iterates are 1, 0, 1, 0, ... for ever."""
     x = state["s"]["c"]
-    return SweepContext(unsettled=[], issues=[], certified_map=True), {"s": {"c": n(width=1) - x}}
+    return SweepContext(issues=[], certified_map=True), {"s": {"c": n(width=1) - x}}
 
 
 def test_an_oscillating_sweep_is_refused_as_not_monotone_in_finite_time():
@@ -597,7 +597,7 @@ def test_a_sweep_whose_live_leaves_oscillate_is_refused_in_finite_time():
     count once (b, at the first sweep), so the plain sweeps stop after `solve.SOLVE_AFTER` + 1 sweeps, under the bound
     `solve.SOLVE_AFTER` times (leaves + 1); the solve then refuses a map that changes which channels carry a change."""
     def oscillating(state, checking):
-        return SweepContext(unsettled=[], issues=[], certified_map=True), {
+        return SweepContext(issues=[], certified_map=True), {
             "a": n(width=1), "b": None if state["b"] is not None else n(width=1)}
 
     sweep, calls = _counted(oscillating)
@@ -621,7 +621,7 @@ def test_a_sweep_outgrowing_the_scale_cap_raises_first_and_goes_to_the_solve_aft
             calls.append(checking)
             if len(calls) > after:
                 raise ScaleTooComplex("planted: a reduced scale of 99 monomials")
-            return SweepContext(unsettled=[], issues=[], certified_map=True), {"s": {"c": n(width=len(calls))}}
+            return SweepContext(issues=[], certified_map=True), {"s": {"c": n(width=len(calls))}}
         return sweep, calls
 
     sweep, calls = outgrown(0)
@@ -664,7 +664,7 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, _type_branch(x)) if v is not None])
-        return SweepContext(unsettled=[], issues=[], certified_map=False), None, None, {"s": {"prop": new}}
+        return SweepContext(issues=[], certified_map=False), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
@@ -710,27 +710,23 @@ def test_mutually_waiting_noise_streams_settle_at_the_plain_sweeps_limit(monkeyp
     """`mutual_noise_streams`: holding y, the least x jumps from -2 to -1 as y crosses 1, and y's mirrors it, so every
     equation of the exact solve waits on the other (once refused: unsettled). Settled at the fixed point the plain
     sweeps of the same noise pass reach, more than `solve.SOLVE_AFTER` sweeps up (the capped sweeps' result)."""
-    waited, swept = [], []
-    least, exact = fixpoint._least, solve.least_swept
+    enforced, swept = [], []
+    enforce, exact = fixpoint._enforced, solve.least_swept
 
-    def spied_least(v, scale, variables, *args, **kwargs):
-        try:
-            return least(v, scale, variables, *args, **kwargs)
-        except fixpoint._Parametric:
-            waited.append((v, variables))
-            raise
+    def spied_enforced(system, eliminated):
+        enforced.append(set(system))
+        return enforce(system, eliminated)
 
     def spied_swept(sweep, state):
         found = exact(sweep, state)
         if sweep.__qualname__ == "_propagate_noise.<locals>.sweep":
             swept.append((sweep, found[1:]))
         return found
-    monkeypatch.setattr(fixpoint, "_least", spied_least)
+    monkeypatch.setattr(fixpoint, "_enforced", spied_enforced)
     monkeypatch.setattr(solve, "least_swept", spied_swept)
     d = solve.evaluate(*mutual_noise_streams(), unsettled=True)
     assert d.unsettled == () and d.settled
-    assert any(len(variables) == 2 and {v for v, w in waited if w == variables} == variables
-               for _, variables in waited)
+    assert enforced and all(len(variables) == 2 for variables in enforced)     # each stream waited on the other
     assert swept
     for sweep, (solved, why) in swept:
         state, passes = {}, 0

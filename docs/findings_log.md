@@ -14,11 +14,10 @@ Todo O14, review of #538.
   violated above, so every reading is below the least fixed point and the first one no dropped group violates is it
   (`fixpoint` docstring). Random waiting systems agree with exact Kleene iteration, none refused
   (`tests/test_fixpoint.py`).
-- **Still refused:** an enforced reading that is finite on a cell's ray but diverges or jumps on other rays has no
-  scale to read (a cone-restricted solve would decide it). The rule has no Lean proof yet.
+- **Still refused:** an enforced reading that is finite on a cell's ray but diverges or jumps on other rays (or whose
+  own solve is refused) has no scale to read; a cone-restricted solve would decide the first. No Lean proof yet.
 - **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
-  diverge and added their refusals; the rounds' divergence is derived at the first such round (their limit is
-  defined through it).
+  diverge and added their refusals; that round's divergence ends the rounds (their limit is defined through it).
 - **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised
   W_res deviation probe was always a refusal (its deviation map is not extractable), so its reach is now mixed and
   its `CYCLE_RATE` reading is gone.

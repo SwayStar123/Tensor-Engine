@@ -90,8 +90,8 @@ class _Parametric(Unsolved):
 
 
 class Diverges(DerivationError):
-    """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there."""
+    """Derived: the system has no finite fixed point on ``ray`` (`_by_cells`: on its cell's rays, no pre-fixed point
+    of a variable's equation there)."""
 
     def __init__(self, why: str, ray: dict[str, Fraction]):
         super().__init__(why)
@@ -186,7 +186,8 @@ def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Diverges`
     or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
-    w >= 0), or waits on parameters every other equation waits on too; `ScaleTooComplex` past the monomial cap. Inside
+    w >= 0), or the equations wait on each other and `_enforced` refuses them; `ScaleTooComplex` past the monomial
+    cap. Inside
     `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each variable's
     bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one, and a
     divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
@@ -254,7 +255,8 @@ def _enforced(system: dict[str, Scale], eliminated: list[str]) -> dict[str, Scal
     The rounds run on a ray of each cell of the arrangement of the forms their comparisons read, refined until it
     holds them all (finitely many: a round's solution depends on its enforced set alone); the cells' values are
     joined as `_by_cells`' are (`Jumps`). `Diverges` where a round's system has no finite solution on its ray;
-    `Unsolved` where it has one there but no scale on every ray (it diverges or jumps elsewhere)."""
+    `Unsolved` where it has no scale on every ray otherwise (it diverges or jumps on other rays, or its own solve is
+    refused)."""
     after = f" (after substituting {', '.join(eliminated)})" if eliminated else ""
     kept: dict[str, list[Scale]] = {v: [ONE] for v in system}       # ONE: v >= 0, the variables' range
     waits = []      # (v, a group of v's equation with a piece of slope >= 1 in v)
@@ -308,13 +310,13 @@ def _enforced(system: dict[str, Scale], eliminated: list[str]) -> dict[str, Scal
                 with message():
                     names = ", ".join(system)
                     groups = ", ".join(f"{waits[i][0]}'s {_min(waits[i][1])}" for i in sorted(trail[-1]))
-                    where = f"on rays such as {ray_label(ray)}, with the group(s) {groups} enforced (their pieces "
-                    where += "of slope >= 1 exceed their variables there)"
+                    where = f"on the ray {ray_label(ray)}, with the group(s) {groups} enforced (their pieces of "
+                    where += "slope >= 1 exceed their variables there)"
                     if u is None or _diverges_on(reduced(trail[-1]), ray):
                         raise Diverges(f"{names}{after} have no finite least solution {where}: "
                                        f"{'a group so read has no piece left' if u is None else u}", ray)
                     raise Unsolved(f"the mutual wait of {names}{after} is not decided {where}: the system so read "
-                                   f"has a solution there but no scale on every ray ({u})")
+                                   f"has no scale on every ray ({u})")
             found.append(u)
             for enforced in trail:      # the monomials each comparison of a round reads, and the solution's
                 at = solution(enforced)
@@ -328,7 +330,8 @@ def _enforced(system: dict[str, Scale], eliminated: list[str]) -> dict[str, Scal
             if all(map(cells.known, new)):
                 break
         forms |= new
-    out = {v: _joined(cells, values[v], v, system[v], after) for v in system}
+    together = f" (solved with {', '.join(system)} together){after}"
+    out = {v: _joined(cells, values[v], v, system[v], together) for v in system}
     for v, scale in system.items():
         applied = substituted(scale, out)
         if not (applied.le(out[v]) and out[v].le(applied)):

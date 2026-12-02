@@ -232,8 +232,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     not extractable (`copies.init_meets_own` reads which terms coincide), so mHC's rest on their sweeps (every graph
     in the suite settles within 3): the rule language should emit the cross terms; a crossover probe whose sweep is so
     refused reads mixed (only a derived divergence is hopped), which leaves the mHC conformance graph's W_res
-    deviation reach undetermined. A mutual wait is solved by enforcement (`fixpoint._enforced`), refused only where
-    an enforced reading is finite on a cell but has no scale on every ray; its rule is not in Lean. A free pass
+    deviation reach undetermined. A mutual wait is solved by enforcement (`fixpoint._enforced`), refused where an
+    enforced reading has no scale on every ray (it diverges or jumps off its cell, or its own solve is refused); its
+    rule is not in Lean. A free pass
     has no size bound (a pathological map can be slow, not wrong). A joint solve of the rounds rests on
     `solve.JOINT_ROUNDS` (both nested least fixed points monotone in what they read: unproved; its falsifiers are
     checked), carried to every reading (`solve.swept_premises`). No real graph past the old free-pass budget is known

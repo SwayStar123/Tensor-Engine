@@ -10446,7 +10446,6 @@
    "test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined[lower]": 0.1,
    "test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[both-lower and raise]": 0.1,
    "test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[breakpoint-not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim)]": 0.1,
-   "test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[diverging-not derived, so neither is its law: {} (the raised probe's sweep does not settle and its hops do not grow periodically, so its response 5 gives the sign only)]": 0.1,
    "test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[mixed-no one-sided reading along width: {} (the probes disagree in direction: per unit of the claim it falls by 1 when the claim is lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered)]": 0.1,
    "test_coord_reads_a_row_without_a_mix_to_first_order": 2.2,
    "test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements": 3.0

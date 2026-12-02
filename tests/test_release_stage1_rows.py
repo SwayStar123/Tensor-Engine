@@ -15,6 +15,7 @@ from tests.release_coord import (
     NOISE,
     _coord_args,
     _criteria,
+    _derivation,  # noqa: F401  (a fixture)
     _fresh_derivation,
     _judged,
     _seeds,
@@ -201,14 +202,14 @@ def _unsettled_raise(monkeypatch):
 
 
 def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
-    """A raised sweep derived to diverge whose hops do not grow periodically gives the logits' change no reading
+    """A raised sweep derived to diverge whose hops grow no row periodically gives the logits' change no reading
     (mixed); coord's row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
-    assert found and all(r.direction == crossover.MIXED and "do not grow periodically" in r.why for r in found)
+    assert found and all(r.direction == crossover.MIXED and "grow no row periodically" in r.why for r in found)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
 

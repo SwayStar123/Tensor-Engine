@@ -294,7 +294,7 @@ def _in_solve(call, patches):
 
 def _step(step):
     """A sweep of one stream channel s.c, x -> ``step(x)``, whose free-axis pass attests its map."""
-    return lambda state, checking: (SweepContext(unsettled=[], issues=[], certified_map=True),
+    return lambda state, checking: (SweepContext(issues=[], certified_map=True),
                                     {"s": {"c": step(state["s"]["c"])}})
 
 

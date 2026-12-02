@@ -158,7 +158,7 @@ def _step_sweep(step):
     """A sweep of one stream channel s.c, x -> ``step(x)``: a seam standing in for the engine's propagation, whose
     free-axis pass attests its map (`solve._pass`)."""
     def sweep(state, checking):
-        return SweepContext(unsettled=[], issues=[], certified_map=True), _streams(step(state["s"]["c"]))
+        return SweepContext(issues=[], certified_map=True), _streams(step(state["s"]["c"]))
     return sweep
 
 
@@ -307,7 +307,7 @@ def _swept_rounds(monkeypatch, step, streams=lambda deviations: {}):
     starts = []
 
     def context(deviations):
-        return SweepContext(unsettled=[], issues=[], regimes=(), deviations=deviations, certified_map=True)
+        return SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
 
     def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
         starts.append(deviations)
@@ -395,7 +395,7 @@ def test_a_channel_first_changing_after_the_counted_sweeps_is_swept_on(monkeypat
         starts.append(streams)
         live = {c: ONE if i == 0 or streams.get("s", {}).get(channels[i - 1]) is not None else None
                 for i, c in enumerate(channels)}
-        return SweepContext(unsettled=[], issues=[], certified_map=True), {}, {}, {"s": live}
+        return SweepContext(issues=[], certified_map=True), {}, {}, {"s": live}
 
     def refused(*args):
         raise AssertionError("the exact solve ran")
@@ -471,6 +471,23 @@ def test_a_round_read_at_a_bound_makes_the_joint_solution_a_recorded_bound(monke
     assert ctx.settled and ctx.regimes == (solve.JOINT_ROUNDS,) and fixpoint.bounds() is None
 
 
+def test_a_divergence_above_a_round_read_at_a_bound_is_refused_not_derived(monkeypatch):
+    """The rounds d -> max(1, 2d - n) settle at exact copies. Inside `fixpoint.bounded` the first round is read at a
+    bound (planted: n^2), above which the joint solve diverges: the bound's divergence, refused, `JOINT_ROUNDS`
+    unstated. Outside nothing is a bound and the rounds settle."""
+    def step(deviations):
+        if fixpoint.bounds() == []:
+            fixpoint.bounds().append("a round read at a planted pre-fixed point")
+            return dict.fromkeys(deviations, n(width=2))
+        return {key: mono_max([ONE, (ONE if v is None else v) * 2 - n(width=1)]) for key, v in deviations.items()}
+    with fixpoint.bounded():
+        ctx, _ = _swept_rounds(monkeypatch, step)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and "above a round read at a bound" in why and ctx.regimes == ()
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    assert ctx.settled and ctx.regimes == ()
+
+
 @pytest.mark.parametrize("bounded", [False, True])
 def test_a_round_below_the_joint_solution_is_a_bound_only_inside_bounded(monkeypatch, bounded):
     """The round at the joint solution returns streams below it (n^1 during the rounds, which the joint solve keeps;
@@ -491,7 +508,8 @@ def test_a_round_below_the_joint_solution_is_a_bound_only_inside_bounded(monkeyp
 
 
 class _OneRound(solve._Sweeps):
-    """`solve._Sweeps` ending its loop after one sweep: `solve._sweep`'s rounds go to the joint solve."""
+    """`solve._Sweeps` ending its loop after one sweep: `solve._sweep`'s rounds go to the joint solve (and every other
+    counted loop to its solve)."""
 
     def __init__(self, state):
         super().__init__(state)

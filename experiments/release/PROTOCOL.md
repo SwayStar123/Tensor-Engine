@@ -1139,8 +1139,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (raising catches a tie, a max of equal terms), and lowered by the whole gap. A row is reached where its slope
   moves, lowered where it moves with the claim, raised where against it (the monotone path between the probes is
   assumed); its coefficient on the claim is the moving side's. A raised sweep derived to diverge (a fixed point of
-  gain 1 lifted: `fixpoint.Diverges`) is hopped (2026-11-06); one the exact solve refuses or derives to jump, or whose
-  hops grow no period, gives no reading: the crossover's rows are mixed, naming the solve's reason. A row
+  gain 1 lifted: `fixpoint.Diverges`) is hopped; one the exact solve refuses or derives to jump, or whose
+  hops grow no row periodically, gives no reading: the crossover's rows are mixed, naming the solve's reason. A row
   lowered by all its crossovers is one-sided above, raised by all one-sided below with the mirrored law (negative
   power); a mixed crossover, both directions, or a coefficient not derived leaves it undetermined. The law joins the
   reaching crossovers' terms (one fit per row) and reads each through the row's coefficient (1 for every gated row

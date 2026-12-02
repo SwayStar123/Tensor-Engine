@@ -6559,8 +6559,8 @@ class _EvalContext(_Channels):
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
-        self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
-        self.unreached: dict[str, str] = {}     # each such reason's kind: `DIVERGES`, `JUMPS` or `REFUSED`
+        # why a fixed point was not reached (`unsettle`) -> how: `DIVERGES`, `JUMPS` or `REFUSED`
+        self.unreached: dict[str, str] = {}
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
@@ -6609,16 +6609,19 @@ class _EvalContext(_Channels):
             self.issues.append(message)
 
     def unsettle(self, why: str, kind: str) -> None:
-        """Record that a fixed point was not reached, as an issue and in `unsettled`, and how (``kind``, `Unreached`)
-        in `unreached`."""
-        if why not in self.unsettled:
-            self.unsettled.append(why)
-            self.unreached[why] = kind
+        """Record that a fixed point was not reached, as an issue and with how (``kind``, `Unreached`) in
+        `unreached`."""
+        self.unreached.setdefault(why, kind)
         self.issue(why)
 
     @property
+    def unsettled(self) -> list[str]:
+        """Why fixed points were not reached, in order; empty: settled."""
+        return list(self.unreached)
+
+    @property
     def settled(self) -> bool:
-        return not self.unsettled
+        return not self.unreached
 
     def sound(self, x: Mono) -> Mono:          # evaluation reads exact scales
         return x
@@ -7086,10 +7089,13 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     why, kind = _unrisen(chain), REFUSED
     if why is None:
         solved = _solved(joint, seed)
-        if isinstance(solved, Exception):       # a derived outcome is the rounds' on `JOINT_ROUNDS`
+        if isinstance(solved, Exception):
             why, kind = _outcome(solved)
             why = f"copy deviations with the streams' changes {why}"
-            ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, JOINT_ROUNDS)))
+            if kind != REFUSED and mark is not None and len(bounds) > mark:
+                why, kind = f"{why} (above a round read at a bound: the bound's outcome, not the rounds')", REFUSED
+            elif kind != REFUSED:       # a derived outcome is the rounds' on `JOINT_ROUNDS`
+                ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, JOINT_ROUNDS)))
         elif not _below(seed, solved[0]):
             why = f"the copy rounds' joint solution {solved[0]} is not above their last iterate"
     if why is not None:
@@ -8520,7 +8526,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     a probe moves its slope, which the crossover's direction is read from. The premises are stated
     (`crossover.CROSSOVER_PROBE`, recorded in ``d.stated``).
     A raised sweep derived to diverge (each reason `DIVERGES`: the lifted cycle's divergence is derived, not assumed)
-    is hopped (`_hop_rates`, `crossover.CYCLE_RATE`); hops that grow no period give no reading (the unsettled sweep's
+    is hopped (`_hop_rates`, `crossover.CYCLE_RATE`); hops that grow no row periodically give no reading (the unsettled sweep's
     last iterate is no result). Any other probe sweep that fails or does not settle has no reading: refused (the solve
     decides nothing), or derived to jump (its fixed point is finite, so no growth to hop, but no scale, so no slope).
     The crossover then reaches the rows of its `rests_on` closure mixed, `Reach.why` naming the probe and the solve's
@@ -8577,10 +8583,10 @@ def _reach(d: Derivation, axis: str) -> dict:
             except DerivationError as error:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
-            if hopped is not None:
+            if hopped is not None and hopped[1]:
                 raised, grown = hopped
-            elif not failed:
-                failed.append("its raised probe's sweep diverges (derived) and its hops do not grow periodically "
+            elif not failed:    # a divergence without a growing row is no reading either
+                failed.append("its raised probe's sweep diverges (derived) and its hops grow no row periodically "
                               f"(periods up to {MAX_PERIOD}): no reading")
         for key, slope in base.items():
             if failed:
@@ -8678,7 +8684,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None):
     finally:
         _PROBE.reset(token)
     rows = _rows(fwd, change) if ctx.settled else None
-    return rows, {why: ctx.unreached[why] for why in ctx.unsettled}, swept_premises(ctx)
+    return rows, dict(ctx.unreached), swept_premises(ctx)
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
