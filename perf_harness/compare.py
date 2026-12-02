@@ -1,8 +1,11 @@
-"""Compare two release-part pickles check by check: keys, repr, and every float field bitwise.
+"""Compare two release-part pickles check by check: keys, repr, and every float field bitwise; then the reprs with the
+witness rays a Diverges / Jumps reason quotes masked (`fixpoint._Cells.ray`: an exact LP's vertex since #527's part 1,
+HiGHS's before: any point of the cell is a witness).
 usage: python compare.py BEFORE.pkl AFTER.pkl"""
 import dataclasses
 import math
 import pickle
+import re
 import sys
 from collections import Counter
 
@@ -34,3 +37,17 @@ for k in (reprs + bits)[:10]:
 print("verdicts before", Counter(map(str, map(verdict, a.values()))).most_common())
 print("verdicts after ", Counter(map(str, map(verdict, b.values()))).most_common())
 print("IDENTICAL" if set(a) == set(b) and not reprs and not bits else "DIFFERENT")
+RAY = re.compile(r"(rays such as |the face through )[^=,\s]+=\d+(, [^=,\s]+=\d+)*")
+
+
+def masked(c):
+    return RAY.sub(lambda m: m.group(1) + "<ray>", repr(c))
+
+
+rest = [k for k in reprs if masked(a[k]) != masked(b[k])]
+labels = sum(len(RAY.findall(repr(b[k]))) for k in reprs)
+print(f"checks differing only in quoted witness rays: {len(reprs) - len(rest)} ({labels} rays quoted in them); "
+      f"differing otherwise: {len(rest)}")
+for k in rest[:5]:
+    print("REST", k, "\n  before", masked(a[k])[:600], "\n  after ", masked(b[k])[:600])
+print("IDENTICAL BUT WITNESS RAYS" if set(a) == set(b) and not rest and not bits else "DIFFERENT BEYOND RAYS")

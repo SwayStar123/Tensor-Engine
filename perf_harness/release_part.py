@@ -71,6 +71,10 @@ for _name in ("_module_measure", "_checks", "_own_rows", "_eps_checks", "aligned
     _timed(_V, _name)
 model, axis, out = sys.argv[1:4]
 seeds = int(sys.argv[4]) if len(sys.argv) > 4 else 48
+if os.environ.get("RESUME_TAG"):        # finished calls stored (disk and R2) and replayed after a restart
+    from perf_harness.resume import Resume
+    resume = Resume(os.environ["RESUME_TAG"], f"{model.replace(' ', '_')}__{axis}")
+    resume.wrap(_V, "own_bounded", lambda a, k: a[1], by_row=True)
 start = time.time()
 r = release(model, cpu=True)
 print("release built", round(time.time() - start, 1), "s", flush=True)
