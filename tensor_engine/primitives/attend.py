@@ -153,6 +153,9 @@ class Attend(Primitive):
                          positions_match=position_scale(graph, v, building=True) == shown.keys,
                          **count_attrs(key_count))
 
+    def positions_match(self, graph, op):
+        return position_scale(graph, op.inputs[1]) == op.attrs["keys"]
+
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys
 

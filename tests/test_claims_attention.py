@@ -943,6 +943,45 @@ def test_values_broadcast_over_the_keys_break_the_one_term_reading_of_the_values
     assert _op(_sequence_attention(), "attend").attrs["positions_match"] is True
 
 
+def _prefixed_attention(prefix: Mono, seq: Mono) -> Graph:
+    """Unmasked self-attention, its counts the graph's ``seq``, over ``seq`` tokens joined with ``prefix`` positions of
+    a second input."""
+    g = Graph(seq=seq)
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    tokens, extra = g.input("tokens", width, encoding="dense"), g.input("prefix", width, encoding="dense")
+    tokens.layout, extra.layout = ("batch", seq, width), ("batch", prefix, width)
+    x = g.concat([tokens, extra], (width,), "joined", along="positions", physical_axis=1)
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    out = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
+    g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_count_outgrown_along_a_ray_breaks_the_one_term_reading():
+    """Negative control of ``positions_match`` under `Graph.along`: a tokens of the sequence joined with a / b prefix
+    positions have a positions, the declared count, until the ray a = t, b = 1 / t, where they have t + t^2 against
+    the declared t. Executed through the shipped contract (n + n^2 positions, unit queries and score gradients): the
+    keys' gradient is n + n^2 per entry against the reading count (n) * 1 * 1: short by n + 1. The mapped graph
+    re-derives the match, as a graph built on the ray has it: nothing is whole there; on rays where the tokens still
+    dominate the credit stays."""
+    import torch
+    from tensor_engine import torch_ops
+    for n in (4, 16, 64):
+        positions = n + n * n
+        queries = torch.ones(1, positions, 1, dtype=torch.float64)
+        keys = torch.zeros(1, positions, 1, dtype=torch.float64, requires_grad=True)
+        scores = torch_ops.contract(queries, keys, 1, 1.0)
+        (dkeys,) = torch.autograd.grad(scores, keys, torch.ones_like(scores))
+        assert _rms(dkeys) / (n * 1 * _rms(queries)) == n + 1
+    graph = _prefixed_attention(Mono.of(a=1, b=-1), Mono.of(a=1))
+    _assert_credit_given(graph)
+    _assert_credit_given(graph.along({"a": F(1), "b": F(1)}))
+    for outgrown in (graph.along({"a": F(1), "b": F(-1)}), _prefixed_attention(Mono.of(t=2), Mono.of(t=1))):
+        assert not any(op.attrs["positions_match"] or whole_pairs(op)
+                       for op in outgrown.ops if op.kind in ("contract", "attend"))
+        assert not _position_sums_read(outgrown)
+
+
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():
     """Negative control of `ATTEND_BACKWARD_PROBS_ALIGNED` on the ray where H = h heads and D = w / h = h value
     coordinates per head: both operands in one head at magnitude sqrt H (whole-tensor RMS 1) give the executed weights

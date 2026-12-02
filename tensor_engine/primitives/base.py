@@ -1059,6 +1059,11 @@ class Primitive:
         (`softmax.causal_narrows`)."""
         return HIDES_PAIRS
 
+    def positions_match(self, graph: Graph, op: Op) -> bool:
+        """Whether ``op``'s declared position counts are its operands' exact derived ones (`counts.position_scale`) on
+        ``graph``'s scales: what its builder recorded as ``positions_match``, for `rematch`."""
+        raise NotImplementedError(f"{self.kind} records no positions_match")
+
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
         an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
@@ -2623,6 +2628,15 @@ def consume(t, reader=None, index: int | None = None) -> None:
     how = primitive.narrows(reader, own) if normalised else HIDES_PAIRS
     if how is not None:
         c.attrs["narrowed" if how == HIDES_PAIRS else "short_rows"] = True
+
+
+def rematch(graph: Graph) -> None:
+    """Every ``positions_match`` kept only where it holds on ``graph``'s own scales too (after `Graph.along`: a derived
+    count's dominant term may differ)."""
+    from . import of
+    for op in graph.ops:
+        if op.attrs.get("positions_match"):
+            op.attrs["positions_match"] = of(op).positions_match(graph, op)
 
 
 def reconsume(graph: Graph) -> None:

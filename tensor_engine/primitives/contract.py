@@ -22,7 +22,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation, unknown_value)
+                   forward_accumulation, own_counts, unknown_value)
 from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -68,6 +68,13 @@ INDEPENDENT_ROWS = Stated(
 
 OVER = Var("over_size")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
+
+
+def _operands_match(graph: Graph, a: Tensor, b: Tensor, keys: Mono, queries: Mono, building: bool = False) -> bool:
+    """Whether ``keys`` and ``queries`` are the exact derived position counts of ``b`` and ``a``
+    (`counts.position_scale`)."""
+    executed = (position_scale(graph, b, building), position_scale(graph, a, building))
+    return None not in executed and executed == (keys, queries)
 
 
 def _score_gradient(name: str, aligned: str, other: Expr, count: Expr) -> Expr:
@@ -132,11 +139,13 @@ class Contract(Primitive):
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
         keys, queries = graph.seq if keys is None else keys, graph.seq if queries is None else queries
-        executed = (position_scale(graph, b, building=True), position_scale(graph, a, building=True))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=keys, queries=queries,
-                         positions_match=None not in executed and executed == (keys, queries),
+                         positions_match=_operands_match(graph, a, b, keys, queries, building=True),
                          **count_attrs(key_count))
+
+    def positions_match(self, graph, op):
+        return _operands_match(graph, *op.inputs, *own_counts(op)[:2])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
