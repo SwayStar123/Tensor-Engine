@@ -169,16 +169,17 @@ class Attend(Primitive):
         # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
-            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training or where
-            # the effective count does not grow (`_ALIGNED`, no law), else independent terms
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): read aligned (K_eff one at
+            # gradient_coherence, aligned in training; over a count that shrinks along no axis) it takes the
+            # `_ALIGNED` claim, else independent terms
             Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
                   If(aligned_sum(SUMMED, Str("gradient_coherence")),
                      claim("ATTEND_BACKWARD_PROBS_ALIGNED", grad=G, count=SUMMED, values=Input(1)),
                      claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
                            mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence"))))), SUMMED),
-            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-            # training or where the effective count does not grow (`_ALIGNED`), else a common part of relative size
-            # T^-beta/2 (value_independence)
+            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): read aligned
+            # (K_eff one: training's, or value_independence's; same count condition) it takes the `_ALIGNED` claim,
+            # else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),
                   If(aligned_sum(softmax.ATTENDING, Str("value_independence"), trained=True),
                      claim("ATTEND_BACKWARD_VALUES_ALIGNED", weight=X, count=softmax.ATTENDING, grad=G),

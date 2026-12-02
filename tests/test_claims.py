@@ -414,13 +414,12 @@ def _softplus_mlp():
     return g
 
 
-@pytest.mark.parametrize("gradient_scale", ["init", "training"])
-def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
+def test_every_reader_of_a_regime_claim_states_the_regime():
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
     reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
-    upstream of that input; some reader has one). A reader outside the primitives, or one without such an op here,
-    fails: extend the graphs or this test."""
+    upstream of that input; some reader has one), at each gradient scale the claim is read at. A reader outside the
+    primitives, or one read at no scale here, fails: extend the graphs or this test."""
     import inspect
 
     from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
@@ -462,19 +461,21 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
             (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
             (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
-    read_in = []                                    # per run: its graph, derivation and the claims it read
-    for graph, optimizer in runs:
-        with claims_used() as read:
-            derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
-        assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
-        # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
-        # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
-        other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
-            GradientScale.TRAINING
-        peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()
-                     if r.mu is not None)
-        scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
-        read_in.append((graph, derivation, scales, {claim.name for claim in read}))
+    read_at = {}                    # gradient scale -> per run: its graph, derivation, backward scales, claims read
+    for gradient_scale in ("init", "training"):
+        read_in = read_at[gradient_scale] = []
+        for graph, optimizer in runs:
+            with claims_used() as read:
+                derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+            assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
+            # the scales its backward is read at: its own, and the other where a step is sized by the run's peak
+            # gradient (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+            other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
+                GradientScale.TRAINING
+            peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()
+                         if r.mu is not None)
+            scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
+            read_in.append((graph, derivation, scales, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -484,8 +485,9 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in
-                   if _readings(claim) & read for op in graph.ops if op.kind in kinds]
+            ops = [(graph, op, derivation, scales) for read_in in read_at.values()
+                   for graph, derivation, scales, read in read_in if claim.name in read
+                   for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
                 readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
@@ -519,15 +521,9 @@ def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     assumptions = replace(derivation.assumptions, gradient_scale=scale)
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
         rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-    if not _readings(claim) & {c.name for c in used}:
+    if claim not in used:
         return []
     return sorted({index for index, regime in log if regime == claim.regime})
-
-
-def _readings(claim) -> set[str]:
-    """The claims a rule reads in place of ``claim`` where its sum is read aligned (`rulelang.aligned_sum`: its `_aligned`
-    claim, read under the same regime), and ``claim``."""
-    return {claim.name, claim.name + "_aligned"} & CLAIMS.keys()
 
 
 def _trained_upstream(tensor, op) -> set[str]:

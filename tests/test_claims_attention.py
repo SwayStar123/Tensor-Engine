@@ -15,7 +15,7 @@ from fractions import Fraction as F
 
 import pytest
 
-from tensor_engine import Mono, rules
+from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                                        VALUES_GRADIENT_INDEPENDENCE)
 from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES,
@@ -27,7 +27,7 @@ from tensor_engine.claims.core import claims_used, growing, regimes_read
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph, total_size
 from tests import bands
-from tests.patching import patch_claim
+from tests.patching import patch_claim, with_constants
 from tests.coherence import coherent
 
 N = Mono.of(width=1)
@@ -66,6 +66,12 @@ class _Ctx:
 
 def _op(graph, kind):
     return next(op for op in graph.ops if op.kind == kind)
+
+
+def _patch(monkeypatch, claim, value):
+    """Read ``value`` in place of the claim object ``claim`` (found in `tensor_engine.claims` by identity)."""
+    name = next(k for k, v in vars(claims).items() if v is claim)
+    patch_claim(monkeypatch, claims, name, value)
 
 
 def _with_terms(claim, terms):
@@ -300,12 +306,12 @@ def test_contract_backward_drives_rule(monkeypatch):
             (CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_QUERIES_ALIGNED, X_A, queries, 1)):
         before_old = rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index]
         before_aligned = rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index]
-        patch_claim(monkeypatch, rules, old.name.upper(), doubled(old))
+        _patch(monkeypatch, old, doubled(old))
         assert rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index] == before_aligned
         read = mono_max(doubled(old).exponent(grad=G, factor=FACTOR, count=count, noise=other,
                                               mean=other + _common(count, init, init.value_independence)))
         assert rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index] == read != before_old
-        patch_claim(monkeypatch, rules, aligned.name.upper(), doubled(aligned))
+        _patch(monkeypatch, aligned, doubled(aligned))
         (claimed,) = doubled(aligned).exponent(grad=G, factor=FACTOR, count=count, operand=other)
         assert rules.backward(op, [X_A, X_B], G, None, FACTOR, trained)[index] == claimed != before_aligned
         assert rules.backward(op, [X_A, X_B], G, None, FACTOR, init)[index] == read
@@ -335,6 +341,24 @@ def test_attend_backward_drives_rule(monkeypatch):
         ATTEND_BACKWARD_PROBS_ALIGNED, ((("grad", F(1)), ("count", F(5)), ("values", F(1))),)))
     dp, _ = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
     assert dp == G + X_B + summed * 5
+
+
+def test_the_training_routing_computes_from_the_aligned_fraction_constant(monkeypatch):
+    """In training the sum is read aligned because `EQUICORRELATED_SUM`'s aligned_fraction makes K_eff one: with a
+    nonzero constant a growing count has K_eff > 1 and the rule reads the two-term claims."""
+    from tensor_engine.claims import EQUICORRELATED_SUM
+    graph = _block()
+    two_term = {c.name for c in (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, ATTEND_BACKWARD_PROBS,
+                                 ATTEND_BACKWARD_VALUES)}
+    aligned = {c.name for c in (CONTRACT_BACKWARD_KEYS_ALIGNED, CONTRACT_BACKWARD_QUERIES_ALIGNED,
+                                ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED)}
+
+    def read():
+        return set().union(*(_reads(_op(graph, kind), rules.Assumptions(), [X_A, X_B])[1]
+                             for kind in ("contract", "attend"))) & (two_term | aligned)
+    assert read() == aligned
+    _patch(monkeypatch, EQUICORRELATED_SUM, with_constants(EQUICORRELATED_SUM, aligned_fraction=F(1, 2)))
+    assert read() == two_term
 
 
 @pytest.mark.parametrize("a", [rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="0")],

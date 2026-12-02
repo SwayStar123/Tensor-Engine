@@ -878,7 +878,8 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated "
     "content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square "
     "(T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr "
-    "overstated, Adam / Muon eps understated",
+    "overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) reading "
+    "takes as dS completely aligned with the operand (an upper bound by Cauchy-Schwarz, attained under this assumption)",
     consequence=("contract_backward_keys", "contract_backward_queries"))
 
 COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(

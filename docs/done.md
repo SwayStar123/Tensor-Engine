@@ -1,4 +1,10 @@
 # Done
+- **Attention's aligned backward sums read law-free claims (O6, 2026-12-01).** Where a contraction's or an attention average's
+  backward sum is read aligned (K_eff one: training's, or the init coherence's; a count shrinking along no axis),
+  the rule reads `contract_backward_{keys,queries}_aligned` / `attend_backward_{values,probs}_aligned`: Cauchy–Schwarz
+  on the executed backward ops, per entry and summed (RMS), no hypothesis on the operands (Lean; credited `rule`).
+  The two-term claims stay for the incoherent reading. No exponent or stated assumption moves; dense Llama reads 28
+  uncredited claims, down from 32.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

@@ -457,10 +457,12 @@ def trained_common(size: Expr, init) -> Expr:
 def aligned_sum(size: Expr, how, trained: bool = False) -> Cond:
     """Where `common_part(size, how)` is zero (K_eff is one), or, with ``trained``, `trained_common(size, how)` is, and
     ``size`` shrinks along no axis: the sum is read aligned and its aligned term dominates its noise term (count/2) on
-    every ray, so one term bounds it with no law of the terms."""
-    effective = EffectiveCount(size, how)
-    one = And(Le(effective, ONE_), Le(ONE_, effective))
-    return And(Le(ONE_, size), Or(TRAINING, one) if trained else one)
+    every ray, so the one-term `_ALIGNED` claim gives the same exponent."""
+    def one(coherence) -> Cond:
+        effective = EffectiveCount(size, coherence)
+        return And(Le(effective, ONE_), Le(ONE_, effective))
+    read = Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how))) if trained else one(how)
+    return And(Le(ONE_, size), read)
 
 
 def aligned_gain(size: Expr, how) -> Expr:
