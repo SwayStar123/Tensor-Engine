@@ -15,8 +15,6 @@ from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests import bands
 from tests.cached import cache
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -337,7 +335,6 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 
 
 # value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
-SINK_ATTEND_MISSES = listed("score row law sink attend")
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
 SINK_BATCHES = 10
 
@@ -373,19 +370,15 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
     `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
-    off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
-    4 SE of the measurement (the rule is exact), from the spread of its `SINK_BATCHES` batches."""
+    off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Band: the
+    batch-means t band of the measurement (the rule is exact), its SE from the spread of its `SINK_BATCHES` batches."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
     measurements = _measured_sink_outputs(mask)
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    rms_within, correlation_within = np.abs(predicted - measured) < 4 * spread / np.sqrt(SINK_BATCHES)
-    assert rms_within, (predicted, measured, spread)
-    missed = [] if correlation_within else [(predicted[1], measured[1], spread[1])]
-    if value_rho in SINK_ATTEND_MISSES:
-        expected_miss(missed, f"value_rho {value_rho} (tests/known_misses.py)")
-    assert missed == []
+    band = bands.t(SINK_BATCHES - 1, tests=2) * spread / np.sqrt(SINK_BATCHES)
+    assert np.all(np.abs(predicted - measured) <= band), (predicted, measured, band)
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

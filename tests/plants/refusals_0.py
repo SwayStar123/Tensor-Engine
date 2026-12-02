@@ -34,7 +34,8 @@ from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import UnitInit, factor_branches
-from tensor_engine.primitives.attend import ATTEND_DEGREE, Attend, attend_output_correlation, mean_cosine
+from tensor_engine.primitives.attend import (ATTEND_DEGREE, Attend, attend_output_correlation, covariance_ratio,
+                                             mean_cosine)
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
 from tensor_engine.primitives.unfold import Unfold, conformance_graph as unfold_graph
@@ -977,6 +978,8 @@ PLANTS = {
                        lambda g: {"uses": Uses(0 * g.uses.within, g.uses.across_matrix)})),
     "tensor_engine.primitives.attend:attend_output_correlation": guards(
         attend_output_correlation, (CAUSAL, np.eye(2)), [(CAUSAL, np.array([[1.0, 3.0], [3.0, 1.0]]))]),
+    "tensor_engine.primitives.attend:covariance_ratio": guards(
+        covariance_ratio, (np.eye(2), np.ones(2)), [(np.zeros((2, 2)), np.zeros(2))], raises=DerivationError),
     "tensor_engine.primitives.attend:mean_cosine": guards(
         mean_cosine, (np.eye(2), np.ones(2), 1.0), [(np.zeros((2, 2)), np.zeros(2), 1.0)], raises=DerivationError),
     "tensor_engine.claims.act_lower:bracket_ok": guards(act_lower.bracket_ok, ("silu_sq", 1, 1, 0, 1),

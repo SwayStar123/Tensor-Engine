@@ -313,14 +313,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("route flips width", "delta", "slope +0.08 (band 0.06) vs the derived 0",
          "the routed change rises as the flips grow toward saturation at CPU widths 32-256 (preasymptotic)",
          "findings 2026-11-06 'Top-k flips set the routed change where the score step vanishes over a fixed margin'"),
-    Miss("score row law sink attend", 1.0, "correlation 0.665 against the covariance ratio 0.652 (beyond 4 SE)",
-         "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean",
-         "docs/todo.md (cited by the xfail; no item names it)"),
-    Miss("score row law sink attend", 0.5, "correlation 0.5572 against the covariance ratio 0.5545 (spread 0.00156 over "
-         "10 batches; beyond 4 SE)",
-         "as at rho = 1.0: the live rows' mean cosine reads their unequal powers at their mean. Exposed when the row "
-         "moments became exact; the old band included the engine's own MC error",
-         "docs/todo.md (cited by the xfail; no item names it)"),
     Miss("kappa first-order gain", "W_in",
          "limit gain relative to W_out: 0.0783 ± 0.0007 against step constants' 0.0743 (about 6 SE; band 3 SE)",
          "undiagnosed: the step constants' tanh statistics or independence reading",
