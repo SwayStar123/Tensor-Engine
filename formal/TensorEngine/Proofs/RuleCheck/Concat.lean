@@ -227,10 +227,10 @@ theorem dominantInputSize_of_concat {op : OpInfo} {parts : List (Option Exp)} {c
     · rw [he] at hrun
       cases hrun
 
-theorem eval_concatSlice (env : Env) (g : Exp) (hg : env.g = some g) :
+theorem eval_concatSlice (env : Env) (g : Exp) (hg : env.g = some g) (hs : env.op.concatSliceCounts = true) :
     eval env Gen.concatSlice = pure [one.add g] := by
-  simp [Gen.concatSlice, eval, evalArgs, Env.var, hg, claimTerms, combinations, need, Claim.exponent, Claim.termValue,
-    CONCAT_BACKWARD_SLICE, maxList]
+  simp [Gen.concatSlice, eval, holds, Env.flag, hs, evalArgs, Env.var, hg, claimTerms, combinations, need,
+    Claim.exponent, Claim.termValue, CONCAT_BACKWARD_SLICE, maxList]
 
 /-- One entry per input, each `some` of the input's term where none is missing. -/
 theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :
@@ -244,17 +244,18 @@ theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :
 
 /-- The generated backward rule of `concat` at "init" scale: every input gets g's slice. -/
 theorem concat_backward_init_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
-    (a : Assumptions) (htr : a.gradientScale ≠ "training") :
+    (a : Assumptions) (htr : a.gradientScale ≠ "training") (hslice : op.concatSliceCounts = true) :
     Gen.concat.runBackward op xs g p f a = pure ((List.range op.inputSizes.length).map fun _ => some (one.add g)) := by
   simp only [RuleSet.runBackward, Gen.concat]
   rw [mapM_each "" (fun _ => True) (fun _ => some (one.add g)) _ _ fun i _ => ?_]
   · simp
-  · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, maxList]
+  · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, hslice, maxList]
 
 /-- The generated backward rule of `concat` at "training" scale: slice i is max(g, g + x_i - cat), cat the
     concatenation's scale; it fails if an input is missing. -/
 theorem concat_backward_training_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales)
-    (f : Option Exp) (a : Assumptions) (htr : a.gradientScale = "training") (cts : List Exp) (cat : Exp)
+    (f : Option Exp) (a : Assumptions) (htr : a.gradientScale = "training") (hslice : op.concatSliceCounts = true)
+    (cts : List Exp) (cat : Exp)
     (hconcat : concat op (xs.map some) = pure cts) (hcat : maxList cts = some cat) :
     Gen.concat.runBackward op xs g p f a
       = if op.inputSizes.length ≤ xs.length then
@@ -277,13 +278,13 @@ theorem concat_backward_training_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p :
     · have hx : i < xs.length := by omega
       rw [hconcat] at hfwd
       have hml : ∀ e es, maxList (e :: es) = some (es.foldl Exp.max e) := fun _ _ => rfl
-      simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
+      simp [eval, holds, Env.str, htr, eval_concatSlice _ g, hslice, Env.itemRead, Env.currentItem, nth, need, hx, hl,
         hfwd, hcat, hml]
     · rw [if_neg hl] at hfwd
       by_cases hx : i < xs.length
-      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
+      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, hslice, Env.itemRead, Env.currentItem, nth, need, hx, hl,
           hfwd]
-      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
+      · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, hslice, Env.itemRead, Env.currentItem, nth, need, hx, hl,
           toString]
 
 /-- `concat` (the generated forward, or delta with absent parts, through `forwardPrim_concat_run` /

@@ -479,6 +479,8 @@ ASSUMPTION_DISPOSITIONS = {
     "repeated selection": ("conditional modelling assumption — scattered energy is at least a positive, "
                            "width-independent fraction of incoming energy, attaining the exponent of the "
                            "fixed-multiplicity upper bound (reshape_backward_repeated)"),
+    "selection energy": "conditional modelling assumption — the selection retains a uniform positive fraction of the input energy",
+    "concat slice counts": "structural count premise — each unbroadcast part has the whole output's count exponent",
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "

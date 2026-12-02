@@ -94,6 +94,13 @@ class Contract(Primitive):
         # at the queries, every key's position read
         return IndexMap((Map(), Map("all")), None)
 
+    def output_layout(self, op):
+        layouts = [x.physical_layout for x in op.inputs]
+        if any(layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims
+               for x, layout in zip(op.inputs, layouts)):
+            return None
+        return ("batch", layouts[0][1], layouts[1][1], *op.output.dims)
+
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
         over = len(op.inputs[0].dims) - free

@@ -422,6 +422,17 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
 
 
+def test_shape_claims_with_stated_count_or_energy_premises_are_conditional():
+    from tensor_engine.assumptions import CONCAT_SLICE_COUNTS, SELECTION_ENERGY
+    from tensor_engine.claims.credit import BRIDGES
+
+    for premise, claim in ((SELECTION_ENERGY, "reshape_selection"), (CONCAT_SLICE_COUNTS, "concat_backward_slice")):
+        assert premise.name in fm.conditions(fm.CLAIMS[claim])
+        assert premise.name in fm.ASSUMPTION_DISPOSITIONS
+        assert BRIDGES[claim] == "conditional"
+    assert BRIDGES["concat_backward_scatter"] == "rule"
+
+
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():
     """The coherent init reading's assumption is published in group (a): its audited disposition, the rule claim proving
     its consequence (with its bridge: undeclared, no declared bounds) and the constant that states it."""

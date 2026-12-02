@@ -28,6 +28,36 @@ class FactorHook:
         return output * self.value
 
 
+class GuardedForward:
+    """Check the shape-dependent coefficients' input extents before entering the module's forward."""
+    tensor_engine_setup = True
+
+    def __init__(self, model, input_guards):
+        self.__wrapped__ = model.forward
+        self.instance_forward = "forward" in vars(model)
+        self.input_guards = input_guards
+
+    def __call__(self, *args, **kwargs):
+        for i, name, rank, axis, expected in self.input_guards:
+            value = args[i] if i < len(args) else kwargs.get(name)
+            if not isinstance(value, torch.Tensor) or value.ndim != rank:
+                raise ValueError(f"{name}: shape-dependent scaling requires a rank-{rank} tensor")
+            if value.shape[axis] != expected:
+                raise ValueError(f"{name}: axis {axis} has extent {value.shape[axis]}, expected {expected}")
+        return self.__wrapped__(*args, **kwargs)
+
+
+def _input_guard(model, guards):
+    if not guards:
+        return
+    current = vars(model).get("forward")
+    if is_setup(current) and hasattr(current, "input_guards"):
+        if current.input_guards != guards:
+            raise ValueError("setup requires different input extents on this model")
+    else:
+        return GuardedForward(model, guards)
+
+
 APPLIED = "tensor_engine_applied"     # the model attribute an `Applied` marker is held in
 
 
@@ -43,7 +73,7 @@ class Applied:
 
 
 def is_setup(value):
-    """Whether ``value`` is a `Scale`, `FactorHook` or `Applied`, from the engine or a generated file's copy."""
+    """Whether ``value`` belongs to engine setup or a generated file's copy."""
     return getattr(type(value), "tensor_engine_setup", False) is True
 
 
@@ -115,8 +145,9 @@ def uniform_(p, std):
 
 
 @torch.no_grad()
-def init_(model, plan):
+def init_(model, plan, input_guards=()):
     """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`)."""
+    guard = _input_guard(model, input_guards)
     params = _named(model, [name for name, _, _ in plan])
     own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in plan if kind == "rescaled"}
     zero = [name for name, rms in own.items() if rms == 0]
@@ -136,15 +167,20 @@ def init_(model, plan):
             uniform_(p, value)
         else:
             p.normal_(0.0, value)
+    if guard is not None:
+        model.forward = guard
 
 
-def param_groups(model, groups):
+def param_groups(model, groups, input_guards=()):
     """``groups`` (`SetupPlan.groups`: each names its parameter) with each one's tensor, for an optimizer."""
+    guard = _input_guard(model, input_guards)
     params = _named(model, [group["name"] for group in groups])
+    if guard is not None:
+        model.forward = guard
     return [{"params": [params[group["name"]]], **group} for group in groups]
 
 
-def apply_multipliers(model, parameter_multipliers, factors, writes=()):
+def apply_multipliers(model, parameter_multipliers, factors, writes=(), input_guards=()):
     """Register each parameter use's multiplier (a `Scale` parametrization, by original name) and each free module's
     factor (a `FactorHook`), and write each numeric constant of ``writes`` ((module path, attribute, traced value,
     value)), once: a model already set up is refused before any change. Returns the hooks' handles.
@@ -153,6 +189,7 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
     save and load checkpoints in the same parametrization state."""
     if any(is_setup(getattr(module, APPLIED, None)) for module in model.modules()):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
+    guard = _input_guard(model, input_guards)
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
     if unknown := [name for name, (path, _) in paths.items() if path not in modules] + \
@@ -175,5 +212,7 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     for path, name, _, value in writes:
         setattr(modules[path], name, value)
+    if guard is not None:
+        model.forward = guard
     setattr(model, APPLIED, Applied(writes))
     return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]

@@ -30,11 +30,12 @@ theorem backward_concat {op : OpInfo} (hk : op.kind = "concat") (xs : List Exp) 
 /-- Each concat part has the incoming gradient's upper exponent under the uniform count ratio in
     `CONCAT_BACKWARD_SLICE`. -/
 theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : Assumptions)
-    (htr : a.gradientScale ≠ "training") (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
+    (htr : a.gradientScale ≠ "training") (hslice : op.concatSliceCounts = true)
+    (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
     (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) :
     ∀ o ∈ out, ∃ e, o = some e ∧ ∀ (qi : ℝ → ℝ) (K : ℝ), (∀ N : ℝ, 1 ≤ N → qi N ≤ K * qg N) → Upper A r qi e := by
-  rw [backward_concat hk, concat_backward_init_eq op xs g p f a htr] at h
+  rw [backward_concat hk, concat_backward_init_eq op xs g p f a htr hslice] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro o ho
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
@@ -45,7 +46,8 @@ theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : 
     (claims.CONCAT_FORWARD). `hid`: q_i ≤ K (qg + qg qx_i / qcat), with a LOWER bound on the concatenation `hcatq`;
     `hconcat`, `hcat`: the model's concatenation scale. -/
 theorem backward_concat_training_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "concat") (a : Assumptions)
-    (htr : a.gradientScale = "training") (xs : List Exp) (g cat : Exp) (cts : List Exp)
+    (htr : a.gradientScale = "training") (hslice : op.concatSliceCounts = true)
+    (xs : List Exp) (g cat : Exp) (cts : List Exp)
     (hconcat : concat op (xs.map some) = pure cts) (hcat : maxList cts = some cat)
     (p : Option ParamScales) (f : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g p f a).run s = .ok (out, s'))
@@ -54,7 +56,7 @@ theorem backward_concat_training_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (hqs : ∀ pq ∈ xs.zip qs, Upper A r pq.2.2 pq.1 ∧ Nonneg pq.2.2 ∧
       ∀ N : ℝ, 1 ≤ N → pq.2.1 N ≤ K * (qg N + qg N * pq.2.2 N / qc N)) :
     ∀ t ∈ (out.zip (xs.zip qs)), ∃ e, t.1 = some e ∧ Upper A r t.2.2.1 e := by
-  rw [backward_concat hk, concat_backward_training_eq op xs g p f a htr cts cat hconcat hcat] at h
+  rw [backward_concat hk, concat_backward_training_eq op xs g p f a htr hslice cts cat hconcat hcat] at h
   split at h
   swap
   · cases h

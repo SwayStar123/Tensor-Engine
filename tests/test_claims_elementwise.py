@@ -22,7 +22,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
-                                  BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
+                                  BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_BACKWARD_SLICE,
+                                  CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
@@ -523,16 +524,20 @@ def test_lerp_claims_drive_the_rule(monkeypatch):
 
 # needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
+    from tensor_engine.assumptions import CONCAT_SLICE_COUNTS
+    from tensor_engine.claims.core import claims_used, regimes_read
+
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2))
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
     assert rules.delta(CONCAT_OP, [X, Y], [DX, None], None, _Ctx()) == [DX * 2]
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1))
     # every part goes through the claim's first (per-part) term
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
-    # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
-    assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", RESHAPE_FORWARD)
+    patch_claim(monkeypatch, rules, "CONCAT_BACKWARD_SLICE", _scaled(CONCAT_BACKWARD_SLICE, 0, "x", 2))
+    with claims_used() as used, regimes_read(2) as log:
+        assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
+    assert {c.name for c in used} == {"concat_backward_slice"}
+    assert set(log) == {(0, CONCAT_SLICE_COUNTS), (1, CONCAT_SLICE_COUNTS)}
     patch_claim(monkeypatch, rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2))
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
@@ -544,7 +549,7 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
                 _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
     graph = Graph()
-    source = graph.input("source", graph.dim("source_width", width=1))
+    source = graph.input("source", graph.dim("source_width", width=1, base_size=2))
     selection = graph.slice(source, (graph.dim("selected", width=1),), "selected", select={0: (0, 0.5)}).producer
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]

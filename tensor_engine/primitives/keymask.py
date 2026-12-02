@@ -111,6 +111,9 @@ class Keymask(Primitive):
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
+
     def keeps_entries(self, op):
         return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
 

@@ -1691,4 +1691,22 @@ theorem reshape_backward_repeated_identity_holds : reshape_backward_repeated_ide
     simp [hm]
     ring
 
+theorem concat_backward_scatter_identity_holds : concat_backward_scatter_identity := by
+  intro m n p r slice copy g hinj hcopy
+  have hsingle (j : Fin n) : (Finset.univ.filter fun i => slice i = j).card ≤ 1 := by
+    apply Finset.card_le_one.mpr
+    intro a ha b hb
+    exact hinj ((Finset.mem_filter.mp ha).2.trans (Finset.mem_filter.mp hb).2.symm)
+  have hslice := reshape_selection_identity_holds.1 m n 1 slice g hsingle
+  simp only [Nat.cast_one, one_mul] at hslice
+  have hscatter := reshape_backward_repeated_identity_holds.1 m p r copy (reindex slice g) hcopy
+  apply hscatter.trans
+  simpa only [mul_assoc] using mul_le_mul_of_nonneg_left hslice (Nat.cast_nonneg r : (0 : ℝ) ≤ r)
+
+theorem concat_backward_scatter_scaling_holds : concat_backward_scatter_scaling := by
+  intro N γ gain_count hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1
+  ring
+
 end TensorEngine

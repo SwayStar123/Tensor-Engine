@@ -38,6 +38,7 @@ import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
+import TensorEngine.Rules.Claims.ConcatBackwardScatter
 import TensorEngine.Rules.Claims.ConcatBackwardSlice
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.ContractBackwardKeys
@@ -141,7 +142,7 @@ def concatForward : Expr :=
 
 /-- `primitives.concat.SLICE` -/
 def concatSlice : Expr :=
-  (.maxOf (.claim Claims.CONCAT_BACKWARD_SLICE (.cons "x" (.var .grad) .nil) false))
+  (.maxOf (.ite (.flag .concatSliceCounts) (.claim Claims.CONCAT_BACKWARD_SLICE (.cons "x" (.var .grad) .nil) false) (.claim Claims.CONCAT_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "gain_count" (.item .concatGainCount none) .nil)) false)))
 
 /-- `primitives.delta_rule.QUERY` -/
 def deltaRuleQuery : Expr :=

@@ -128,11 +128,13 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) : BwdHyp A r op xs p f a qg [qgx]
   | concatInit {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg : ℝ → ℝ} {qs : List (ℝ → ℝ)} (hk : op.kind = "concat") (htr : a.gradientScale ≠ "training")
+      (hslice : op.concatSliceCounts = true)
       (hlen : qs.length = op.inputSizes.length) (h0 : Nonneg qg) (K : ℝ)
       (hid : ∀ q ∈ qs, ∀ N : ℝ, 1 ≤ N → q N ≤ K * qg N) : BwdHyp A r op xs p f a qg qs
   | concatTraining {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qc : ℝ → ℝ} {qs : List (ℝ → ℝ)} {cat : Exp} {cts : List Exp} (hk : op.kind = "concat")
-      (htr : a.gradientScale = "training") (hconcat : concat op (xs.map some) = pure cts)
+      (htr : a.gradientScale = "training") (hslice : op.concatSliceCounts = true)
+      (hconcat : concat op (xs.map some) = pure cts)
       (hcat : maxList cts = some cat) (hcatq : Lower A r qc cat) (h0 : Nonneg qg)
       (hlen : xs.length ≤ op.inputSizes.length) (hq : qs.length = xs.length) (qx : List (ℝ → ℝ)) (K : ℝ)
       (hslots : List.Forall₂ (fun x (p : (ℝ → ℝ) × (ℝ → ℝ)) => Upper A r p.2 x ∧ Nonneg p.2 ∧

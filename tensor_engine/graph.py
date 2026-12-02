@@ -367,7 +367,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
-    graph: "Graph | None" = field(default=None, repr=False)    # reshape count expressions use the graph's input extents
+    graph: "Graph | None" = field(default=None, repr=False)    # shape rules use the graph's input extents
 
     @property
     def has_copies(self) -> bool:
@@ -685,7 +685,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs, graph=self if kind == "reshape" else None)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, graph=self if kind in ("reshape", "concat") else None)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

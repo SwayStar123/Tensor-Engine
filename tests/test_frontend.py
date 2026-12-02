@@ -332,6 +332,7 @@ def test_signed_position_selection_uses_the_traced_extent(index, repeated, tenso
     from tensor_engine.claims.core import claims_used
     from tensor_engine.exponents import ONE
     from tensor_engine.graph import repeats_positions
+    from tensor_engine.parameterization import Rule
     from tensor_engine.torch_model import GraphModel, Shape
 
     class Selection(nn.Module):
@@ -351,6 +352,29 @@ def test_signed_position_selection_uses_the_traced_extent(index, repeated, tenso
         assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
     assert {c.name for c in used} == {"reshape_backward_repeated" if repeated else "reshape_backward_scatter"}
     assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).readings()) is repeated
+
+    native = Selection(16)
+    one_position = torch.randn(2, 1, 4)
+    if not repeated:
+        captured = []
+        handle = native.up.register_forward_hook(lambda _, args, output: captured.append(output))
+        try:
+            selected = native(one_position)
+        finally:
+            handle.remove()
+        assert torch.equal(selected[:, 0], selected[:, 1])
+        gate = torch.ones_like(selected)
+        gate[:, 1] = -1 + 1 / 16
+        grad, = torch.autograd.grad(selected, captured[0], gate)
+        assert grad.square().mean().sqrt().item() == pytest.approx(1 / 16)
+        assert gate.square().mean().sqrt().item() > 0.9
+    rule = Rule("up.weight", "width × 4", Mono.of(width=-1), ONE, ONE, ONE, role=None, status=Status.STEPPED)
+    traced.apply_multipliers(native, {rule.param: rule}, {"width": 16})
+    assert parametrize.is_parametrized(native.up, "weight")
+    assert native(x=torch.randn(2, 3, 4)).shape == (2, 2, 16)
+    for forward in (native, native.forward):
+        with pytest.raises(ValueError, match="axis 1 has extent 1, expected 3"):
+            forward(one_position)
 
     traced.graph.freeze(*traced.graph.params)
     model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {"width": 1}, {}))

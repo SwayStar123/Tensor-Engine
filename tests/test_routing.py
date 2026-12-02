@@ -3100,8 +3100,12 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 @pytest.mark.parametrize("k", [4, 16])
 def test_normalised_route_cross_products_can_cancel_within_the_selected_members(k):
+    from types import SimpleNamespace
+
     from tensor_engine.claims import MUL_DELTA
-    from tensor_engine.claims.attainment import Unattained, attains_table
+    from tensor_engine.claims.attainment import Symbolic, Unattained, attains_table
+    from tensor_engine.claims.core import claims_used, regimes_read
+    from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
     s = torch.tensor([1.0, 1.0, -1.0, -1.0], dtype=torch.float64).repeat(k // 4)
     t = torch.tensor([1.0, -1.0, 1.0, -1.0], dtype=torch.float64).repeat(k // 4)
@@ -3121,15 +3125,21 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
         term = torch_ops.route(weights, member_values, k, normalize=False, index=index)
         torch.testing.assert_close(term, torch.zeros_like(term), atol=0, rtol=0)
 
-    table = attains_table()
     role = "dx0+dx1+factor+gain-x0"
-    for claim, term in (("mul_delta", 2), ("equicorrelated_sum", 0), ("equicorrelated_sum", 1)):
-        assert table["route", "delta", claim, term, role][0] == "upper_only"
     graph = Graph()
-    members, d = graph.dim("members", base_size=k), graph.dim("d", base_size=1)
+    members, d = graph.dim("members", base_size=k, width=1), graph.dim("d", base_size=1)
     scores = graph.input("scores", members, encoding="dense")
     values = graph.input("values", (members, d), encoding="dense")
     op = graph.route(scores, values, members, members, "route", normalize=True).producer
+    a = Assumptions(held_selection=True)
+    attributed = Symbolic().run(op, "delta", "shared", a, None, (True, True, False))
+    cross = [term for term in attributed if any(("mul_delta", 2) in factor for factor in term.factors)]
+    assert cross and all(name != "equicorrelated_sum" for term in cross for factor in term.factors for name, _ in factor)
+    ctx = SimpleNamespace(assumptions=a, channel="shared", factor=lambda _: ONE)
+    with claims_used() as used, regimes_read(None) as log:
+        rules.delta(op, [ONE] * len(rules.operands(op)), [ONE, ONE, None], None, ctx)
+    assert MUL_DELTA in used and (None, ALIGNED_ROUTED_PRODUCT) in log
+    assert attains_table()["route", "delta", "mul_delta", 2, role][0] == "upper_only"
     assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
 
 

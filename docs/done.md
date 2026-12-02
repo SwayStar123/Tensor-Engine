@@ -2290,6 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **O6 shape follow-up (2026-12-02).** Reshape selections use executed cardinalities and classify signed aliases after
-  cropping. Gather RMS and repeated scatter attainment state separate energy floors. Empty slices are refused by the
-  scale rules. The routed cross term uses the aligned gain over the executed top count.
+- **O6 shape follow-up (2026-12-02).** Reshape selections read executed cardinalities and classify signed aliases after
+  cropping. Attainment has separate energy premises. Scale rules refuse crop counts known to vanish, and execution
+  checks rounded feature crops. Concat reads whole-tensor counts and accounts for gradient sums over broadcast copies.
+  The routed cross term uses the aligned gain over the executed top count.

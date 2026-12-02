@@ -71,8 +71,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     · exact slots1 (backward_passthrough_sound op (Or.inr (Or.inr hk)) _ g _ _ a {} out s' h _ qg hg h0 K hid)
     · exact slots1 (backward_shape_passthrough_sound op (Or.inl hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
     · exact slots1 (backward_shape_passthrough_sound op (Or.inr hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
-  | concatInit hk htr hlen h0 K hid =>
-    rw [backward_concat hk, concat_backward_init_eq _ _ g _ _ a htr] at h
+  | concatInit hk htr hslice hlen h0 K hid =>
+    rw [backward_concat hk, concat_backward_init_eq _ _ g _ _ a htr hslice] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     rw [List.forall₂_iff_zip]
     refine ⟨by simpa using hlen.symm, fun {o q} hoq => ?_⟩
@@ -80,8 +80,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     have hqm := (List.of_mem_zip hoq).2
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K (hid q hqm) h0) (by simp)⟩
-  | concatTraining hk htr hconcat hcat hcatq h0 hlen hq qx K hslots =>
-    rw [backward_concat hk, concat_backward_training_eq _ _ g _ _ a htr _ _ hconcat hcat] at h
+  | concatTraining hk htr hslice hconcat hcat hcatq h0 hlen hq qx K hslots =>
+    rw [backward_concat hk, concat_backward_training_eq _ _ g _ _ a htr hslice _ _ hconcat hcat] at h
     split at h
     swap
     · cases h

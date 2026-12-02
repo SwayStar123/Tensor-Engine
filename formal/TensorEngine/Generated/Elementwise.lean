@@ -783,8 +783,21 @@ def concat_backward_slice_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
-    Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward. A positions concat's parts all have the output's feature dims (size = total), so each reads its own scale: no position joins features, and the max is the per-position envelope, not a position-weighted mean.
+/-- For a concat of M output entries, a part of P positive original entries receives the sum of the cotangents of each entry's at most r broadcast copies. Its RMS is at most sqrt(r M / P) times the whole cotangent's RMS. A cotangent constant and nonzero on a fibre of size r and zero elsewhere attains the bound. The slice can have no energy or its copies can cancel at init or in training.
+    Used by: rules.backward (concat: slice the cotangent and sum each part's broadcast copies).
+    Read by (generated): primitives.concat.Concat.rule_set.backward. -/
+def concat_backward_scatter_identity : Prop :=
+  ∀ (m n p r : ℕ) (slice : Fin m → Fin n) (copy : Fin m → Fin p) (g : Fin n → ℝ),
+    Function.Injective slice → (∀ j, (Finset.univ.filter fun i => copy i = j).card ≤ r) →
+    (p : ℝ) * Ops.meanSquare p (Ops.scatter copy (Ops.reindex slice g)) ≤ r * n * Ops.meanSquare n g
+
+/-- Exponent reading of `concat_backward_scatter_identity` (coefficients generated from the engine). -/
+def concat_backward_scatter_scaling : Prop :=
+  ∀ (N γ gain_count : ℝ), 0 < N →
+    (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * gain_count)) ^ 2 = (N ^ γ) ^ 2 * N ^ gain_count
+
+/-- For two finite parts of positive counts m and n, the concatenated mean square is (m ms(a) + n ms(b)) / (m + n). Each part's share is a lower bound and their sum is at most twice the larger. For a fixed number of parts, nesting gives the same weighted mean. With attained input RMS exponents a and b and part count exponents sa and sb, the output RMS exponent is max(a + (sa - total) / 2, b + (sb - total) / 2) when the total has a single leading exponent. A nonzero constant in one nonempty part attains its share. A zero part contributes no energy at init or in training.
+    Used by: concat forward, delta and training backward read whole-tensor RMS with executed part counts. Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the common rows in the shares. Position concat uses the sizes along the joined physical axis.
     Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),

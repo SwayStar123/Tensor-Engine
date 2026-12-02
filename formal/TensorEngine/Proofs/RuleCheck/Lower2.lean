@@ -66,7 +66,8 @@ theorem concat_total_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (xs : List Exp)
     dominating part's lower bound and claims.CONCAT_FORWARD. -/
 theorem bwdHyp_concatTraining_of_parts (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {a : Assumptions} {xs : List Exp}
     {p : Option ParamScales} {f : Option Exp} {qg qc : ℝ → ℝ} {qs : List (ℝ → ℝ)} {cat tot : Exp} {cts : List Exp}
-    (hk : op.kind = "concat") (htr : a.gradientScale = "training") (hconcat : concat op (xs.map some) = pure cts)
+    (hk : op.kind = "concat") (htr : a.gradientScale = "training") (hslice : op.concatSliceCounts = true)
+    (hconcat : concat op (xs.map some) = pure cts)
     (hcat : maxList cts = some cat) (htot : dominantInputSize op = pure tot) (x size : Exp)
     (hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
     (hdom : cts.all (fun t' => t'.le (concatTerm x size tot)) = true)
@@ -76,7 +77,7 @@ theorem bwdHyp_concatTraining_of_parts (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {a 
     (hslots : List.Forall₂ (fun x (p : (ℝ → ℝ) × (ℝ → ℝ)) => Upper A r p.2 x ∧ Nonneg p.2 ∧
       ∀ N : ℝ, 1 ≤ N → p.1 N ≤ K * (qg N + qg N * p.2 N / qc N)) xs (qs.zip qx)) :
     BwdHyp A r op xs p f a qg qs :=
-  BwdHyp.concatTraining hk htr hconcat hcat
+  BwdHyp.concatTraining hk htr hslice hconcat hcat
     (concat_total_lower hr op xs tot htot cts hconcat cat hcat x size hmem hdom qc qpart n hx hn c hc hid)
     h0 hlen hq qx K hslots
 

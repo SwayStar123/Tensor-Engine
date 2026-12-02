@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from typing import Literal, get_args
+from typing import Literal, NamedTuple, get_args
 
 import numpy as np
 
@@ -11,10 +11,11 @@ from .. import lineage, provenance, rulelang
 from ..assumptions import CONCAT_SLICE_COUNTS, INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import leading
-from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
-from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Under, Var, claim, present
+from ..counts import CountAnalysis
+from ..exponents import ONE, Mono, leading
+from ..graph import Dim, Graph, Op, Tensor, exact_count, total_size
+from ..lipschitz import OpBound, const, extent, feature_axes, largest, layout_of, no_rule, trailing
+from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, Flag, If, Item, MaxOf, Sub, Sum, Under, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
@@ -31,8 +32,9 @@ def _share(part: str):
 
 
 FORWARD = Each(_share("input"))
-# A bounded whole-to-part count ratio gives a slice of g an upper gain of exponent zero.
-SLICE = MaxOf(Under((CONCAT_SLICE_COUNTS,), claim("CONCAT_BACKWARD_SLICE", x=G)))
+SLICE = MaxOf(If(Flag("concat_slice_counts"),
+                 Under((CONCAT_SLICE_COUNTS,), claim("CONCAT_BACKWARD_SLICE", x=G)),
+                 claim("CONCAT_BACKWARD_SCATTER", g=G, gain_count=Item("concat_gain_count"))))
 
 
 CONCAT_PARTS = Stated(
@@ -135,9 +137,12 @@ class Concat(Gather, Primitive):
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
 
     def output_layout(self, op):
-        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
-            return None
+        if op.attrs["along"] == "features":
+            layouts = _feature_layouts(op)
+            if layouts is None:
+                return None
+            _, rows = layouts
+            return (*rows, *op.output.dims)
         layouts = [x.physical_layout for x in op.inputs]
         if any(layout is None for layout in layouts):
             return None
@@ -196,10 +201,10 @@ class Concat(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
+        return join_scaled(laws, [size + scales[t.name] * 2 for size, t in zip(concat_counts(op).parts, op.inputs)])
 
     def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
+        return leading_indices([size + scales[t.name] * 2 for size, t in zip(concat_counts(op).parts, op.inputs)])
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
@@ -317,10 +322,35 @@ class Concat(Gather, Primitive):
 
     def run(self, op, xs, w, ctx):
         import torch
+        if any(x.numel() == 0 for x in xs):
+            raise ValueError(f"{op.output.name}: concat RMS requires nonempty parts")
         if op.attrs.get("along") == "positions":
-            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
+            geometry = _position_geometry(op)
+            if geometry is None:
+                return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
+            rank, axis, extents = geometry
+            if any(value.ndim != rank for value in xs):
+                raise ValueError(f"{op.output.name}: position concat requires rank {rank} inputs")
+            for extent_, value in zip(extents, xs):
+                expected = _exact_extent(op, extent_) if ctx.guard_concat_counts else None
+                if expected is not None and value.shape[axis] != expected:
+                    raise ValueError(f"{op.output.name}: concat axis {axis} has extent {value.shape[axis]}, "
+                                     f"expected {expected}")
+            return torch.cat(xs, dim=axis)
         lead = xs[0].dim() - len(op.inputs[0].dims)
+        if any(tuple(value.shape[lead:]) != tuple(ctx.size(dim) for dim in tensor.dims)
+               for tensor, value in zip(op.inputs, xs)):
+            raise ValueError(f"{op.output.name}: concat feature extents differ from the build")
         rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
+        if (layouts := _feature_layouts(op)) is not None:
+            prefixes, broadcast = layouts
+            if len(rows) != len(broadcast) or any(
+                    actual != (full if (fixed := _exact_extent(op, declared)) is None else fixed)
+                    for x, prefix in zip(xs, prefixes)
+                    for actual, declared, full in zip(x.shape[:lead], prefix, rows)):
+                raise ValueError(f"{op.output.name}: executed concat broadcast differs from its recorded layout")
+        elif any(x.shape[:lead] != rows for x in xs):
+            raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
         xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
         return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
@@ -425,6 +455,108 @@ class Concat(Gather, Primitive):
             out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
                                  dim)
         return out
+
+
+class ConcatCounts(NamedTuple):
+    parts: tuple[Mono, ...]
+    whole: Mono
+    gain_counts: tuple[Mono, ...]
+    slice: bool
+
+
+def _exact_extent(op, axis):
+    return exact_count(axis, None if op.graph is None else op.graph.position_extents)
+
+
+def _feature_layouts(op):
+    """Recorded leading axes and their broadcast, where every axis is common or singleton."""
+    layouts = [layout_of(t) for t in op.inputs]
+    if any(layout is None or len(layout) < len(t.dims) or layout[len(layout) - len(t.dims):] != t.dims
+           for layout, t in zip(layouts, op.inputs)):
+        return None
+    prefixes = [layout[:len(layout) - len(t.dims)] for layout, t in zip(layouts, op.inputs)]
+    if len({len(prefix) for prefix in prefixes}) != 1:
+        return None
+    rows = []
+    for column in zip(*prefixes):
+        active = [axis for axis in column if _exact_extent(op, axis) != 1]
+        if active and any(axis != active[0] for axis in active):
+            return None
+        rows.append(active[0] if active else 1)
+    return prefixes, tuple(rows)
+
+
+def _broadcast_fibres(op, layouts):
+    prefixes, rows = layouts
+    return [tuple(row for axis, row in zip(prefix, rows) if _exact_extent(op, axis) == 1
+                  and _exact_extent(op, row) != 1) for prefix in prefixes]
+
+
+def broadcast_axes(op):
+    layouts = _feature_layouts(op)
+    return () if layouts is None else tuple(axis for fibre in _broadcast_fibres(op, layouts) for axis in fibre)
+
+
+def _position_geometry(op):
+    layouts = [layout_of(t) for t in op.inputs]
+    if any(layout is None for layout in layouts) or len({len(layout) for layout in layouts}) != 1:
+        return None
+    rank = len(layouts[0])
+    joined = _joined_axis(op, rank)
+    return rank, joined, tuple(layout[joined] for layout in layouts)
+
+
+def position_axes(op):
+    geometry = _position_geometry(op)
+    return None if geometry is None else geometry[2]
+
+
+def concat_counts(op) -> ConcatCounts:
+    """Use one executed count analysis per derivation's graph snapshot."""
+    from .. import rule_memo
+
+    return rule_memo.once(("concat counts", op), op, lambda: _concat_counts(op))
+
+
+def _concat_counts(op) -> ConcatCounts:
+    """Executed part sizes, with common axes cancelled, and the powers of rM/P."""
+    graph = op.graph
+    analysis = None if graph is None else CountAnalysis(graph)
+    label = f"concat {op.output.name}"
+
+    def scale(axis):
+        if (fixed := _exact_extent(op, axis)) is not None and fixed > 0:
+            return ONE
+        terms = None if analysis is None else analysis.positive(axis)
+        dominant = next((term for term in terms or () if all(t.le(term) for t in terms)), None)
+        if dominant is None and isinstance(axis, tuple) and axis[0] == "floordiv":
+            # At nonempty executions floor(u/v) is within a factor of two of u/v.
+            quotient = scale(axis[1]) - scale(axis[2])
+            if ONE.le(quotient):
+                return quotient
+        if dominant is None:
+            raise DerivationError(f"{label}: executed concat axis count {axis!r} is undetermined")
+        return dominant
+
+    copies = [ONE] * len(op.inputs)
+    broadcast = False
+    if op.attrs["along"] == "positions":
+        axes = position_axes(op)
+        if axes is None:
+            raise DerivationError(f"{label}: executed position concat layouts are undetermined")
+        if any(isinstance(axis, Dim) for axis in axes):
+            raise DerivationError(f"{label}: position concat joins a recorded feature axis")
+        parts = tuple(map(scale, axes))
+    else:
+        # Broadcast puts every part on the same rows, so only the original counts need a correction.
+        parts = tuple(sum(map(scale, t.dims), ONE) for t in op.inputs)
+        if (layouts := _feature_layouts(op)) is not None:
+            fibres = _broadcast_fibres(op, layouts)
+            broadcast = any(fibres)
+            copies = [sum(map(scale, fibre), ONE) for fibre in fibres]
+    whole = leading(list(parts), label)
+    return ConcatCounts(parts, whole, tuple(whole - part + 2 * r for part, r in zip(parts, copies)),
+                        not broadcast and all(part == whole for part in parts))
 
 
 def _joined_axis(op, rank: int) -> int:

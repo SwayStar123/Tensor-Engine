@@ -79,7 +79,7 @@
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`).
      floor_bound (bool: `primitives.base.floor_bound`), repeated_selection (bool: `graph.repeats_positions`).
-     reshape_selection, scatter_output_size, scatter_input_size (counts from `reshape.scatter_sizes`).
+     reshape_selection, scatter_output_size, scatter_input_size (counts from `reshape.effective_selection`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -280,6 +280,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            floorBound := bool f "floor_bound", repeatedSelection := bool f "repeated_selection",
            reshapeSelection := bool f "reshape_selection",
            scatterOutputSize := ← opt f "scatter_output_size", scatterInputSize := ← opt f "scatter_input_size",
+           concatSliceCounts := bool f "concat_slice_counts", concatGainCounts := ← list f "concat_gain_counts",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",

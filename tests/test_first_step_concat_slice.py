@@ -539,3 +539,179 @@ def test_a_slice_that_can_become_empty_has_no_rms_rule():
         with pytest.raises(DerivationError, match="executed (selection|scatter) cardinality ratio is undetermined"):
             call()
     assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).readings()
+
+
+def test_rounded_feature_crop_at_the_reference_build_has_no_rms_rule():
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, SELECTION_ENERGY
+    from tensor_engine.claims.attainment import InitStructure
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    source = graph.dim("source", width=1, base_size=1)
+    target = graph.dim("target", width=1, base_size=1)
+    x = graph.input("x", source, encoding="dense")
+    op = graph.slice(x, (target,), "cropped", select={0: (0, 0.5)}).producer
+    shape = Shape({"source": 1, "target": 1}, {"width": 1}, {})
+    with pytest.raises(ValueError, match="feature crop selects no entries"):
+        GraphModel(graph, None, {}, shape)
+    model = GraphModel(graph, None, {}, Shape(shape.base, {"width": 2}, {}))
+    with pytest.raises(ValueError, match="feature crop selects no entries"):
+        model.execute(op, [torch.ones(1, 1, 1)], 0)
+    a = Assumptions()
+    ctx = SimpleNamespace(assumptions=a)
+    for call in (lambda: rules.forward(op, [ONE], None, ctx),
+                 lambda: rules.delta(op, [ONE], [ONE], None, ctx),
+                 lambda: rules.backward(op, [ONE], ONE, None, None, a)):
+        with pytest.raises(DerivationError, match="executed (selection|scatter) cardinality ratio is undetermined"):
+            call()
+    assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).readings()
+
+
+def test_crop_preserves_the_extent_for_a_second_selection():
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=2)
+    x = graph.input("x", d, encoding="dense")
+    cropped = graph.slice(x, (d,), "crop", position_index=(1, slice(0, 1)))
+    op = graph.slice(cropped, (d,), "picked", position_index=(1, [0, 0])).producer
+    assert cropped.physical_layout == ("batch", 1, d)
+    with claims_used() as used:
+        assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
+    assert {c.name for c in used} == {"reshape_backward_repeated"}
+    model = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {}))
+    for n in (1, 8):
+        value = torch.randn(1, n, 2, requires_grad=True)
+        picked = model.execute(op, [model.execute(cropped.producer, [value], 0)], 0)
+        torch.testing.assert_close(picked, value[:, [0, 0]])
+        grad, = torch.autograd.grad(picked.sum(), value)
+        expected = torch.zeros_like(value)
+        expected[:, 0] = 2
+        torch.testing.assert_close(grad, expected)
+
+
+def test_selection_cannot_copy_coefficient_certificate_moments_or_readout_source():
+    import torch
+
+    from tensor_engine.claims import coefficient_certificates as cert
+    from tensor_engine.exponents import Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    source = graph.bias(x, "bias")
+    graph.freeze("bias")
+    plain = graph.reshape(source, (d,), "plain")
+    op = graph.slice(source, (d,), "picked", position_index=(1, [0, 1])).producer
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    for n in (4, 16):
+        value = torch.zeros(1, n, 1, dtype=torch.float64)
+        value[:, 0] = math.sqrt(n)
+        selected = model.execute(op, [value.requires_grad_()], 0)
+        assert value.square().mean().item() == pytest.approx(1)
+        assert selected.square().sum().item() == pytest.approx(value.square().sum().item())
+        assert selected.square().mean().sqrt().item() == pytest.approx(math.sqrt(n / 2))
+        gate = torch.ones_like(selected)
+        grad, = torch.autograd.grad(selected, value, gate)
+        assert gate.square().mean().item() == 1
+        assert grad.square().mean().sqrt().item() == pytest.approx(math.sqrt(2 / n))
+        assert grad.count_nonzero().item() == 2
+    unit = cert.C(1)
+    reading = cert.Reading(unit, unit, unit, "deterministic")
+    assert cert._readout_source(SimpleNamespace(inputs=(plain,))) == (source.producer, [])
+    readout = SimpleNamespace(inputs=(op.output,))
+    for result in (cert._forward(op, [reading], None), cert._backward(op, 0, reading, {}, None),
+                   cert._readout_source(readout)):
+        assert isinstance(result, cert.Unavailable)
+        assert "reshape selection" in result.reason
+
+
+@pytest.mark.parametrize("broadcast", [False, True], ids=["small_part", "broadcast_copies"])
+def test_concat_backward_bounds_the_executed_slice_and_copy_sum(broadcast):
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims.core import claims_used, regimes_read
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    width = Mono.of(width=1)
+    graph = Graph(seq=width if broadcast else ONE)
+    one = graph.dim("one", base_size=1)
+    second = one if broadcast else graph.dim("wide", width=1, base_size=1)
+    joined = graph.dim("joined", base_size=2, **({} if broadcast else {"width": 1}))
+    first = graph.input("first", one, encoding="dense")
+    other = graph.input("other", second, encoding="dense")
+    if broadcast:
+        first.layout = ("batch", 1, one)
+    op = graph.concat([first, other], (joined,), "cat").producer
+    a = Assumptions(gradient_scale="init")
+    with claims_used() as used, regimes_read(2) as log:
+        first_scale, _ = rules.backward(op, [ONE, ONE], ONE, None, None, a)
+    assert {c.name for c in used} == {"concat_backward_scatter"}
+    assert log == []
+    for n in (2, 8, 32):
+        sizes = {"one": 1, "joined": 2} if broadcast else {"one": 1, "wide": n, "joined": n + 1}
+        model = GraphModel(graph, None, {}, Shape(sizes, {"width": 1}, {}))
+        x = torch.zeros(1, 1, 1, dtype=torch.float64, requires_grad=True)
+        y = torch.zeros((1, n, 1) if broadcast else (1, 1, n), dtype=x.dtype)
+        output = model.execute(op, [x, y], 0)
+        gate = torch.ones_like(output) if broadcast else torch.zeros_like(output)
+        if not broadcast:
+            gate[..., 0] = math.sqrt(n + 1)
+        grad, = torch.autograd.grad(output, x, gate)
+        assert gate.square().mean().item() == pytest.approx(1)
+        assert grad.item() == pytest.approx(n if broadcast else math.sqrt(n + 1))
+        ratio = grad.item() if broadcast else grad.item() * math.sqrt(n / (n + 1))
+        assert ratio == pytest.approx(first_scale.value({"width": n}))
+
+
+def test_position_concat_forward_delta_and_training_read_whole_tensor_shares():
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    width = Mono.of(width=1)
+    graph = Graph(seq=width)
+    d = graph.dim("d", base_size=1)
+    long = graph.input("long", d, encoding="dense")
+    short = graph.input("short", d, encoding="dense")
+    short.layout = ("batch", 1, d)
+    op = graph.concat([long, short], (d,), "cat", along="positions").producer
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    a = Assumptions()
+    ctx = SimpleNamespace(assumptions=a)
+    scales = [-width, ONE]
+    with claims_used() as used:
+        forward = rules.forward(op, scales, None, ctx)
+        delta = rules.delta(op, scales, scales, None, ctx)
+    assert {c.name for c in used} == {"concat_forward"}
+    with claims_used() as used:
+        grads = rules.backward(op, scales, ONE, None, None, a)
+    assert {c.name for c in used} == {"concat_backward_scatter", "concat_forward"}
+    assert grads == [ONE, width]
+    for n in (4, 16):
+        parts = [torch.full((1, n, 1), 1 / n, dtype=torch.float64), torch.ones(1, 1, 1, dtype=torch.float64)]
+        changed = model.execute(op, parts, 0)
+        change = changed - model.execute(op, [torch.zeros_like(part) for part in parts], 0)
+        for value, exponents in ((changed, forward), (change, delta)):
+            rms = value.square().mean().sqrt().item()
+            assert rms == pytest.approx(1 / math.sqrt(n))
+            assert rms == pytest.approx(max(e.value({"width": n}) for e in exponents))

@@ -483,8 +483,6 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+factor+gain-x0+x1", "dx1+factor+gain")},
-    **{("route", "delta", "equicorrelated_sum", i, role): _ROUTE_PRODUCT
-       for i in (0, 1) for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
     # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)

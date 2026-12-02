@@ -1368,24 +1368,41 @@ RESHAPE_BACKWARD_REPEATED = Claim(
 """,
 )
 
+CONCAT_BACKWARD_SCATTER = Claim(
+    name="concat_backward_scatter",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (concat: slice the cotangent and sum each part's broadcast copies)",
+    statement=("For a concat of M output entries, a part of P positive original entries receives the sum of the "
+               "cotangents of each entry's at most r broadcast copies. Its RMS is at most sqrt(r M / P) times "
+               "the whole cotangent's RMS. A cotangent constant and nonzero on a fibre of size r and zero elsewhere "
+               "attains the bound. The slice can have no energy or its copies can cancel at init or in training."),
+    terms=((("g", F(1)), ("gain_count", F(1, 2))),),
+    terms_kind="bound",
+    unattained="a part's gradient can vanish or its broadcast copies can cancel",
+    lean_identity="""
+∀ (m n p r : ℕ) (slice : Fin m → Fin n) (copy : Fin m → Fin p) (g : Fin n → ℝ),
+  Function.Injective slice → (∀ j, (Finset.univ.filter fun i => copy i = j).card ≤ r) →
+  (p : ℝ) * Ops.meanSquare p (Ops.scatter copy (Ops.reindex slice g)) ≤ r * n * Ops.meanSquare n g
+""",
+    lean_scaling="""
+∀ (N γ gain_count : ℝ), 0 < N →
+  (N ^ ({c0_g} * γ + {c0_gain_count} * gain_count)) ^ 2 = (N ^ γ) ^ 2 * N ^ gain_count
+""",
+)
+
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     bounds=Bounds.EXACT,
-    used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
-             "parts; total = the largest part's size) and the training term of its backward. A positions concat's "
-             "parts all have the output's feature dims (size = total), so each reads its own scale: no position "
-             "joins features, and the max is the per-position envelope, not a position-weighted mean"),
-    statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
-               "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
-               "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "
-               "ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact "
-               "identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times "
-               "the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, "
-               "m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and "
-               "refuses parts growing along different axes): the output's scale is exactly "
-               "max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of "
-               "their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at "
-               "scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic."),
+    used_by=("concat forward, delta and training backward read whole-tensor RMS with executed part counts. "
+             "Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the "
+             "common rows in the shares. Position concat uses the sizes along the joined physical axis"),
+    statement=("For two finite parts of positive counts m and n, the concatenated mean square is "
+               "(m ms(a) + n ms(b)) / (m + n). Each part's share is a lower bound and their sum is at most twice "
+               "the larger. For a fixed number of parts, nesting gives the same weighted mean. With attained input "
+               "RMS exponents a and b and part count exponents sa and sb, the output RMS exponent is "
+               "max(a + (sa - total) / 2, b + (sb - total) / 2) when the total has a single leading exponent. "
+               "A nonzero constant in one nonempty part attains its share. A zero part contributes no energy "
+               "at init or in training."),
     terms=((("a", F(1)), ("size_a", F(1, 2)), ("total", F(-1, 2))),
            (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     counts=("size_a", "size_b", "total"),
@@ -1443,7 +1460,7 @@ CLAIMS: tuple[Claim, ...] = (
     RESIDUAL_FORWARD, RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
     RESHAPE_FORWARD, RESHAPE_SELECTION, RESHAPE_BACKWARD_SCATTER, RESHAPE_BACKWARD_REPEATED,
-    CONCAT_BACKWARD_SLICE, CONCAT_FORWARD, EXPAND_FORWARD,
+    CONCAT_BACKWARD_SLICE, CONCAT_BACKWARD_SCATTER, CONCAT_FORWARD, EXPAND_FORWARD,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

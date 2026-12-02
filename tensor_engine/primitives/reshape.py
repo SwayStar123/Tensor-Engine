@@ -13,7 +13,7 @@ import numpy as np
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
-from ..exponents import ONE, Mono, is_mono
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, count_value, exact_count, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
@@ -275,14 +275,26 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
-        if not _keeps_positions(op):        # a position selection, or a slice not recorded as a feature selection
-            return None
+        if "physical_index" in op.attrs:
+            if (selection := effective_selection(op)) is None:
+                return None
+            axis = selection.axis
+            after = (*layout[:axis], *layout[axis + 1:])
+            return after if tuple(d for d in expanded(after) if isinstance(d, Dim)) == op.output.dims else None
         # `run`'s feature reshape, a selected feature range included: the trailing len(dims) axes regrouped
         if len(layout) < len(x.dims):
             return None
         if x.dims and layout[-len(x.dims):] != x.dims:
             return None
         prefix = layout[:-len(x.dims)] if x.dims else layout
+        if "position_index" in op.attrs and not _full_slice(_selected(op)[1]):
+            selection = effective_selection(op)
+            if selection is None or selection.axis is None or selection.axis >= len(prefix):
+                return None
+            axis, count = selection.axis, selection.selected_count
+            prefix = (*prefix[:axis], *((count,) if count is not None else ()), *prefix[axis + 1:])
+        elif "position_index" not in op.attrs and not _keeps_positions(op):
+            return None
         return (*prefix, *op.output.dims)
 
     def layout_map(self, op, layout):
@@ -617,6 +629,12 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                                               f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
+    def validate_shape(self, op, ctx):
+        if selects_entries(op) and "physical_index" not in op.attrs:
+            for k, (lo, hi) in (op.attrs.get("select") or {}).items():
+                if _crop_count(ctx.size(op.inputs[0].dims[k]), lo, hi) <= 0:
+                    raise ValueError(f"{op.output.name}: feature crop selects no entries")
+
     def predict(self, op, xs, ctx):
         return xs[0]
 
@@ -757,6 +775,11 @@ def _is_integer(index) -> bool:
     return isinstance(index, Integral) and not isinstance(index, bool)
 
 
+def _full_slice(index) -> bool:
+    return (isinstance(index, slice) and index.start in (None, 0) and index.stop is None
+            and index.step in (None, 1))
+
+
 def selects_entries(op) -> bool:
     """Whether the executor reads a selection in place of a bijection."""
     if op.kind != "reshape":
@@ -765,8 +788,7 @@ def selects_entries(op) -> bool:
     if attrs.get("physical_identity") or {"order", "physical_shape"} & attrs.keys():
         return False
     index = attrs.get("position_index")
-    full = (isinstance(index, tuple) and len(index) == 2 and isinstance(index[1], slice)
-            and index[1].start in (None, 0) and index[1].stop is None and index[1].step in (None, 1))
+    full = isinstance(index, tuple) and len(index) == 2 and _full_slice(index[1])
     return ("physical_index" in attrs or bool(attrs.get("select"))
             or (index is not None and not full) or (bool(attrs.get("slice")) and x.size != y.size))
 
@@ -777,15 +799,17 @@ class Selection(NamedTuple):
     repeats: bool
     axis: int | None = None
     extent: int | None = None
-
-
-def scatter_sizes(op) -> tuple[Mono, Mono] | None:
-    """Reduced output and input counts, after cancelling axes kept whole."""
-    selection = effective_selection(op)
-    return None if selection is None else (selection.output, selection.input)
+    selected_count: object = None
 
 
 def effective_selection(op) -> Selection | None:
+    """Selection analysis, shared across a derivation's graph snapshot."""
+    from .. import rule_memo
+
+    return rule_memo.once(("reshape selection", op), op, lambda: _effective_selection(op))
+
+
+def _effective_selection(op) -> Selection | None:
     """Resolve the executor's selector and counts together, using its extent after the feature crop."""
     from ..counts import CountAnalysis
 
@@ -794,30 +818,34 @@ def effective_selection(op) -> Selection | None:
     x, y, attrs = op.inputs[0], op.output, op.attrs
     physical = attrs.get("physical_index")
     index = physical if physical is not None else attrs.get("position_index")
+    if physical is None and _full_slice(_selected(op)[1]):
+        index = None
     select = {} if physical is not None else attrs.get("select") or {}
     if any(not _is_integer(k) or not 0 <= k < len(x.dims) or not 0 <= lo < hi <= 1
            for k, (lo, hi) in select.items()):
         return None
+    layout = x.physical_layout
+    if select and layout is not None and layout[len(layout) - len(x.dims):] != x.dims:
+        return None
     if index is None and x.size != y.size:
         return None   # a regroup or a positive fixed fraction preserves feature growth
     for k, (lo, hi) in select.items():
-        fixed = x.dims[k].extent
-        if fixed is not None and round(lo * fixed) >= round(hi * fixed):
+        base = x.dims[k].base_size
+        if base is not None and _crop_count(base, lo, hi) <= 0:
             return None
     if index is None:
         size = total_size(tuple(x.dims[k] for k in select))
         return Selection(size, size, False)
-    layout = x.physical_layout
     if layout is None or not isinstance(index, tuple) or len(index) != 2:
         return None
     axis, selector = index
+    if physical is not None and not _is_integer(selector):
+        return None
     if not _is_integer(axis) or not -len(layout) <= axis < len(layout):
         return None
     axis %= len(layout)
     extent = layout[axis]
     feature = axis - (len(layout) - len(x.dims))
-    if select and layout[len(layout) - len(x.dims):] != x.dims:
-        return None
     graph = op.graph
     exact = exact_count(extent, None if graph is None else graph.position_extents)
     if exact is not None:
@@ -835,31 +863,41 @@ def effective_selection(op) -> Selection | None:
     if feature in select:
         if exact is not None:
             lo, hi = select[feature]
-            effective = round(hi * exact) - round(lo * exact)
-    selected = _selected_size(selector, source, effective)
+            effective = _crop_count(exact, lo, hi)
+        else:
+            return None  # a second selection here needs the rounded, cropped extent
+    selected = _selected_size(selector, source, effective, extent)
     if selected is None:
         return None
-    target, repeats = selected
+    target, repeats, count = selected
     shared = total_size(tuple(x.dims[k] for k in select if k != feature))
-    return Selection(shared + target, shared + source, repeats, axis, exact)
+    return Selection(shared + target, shared + source, repeats, axis, exact, count)
 
 
-def _selected_size(index, source: Mono, exact: int | None) -> tuple[Mono, bool] | None:
-    """Selected count and possible aliasing under PyTorch's indexing rules."""
+def _crop_count(size: int, lo, hi) -> int:
+    return round(hi * size) - round(lo * size)
+
+
+def _selected_size(index, source: Mono, exact: int | None, extent):
+    """Count scale, possible aliasing, and output axis extent under PyTorch indexing."""
     if _is_integer(index):
-        return (ONE, False) if exact is None or -exact <= index < exact else None
+        return (ONE, False, None) if exact is None or -exact <= index < exact else None
     if isinstance(index, slice):
         start, stop, step = index.start, index.stop, index.step
         if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
             return None
         if exact is not None:
-            return (ONE, False) if range(exact)[index] else None
+            count = len(range(exact)[index])
+            return (ONE, False, count) if count else None
         if start is not None and start < 0 and stop is not None and stop >= 0:
             return None      # a negative start can overtake a fixed stop
         if not range(1)[index]:
             return None
         grows = (start is None or start >= 0) and (stop is None or stop < 0)
-        return (source if grows else ONE), False
+        count = ("slice", extent, start or None, stop, step)
+        if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
+            count = limit
+        return (source if grows else ONE), False, count
     try:
         table = np.asarray(index)
     except (TypeError, ValueError):
@@ -867,14 +905,15 @@ def _selected_size(index, source: Mono, exact: int | None) -> tuple[Mono, bool] 
     if table.ndim != 1 or not table.size:
         return None
     if table.dtype == bool:
-        return (ONE, False) if table.any() and exact == table.size else None
+        count = int(table.sum())
+        return (ONE, False, count) if count and exact == table.size else None
     if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
         return None
     signed = table < 0
     if exact is not None:
         table = np.where(signed, table + exact, table)
     aliases = len(np.unique(table)) < table.size or (exact is None and signed.any() and not signed.all())
-    return ONE, bool(aliases)
+    return ONE, bool(aliases), int(table.size)
 
 
 def _base_count(dims) -> int | None:

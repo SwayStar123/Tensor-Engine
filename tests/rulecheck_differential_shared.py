@@ -716,6 +716,12 @@ def _op_fields(op, a: Assumptions) -> dict:
     if op.kind == "reshape":
         for key in ("scatter_output_size", "scatter_input_size"):
             f[key] = _o(vocabulary.VARS[key](env))
+    if op.kind == "concat":
+        from tensor_engine.primitives.concat import concat_counts
+
+        counts = concat_counts(op)
+        f.update(insizes=_l(counts.parts), concat_slice_counts=str(int(counts.slice)),
+                 concat_gain_counts=_l(counts.gain_counts))
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
         f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"

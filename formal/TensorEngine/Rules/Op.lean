@@ -90,6 +90,8 @@ structure OpInfo where
   repeatedSelection : Bool := false  -- reshape: its position table may repeat a position (`graph.repeats_positions`)
   reshapeSelection : Bool := false   -- reshape: selects entries instead of reindexing all entries bijectively
   scatterOutputSize : Option Exp := none  -- reshape: executed output count with shared axes cancelled
+  concatSliceCounts : Bool := false
+  concatGainCounts : List Exp := []  -- concat: powers of rM/P, one per original part
   scatterInputSize : Option Exp := none   -- reshape: executed input count with shared axes cancelled
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
