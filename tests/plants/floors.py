@@ -14,7 +14,8 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
+from tensor_engine.parameterization import (STEP_FIELDS, Confirmed, factor_branches, require_branch,
+                                           require_factor_branch)
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.primitives.route import SelectionTail
 from tensor_engine.validate import ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
@@ -140,6 +141,7 @@ def _branch(factor: float = 1.0):
     return floor_branch(shipped if factor == 1.0 else eps._at_scale(shipped, factor), seeds=eps.SEEDS)
 
 
+_JOINT = (("width", Fraction(-2)), ("depth", Fraction(-2)))     # a moment falling along both axes
 _TAIL = SelectionTail("norm", (Fraction(1), (("width", Fraction(1)),)), (Fraction(1), ()), (Fraction(1), ()),
                       why="a selection's tail")      # unlocated: refused wherever its count moves
 
@@ -165,11 +167,16 @@ PLANTS = {
     "tensor_engine.parameterization:require_branch": (
         *guards(lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)],
                 raises=DerivationError),
-        *guards(lambda fields, width, held: require_branch(_varied(**fields), {"width": width}, STEP_FIELDS, held),
-                ({}, 128, frozenset({"norm"})),     # admitted on its own rows; without each condition of that, refused
-                [({}, 128, frozenset({"another"})), ({"branch": "eps-free"}, 128, frozenset({"norm"})),
-                 ({"side": "below"}, 64, frozenset({"norm"})), ({"tail": _TAIL}, 128, frozenset({"norm"}))],
-                raises=DerivationError)),
+        *guards(lambda fields, width, held, at: require_branch(_varied(**fields), {"width": width}, STEP_FIELDS,
+                                                               Confirmed(held, {"width": at})),
+                ({}, 128, {"norm"}, 128),     # admitted on its own rows read at this build; without each condition,
+                [({}, 128, {"another"}, 128), ({}, 128, {"norm"}, 64),      # refused
+                 ({"branch": "eps-free"}, 128, {"norm"}, 128), ({"side": "below"}, 64, {"norm"}, 64),
+                 ({"tail": _TAIL}, 128, {"norm"}, 128)],
+                raises=DerivationError),
+        *guards(lambda width, depth: require_branch(_varied(larger_only=True, orders=_JOINT), {"width": width,
+                                                    "depth": depth}, STEP_FIELDS),
+                (4, 1), [(4, 0.25)], raises=DerivationError)),     # a joint read past a larger-only moment's base
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),

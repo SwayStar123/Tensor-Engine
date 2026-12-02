@@ -1633,12 +1633,14 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
     """A build whose executed rows of a divisor's own normalising moment are all above its eps (`own_floor_rows`) is on
     its eps-free base branch: passed as confirmed, it admits that build past the branch's end, located (B's, at 100x)
     or not (the GELU feed's), and its coefficients stay the derived ones. The refusal names the check. A confirmation
-    naming another divisor admits nothing, nor does one past an onset (B's floor-bound base, eps-free below 0.1x).
+    naming another divisor admits nothing, nor does one read at another build, or not bound to a build, nor one past
+    an onset (B's floor-bound base, eps-free below 0.1x). An admitted build returns exactly the statement.
     Executed at 128x B's width the rows are below eps (its end is located exactly): nothing held, still refused. Nor
     do own rows above eps admit past an end whose far side is eps-free (the rule rests on the eps-dominated branch).
     A check of another build's rows reads that build; one of the base build's (`floor_branch`) refuses it."""
     from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
+    from tensor_engine.parameterization import STEP_FIELDS, Confirmed, require_branch
     from tensor_engine.validate import floor_branch, own_floor_rows
     ended = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
     for rule, ratios in ((parameterize(ended, ADAM)["W_out"], {"width": 128}),
@@ -1647,14 +1649,17 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         assert (end.side, end.branch) == ("past", "eps-dominated")
         with pytest.raises(DerivationError, match=f"{end.tensor} is admitted where `validate.own_floor_rows`"):
             require_branch(rule, ratios, STEP_FIELDS)
-        with pytest.raises(DerivationError):
-            require_branch(rule, ratios, STEP_FIELDS, frozenset({"another"}))
-        require_branch(rule, ratios, STEP_FIELDS, frozenset({end.tensor}))
+        for unbound in (Confirmed({"another"}, ratios), frozenset({end.tensor}),
+                        Confirmed({end.tensor}, {axis: 2 * ratio for axis, ratio in ratios.items()})):
+            with pytest.raises(DerivationError):
+                require_branch(rule, ratios, STEP_FIELDS, unbound)
+        assert require_branch(rule, ratios, STEP_FIELDS, Confirmed({end.tensor}, ratios)) == (
+            own_floor_rows_stated(end.tensor),)
     onset = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4), ADAM), ADAM)["W_out"]
     (below,) = onset.past_crossover
     assert below.side == "below"
     with pytest.raises(DerivationError) as refused:
-        require_branch(onset, {"width": 0.05}, STEP_FIELDS, frozenset({below.tensor}))
+        require_branch(onset, {"width": 0.05}, STEP_FIELDS, Confirmed({below.tensor}, {"width": 0.05}))
     assert "own_floor_rows" not in str(refused.value)
     for ratio, held in ((1, True), (128, False)):
         found = own_floor_rows(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
@@ -1664,8 +1669,8 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         floor_branch(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4, ratios={"width": 2}))
     from tensor_engine.parameterization import PastCrossover
     free_past = PastCrossover(("lr",), "norm", "width", "past", None, "eps-free", None, (("width", Fraction(1)),))
-    assert free_past.excludes({"width": 4}, frozenset({"norm"}))
-    assert free_past.admitted({"width": 4}, frozenset({"norm"})) is None
+    assert free_past.excludes({"width": 4}, Confirmed({"norm"}, {"width": 4}))
+    assert free_past.admitted({"width": 4}, Confirmed({"norm"}, {"width": 4})) is None
 
 
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
@@ -2249,7 +2254,9 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
     none (read at n^-1 the bound overstates the moment past the base); with the term at n^-1 it is placed. A read's
     lower side is proved at its start's order minus its count's growth, past the base only: an onset (below it) is
     never placed from it, nor from keys read over several exact sources (a lower side past the base only), whose end
-    past the base is placed. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
+    past the base is placed. Such a lower side is read at builds no smaller along any axis only (`larger_only`): a
+    smaller build, or a joint one smaller along one axis (width 4x, depth 1/4x: the per-axis least orders read no fall
+    where the width source fell 4x), is off it; a larger one is read as before. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
     synthetic one (named as such) where the read rises like L under a start rising like L^2."""
     from tensor_engine import solve
     for term, placed in ((Mono.of(width=-2), False), (Mono.of(width=-1), True)):
@@ -2274,6 +2281,14 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
             moved = solve._eps_crossovers(stack.graph, fwd | {t: Mono.of(depth=order) for t in sources})
             (keys,) = moved["forward", "reada"]
             assert keys.holds == holds and (keys.crossover is not None) is placed
+    (end,) = parameterize(derive_for(_outgrown(Mono.of(width=-1)), ADAM), ADAM)["W_out"].past_crossover
+    assert end.larger_only and end.excludes({"width": 0.5}) and not end.excludes({"width": 2})
+    from tensor_engine.parameterization import PastCrossover
+    joint = (("width", Fraction(-2)), ("depth", Fraction(-2)))      # sources falling along width and depth
+    for larger_only, mixed in ((True, True), (False, False)):
+        two = PastCrossover(("lr",), "keys", "width", "past", 100.0, "eps-dominated", Fraction(-1), joint,
+                            larger_only=larger_only)
+        assert two.excludes({"width": 4, "depth": 0.25}) is mixed and not two.excludes({"width": 4, "depth": 1})
 
 
 def test_an_odd_nonlinearity_above_a_sum_of_centred_writes_is_not_centred():

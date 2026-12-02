@@ -240,7 +240,7 @@ def _verification(level: str, undetermined: bool = False, **found):
 
 
 PLANTS = {
-    "tensor_engine.torch_bridge:param_groups": (
+    "tensor_engine.torch_bridge:_param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
@@ -249,7 +249,7 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
-    "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
+    "tensor_engine.torch_bridge:_param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),

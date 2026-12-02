@@ -107,7 +107,7 @@ from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (STEP_FIELDS, Rule, Status, admitted, factor_branches, require_branch,
+from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
@@ -120,7 +120,7 @@ from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_mem
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
-from .torch_bridge import param_groups
+from .torch_bridge import _param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
 
@@ -1090,7 +1090,7 @@ class Traced:
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
                 confirmed: frozenset[str]) -> tuple[list[dict], tuple[Stated, ...]]:
         """`param_groups`' groups (`setup_plan`'s section), and what the target and reference builds admitted past a
-        branch's end rest on for the rules rendered (`parameterization.admitted`), each group carrying its own."""
+        branch's end rest on for the rules rendered (`parameterization.require_branch`), each group carrying its own."""
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
         reference, reference_confirmed = spec.reference, spec.reference_confirmed
         built, at = self._check_built_at(model, scale, frozenset())
@@ -1099,23 +1099,21 @@ class Traced:
             raise ValueError(f"missing scaling axis {absent[0]!r} in reference: add it (the value the base values were "
                              f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
-        for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+        referenced = {name: require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+                      for name, rule in rules.items()}
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
-        groups = param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
-                              optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
-                              transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
-                              base_betas=spec.base_betas, base_steps=base_steps,
-                              member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                              branch_reference=tuned, stock=spec.stock)
-        told = ()
-        for group in groups:        # the target's admissions are on its group already (`param_groups`)
-            rule = rule_for(rules, self.engine_name(group["name"]), True)
-            if referenced := admitted([rule], tuned, STEP_FIELDS, reference_confirmed):
-                group["stated"] = (*group.get("stated", ()), *(f"{s.name}: {s.statement}" for s in referenced))
-            told += admitted([rule], at, STEP_FIELDS, confirmed) + referenced
+        groups, told = _param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
+                                     optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
+                                     transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
+                                     base_betas=spec.base_betas, base_steps=base_steps,
+                                     member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed,
+                                     branch_ratios=at, branch_reference=tuned, stock=spec.stock)
+        for group in groups:        # the target's admissions are on its group already (`_param_groups`)
+            if own := referenced.get(self.engine_name(group["name"]), ()):
+                group["stated"] = (*group.get("stated", ()), *(f"{s.name}: {s.statement}" for s in own))
+                told += own
         return groups, tuple(dict.fromkeys(told))
 
     def kept_init(self) -> dict[str, str]:
@@ -1182,7 +1180,8 @@ class Traced:
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at. Refused past a branch's end (`init_` admits a confirmed build)."""
+        ``scale`` must be the one the model is built at. Refused past a branch's end (`init_` admits a confirmed
+        build)."""
         return self._init_plan(model, rules, scale, init_law, frozenset())[0]
 
     def _init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], init_law,
@@ -1251,7 +1250,7 @@ class Traced:
                                derivation, seq_len: int | None, init_law,
                                confirmed: frozenset[str]) -> tuple[dict[str, float], tuple[Stated, ...]]:
         """`parameter_multipliers` with ``confirmed`` (as `torch_bridge.param_groups` takes it), and what its rules
-        admitted past a branch's end rest on."""
+        admitted past a branch's end rest on (a unit multiplier's too: conservative, as it is checked like any)."""
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
         multipliers, told = {}, ()
         for stored_name, _ in model.named_parameters(remove_duplicate=False):

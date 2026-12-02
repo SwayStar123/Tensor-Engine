@@ -128,7 +128,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> tuple[dict, tuple]:
     """The plan's multiplier sections, every factor checked before any is rendered, and what the multipliers and
-    factors admitted past a branch's end rest on (`parameterization.require_branch`, `require_factor_branch`)."""
+    factors admitted past a branch's end rest on (`parameterization.require_branch`, `require_factor_branch`; a unit
+    multiplier's or an unrendered factor's too: conservative, as each is checked)."""
     reached = traced.reached.tensors
     factors = dict(spec.factors)
     markers = [name for name in traced.multiplier_names if name in reached]

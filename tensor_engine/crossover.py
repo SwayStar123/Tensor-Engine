@@ -68,7 +68,8 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    before which are crossed (`crossed_by`). ``larger_only``: read from a lower side that holds only at builds no
+    smaller along any axis (`solve._eps_crossovers`), so it says nothing of a build smaller along one."""
     tensor: str
     quantity: str
     axis: str
@@ -86,6 +87,7 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    larger_only: bool = False
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):

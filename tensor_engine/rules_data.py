@@ -574,7 +574,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
                                 "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
+                                "tail": None if c.tail is None else _tail(c.tail), "larger_only": c.larger_only,
+                                "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
@@ -873,7 +874,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
                                                                tuple(c["premise"]),
-                                                               None if c["tail"] is None else _load_tail(c["tail"]))
+                                                               None if c["tail"] is None else _load_tail(c["tail"]),
+                                                               c["larger_only"])
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

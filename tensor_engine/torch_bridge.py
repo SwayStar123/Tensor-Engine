@@ -18,7 +18,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .assumptions import MOVING_BETA_STEP_BOUND
+from .assumptions import MOVING_BETA_STEP_BOUND, Stated
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
@@ -27,16 +27,17 @@ from .roles import stream_sides
 from .errors import DerivationError, UnsupportedMeasurementError
 
 
-def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
-                 graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
-                 transposed: Collection[str] = (), base_weight_decay: float | None = None,
-                 base_steps: float | Run | tuple[float, float] | None = None,
-                 member_shapes: Mapping[str, tuple[int, int]] | None = None,
-                 moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
-                 confirmed: frozenset[str] = frozenset(),
-                 branch_ratios: Mapping[str, float] | None = None,
-                 branch_reference: Mapping[str, float] | None = None, stock: bool = False) -> list[dict]:
+def _param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
+                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
+                  base_steps: float | Run | tuple[float, float] | None = None,
+                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
+                  confirmed: frozenset[str] = frozenset(),
+                  branch_ratios: Mapping[str, float] | None = None,
+                  branch_reference: Mapping[str, float] | None = None,
+                  stock: bool = False) -> tuple[list[dict], tuple[Stated, ...]]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -68,7 +69,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``); a group
-    admitted past a branch's end by it carries what that rests on (key "stated": the statements, as strings).
+    admitted past a branch's end by it carries what that rests on (key "stated": the statements, as strings); they are
+    also returned as objects, after the groups (`param_groups` returns the groups alone).
     ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
@@ -84,7 +86,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)
                  else base_steps)
     executed = copy.deepcopy(optimizer)     # what the groups run: a later change to ``optimizer`` reaches none of them
-    groups = []
+    groups, told = [], ()
     for key, p in params.items():
         if not p.requires_grad:
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
@@ -154,6 +156,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = eps.value(ratios, base_eps)
         if admitted:        # past a branch's end on an executed reading (`PastCrossover.admitted`)
             group["stated"] = tuple(f"{item.name}: {item.statement}" for item in admitted)
+            told += admitted
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
@@ -185,7 +188,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     if len(stocks := {group["stock"] for group in groups if "stock" in group}) > 1:
         raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
                                           "optimizer cannot run them; use EngineOptimizer")
-    return groups
+    return groups, tuple(dict.fromkeys(told))
+
+
+def param_groups(*args, **kwargs) -> list[dict]:
+    """`_param_groups`' groups (its arguments and contract), each admitted one carrying its statements as strings."""
+    return _param_groups(*args, **kwargs)[0]
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
