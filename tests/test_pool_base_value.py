@@ -284,9 +284,9 @@ def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
 def test_a_downstream_location_clipped_to_the_pool_premised_end_is_read_as_underived_when_the_runs_do_not_read_it(
         monkeypatch):
     """`kv` has no premise of its own but its location is clipped to c_norm's pool-premised end, whose premise it
-    records: the runs read no pool premise, so it is read as underived (crossover None; held over, outside the measured ratios on its holds side,
-    when kv is on its branch). Reading only its own premises (the old `_evidenced`) leaves it located: the planted
-    fault."""
+    records (`solve._eps_crossovers`): the runs read no pool premise, so it is read as underived (crossover None; held
+    over, outside the measured ratios on its holds side, when kv is on its branch). Reading only its own premises (the
+    old `_evidenced`) leaves it located: the planted fault."""
     from tensor_engine import validate
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.validate import Executed, _evidenced
