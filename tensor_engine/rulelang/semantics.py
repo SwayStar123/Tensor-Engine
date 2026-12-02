@@ -598,11 +598,15 @@ def regime_reads(rs: RuleSet, op) -> tuple:
 
 
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
+    if (reason := rs.rms_refusal(op)) is not None:
+        raise DerivationError(reason)
     env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.forward, env)
 
 
 def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
+    if rs.finite_rms_inputs and any(dx is not None for dx in dxs) and (reason := rs.rms_refusal(op)) is not None:
+        raise DerivationError(reason)
     env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.delta, env)
 

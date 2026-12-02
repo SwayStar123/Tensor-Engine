@@ -371,7 +371,8 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     # its backward reads the repeated table's bound (claims.RESHAPE_BACKWARD_REPEATED), never the injective identity
     scatters = {"reshape_backward_scatter", "reshape_backward_repeated"} & set(d.claims_read)
     assert scatters == {"reshape_backward_scatter" if distinct else "reshape_backward_repeated"}
-    model = GraphModel(graph, d, parameterize(d, SGD), Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
+    shape = Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}, base_seq=3)
+    model = GraphModel(graph, d, parameterize(d, SGD), shape)
     x = torch.randn(2, 3, 4, requires_grad=True)
     gate = torch.randn(2, 3, 4)
     (model.execute(picked.producer, [x], 0) * gate).sum().backward()
@@ -443,6 +444,50 @@ def test_injective_scatter_requires_the_build_position_count(n):
     assert grad.square().mean().sqrt().item() == pytest.approx(read.value({"width": n}))
     with pytest.raises(ValueError, match=rf"selected axis 1 has extent 1, expected {n}$"):
         model.execute(op, [value[:, :1]], 0)
+
+
+@pytest.mark.parametrize("axis", [0, 1], ids=["batch", "position"])
+@pytest.mark.parametrize("n", [4, 16])
+def test_concat_and_scatter_require_fixed_reference_counts(axis, n):
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=ONE)
+    graph.batch = ONE
+    d = graph.dim("width", width=1, base_size=1)
+    long, short = [graph.input(name, d, encoding="dense") for name in ("long", "short")]
+    layout = list(short.layout)
+    layout[axis] = 1
+    short.layout = tuple(layout)
+    cat = graph.concat([long, short], (d,), "cat", along="positions", physical_axis=axis).producer
+    picked = graph.slice(long, (d,), "picked", position_index=(axis, [0])).producer
+    joined_dim = graph.dim("features", width=1, base_size=2)
+    broadcast = graph.concat([short, long], (joined_dim,), "broadcast").producer
+    a = Assumptions()
+    assert rules.forward(cat, [ONE, ONE], None, SimpleNamespace(assumptions=a)) == [ONE, ONE]
+    assert rules.backward(picked, [ONE], ONE, None, None, a) == [ONE]
+
+    shape = [1, 1, n]
+    shape[axis] = n
+    value = torch.full(shape, 1 / n, dtype=torch.float64, requires_grad=True)
+    singleton = torch.ones((1, 1, n), dtype=value.dtype)
+    model = GraphModel(graph, None, {}, Shape({"width": 1, "features": 2}, {"width": n}, {}))
+    for op, xs, label in ((cat, [value, singleton], f"concat axis {axis}"),
+                          (picked, [value], f"selected axis {axis}"),
+                          (broadcast, [singleton, value], "concat broadcast axis")):
+        with pytest.raises(ValueError, match=rf"{label} has no declared reference extent"):
+            model.execute(op, xs, 0)
+
+    model._guard_shape_counts = False  # The frontend's unscaled path exposes the count mismatch.
+    joined = model.execute(cat, [value, singleton], 0)
+    selected = model.execute(picked, [value], 0)
+    grad, = torch.autograd.grad(selected.sum(), value)
+    assert joined.square().mean().sqrt().item() == pytest.approx(n**-0.5)
+    assert grad.square().mean().sqrt().item() == pytest.approx(n**-0.5)
 
 
 def test_scatter_backward_refuses_unrecorded_axis_cardinality():
@@ -712,8 +757,21 @@ def test_concat_backward_bounds_the_executed_slice_and_copy_sum(mode):
         assert ratio == pytest.approx(first_scale.value({"width": n}))
         if broadcast:
             enlarged = y.repeat(1, n, 1)
-            with pytest.raises(ValueError, match=rf"concat broadcast extent {n ** 2}, expected {n}$"):
+            with pytest.raises(ValueError, match=rf"concat broadcast axis has extent {n ** 2}, expected {n}$"):
                 model.execute(op, [x, enlarged], 0)
+
+
+def test_feature_concat_rms_uses_each_part_count():
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = concat_count_graph("unequal")
+    op = graph.loss_inputs[0].producer
+    model = GraphModel(graph, None, {}, Shape({"one": 1, "wide": 9, "joined": 10}, {"width": 1}, {}))
+    parts = [torch.ones(1, 1, 1, dtype=torch.float64), torch.zeros(1, 1, 9, dtype=torch.float64)]
+    output = model.execute(op, parts, 0)
+    assert output.square().mean().sqrt().item() == pytest.approx(1 / math.sqrt(10))
 
 
 def test_position_concat_forward_delta_and_training_read_whole_tensor_shares():
@@ -741,11 +799,12 @@ def test_position_concat_forward_delta_and_training_read_whole_tensor_shares():
     assert {c.name for c in used} == {"concat_forward"}
     with claims_used() as used:
         grads = rules.backward(op, scales, ONE, None, None, a)
-    assert {c.name for c in used} == {"concat_backward_scatter", "concat_forward"}
-    assert grads == [ONE, width]
+    assert {c.name for c in used} == {"concat_backward_scatter"}
+    assert grads == rules.backward(op, scales, ONE, None, None, Assumptions(gradient_scale="init"))
     for n in (4, 16):
         model = GraphModel(graph, None, {}, Shape({"d": 1}, {"width": n}, {}))
-        parts = [torch.full((1, n, 1), 1 / n, dtype=torch.float64), torch.ones(1, 1, 1, dtype=torch.float64)]
+        parts = [torch.full((1, n, 1), 1 / n, dtype=torch.float64),
+                 torch.ones(1, 1, 1, dtype=torch.float64, requires_grad=True)]
         with pytest.raises(ValueError, match=rf"concat axis 1 has extent {n ** 2}, expected {n}$"):
             model.execute(op, [parts[0].repeat(1, n, 1), parts[1]], 0)
         changed = model.execute(op, parts, 0)
@@ -754,6 +813,51 @@ def test_position_concat_forward_delta_and_training_read_whole_tensor_shares():
             rms = value.square().mean().sqrt().item()
             assert rms == pytest.approx(1 / math.sqrt(n))
             assert rms == pytest.approx(max(e.value({"width": n}) for e in exponents))
+        gate = torch.zeros_like(changed)
+        gate[:, -1] = math.sqrt(n + 1)
+        grad, = torch.autograd.grad(changed, parts[1], gate)
+        assert gate.square().mean().item() == pytest.approx(1)
+        assert grad.item() == pytest.approx(math.sqrt(n + 1))
+        assert grad.item() * math.sqrt(n / (n + 1)) == pytest.approx(grads[1].value({"width": n}))
+
+
+@pytest.mark.parametrize("reader", ["reshape", "expand"])
+@pytest.mark.parametrize("n", [4, 16])
+def test_shape_rules_refuse_whole_tensor_rms_after_keymask(reader, n):
+    import torch
+
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=1)
+    q, k = [graph.input(name, d, encoding="dense") for name in ("q", "k")]
+    masked = graph.keymask(graph.contract(q, k, over=d, name="scores"), "masked", "window", count=1)
+    copied = graph.reshape(masked, (), "copied")
+    base = {"d": 1}
+    if reader == "expand":
+        copied = graph.expand(copied, (graph.dim("copies", base_size=2),), "expanded", new=(0,))
+        base["copies"] = 2
+    graph.loss(copied)
+    model = GraphModel(graph, None, {}, Shape(base, {"width": n}, {}))
+    ones = torch.ones(1, n, 1, dtype=torch.float64)
+    (before,), _ = model(None, inputs={"q": ones, "k": torch.zeros_like(ones)})
+    (after,), _ = model(None, inputs={"q": ones, "k": ones})
+    hidden = torch.isneginf(after)
+    assert hidden.sum().item() == n * (n - 1) * (2 if reader == "expand" else 1)
+    assert after.square().mean().isinf()
+    assert torch.isnan(after - before).equal(hidden)
+    ctx = SimpleNamespace(assumptions=Assumptions())
+    op = copied.producer
+    assert rules.delta(op, [ONE], [None], None, ctx) == []
+    for call in (lambda: rules.forward(op, [ONE], None, ctx), lambda: rules.delta(op, [ONE], [ONE], None, ctx)):
+        with claims_used() as used, pytest.raises(DerivationError, match="masked logits have no finite whole-tensor RMS"):
+            call()
+        assert not used
 
 
 @pytest.mark.parametrize("n", [4, 16])
@@ -765,6 +869,7 @@ def test_key_concat_refuses_a_whole_tensor_reading_of_masked_logits(n):
     from tensor_engine.claims.core import claims_used
     from tensor_engine.errors import DerivationError
     from tensor_engine.exponents import ONE, Mono
+    from tensor_engine.rulelang.lean import dispatch
     from tensor_engine.torch_model import GraphModel, Shape
 
     width = Mono.of(width=1)
@@ -785,6 +890,8 @@ def test_key_concat_refuses_a_whole_tensor_reading_of_masked_logits(n):
     assert after.square().mean().isinf()
     assert live.sum().item() == n + n**2
     assert (after[live] - before[live]).square().mean().sqrt().item() == pytest.approx(n**-0.5)
+    registered = dispatch()
+    assert all("concat" in registered[direction] for direction in ("forward", "delta", "backward"))
     scales = [ONE, -width]
     ctx = SimpleNamespace(assumptions=Assumptions())
     for call in (lambda: rules.forward(joined.producer, scales, None, ctx),

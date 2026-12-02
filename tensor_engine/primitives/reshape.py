@@ -342,7 +342,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                      Fail("{name}: the executed scatter cardinality ratio is undetermined"),
                      If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=SCATTER_OUTPUT,
                                        input_size=SCATTER_INPUT),
-                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=SCATTER_OUTPUT, input_size=SCATTER_INPUT))),))
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=SCATTER_OUTPUT, input_size=SCATTER_INPUT))),),
+        finite_rms_inputs=True)
     claims = rule_set.claims()
 
     def init_rows(self, op, over, rows):
@@ -610,11 +611,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 rank = len(layout)
                 if value.ndim != rank:
                     raise ValueError(f"{op.output.name}: selection requires rank {rank}, got {value.ndim}")
-                expected = (ctx.declared_extent(op.graph, layout[selection.axis]) if ctx.guard_shape_counts
-                            else selection.extent)
-                if expected is not None and value.shape[selection.axis] != expected:
-                    raise ValueError(f"{op.output.name}: selected axis {selection.axis} has extent "
-                                     f"{value.shape[selection.axis]}, expected {expected}")
+                ctx.check_extent(op, f"selected axis {selection.axis}", layout[selection.axis],
+                                 value.shape[selection.axis])
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
             return value.select(axis, index)
@@ -815,7 +813,6 @@ class Selection(NamedTuple):
     input: Mono
     repeats: bool
     axis: int | None = None
-    extent: int | None = None
     selected_count: object = None
 
 
@@ -893,7 +890,7 @@ def _effective_selection(op) -> Selection | None:
         return None
     target, repeats, count = selected
     shared = total_size(tuple(x.dims[k] for k in select if k != feature))
-    return Selection(shared + target, shared + source, repeats, axis, exact, count)
+    return Selection(shared + target, shared + source, repeats, axis, count)
 
 
 def _crop_count(size: int, lo, hi) -> int:

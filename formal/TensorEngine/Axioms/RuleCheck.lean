@@ -72,8 +72,8 @@ namespace TensorEngine
 #print axioms Rules.concat_forward_eq
 #print axioms Rules.concat_delta_eq
 #print axioms Rules.concat_delta_absent
-#print axioms Rules.concat_backward_init_eq
-#print axioms Rules.concat_backward_training_eq
+#print axioms Rules.concat_backward_slice_eq
+#print axioms Rules.concat_backward_scatter_eq
 #print axioms Rules.forwardPrim_concat_run
 #print axioms Rules.backward_concat
 #print axioms Rules.delta_concat_eval
@@ -118,8 +118,6 @@ namespace TensorEngine
 #print axioms Rules.backward_norm_l2_sound
 #print axioms Rules.backward_passthrough_sound
 #print axioms Rules.backward_add_sound
-#print axioms Rules.backward_concat_init_sound
-#print axioms Rules.backward_concat_training_sound
 #print axioms Rules.param_activation_linear_sound
 #print axioms Rules.param_activation_lookup_sound
 #print axioms Rules.param_activation_lookup_injective_sound
@@ -168,8 +166,7 @@ namespace TensorEngine
 #print axioms Rules.forward_act_range_sound
 #print axioms Rules.forward_norm_l2_nogain_sound
 #print axioms Rules.forward_linear_zero_init_sound
-#print axioms Rules.concat_slot_upper
-#print axioms Rules.concat_training_slots
+#print axioms Rules.concat_scatter_slot_upper
 #print axioms Rules.ke_delta
 #print axioms Rules.deltaChannels_split
 #print axioms Rules.deltaChannelsSound_of_channels
@@ -228,8 +225,6 @@ namespace TensorEngine
 #print axioms Rules.get_maxList_le
 #print axioms Rules.val_maxList_of_dom
 #print axioms Rules.concat_lower
-#print axioms Rules.concat_total_lower
-#print axioms Rules.bwdHyp_concatTraining_of_parts
 #print axioms Rules.rank_min_lower
 #print axioms Rules.updateGains_flat_sound_sizes
 #print axioms Rules.nodeHyp_stream

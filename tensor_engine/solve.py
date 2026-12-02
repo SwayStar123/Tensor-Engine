@@ -4151,7 +4151,7 @@ def _state_invariance_premises(d: Derivation) -> None:
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
-    """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
+    """Compare each feature concat's training count envelope with the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
     gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
     graph = d.graph

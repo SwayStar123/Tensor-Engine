@@ -83,7 +83,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "gain, a zero-initialised linear op with any update structure); `backward_graph_sound_of_claims` likewise "
         "for the reverse pass (`BwdHyp`: linear aligned / init-scale / non-aligned, norm rms and l2, softmax, mul, "
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
-        "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
+        "rope / stream, add, concat slice and scatter at either gradient scale), with the chain rule (a gradient bounded by the sum of the contributions "
         "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
         "models solve._delta_terms (shared, local, prop, prop_grown; a channel's own terms followed by those emitted to it; "
         "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
@@ -105,14 +105,13 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward rules (stream, depth_stack, stop_gradient) are covariant under every exponent shift "
         "(`forwardPrim_*_homogeneous`, proved directly about `forwardPrim`); "
         "Delta soundness covers the proved per-op cases; executable model coverage is broader. Backward soundness "
-        "covers the cases listed above plus concat at init and training scale; param_activation: linear, "
+        "covers the cases listed above; param_activation: linear, "
         "bias, gain, norm, lerp / normalized-residual step; grouped uses the linear theorem and short convolution "
         "has its own theorem. Rules reading an input with a negative coefficient (a "
-        "norm's input RMS, a concatenation's total, the flat update's rank) need a lower bound on it (the engine "
-        "treats forward scales as exact): for the norm's input, Lower.lean propagates lower bounds through the "
-        "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
-        "derived from a dominating part's lower bound and claims.CONCAT_FORWARD (`concat_total_lower`, "
-        "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, which are counts "
+        "norm's input RMS, the flat update's rank) need a lower bound on it (the engine treats forward scales as "
+        "exact): for the norm's input, Lower.lean propagates lower bounds through the forward pass (linear init, "
+        "bias, relu, rms norm, stream, residual, gain, add); the flat update's rank is bounded from below by its "
+        "size laws "
         "(`updateGains_flat_sound_sizes`); an exact rank (`assumptions.ExactRank`) needs no rank fact for the upper bound "
         "(`upperSum_flat` takes the model's rank scale N^val(r), and the Muon action bound depends only on the product "
         "of gain and entry scale, `muon_actions`); the reading's correctness (`calculus.read_rank`) is not verified in "
@@ -185,7 +184,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "(ADD_FORWARD). Not derived (no claim states them): the zero-initialised linear op's "
         "grown action, the sign-like update's action and the grown part's, the attention's change, "
         "attention with random weights, the normalized residual's change, the residual over L blocks with its depth "
-        "sums, the contraction and attention backward, expand / concat backward."),
+        "sums, the contraction and attention backward, expand backward, and the concat's asymptotic count hypotheses."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ) (q : Nat → ℝ → ℝ) (nodes : List Rules.GNode)
     (env final : List Rules.Exp),
@@ -522,7 +521,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
     "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",
-    "concat_backward_init_eq", "concat_backward_training_eq", "forwardPrim_concat_run", "backward_concat",
+    "concat_backward_slice_eq", "concat_backward_scatter_eq", "forwardPrim_concat_run", "backward_concat",
     "delta_concat_eval",
     # forward, from the proven claim identities themselves
     "forward_linear_init_of_claim", "forward_linear_coherent_of_claim",
@@ -539,7 +538,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "backward_softmax_sound", "backward_mul_sound",
     "backward_residual_sound", "backward_contract_sound", "backward_attend_sound", "backward_expand_sound",
     "backward_gain_sound", "backward_lerp_sound", "backward_norm_l2_sound", "backward_passthrough_sound",
-    "backward_add_sound", "backward_concat_init_sound", "backward_concat_training_sound",
+    "backward_add_sound",
     # param_activation
     "param_activation_linear_sound", "param_activation_lookup_sound", "param_activation_lookup_injective_sound",
     "param_activation_shortconv_sound",
@@ -563,7 +562,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_act_pass_sound", "forward_act_affine_sound", "upper_one_of_affine", "forward_act_abs_sound",
     "forward_act_range_sound", "forward_norm_l2_nogain_sound",
     "forward_linear_zero_init_sound",
-    "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
+    "concat_scatter_slot_upper", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
     "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
@@ -579,7 +578,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
-    "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",
+    "val_maxList_of_dom", "concat_lower", "rank_min_lower",
     "updateGains_flat_sound_sizes", "nodeHyp_stream", "nodeHyp_residual", "nodeHyp_actBounded", "Deep.evaluate_eq",
     "deep_adam_bounds",
     # round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, NormLip, LinkNode, LinkMlp2,

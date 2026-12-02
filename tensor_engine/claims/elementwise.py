@@ -1348,19 +1348,20 @@ RESHAPE_BACKWARD_REPEATED = Claim(
              "`graph.repeats_positions`)"),
     statement=("The backward of a selection of m output entries from n input entries whose table names each input "
                "at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has "
-               "n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is "
-               "named exactly r times and dy is constant; r = 1 is the injective case (`reshape_backward_scatter`). "
-               "The table is fixed, so r (at most its length) is a constant, exponent 0: the input gradient's RMS "
-               "exponent is at most g + (output_size - input_size) / 2."),
+               "n ms(scatter dy) <= r m ms(dy) by Cauchy-Schwarz on each fibre. A nonzero constant on one fibre "
+               "of size r > 0 and zero elsewhere attains the bound. Gradients can cancel or miss this fibre at init "
+               "or in training. For a fixed table, r is at most its length and has exponent 0, so the input "
+               "gradient's RMS exponent is at most g + (output_size - input_size) / 2."),
     terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
     terms_kind="bound",
     lean_identity="""
 (∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
   (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
   (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ r * m * Ops.meanSquare m dy) ∧
-  ∀ (m n r : ℕ) (σ : Fin m → Fin n) (c : ℝ),
-    (∀ j, (Finset.univ.filter fun i => σ i = j).card = r) →
-    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ fun _ => c) = r * m * Ops.meanSquare m fun _ => c
+  ∀ (m n r : ℕ) (σ : Fin m → Fin n) (j : Fin n) (c : ℝ),
+    (Finset.univ.filter fun i => σ i = j).card = r →
+    let dy : Fin m → ℝ := fun i => if σ i = j then c else 0
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = r * m * Ops.meanSquare m dy
 """,
     lean_scaling="""
 ∀ (N γ output_size input_size : ℝ), 0 < N →
@@ -1394,7 +1395,7 @@ CONCAT_BACKWARD_SCATTER = Claim(
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     bounds=Bounds.EXACT,
-    used_by=("concat forward, delta and training backward read whole-tensor RMS with executed part counts. "
+    used_by=("concat forward and delta read whole-tensor RMS with executed part counts. "
              "Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the "
              "common rows in the shares. Position concat uses the sizes along the joined physical axis"),
     statement=("For two finite parts of positive counts m and n, the concatenated mean square is "

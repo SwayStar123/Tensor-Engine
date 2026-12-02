@@ -443,7 +443,17 @@ class Context:
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
 
-    def declared_extent(self, graph, expr) -> int | None:
+    def check_extent(self, op, axis, expr, actual: int) -> None:
+        """Check an executed axis whose reference count a shape rule reads."""
+        if not self.guard_shape_counts:
+            return
+        expected = self._declared_extent(op.graph, expr)
+        if expected is None:
+            raise ValueError(f"{op.output.name}: {axis} has no declared reference extent")
+        if actual != expected:
+            raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
+
+    def _declared_extent(self, graph, expr) -> int | None:
         """Evaluate a build count. Bare growing axes use a unit reference when none was supplied."""
         class UnspecifiedExtent(Exception):
             pass

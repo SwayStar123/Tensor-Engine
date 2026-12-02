@@ -1666,9 +1666,9 @@ theorem reshape_backward_repeated_scaling_holds : reshape_backward_repeated_scal
   congr 1
   ring
 
-/-- Cauchy-Schwarz per fibre: an input named k ≤ r times gets (∑ of k gradients)² ≤ k ∑ of their squares. -/
+/-- The scatter energy ceiling is attained by a nonzero cotangent supported on one maximal fibre. -/
 theorem reshape_backward_repeated_identity_holds : reshape_backward_repeated_identity := by
-  refine ⟨fun m n r σ dy hr => ?_, fun m n r σ c hr => ?_⟩
+  refine ⟨fun m n r σ dy hr => ?_, fun m n r σ j c hr => ?_⟩
   · rw [nat_mul_meanSquare, mul_assoc, nat_mul_meanSquare]
     simp only [scatter, sumFin_eq_sum]
     simp_rw [← Finset.sum_filter]
@@ -1680,15 +1680,31 @@ theorem reshape_backward_repeated_identity_holds : reshape_backward_repeated_ide
       _ ≤ r * ∑ i with σ i = j, dy i ^ 2 :=
           mul_le_mul_of_nonneg_right (by exact_mod_cast hr j)
             (Finset.sum_nonneg fun i _ => sq_nonneg (dy i))
-  · have hm : (m : ℝ) = n * r := by
-      have h := Finset.card_eq_sum_card_fiberwise (s := Finset.univ) (t := Finset.univ) (f := σ)
-        (fun _ _ => Finset.mem_univ _)
-      simp only [Finset.card_univ, Fintype.card_fin, hr, Finset.sum_const, smul_eq_mul] at h
-      exact_mod_cast h
+  · let dy : Fin m → ℝ := fun i => if σ i = j then c else 0
+    change (n : ℝ) * meanSquare n (scatter σ dy) = r * m * meanSquare m dy
     rw [nat_mul_meanSquare, mul_assoc, nat_mul_meanSquare]
     simp only [scatter, sumFin_eq_sum]
-    simp_rw [← Finset.sum_filter, Finset.sum_const, hr, nsmul_eq_mul]
-    simp [hm]
+    simp_rw [← Finset.sum_filter]
+    have hs (k : Fin n) : (∑ i with σ i = k, dy i) ^ 2 =
+        if k = j then ((r : ℝ) * c) ^ 2 else 0 := by
+      by_cases hk : k = j
+      · subst k
+        have hconst : (∑ i with σ i = j, dy i) = ∑ i with σ i = j, c :=
+          Finset.sum_congr rfl fun i hi => by simp [dy, (Finset.mem_filter.mp hi).2]
+        rw [hconst, if_pos rfl]
+        simp [hr, nsmul_eq_mul]
+      · have hz : (∑ i with σ i = k, dy i) = 0 :=
+          Finset.sum_eq_zero fun i hi => by simp [dy, (Finset.mem_filter.mp hi).2, hk]
+        simp [hz, hk]
+    have he : (∑ i : Fin m, dy i ^ 2) = (r : ℝ) * c ^ 2 := by
+      have hi (i : Fin m) : dy i ^ 2 = if σ i = j then c ^ 2 else 0 := by
+        by_cases h : σ i = j <;> simp [dy, h]
+      simp_rw [hi]
+      rw [← Finset.sum_filter]
+      simp [hr, nsmul_eq_mul]
+    simp_rw [hs]
+    rw [he, Finset.sum_ite_eq']
+    simp only [Finset.mem_univ, if_true]
     ring
 
 theorem concat_backward_scatter_identity_holds : concat_backward_scatter_identity := by

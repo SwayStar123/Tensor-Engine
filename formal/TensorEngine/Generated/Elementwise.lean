@@ -753,16 +753,17 @@ def reshape_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- The backward of a selection of m output entries from n input entries whose table names each input at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has n ms(scatter dy) <= r m ms(dy) (Cauchy-Schwarz per input entry), with equality when every input is named exactly r times and dy is constant; r = 1 is the injective case (`reshape_backward_scatter`). The table is fixed, so r (at most its length) is a constant, exponent 0: the input gradient's RMS exponent is at most g + (output_size - input_size) / 2.
+/-- The backward of a selection of m output entries from n input entries whose table names each input at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has n ms(scatter dy) <= r m ms(dy) by Cauchy-Schwarz on each fibre. A nonzero constant on one fibre of size r > 0 and zero elsewhere attains the bound. Gradients can cancel or miss this fibre at init or in training. For a fixed table, r is at most its length and has exponent 0, so the input gradient's RMS exponent is at most g + (output_size - input_size) / 2.
     Used by: rules.backward (a position selection whose fixed table may repeat a position: `graph.repeats_positions`).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def reshape_backward_repeated_identity : Prop :=
   (∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
     (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
     (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ r * m * Ops.meanSquare m dy) ∧
-    ∀ (m n r : ℕ) (σ : Fin m → Fin n) (c : ℝ),
-      (∀ j, (Finset.univ.filter fun i => σ i = j).card = r) →
-      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ fun _ => c) = r * m * Ops.meanSquare m fun _ => c
+    ∀ (m n r : ℕ) (σ : Fin m → Fin n) (j : Fin n) (c : ℝ),
+      (Finset.univ.filter fun i => σ i = j).card = r →
+      let dy : Fin m → ℝ := fun i => if σ i = j then c else 0
+      (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = r * m * Ops.meanSquare m dy
 
 /-- Exponent reading of `reshape_backward_repeated_identity` (coefficients generated from the engine). -/
 def reshape_backward_repeated_scaling : Prop :=
@@ -797,8 +798,8 @@ def concat_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * gain_count)) ^ 2 = (N ^ γ) ^ 2 * N ^ gain_count
 
 /-- For two finite parts of positive counts m and n, the concatenated mean square is (m ms(a) + n ms(b)) / (m + n). Each part's share is a lower bound and their sum is at most twice the larger. For a fixed number of parts, nesting gives the same weighted mean. With attained input RMS exponents a and b and part count exponents sa and sb, the output RMS exponent is max(a + (sa - total) / 2, b + (sb - total) / 2) when the total has a single leading exponent. A nonzero constant in one nonempty part attains its share. A zero part contributes no energy at init or in training.
-    Used by: concat forward, delta and training backward read whole-tensor RMS with executed part counts. Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the common rows in the shares. Position concat uses the sizes along the joined physical axis.
-    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
+    Used by: concat forward and delta read whole-tensor RMS with executed part counts. Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the common rows in the shares. Position concat uses the sizes along the joined physical axis.
+    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta. -/
 def concat_forward_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
     ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧

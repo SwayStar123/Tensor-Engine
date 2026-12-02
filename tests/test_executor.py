@@ -226,7 +226,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
     return g
 
 
-_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {})
+_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {}, base_seq=_SEQ)
 
 
 def _measured_products(graph: Graph, names) -> dict[str, list[tuple]]:

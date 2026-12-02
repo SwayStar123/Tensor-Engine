@@ -352,6 +352,13 @@ class Tensor:
         return self.layout
 
     @property
+    def may_hold_masked_logits(self) -> bool:
+        """Whether masked logits can reach this tensor, including through coordinate maps."""
+        from .primitives.base import MASKED, visible_keys
+
+        return (restriction := visible_keys(self)) is not None and restriction.hidden == MASKED
+
+    @property
     def size(self) -> Mono:
         return total_size(self.dims)
 

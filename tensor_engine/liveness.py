@@ -535,7 +535,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     else:
         raise Unexecuted(f"the dims {sorted(derived)} fix each other's extents without end")
     sizes = {d.name: known(d) for d in graph.dims.values()} | given
-    shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
+    shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)},
+                  base_seq=seq, base_batch=batch)
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
     at_base = all(sizes[d.name] == d.base_size for d in graph.dims.values())

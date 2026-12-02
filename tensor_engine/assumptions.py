@@ -1847,20 +1847,11 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     consequence=("step_function_space_coherent", "readout_coherence"))
 
 
-# stated by the concat primitive (its training backward)
+# Diagnostic for a feature concat's training cotangent.
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
-    "stated where `solve._concat_built` does not decide those slices")
-
-
-# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
-CONTRACTED_CONCAT_AXIS = Stated(
-    "contracted concat axis",
-    "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
-    "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
-    "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
-    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
+    "the diagnostic estimates each part's gradient slice from its readers' column response; "
+    "stated where `solve._concat_built` cannot decide those slices")
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(

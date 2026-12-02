@@ -5360,7 +5360,10 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
                       init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    shape = Shape(base, _ratios_of(ratios), base_depth or {})
+    # A sampled extent is the reference only where its count is unscaled.
+    base_seq = seq if all(ratios.get(axis, 1) == 1 for axis in graph.seq.axes) else None
+    base_batch = batch if all(ratios.get(axis, 1) == 1 for axis in graph.batch.axes) else None
+    shape = Shape(base, _ratios_of(ratios), base_depth or {}, base_seq=base_seq, base_batch=base_batch)
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)), shape, init_law=init_law).double()
     return model, draw_inputs(model, batch, seq, data)
@@ -5431,13 +5434,12 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+    measured, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                              base_depth=base_depth, data=data, derivation=d,
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
-    model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)),
-                       Shape(base, _ratios_of(ratios), base_depth or {}))
+    model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)), measured.shape)
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are

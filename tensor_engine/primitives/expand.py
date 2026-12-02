@@ -108,7 +108,8 @@ class Expand(BaseValue, Gather, Primitive):
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")), mean=G,
                              noise=G), Flag("copy_common"), (UNCORRELATED_COPY_GRADIENTS,),
-                       Sub(Var("output_size"), Var("input_size"))),))
+                       Sub(Var("output_size"), Var("input_size"))),),
+        finite_rms_inputs=True)
     claims = rule_set.claims()
 
     def invariance(self, op, out, copies):

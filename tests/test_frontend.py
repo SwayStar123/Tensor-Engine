@@ -368,7 +368,17 @@ def test_position_selection_reads_possible_aliases_after_setup(index, positions,
         with native.up.register_forward_hook(lambda _, args, output: captured.append(output)):
             selected = native(x=torch.randn(2, count, 4))
         hidden, = captured
-        executed = model.execute(op, [hidden], 0)
+        if count == 1:
+            with pytest.raises(ValueError, match="selected axis 1 has extent 1, expected 3"):
+                model.execute(op, [hidden], 0)
+            single = Graph()
+            d = single.dim("hidden", base_size=16)
+            x = single.input("hidden", d, encoding="dense")
+            pick = single.slice(x, (d,), "picked", position_index=(1, index))
+            build = GraphModel(single, None, {}, Shape({"hidden": 16}, {}, {}, base_seq=1))
+            executed = build.execute(pick.producer, [hidden], 0)
+        else:
+            executed = model.execute(op, [hidden], 0)
         torch.testing.assert_close(executed, selected)
         assert selected.shape == (2, len(index), 16)
         gate = torch.ones_like(selected)

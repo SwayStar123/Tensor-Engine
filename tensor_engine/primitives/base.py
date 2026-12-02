@@ -2542,8 +2542,7 @@ def contracted_pairs(t) -> PairCounts | None:
 def unmasked(t: Tensor) -> bool:
     """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
     exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""
-    restriction = visible_keys(t)
-    return restriction is None or restriction.hidden != MASKED
+    return not t.may_hold_masked_logits
 
 
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:

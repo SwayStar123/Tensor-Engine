@@ -199,7 +199,8 @@ def _executed(make, base, depth, seq) -> list:
     """The executed sites of the graph ``make`` builds (float64, training mode, batch 2)."""
     d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
     torch.manual_seed(0)
-    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
+    shape = Shape(base, AxisRatios(), depth, base_seq=seq, base_batch=2)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), shape).double()
     model.tape = []
     drawn = _inputs(d.graph, model.shape, 2, seq)
     model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})

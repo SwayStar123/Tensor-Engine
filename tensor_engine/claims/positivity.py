@@ -907,9 +907,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- concat ----- (its inputs are exchangeable: roles number them as input 0 and another, `Symbolic.run`)
     ('concat', 'forward', 'concat_forward', 0, 'x0'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
-    **{('concat', 'backward', 'concat_forward', 0, role):
-       'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
-       for role in ('in0: g', 'in0: g+x0-x1')},
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.

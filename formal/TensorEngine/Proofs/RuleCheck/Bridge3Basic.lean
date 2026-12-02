@@ -24,50 +24,16 @@ theorem upper_common' {qm qg : ℝ → ℝ} {g eff : Exp} (hg : Upper A r qg g) 
     (h : ∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ K * qg N) (n0 : Nonneg qg) :
     Upper A r qm (g.add ((eff.neg).smul (1 / 2))) := upper_common hg K h n0
 
-/-- One slot of a concatenation's training-scale backward: max(g, g + x - cat). -/
-theorem concat_slot_upper (hr : ∀ a, 0 ≤ r a) {g cat x : Exp} {qg qc qi qx : ℝ → ℝ} (hg : Upper A r qg g)
-    (hcatq : Lower A r qc cat) (n0 : Nonneg qg) (hx : Upper A r qx x) (nx : Nonneg qx) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qi N ≤ K * (qg N + qg N * qx N / qc N)) :
-    Upper A r qi ((one.add g).max (((one.add g).add x).sub cat)) := by
-  have hqcpos : ∀ N : ℝ, 1 ≤ N → 0 < qc N := fun N hN => by
-    obtain ⟨c, hc, hcq⟩ := hcatq
-    exact lt_of_lt_of_le (mul_pos hc (Real.rpow_pos_of_pos (by linarith) _)) (hcq N hN)
-  refine upper_max2 hr (q1 := fun N => max K 0 * qg N) (q2 := fun N => max K 0 * (qg N * qx N / qc N))
-    (upper_of_val_eq (upper_const_mul hg K n0) (by simp)) ?_ (fun N hN => ?_)
-  · have := upper_const_mul (upper_div_lower (upper_mul hg hx n0 nx) hcatq (nonneg_mul n0 nx)) K
-      (fun N hN => div_nonneg (mul_nonneg (n0 N hN) (nx N hN)) (hqcpos N hN).le)
-    exact upper_of_val_eq this (by simp <;> ring)
-  · have := hid N hN
-    have a1 := n0 N hN
-    have a2 : 0 ≤ qg N * qx N / qc N := div_nonneg (mul_nonneg (n0 N hN) (nx N hN)) (hqcpos N hN).le
-    nlinarith [le_max_left K 0, le_max_right K 0]
-
-theorem concat_training_slots (hr : ∀ a, 0 ≤ r a) {g cat : Exp} {qg qc : ℝ → ℝ} (hg : Upper A r qg g)
-    (hcatq : Lower A r qc cat) (n0 : Nonneg qg) (K : ℝ) :
-    ∀ (n : Nat) (xs : List Exp) (qs qx : List (ℝ → ℝ)), xs.length ≤ n → qs.length = xs.length →
-      List.Forall₂ (fun x (p : (ℝ → ℝ) × (ℝ → ℝ)) => Upper A r p.2 x ∧ Nonneg p.2 ∧
-        ∀ N : ℝ, 1 ≤ N → p.1 N ≤ K * (qg N + qg N * p.2 N / qc N)) xs (qs.zip qx) →
-      List.Forall₂ (SlotOK A r) (List.map (some ∘ fun x => x.1.max ((x.1.add x.2).sub cat))
-        ((List.replicate n (one.add g)).zip xs)) qs := by
-  intro n xs
-  induction xs generalizing n with
-  | nil => intro qs qx _ hq _; simp at hq; subst hq; simp
-  | cons x xs ih =>
-    intro qs qx hn hq hf
-    cases n with
-    | zero => simp at hn
-    | succ n =>
-      cases qs with
-      | nil => simp at hq
-      | cons q qs =>
-        cases qx with
-        | nil => cases hf
-        | cons qxx qx =>
-          cases hf with
-          | cons hx hrest =>
-            simp only [List.replicate_succ, List.zip_cons_cons, List.map_cons]
-            exact List.Forall₂.cons ⟨_, rfl, concat_slot_upper hr hg hcatq n0 hx.1 hx.2.1 K hx.2.2⟩
-              (ih n qs qx (by simp at hn; omega) (by simpa using hq) hrest)
+/-- The scatter bound uses the power of r M / P, with an attained ceiling on a maximal broadcast fibre.
+    Real cotangents can have less energy on the part or cancel at either gradient scale. -/
+theorem concat_scatter_slot_upper {g c : Exp} {qg qi : ℝ → ℝ} (hg : Upper A r qg g) (h0 : Nonneg qg) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qi N ≤ K * (N ^ val A r c * qg N)) :
+    Upper A r qi ((one.add g).add (c.smul (1 / 2))) := by
+  have hc : Upper A r (fun N => N ^ val A r c) (c.smul (1 / 2)) := upper_count_half (fun _ _ => rfl)
+  have hn : Nonneg (fun N => N ^ val A r c) := fun N hN => Real.rpow_nonneg (by linarith) _
+  apply upper_of_val_eq (upper_of_single (upper_mul hc hg hn h0) K hid (nonneg_mul hn h0))
+  simp only [val_add, val_one, zero_add]
+  ring
 
 theorem slots1 {out : List (Option Exp)} {q : ℝ → ℝ} (h : ∃ m, out = [some m] ∧ Upper A r q m) :
     List.Forall₂ (SlotOK A r) out [q] := by

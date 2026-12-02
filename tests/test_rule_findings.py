@@ -16,7 +16,7 @@ from scipy import stats
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, solve, torch_ops, validate)
-from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
+from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
                                        GradientScale, NotMaximal)
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
@@ -1239,10 +1239,7 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
 
 
 def test_concat_training_backward_states_the_input_proportional_update_only_where_undecided():
-    """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
-    response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
-    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated. The init reading
-    and a positions concat (no column normalisation over the parts) state nothing."""
+    """The feature-concat diagnostic needs a declared training column response (SGD 1, Adam 0, Muon unknown)."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -1570,24 +1567,11 @@ def _assert_step_upper_bound(graph, optimizer, d, name):
 
 
 @pytest.mark.parametrize("scale", [GradientScale.INIT, GradientScale.TRAINING], ids=lambda s: s.value)
-def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scale):
-    """At either scale, the row weights can attain the slice envelope while violating the joined-axis premise."""
+def test_a_reader_passing_the_joined_axis_can_concentrate_the_cotangent(scale):
+    """At either scale, the row weights can attain the count envelope."""
     graph = _row_weighted_reader()
     d = derive_for(graph, SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-    assert CONTRACTED_CONCAT_AXIS in d.stated and CONTRACTED_CONCAT_AXIS in d.param_stated["W_c"]
     _assert_row_weighted_step(graph, SGD, d)
-    head = derive_for(_one_head(), SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-    assert CONTRACTED_CONCAT_AXIS not in head.stated
-
-
-def test_a_positions_concat_states_no_joined_axis_premise():
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    a, b = g.linear(x, d, "W_a"), g.linear(x, d, "W_b")
-    g.loss(g.linear(g.concat([a, b], (d,), "cat", along="positions"), g.dim("one", base_size=1), "head"))
-    derived = derive_for(g, SGD, init_independent_of=("depth",))
-    assert CONTRACTED_CONCAT_AXIS not in derived.stated
 
 
 MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")

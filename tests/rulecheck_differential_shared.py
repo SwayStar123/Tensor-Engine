@@ -24,7 +24,8 @@ piecewise inputs or results are regression-tested on the finite sample returned 
 `Graph.along(ray)`. This does not certify agreement on the whole nonnegative cone. A Lean-defined sweep whose scales are
 piecewise is checked as a bound: its componentwise values are at least the engine's on every ray.
 Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
-or by both raising.
+or by both raising. Whole-tensor RMS calls are compared on finite inputs. Executed keymask outputs are tested by
+Python's rule-precondition controls.
 
 Pretrained frozen weights (a random part, a grown part, no update: `Param.pretrained`) are in the graph set
 (`tests/models_pretrained.py`): `rules.forward` adds their grown part's change terms, which the Lean model must too.

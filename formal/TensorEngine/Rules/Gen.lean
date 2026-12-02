@@ -564,7 +564,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def concat : RuleSet where
   forward := concatForward
   delta := (.each 0 (.ite (.absent (.item .change none)) .none (.claim Claims.CONCAT_FORWARD (.cons "a" (.item .change none) (.cons "size_a" (.item .size none) (.cons "total" (.var .dominantInputSize) .nil))) true)))
-  backward := .each (.ite (.strIn (.var .gradientScale) ["training"]) (.maxOf (.cat concatSlice (.sub (.sum concatSlice (.item .input none)) (.maxOf concatForward)))) concatSlice)
+  backward := .each concatSlice
   paramActivation := none
 
 /-- `contract` -/
