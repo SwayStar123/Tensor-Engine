@@ -288,11 +288,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
     `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
     through an offset and the writes' correlation from lineage, or check them.
-  - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
-    deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
-    whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
-    LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
-    `saturate`'s rows), then the evaluation's `mono_min`, together.
+  - **O28 Copy deviations are capped; what is left (2026-12-02).** `saturate` proves few of the cap's case splits away
+    (a deviation term reads trained operand scales, slack upper bounds): one split per part stays (multi_stream 1 ->
+    28, hyper 2 -> 16, the Qwen replica 7 -> 59). Under-statements on width-sized copy axes predate the cap (fuzz ops
+    seeds 2, 27, 32, 129: W7 derived -1, executed -0.24 +- 0.5): route with O1.
   - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
     a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave

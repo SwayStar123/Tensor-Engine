@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Capped copy deviations: a falsely refused stream derives, a probe keeps its init, four fuzz inits move
+
+O28. rms(x_b - x_bar) <= rms(x_b) over the copies, so a deviation part is at most its tensor's trained scale; the LP and
+the evaluation now read the minimum.
+- **Falsely infeasible.** A stream whose fixed axis carries a copy axis's name (fuzz ops seed 120, shrunk): a per-copy
+  draw's init part bounded the stream's init deviation above the stream's own scale ("stream stream's init deviation
+  is O(1)" among the conflicting rows). Capped it derives; RMS, change and spread along the axis conform executed.
+- **Falsely constrained.** A stop-gradient probe R of deviating copies: the centered change read as built through R^T
+  (`CENTERED_BUILT`) put R's init at n^-1; capped it is n^-1/2, the derivation of the same graph without copies
+  (executed trained spread -0.03 +- 0.02 against 0; the uncapped 1/2 is rejected).
+- **Found on the way.** A re-run's exact minimum was dropped or named as a later one of the build, so a desideratum
+  read an `M` variable in no row (`KeyError` naming a conflict). No derivation golden moved.
+- **Fuzzer.** Four init exponents rose on width-sized copy axes (ops 27, 32, 129: n^-1 -> n^-3/4; ops 38: n^-7/8).
+  Before and after the cap the hunt confirms the same 14 under-statements on those seeds (W7: derived -1, executed
+  -0.24 +- 0.5): they predate it and none is new.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
