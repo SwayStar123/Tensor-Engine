@@ -56,7 +56,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, LOWERS, RAISES, UNIT_CROSSOVER_CONSTANT, Crossover
+from .crossover import FLOORED_DIVISOR, LOWERS, RAISES, UNIT_CROSSOVER_CONSTANT
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -2518,7 +2518,7 @@ def unit_reach(d: Derivation, key: tuple[str, str], m, axis: str, step: int) -> 
     between its exponent and that moved by each such crossover's gap times its reach coefficient
     (`Derivation.crossover_reach`): an upper bound floored there where each lowers it, a lower bound where each raises
     it, undetermined where they disagree or one's coefficient is not derived."""
-    found = [r for r in d.crossover_reach(axis).get(key, ()) if unit_located(r.crossover) and r.crossover.applies(step)]
+    found = [r for r in d.crossover_reach(axis).get(key, ()) if r.crossover.unit_located and r.crossover.applies(step)]
     if not found:
         return None
     why = "; ".join(dict.fromkeys(f"{r.crossover}" for r in found))
@@ -2531,13 +2531,6 @@ def unit_reach(d: Derivation, key: tuple[str, str], m, axis: str, step: int) -> 
     gap = sum(r.coefficient * (r.crossover.leading - r.crossover.dropped) for r in found)
     return Bound(UPPER, f"its dropped terms may lead, their constants not derived: {why}", UNIT_CROSSOVER_CONSTANT,
                  m + Mono.of(**{axis: -gap}))
-
-
-def unit_located(c: Crossover) -> bool:
-    """Whether an "above" identity's crossover is located only by a unit reading: no law's span, a constant not
-    derived or a non-count argument read at 1, and no upper bound on its place."""
-    return (c.kind == "identity" and c.holds == "above" and c.span is None and not c.conservative
-            and (c.constant is None or bool(c.unit)))
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
