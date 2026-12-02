@@ -1946,10 +1946,11 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
 
 
 def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
-    """``c`` with its location unknown where a count it is located from (`Crossover.base`) moves along an axis the
-    builds held off its base (``held``, `Executed.held`): its base value is not the held build's."""
+    """``c`` with its location unknown where a count it is located from (`Crossover.located_by`, moving along the
+    swept axis or fixed there) moves along an axis the builds held off its base (``held``, `Executed.held`): its base
+    value is not the held build's."""
     moved = {axis for axis, ratio in held.items() if ratio != 1}
-    return c.unlocated() if any(b.size.axes & moved for b in c.base) else c
+    return c.unlocated() if any(b.size.axes & moved for b in c.located_by) else c
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
