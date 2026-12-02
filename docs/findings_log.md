@@ -23,8 +23,8 @@ cotangent, on the shipped score map and route with autograd (`experiments/route_
 | softmax, unnormalised | -0.815 | -0.785 ± 0.018 | -0.988 | -0.963 ± 0.008 |
 
 - The replica (sqrt-softplus, N = 4 .. 16 at k = 2): -0.601 / -0.591 at logit RMS 0.62 / 0.56, against #519's
-  -0.589 / -0.607 (each within 1.6 SE; means -0.596 and -0.598). That RMS is the logits' measured init RMS at width
-  64, not yet the engine's predicted one, and the replica was not rerun here.
+  -0.589 / -0.607 (each within 1.6 SE; means -0.596 and -0.598). Not theory-only: that RMS is the logits' measured
+  init RMS at width 64, not the engine's predicted one, and the replica was not rerun here.
 - Not a sharp softmax: exp, a softmax over the selected members, moves the router above -1/2. Not an exposure
   conversion: the members' rows meet their own law near -1/2. At vanishing logits the law is the rules' exponent.
 - The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the

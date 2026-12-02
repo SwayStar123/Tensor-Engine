@@ -376,9 +376,10 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
-- A routed router's gradient along the members is its support factor times the selection's order-statistic factor
-  (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), below any power of N and
-  vanishing with the logits (quadrature on the shipped route; 128 seeds; not yet an engine rule).
+- Under a normalised top-k route a router's gradient along the experts is its support factor times the selection's
+  order-statistic factor (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), below
+  any power of N and vanishing with the logits (quadrature on the shipped route, 128 seeds). Open: the unnormalised
+  softmax's members, granularity; not yet an engine rule.
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits

@@ -144,11 +144,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
     -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
     Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
-    Lean identity, rulelang and goldens, so the gates read its range. The order statistic's factor on the routed
-    gradients is derived and measured (router and members, `experiments/route_selection_gradient.py`, findings
-    2026-12-02): attach it as a derived offset on the gradient-sized rows (param, eps, damped; `route`, as
-    `feature_softmax.sharpness_deviation`), replacing the `_SELECTED` deviations it explains; open there: the
-    unnormalised softmax's members (3 SE), granularity, a traced model's eps rows (#519's routers). Muon's router change sits ~0.12 below its
+    Lean identity, rulelang and goldens, so the gates read its range. The routed gradients' order-statistic factor
+    is derived and measured (`experiments/route_selection_gradient.py`, findings 2026-12-02). Next: a derived offset
+    on the gradient-sized rows (param, eps, damped) in `route`, replacing the `_SELECTED` deviations it explains.
+    Open: the unnormalised softmax's members (3 SE), granularity, a traced model's eps rows (#519's routers). Muon's router change sits ~0.12 below its
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
     an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
     (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so

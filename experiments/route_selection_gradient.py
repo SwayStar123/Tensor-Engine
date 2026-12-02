@@ -6,7 +6,7 @@ cotangent. The selected logits are the top k of N, so along an axis growing N at
 logit law's tail and E Sum_e a_e^2 moves through phi' / phi there, the normaliser over the selected scores and the
 selected weights' spread: below any power of N, vanishing as sigma -> 0. `law` evaluates it by fixed-seed quadrature
 over i.i.d. N(0, sigma^2) logits (sigma the engine's predicted RMS) and an i.i.d. cotangent independent of them, on the
-shipped score map and route with autograd, with the members' weights' second moment E Sum_e w_e^2 the members'
+graph's own score op and the shipped route with autograd, with the members' weights' second moment E Sum_e w_e^2 the members'
 own gradients carry; `measured` reads the gradients on `validate.measure`'s path.
 
     PYTHONPATH=. python experiments/route_selection_gradient.py --router sqrt_softplus [--init 0.1] [--axis granularity]
@@ -22,8 +22,8 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
-from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.checks import Fired
+from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss
@@ -52,14 +52,17 @@ def _energies(scores, k: int, normalize: bool, eps: float, sigma: float, members
     return np.stack([s.grad.square().sum(-1).numpy(), u.grad.square().sum((-1, -2)).numpy()]) / members
 
 
+@cache
 def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
     """The derived slopes along ``axis`` of the gradient RMS of `route.moe_block`'s router (`ROUTER`) and of its
     members' weights (`MEMBERS`), with their quadrature standard errors: the least-squares slopes of 1/2 log of
     `_energies`' means at each ratio's members, selected count and predicted logit RMS (times ``init``)."""
     d, rules, shapes = _built(router, normalize, axis)
     route, logits = d.graph.tensors[ROUTED].producer, d.graph.tensors[ROUTER]
-    scores = ((lambda s: torch.softmax(s, -1)) if route.inputs[0].producer.kind == "feature_softmax"
-              else resolve(ACTIVATIONS[route.inputs[0].producer.attrs["fn"]].torch))
+    score = route.inputs[0].producer
+
+    def scores(s):
+        return of(score).run(score, [s], None, None)
     x = np.log(RATIOS)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     slope, variance = np.zeros(2), np.zeros(2)
@@ -75,15 +78,14 @@ def law(router: str, normalize: bool = True, axis: str = "experts", init: float 
 
 
 @cache
-def measured(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0,
-             seeds: int = SEEDS) -> dict[str, Mean]:
+def measured(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
     """Each parameter's gradient RMS slope along ``axis`` at init in `route.moe_block`, per seed, on
     `validate.measure`'s path (its inputs, targets and mean loss); the router's weight scaled by ``init`` after its
     rule's draw."""
     d, rules, shapes = _built(router, normalize, axis)
     found: dict[str, list] = {}
     for shape in shapes:
-        for seed in range(seeds):
+        for seed in range(SEEDS):
             torch.manual_seed(seed)
             model = GraphModel(d.graph, d, rules, shape)
             with torch.no_grad():
@@ -94,7 +96,7 @@ def measured(router: str, normalize: bool = True, axis: str = "experts", init: f
             for key, p in model.params.items():
                 if p.grad is not None:
                     found.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.square().mean().sqrt().item())
-    return {name: Mean.of([log_slope(RATIOS, values[seed::seeds]) for seed in range(seeds)])
+    return {name: Mean.of([log_slope(RATIOS, values[seed::SEEDS]) for seed in range(SEEDS)])
             for name, values in found.items()}
 
 
@@ -102,7 +104,7 @@ def law_misses(router: str, normalize: bool = True, axis: str = "experts", init:
                row: str = ROUTER) -> Fired:
     """Whether the measured gradient slope of ``row`` (the router, or a members' weight read at the `MEMBERS` law)
     misses `law` beyond their difference's band (`Mean.within`: the seeds' spread and the quadrature's standard
-    error)."""
+    error). One row's band: the rows of one run share their seeds, and no level is split over them."""
     derived = law(router, normalize, axis, init)[ROUTER if row == ROUTER else MEMBERS]
     return not (measured(router, normalize, axis, init)[row] - derived).within(0.0)
 
