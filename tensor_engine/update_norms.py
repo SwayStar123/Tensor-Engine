@@ -420,7 +420,7 @@ class Balanced(Transform):
         if law.uses > 1 or not _rank_one_is_sign(self.iterations):
             from . import use_limit
             from .step_constants import use_step
-            return use_step(law, lambda *ensemble: use_limit.balanced_step(*ensemble, self.iterations, self.tau),
+            return use_step(law, functools.partial(use_limit.balanced_step, iterations=self.iterations, tau=self.tau),
                             transposed=self.side == "out")
         return Elementwise().first_step(law, betas)
 
@@ -823,10 +823,10 @@ class PostSecondMoment(Wrapper):
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
         singular_map, block = self._spectral_inner(), self.block.value
-        step = use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, block, singular_map))
+        step = use_step(law, functools.partial(use_limit.normalised_step, block=block, singular_map=singular_map))
         if self.block is not SecondMoment.ENTRY:
             return StepResponse(scale * step.gain, scale * step.fro)
-        sign = use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, block))
+        sign = use_step(law, functools.partial(use_limit.normalised_step, block=block))
         agreement = step.gain / sign.gain if sign.gain > 0 else 0.0
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(law.nonzero()))
 

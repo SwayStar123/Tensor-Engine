@@ -32,7 +32,7 @@ INNERS = {"polar": Orthogonal(orthogonaliser="exact_polar"), "newton_schulz": Or
 NEWTON_SCHULZ = INNERS["newton_schulz"].orthogonaliser.rules.singular_value_map
 TRANSFORMS = {"rows": Elementwise(moment="rows"), "columns": Elementwise(moment="columns"), "entry": Elementwise(),
               "factored": Elementwise(power=2, moment="factored"), "balanced": Balanced(),
-              "balanced_3": Balanced(tau=0.0, iterations=3),
+              "balanced_3": Balanced(tau=0.0, iterations=3), "balanced_untruncated": Balanced(tau=0.0),
               **{f"{name}_{b}": PostSecondMoment(inner, SecondMoment(b), beta=POST_BETA)
                  for name, inner in INNERS.items() for b in ("entry", "rows", "columns")}}
 BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
@@ -73,24 +73,43 @@ def use_matrix(u: Uses, batch: int) -> np.ndarray:
     return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
 
 
-def draw(uses: Uses, batch: int, rows: int, rng, variances) -> np.ndarray:
-    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_matrix` (sequence-major), row i scaled by
-    variances_i^(1/2)."""
-    w, v = np.linalg.eigh(use_matrix(uses, batch))
-    colour = v * np.sqrt(np.clip(w, 0.0, None))
-    return np.sqrt(variances)[:, None] * (rng.standard_normal((rows, colour.shape[0])) @ colour.T)
+ATOM = "atom"       # 0 w.p. 2/3, +-sqrt(3) w.p. 1/6 each: unit variance, kurtosis 3, not Gaussian
+ENTRIES = {use_limit.GAUSSIAN: lambda rng, shape: rng.standard_normal(shape),
+           use_limit.CONSTANT: lambda rng, shape: rng.choice([-1.0, 1.0], size=shape),
+           ATOM: lambda rng, shape: rng.choice([0.0, math.sqrt(3), -math.sqrt(3)], size=shape, p=[2 / 3, 1 / 6, 1 / 6])}
+
+
+def draw(uses: Uses, batch: int, rows: int, rng, variances, law: str = use_limit.GAUSSIAN) -> np.ndarray:
+    """A (rows x K) matrix of unit-variance `ENTRIES` whose K uses have the covariance `use_matrix` (sequence-major),
+    row i scaled by variances_i^(1/2); entries that are not Gaussian on independent uses only (a colouring would mix
+    them)."""
+    covariance = use_matrix(uses, batch)
+    w, v = np.linalg.eigh(covariance)
+    assert law == use_limit.GAUSSIAN or np.array_equal(covariance, np.eye(len(covariance)))
+    colour = v * np.sqrt(np.clip(w, 0.0, None)) if law == use_limit.GAUSSIAN else covariance
+    return np.sqrt(variances)[:, None] * (ENTRIES[law](rng, (rows, colour.shape[0])) @ colour.T)
+
+
+def finite_step(g: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """The executed step ``u`` on ``g`` with the 0 / 0 entries of g's identically zero rows and columns read as their
+    eps > 0 limit, 0; every other entry is asserted finite."""
+    dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
+    assert np.isfinite(u[~dead]).all()
+    return np.where(dead & ~np.isfinite(u), 0.0, u)
 
 
 @functools.cache
-def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False) -> dict[str, Estimate]:
+def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False,
+             laws: tuple = use_limit.BOTH_GAUSSIAN) -> dict[str, Estimate]:
     """`executed_on` the flat or shaped `profile`s."""
-    return executed_on(transform, tuple(profile(m, shaped)), tuple(profile(n, shaped)), uses, seeds)
+    return executed_on(transform, tuple(profile(m, shaped)), tuple(profile(n, shaped)), uses, seeds, laws)
 
 
 @functools.cache
-def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int) -> dict[str, Estimate]:
-    """Monte Carlo of the executed first step on rows' and columns' variances ``rows``, ``cols`` (eps = 0, t = 1; a 0 / 0
-    entry in a zero row or column read as its eps > 0 limit, 0):
+def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int,
+                laws: tuple = use_limit.BOTH_GAUSSIAN) -> dict[str, Estimate]:
+    """Monte Carlo of the executed first step on rows' and columns' variances ``rows``, ``cols`` (eps = 0, t = 1,
+    `finite_step`), the signals' and the inputs' entries drawn from ``laws`` (`ENTRIES`):
     gain <G, U>, ||U||_F^2 and the action ratio's numerator mean_u ||U x_u||^2 over its denominator ||U||_F^2 mean(x^2)
     (a ratio of means; delta-method standard error)."""
     torch.set_num_threads(2)
@@ -98,11 +117,10 @@ def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int)
     samples = []
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
-        delta = draw(signals, batch, len(rows), rng, np.array(rows))
-        x = draw(inputs, batch, len(cols), rng, np.array(cols))
+        delta = draw(signals, batch, len(rows), rng, np.array(rows), laws[0])
+        x = draw(inputs, batch, len(cols), rng, np.array(cols), laws[1])
         g = delta @ x.T
-        u = TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-        u = np.where(np.isfinite(u), u, 0.0)        # 0 / 0 in a zero row or column: its eps > 0 limit
+        u = finite_step(g, TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy())
         samples.append((np.sum(g * u), np.sum(u * u), np.mean(np.sum((u @ x) ** 2, axis=0)),
                         np.sum(u * u) * np.mean(x * x)))
     a = np.array(samples)
@@ -267,6 +285,73 @@ def test_post_moment_limit_over_the_quintic(block):
         assert not closer(mc[quantity], dropped[quantity], mapped[quantity]), quantity
 
 
+# ----- what each formula takes of a side's use vectors ------------------------------------------------------------------
+
+CONSTANT_SIGNALS = (use_limit.CONSTANT, use_limit.GAUSSIAN)
+CONSTANT_INPUTS = (use_limit.GAUSSIAN, use_limit.CONSTANT)
+BOTH_CONSTANT = (use_limit.CONSTANT, use_limit.CONSTANT)
+
+
+@pytest.mark.parametrize("block, laws", [("rows", CONSTANT_SIGNALS), ("columns", CONSTANT_INPUTS),
+                                         ("entry", CONSTANT_SIGNALS), ("entry", CONSTANT_INPUTS)])
+def test_a_constant_magnitude_side_is_read_exactly_where_the_other_is_gaussian(block, laws):
+    """Rademacher signals with Gaussian inputs on 8 independent uses: a gradient row is exactly Gaussian given its
+    signals, of variance 8 per entry, so the row step is E chi_n sqrt(8) per row (columns transposed; an entry step
+    either way), against the executed step. Planted: the Gaussian reading of that side, E chi_8 / sqrt(8) lower."""
+    mc = executed(block, 16, 16, "flat", 4000, laws=laws)
+    gain, size = use_limit.normalised_step(spaces("flat"), *ones(16, 16), block, laws=laws)
+    assert within(mc["gain"], gain) and within(mc["size2"], size ** 2)
+    assert not within(mc["gain"], use_limit.normalised_step(spaces("flat"), *ones(16, 16), block)[0])
+
+
+@pytest.mark.parametrize("laws", [CONSTANT_SIGNALS, CONSTANT_INPUTS, BOTH_CONSTANT])
+def test_factored_and_balanced_limits_read_a_constant_magnitude_side(laws):
+    """Adafactor's gain and the Sinkhorn's (tau = 0) converge as O(1/m + 1/n) at a side's fixed form; planted: the
+    Gaussian reading of it."""
+    flat, iterations = spaces("flat"), Balanced().iterations
+    formulas = {"factored": lambda m, n, laws: use_limit.factored_step(flat, *ones(m, n), laws=laws)[0],
+                "balanced_untruncated": lambda m, n, laws: use_limit.balanced_step(flat, *ones(m, n), iterations, 0.0,
+                                                                                    laws=laws)[0]}
+    for transform, formula in formulas.items():
+        estimates = [executed(transform, m, n, "flat", 2000, laws=laws)["gain"] for m, n in DOUBLINGS]
+        estimates = [(e.mean, e.se) for e in estimates]
+        assert _converges([formula(m, n, laws) for m, n in DOUBLINGS], estimates), transform
+        assert not _converges([formula(m, n, use_limit.BOTH_GAUSSIAN) for m, n in DOUBLINGS], estimates), transform
+
+
+def test_formulas_refuse_the_laws_they_do_not_cover():
+    """A row step needs Gaussian inputs (its rows are Gaussian given the signals only then), a column step Gaussian
+    signals, an entry step one of them; a Sinkhorn's dropped rows (tau > 0) Gaussian inputs; a constant side
+    independent uses. Each is refused by name, and the covered laws read."""
+    flat, correlated = spaces("flat"), spaces("correlated")
+    for block, laws in (("rows", CONSTANT_INPUTS), ("columns", CONSTANT_SIGNALS), ("entry", BOTH_CONSTANT)):
+        with pytest.raises(FirstStepRefused, match="only for Gaussian"):
+            use_limit.normalised_step(flat, *ones(16, 16), block, laws=laws)
+    with pytest.raises(FirstStepRefused, match="only for Gaussian inputs"):
+        use_limit.balanced_step(flat, *ones(64, 64), 11, Balanced().tau, laws=CONSTANT_INPUTS)
+    use_limit.balanced_step(flat, *ones(64, 64), 11, Balanced().tau, laws=CONSTANT_SIGNALS)
+    for read in (lambda s, laws: use_limit.normalised_step(s, *ones(16, 16), "rows", laws=laws),
+                 lambda s, laws: use_limit.factored_step(s, *ones(16, 16), laws=laws)):
+        with pytest.raises(FirstStepRefused, match="on correlated uses"):
+            read(correlated, CONSTANT_SIGNALS)
+        read(flat, CONSTANT_SIGNALS)
+        read(correlated, use_limit.BOTH_GAUSSIAN)
+
+
+def test_an_input_with_a_gaussians_kurtosis_can_break_the_premise():
+    """Negative control of `step_constants.GAUSSIAN_USES`: inputs 0 w.p. 2/3 and +-sqrt(3) w.p. 1/6 each have unit
+    variance and kurtosis 3, yet on 8 uses a column of G is identically zero w.p. (2/3)^8, so the executed column step's
+    ||U||_F^2 is m n (1 - (2/3)^8), not the Gaussian reading's m n: the kurtosis cannot establish the premise."""
+    m, n = 16, 16
+    sample = ENTRIES[ATOM](np.random.default_rng(0), 400_000)
+    fourth = np.mean(sample ** 4) / np.mean(sample ** 2) ** 2
+    assert abs(fourth - 3.0) <= BAND * np.std(sample ** 4) / math.sqrt(sample.size)
+    mc = executed("columns", m, n, "flat", 4000, laws=(use_limit.GAUSSIAN, ATOM))
+    _, size = use_limit.normalised_step(spaces("flat"), *ones(m, n), "columns")
+    assert within(mc["size2"], m * n * (1 - (2 / 3) ** 8))
+    assert not within(mc["size2"], size ** 2)
+
+
 # ----- one live row or column, and unconcentrated rows or columns -------------------------------------------------------
 
 def _one_live(n: int) -> tuple[float, ...]:
@@ -395,7 +480,7 @@ def test_independent_entries():
             g = np.sqrt(np.outer(rows, cols)) * np.random.default_rng(seed).standard_normal((m, n))
             for name, values in gains.items():
                 u = TRANSFORMS[name].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-                values.append(np.sum(g * np.where(np.isfinite(u), u, 0.0)))
+                values.append(np.sum(g * finite_step(g, u)))
         for name, formula in formulas.items():
             laws[name].append(formula(rows, cols))
             flat_laws[name].append(formula(np.ones(m), np.ones(n)))
@@ -446,7 +531,7 @@ def test_independent_entries_under_a_spectral_map():
             for seed in range(400):
                 g = np.sqrt(cols) * np.random.default_rng(seed).standard_normal((m, 32))
                 u = transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-                gains.append(np.sum(g * np.where(np.isfinite(u), u, 0.0)))
+                gains.append(np.sum(g * finite_step(g, u)))
             mc = Estimate(float(np.mean(gains)), float(np.std(gains, ddof=1) / math.sqrt(len(gains))))
             value = scale * use_limit.normalised_step(None, np.ones(m), cols, "rows", singular_map)[0]
             gaps.append(((mc.mean - value) / value, mc.se / value))

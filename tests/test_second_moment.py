@@ -289,7 +289,7 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     build, base = MODELS["mlp"]
     variants = {t.name: t for t in executed_transforms()}
     for optimizer in (ADAM_MINI, ADAFACTOR):
-        with pytest.raises(FirstStepRefused, match="Gaussian premise not established"):
+        with pytest.raises(FirstStepRefused, match="Gaussian premise contradicted"):
             step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
@@ -297,8 +297,8 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
         transform = variants[name]
         clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
         moment = (transform.inner if clip < math.inf else transform).moment
-        read = use_limit.factored_step if moment is SecondMoment.FACTORED else (
-            lambda *ensemble, moment=moment: use_limit.normalised_step(*ensemble, moment.value))
+        read = use_limit.factored_step if moment is SecondMoment.FACTORED else functools.partial(
+            use_limit.normalised_step, block=moment.value)
         inner, step = use_step(law, read), transform.first_step(law, DEFAULT_BETAS)
         factor = min(1.0, clip / (inner.fro / math.sqrt(law.numel)))
         assert (step.gain, step.fro) == pytest.approx((factor * inner.gain, factor * inner.fro), rel=1e-12)

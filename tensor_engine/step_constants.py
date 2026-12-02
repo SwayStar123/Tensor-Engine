@@ -1009,14 +1009,24 @@ GRADIENT_ENSEMBLE = Stated(
     "sign), so the function-space energy, curvature and lr readings it enters are estimates too. A width limit "
     "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
     "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
-    "accuracy (a factored size reads 20% low at m_eff = 2.1). The ensemble's Gaussian entries are a premise: a "
-    "row, column, entry, factored, Sinkhorn or post-moment gain and size on dense uses is a function of each "
-    "row's (column's) own K-use vector, so it is refused where a side's kurtosis is not a Gaussian's "
-    "(`_gaussian_uses`; a Gaussian kurtosis does not prove the premise), while a spectral map and a lookup's rows "
-    "and columns read sums over independent rows, columns or entries, and an action ratio its inputs, as "
-    "Gaussian; it also misses a scale a row or column shares across uses: "
-    "on K << rows, cols uses a factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use "
-    "vector (docs/findings_log.md, 2026-11-04)")
+    "accuracy (a factored size reads 20% low at m_eff = 2.1). A row, column, entry, factored, Sinkhorn or "
+    "post-moment gain and size on dense uses rests on `GAUSSIAN_USES`; a spectral map and a lookup's rows and "
+    "columns read sums over independent rows, columns or entries, and an action ratio both sides, as Gaussian; "
+    "the ensemble also misses a scale a row or column shares across uses: on K << rows, cols uses a factored gain "
+    "goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
+
+GAUSSIAN_USES = Stated(
+    "Gaussian use vectors",
+    "a first step read on each row's and column's own K-use vector (`use_limit`: row, column, entry, factored, "
+    "Sinkhorn, post-moment over a spectral map; dense uses) takes a side's use vectors Gaussian where its formula "
+    "needs their law: a row step the inputs' (its gradient rows are then Gaussian given the signals) and the "
+    "signals' quadratic form d^T C_x d, a column step the transpose, an entry step either, a factored or Sinkhorn "
+    "limit each side's forms. Assumed, not derived, and no sum over the other axis averages a violation away "
+    "(two-point signals at 8 uses read 2.1x). The law's statistics can only contradict it: a side whose kurtosis "
+    "is not 3, or with a declared entry atom, is refused, except entries of constant magnitude (kurtosis 1) on "
+    "independent uses, whose forms are their constants (nothing assumed of that side); a law with kurtosis 3 and "
+    "no declared atom passes while violating it (an input 0 w.p. 2/3, +-sqrt(3) otherwise: a column is "
+    "identically zero w.p. (2/3)^K, read as live)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1309,38 +1319,50 @@ def _use_ensemble(law: GradientLaw):
     return None, rows, cols, math.sqrt(law.grad_f2() / (rows.sum() * cols.sum()))
 
 
-def _gaussian_uses(law: GradientLaw) -> None:
-    """Refuses a `use_limit` gain and size of a dense law whose signals or inputs do not have a Gaussian's kurtosis:
-    the reading takes each row's and column's K-use vector Gaussian (`GRADIENT_ENSEMBLE`), a premise the law's own
-    statistics then contradict, and the vectors' law is not carried."""
-    for side, stat in (("signals", law.delta), ("inputs", law.x)):
-        if not math.isclose(stat.kurt, 3.0):
+def use_laws(law: GradientLaw) -> tuple[str, str]:
+    """The signals' and the inputs' use-vector laws as `use_limit` takes them, from the dense law's statistics:
+    `use_limit.CONSTANT` for entries of one magnitude (kurtosis 1: E x^4 = (E x^2)^2 only then), `use_limit.GAUSSIAN`
+    where nothing contradicts it (`GAUSSIAN_USES`: assumed); refused where the kurtosis or a declared entry atom
+    does, the vectors' law not being carried."""
+    from .use_limit import CONSTANT, GAUSSIAN, SIDES
+    laws = []
+    for side, stat in zip(SIDES, (law.delta, law.x)):
+        if math.isclose(stat.kurt, 1.0):
+            laws.append(CONSTANT)
+        elif math.isclose(stat.kurt, 3.0) and stat.atom is None:
+            laws.append(GAUSSIAN)
+        else:
+            evidence = f"kurtosis {stat.kurt:.3g}, not a Gaussian's 3" if stat.atom is None else (
+                f"an entry atom of mass {stat.atom.mass:.3g}")
             raise FirstStepRefused(
-                f"a first step read on the Gaussian ensemble of {law.uses:g} uses whose {side} have kurtosis "
-                f"{stat.kurt:.3g}, not a Gaussian's 3: the reading is a function of each row's and column's use "
-                "vector, whose law is not derived (Gaussian premise not established)")
+                f"a first step read on the use vectors of {law.uses:g} uses whose {side} have {evidence}: the "
+                "reading is a function of each row's and column's use vector, whose law is not derived (Gaussian "
+                "premise contradicted)")
+    return tuple(laws)
 
 
 def use_step(law: GradientLaw, read: Callable, transposed: bool = False) -> StepResponse:
-    """``read(spaces, rows, cols)``'s (gain, size) (`use_limit`) on the law's ensemble (`_use_ensemble`; of G^T where
-    ``transposed``), the gain in the law's units; a zero gradient steps by zero. A dense law off the Gaussian premise
-    is refused (`_gaussian_uses`)."""
+    """``read(spaces, rows, cols, laws=)``'s (gain, size) (`use_limit`) on the law's ensemble (`_use_ensemble`; of G^T
+    where ``transposed``), the gain in the law's units; a zero gradient steps by zero. A dense law's sides are read at
+    their use-vector laws (`use_laws`), `GAUSSIAN_USES` stated where one is taken Gaussian."""
     from . import use_limit
     ensemble = _use_ensemble(law)
     if ensemble is None:
         return StepResponse(0.0, 0.0)
     spaces, rows, cols, scale = ensemble
-    if spaces is not None:
-        _gaussian_uses(law)
+    laws = use_limit.BOTH_GAUSSIAN if spaces is None else use_laws(law)
     if transposed:
-        spaces, rows, cols = use_limit.transposed(spaces), cols, rows
-    gain, size = read(spaces, rows, cols)
+        spaces, rows, cols, laws = use_limit.transposed(spaces), cols, rows, laws[::-1]
+    gain, size = read(spaces, rows, cols, laws=laws)
+    if law.context is not None and spaces is not None and use_limit.GAUSSIAN in laws:
+        law.context.state(GAUSSIAN_USES)
     return StepResponse(float(scale * gain), float(size))
 
 
 def use_action(law: GradientLaw, read: Callable) -> float:
     """``read(spaces, rows, cols)``'s action ratio (`use_limit`) on the law's ensemble (`_use_ensemble`), its signals
-    and inputs read as Gaussian whatever their kurtosis, as the sign step's ratio reads them (`GRADIENT_ENSEMBLE`)."""
+    and inputs read as Gaussian whatever their statistics, as the sign step's ratio reads them (`GRADIENT_ENSEMBLE`:
+    an estimate where they are not)."""
     ensemble = _use_ensemble(law)
     if ensemble is None:
         raise FirstStepRefused("the action ratio of a zero first step: it acts on no input")

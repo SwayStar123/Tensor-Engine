@@ -18,11 +18,17 @@ by its mean: given x_j its relative variance is 2 / m_eff, m_eff = (Sum p)^2 / S
 so the limit's error is O(1 / m_eff + 1 / n_eff), not bounded; a limit is refused where that variance is at least 1
 (an effective count at most 2, `_concentrates`) unless one row or column is live, a rank-one G read exactly.
 
-Every reading takes the uses' vectors on either side Gaussian: a row's (column's) statistic is a function of its
-own K-use vector, which no sum over the other axis averages, so another law of it moves the reading at leading order
-(a cross-entropy readout's two-point signals at 8 uses: 2.1x at 64 classes, findings 2026-12-02). The caller refuses
-the gain and size of a side whose kurtosis is not a Gaussian's (`step_constants.use_step`); the action ratios read
-Gaussian inputs whatever it is (`step_constants.use_action`).
+What each formula takes of a side's use vectors (``laws``: the signals', the inputs'; `GAUSSIAN` or `CONSTANT`):
+* a row step conditions on a row's d: its gradient row is Gaussian given d only for Gaussian inputs, and its norm
+  then reads the law of d^T C_x d, a Gaussian's quadratic form or, for signals of constant magnitude on independent
+  uses (d_u^2 fixed, as Rademacher signs), its constant value; a column step is the transpose, an entry step
+  either;
+* a factored or Sinkhorn limit reads each side through E[u_k^2 f(Q)] alone (its row and column sums are laws of
+  large numbers over the other axis, whatever that axis's law): Gaussian forms, or 1 * f(tr) for a constant side.
+A row's (column's) statistic is a function of its own K-use vector, which no sum over the other axis averages, so
+another law of it moves the reading at leading order (a cross-entropy readout's two-point signals at 8 uses: 2.1x at
+64 classes, findings 2026-12-02). Gaussian is an assumption the caller states and refuses where the law's statistics
+contradict it (`step_constants.use_step`); the action ratios read both sides Gaussian (`step_constants.use_action`).
 """
 from __future__ import annotations
 
@@ -35,6 +41,9 @@ from .errors import FirstStepRefused
 from .quadratic_forms import inverse_mean, inverse_root_weights, inverse_weights, root_mean
 
 BLOCKS = ("rows", "columns", "entry")
+GAUSSIAN, CONSTANT = "gaussian", "constant"     # a side's use vectors: Gaussian, or entries of one fixed magnitude
+BOTH_GAUSSIAN = (GAUSSIAN, GAUSSIAN)
+SIDES = ("signals", "inputs")
 
 
 def _root(a: np.ndarray) -> np.ndarray:
@@ -58,13 +67,46 @@ def coordinates(spaces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.array(sigma2), np.array(counts, dtype=float), np.array(r)
 
 
-def _weights(form: np.ndarray, counts: np.ndarray, kind) -> np.ndarray:
-    """``kind`` (`inverse_weights` or `inverse_root_weights`) of Q = Sum form_k u_k^2 at each coordinate with form_k > 0
-    (0 elsewhere: every use below multiplies it by form_k)."""
+def _independent(spaces) -> bool:
+    """Every use subspace's D and S diagonal: independent uses, the whitened coordinates the uses themselves."""
+    return all(np.count_nonzero(m - np.diag(np.diagonal(m))) == 0
+               for _, d, s in spaces for m in (np.atleast_2d(np.asarray(d, dtype=float)),
+                                               np.atleast_2d(np.asarray(s, dtype=float))))
+
+
+def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = ()) -> None:
+    """Refuses ``reading`` on ``laws`` its formula does not cover: a side in ``gaussian`` (the one whose Gaussian use
+    vectors make the gradient's rows or columns Gaussian given the other side) that is not Gaussian, or a constant
+    side on correlated uses (a whitened coordinate mixes uses, so its square is not fixed). Independent entries
+    (``spaces`` None) carry no use vectors."""
+    if any(law not in (GAUSSIAN, CONSTANT) for law in laws):
+        raise ValueError(f"laws {laws!r}: each of {GAUSSIAN!r}, {CONSTANT!r}")
+    if spaces is None:
+        return
+    for side in gaussian:
+        if laws[side] != GAUSSIAN:
+            raise FirstStepRefused(f"{reading}: its gradient is Gaussian along the {SIDES[side]}' axis given the "
+                                   f"{SIDES[1 - side]} only for Gaussian {SIDES[side]}, not ones of constant magnitude")
+    if CONSTANT in laws and not _independent(spaces):
+        raise FirstStepRefused(f"{reading}: a side of constant magnitude on correlated uses, whose whitened "
+                               "coordinates mix uses (their squares are not fixed)")
+
+
+def _root_mean(form: np.ndarray, counts: np.ndarray, law: str) -> float:
+    """E sqrt(Q), Q = Sum form_k u_k^2 over ``counts``: u Gaussian, or u_k^2 = 1 (`CONSTANT`)."""
+    return root_mean(form, counts).value if law == GAUSSIAN else math.sqrt(float(counts @ form))
+
+
+def _weights(form: np.ndarray, counts: np.ndarray, kind, law: str = GAUSSIAN) -> np.ndarray:
+    """``kind`` (`inverse_weights`: E[u_k^2 / Q], or `inverse_root_weights`: E[u_k^2 / sqrt(Q)]) of Q = Sum form_k
+    u_k^2 at each coordinate with form_k > 0 (0 elsewhere: every use below multiplies it by form_k): u Gaussian, or
+    u_k^2 = 1 (`CONSTANT`: 1 / Q, 1 / sqrt(Q) at the fixed Q)."""
     out = np.zeros_like(form)
     live = form > 0
-    if live.any():
+    if live.any() and law == GAUSSIAN:
         out[live] = kind(form[live], counts[live]).value
+    elif live.any():
+        out[live] = float(counts @ form) ** (-0.5 if kind is inverse_root_weights else -1.0)
     return out
 
 
@@ -137,12 +179,14 @@ def _coefficients(spaces, p: np.ndarray, s: np.ndarray, singular_map):
     return sigma2, counts, r, pi
 
 
-def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[float, float]:
+def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=BOTH_GAUSSIAN) -> tuple[float, float]:
     """(gain, size) of Y's rows normalised to norm sqrt(n), columns to sqrt(m), or sign(Y) (``block``), Y = G or a
     spectral map of it (``singular_map``: p of `Orthogonal`). Rows: gain = sqrt(n) Sum_i p_i^(1/2) E||s^(1/2) z|| Phi,
     Phi = Sum_k sigma_k pi_k E[u_k^2 / sqrt(Sum pi^2 u^2)] (given d, a row of Y is Gaussian with i.i.d. coordinates and
-    G's row its regression on it plus independent noise); columns: transposed; entry: sqrt(2/pi) Sum p^(1/2) Sum s^(1/2)
-    Phi. Y = G: exact at every size. A spectral map: a limit m, n -> inf at fixed K, refused for K > min(m, n) or
+    G's row its regression on it plus independent noise; u over the signals' law, the inputs Gaussian); columns:
+    transposed; entry: sqrt(2/pi) Sum p^(1/2) Sum s^(1/2) Phi, one side Gaussian and u over the other's (``laws``,
+    `_premise`). Y = G: an exact formula at every size, its non-flat forms evaluated by `quadratic_forms`' rule (a
+    discretisation bound of 1e-9 relative, rounding excluded). A spectral map: a limit m, n -> inf at fixed K, refused for K > min(m, n) or
     m_eff, n_eff <= 2; its error is O(K / min(m, n)) once the map is smooth on the singular values' finite-size spread
     O((K / min)^(1/2)), as the polar factor; Muon's quintic oscillates on that spread, so its gap does not shrink at
     that order over practical sizes (measured at 8 uses, 256 rows: gain 1.7%, action 3.5%; tests/test_use_limit.py).
@@ -153,9 +197,12 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if singular_map is not None and _rank_one(p, s):
-        gain, size = normalised_step(spaces, p, s, block)
+        gain, size = normalised_step(spaces, p, s, block, laws=laws)
         sign = float(np.sign(singular_map(np.ones(1))[0]))
         return sign * gain, abs(sign) * size
+    # the side whose Gaussian use vectors the formula conditions the gradient on; the other's law is the form's
+    given = {"rows": 1, "columns": 0, "entry": 1 if laws[1] == GAUSSIAN else 0}[block]
+    _premise(spaces, laws, f"the {block} step", (given,))
     row_mean = _norm_mean(s)
     if spaces is None:
         phi = 1.0
@@ -164,9 +211,10 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[
     else:
         sigma2, counts, _, pi = _coefficients(spaces, p, s, singular_map)
         if singular_map is None:
-            phi = root_mean(sigma2, counts).value
+            phi = _root_mean(sigma2, counts, laws[1 - given])
         else:
-            phi = float(np.sum(counts * np.sqrt(sigma2) * pi * _weights(pi ** 2, counts, inverse_root_weights)))
+            phi = float(np.sum(counts * np.sqrt(sigma2) * pi
+                               * _weights(pi ** 2, counts, inverse_root_weights, laws[1 - given])))
     live_rows, live_cols = np.count_nonzero(p), np.count_nonzero(s)
     if block == "rows":
         return (math.sqrt(s.size) * np.sqrt(p).sum() * row_mean * phi, math.sqrt(s.size * live_rows))
@@ -212,16 +260,18 @@ def transposed(spaces):
     return None if spaces is None else [(multiplicity, s, d) for multiplicity, d, s in spaces]
 
 
-def factored_step(spaces, rows, cols) -> tuple[float, float]:
+def factored_step(spaces, rows, cols, *, laws=BOTH_GAUSSIAN) -> tuple[float, float]:
     """(gain, size) of Adafactor's first step g_ij sqrt(Sum R) / sqrt(R_i C_j) (R, C: g^2's row and column sums). In the
     limit R_i -> p_i Sum s d^T C_x d, C_j -> s_j Sum p x^T C_d x, Sum R -> Sum p Sum s tr, so U_ij -> sqrt(tr) d.x /
-    sqrt(d^T C_x d x^T C_d x): gain = Sum p^(1/2) Sum s^(1/2) sqrt(tr) Sum_k sigma_k^2 h_k^2, size^2 = m' n' tr Sum_k
-    sigma_k^2 e_k^2 (h, e: E[u_k^2 / sqrt(Q)], E[u_k^2 / Q], Q = Sum sigma^2 u^2; m', n' the nonzero rows and columns).
+    sqrt(d^T C_x d x^T C_d x): gain = Sum p^(1/2) Sum s^(1/2) sqrt(tr) Sum_k sigma_k^2 h_k g_k, size^2 = m' n' tr Sum_k
+    sigma_k^2 e_k f_k (h, e: E[u_k^2 / sqrt(Q)], E[u_k^2 / Q], Q = Sum sigma^2 u^2 over the signals' law, g, f over the
+    inputs': ``laws``; m', n' the nonzero rows and columns).
     A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff <= 2; exact at K = 1. One
     live row: R_1 C_j = R_1 g_1j^2, so U is sign(G), exactly (one live column alike)."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if _rank_one(p, s):
-        return normalised_step(spaces, p, s, "entry")
+        return normalised_step(spaces, p, s, "entry", laws=laws)
+    _premise(spaces, laws, "a factored step")
     _concentrates(p, "rows")
     _concentrates(s, "columns")
     live = np.count_nonzero(p) * np.count_nonzero(s)
@@ -229,9 +279,10 @@ def factored_step(spaces, rows, cols) -> tuple[float, float]:
         return float(np.sqrt(p).sum() * np.sqrt(s).sum()), math.sqrt(live)
     sigma2, counts, _ = coordinates(spaces)
     trace = float(counts @ sigma2)
-    h, e = (_weights(sigma2, counts, kind) for kind in (inverse_root_weights, inverse_weights))
-    gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h ** 2))
-    return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e ** 2)))
+    h, g = (_weights(sigma2, counts, inverse_root_weights, law) for law in laws)
+    e, f = (_weights(sigma2, counts, inverse_weights, law) for law in laws)
+    gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h * g))
+    return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e * f)))
 
 
 def factored_action(spaces, rows, cols) -> float:
@@ -265,29 +316,30 @@ def factored_action(spaces, rows, cols) -> float:
     return ((np.sqrt(s).sum() ** 2 - s.sum()) * coherent + s.sum() * diagonal) / denominator
 
 
-def balanced_step(spaces, rows, cols, iterations: int, tau: float) -> tuple[float, float]:
+def balanced_step(spaces, rows, cols, iterations: int, tau: float, *, laws=BOTH_GAUSSIAN) -> tuple[float, float]:
     """(gain, size) of `update_norms.Balanced.balance` (side "in"; "out" is the transposed law): alternating row and
     column l2 normalisations, rows first and last, times sqrt(n). In the limit each normalisation divides by a
     deterministic diagonal form, rows by sqrt(Sum a_k u_k^2), columns by sqrt(Sum b_k v_k^2): a = sigma^2 first, then
     b = sigma^2 E[u_k^2 / Sum a u^2] and a = sigma^2 E[v_k^2 / Sum b v^2] in turn, so gain = (n / n')^(1/2) Sum p^(1/2)
     Sum s^(1/2) Sum_k sigma_k^2 E[u_k^2 / sqrt(Sum a u^2)] E[v_k^2 / sqrt(Sum b v^2)] and size = sqrt(m' n) (m', n' the
-    nonzero rows and columns). A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff
+    nonzero rows and columns; u over the signals' law, v over the inputs': ``laws``). A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff
     <= 2; one iteration is the exact rows step. From three normalisations a rank-one G (one live row or column) balances
     to sign(G) (n / n')^(1/2), exactly at tau = 0. Rows under ``tau`` times the mean row RMS are zeroed, moving gain and size by
     O(their share): refused where the Gaussian ensemble's bound on that share (`_dropped_rows`) exceeds 1 / min(m, n)."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if iterations < 1 or iterations % 2 == 0:
         raise ValueError(f"balance iterations {iterations}: an odd number")
-    dropped = _dropped_rows(spaces, p, s, tau)
+    dropped = _dropped_rows(spaces, p, s, tau, laws)
     if dropped > 1 / min(p.size, s.size):
         raise FirstStepRefused(f"a Sinkhorn balance zeroes up to {dropped:.3g} of its rows below tau = {tau:g} times "
                                f"the mean row RMS, more than the width limit's order 1 / min(rows, cols)")
     if iterations == 1:
-        return normalised_step(spaces, p, s, "rows")
+        return normalised_step(spaces, p, s, "rows", laws=laws)
     scale = math.sqrt(s.size / np.count_nonzero(s))
     size = math.sqrt(np.count_nonzero(p) * s.size)
     if _rank_one(p, s):
-        return scale * normalised_step(spaces, p, s, "entry")[0], size
+        return scale * normalised_step(spaces, p, s, "entry", laws=laws)[0], size
+    _premise(spaces, laws, "a Sinkhorn balance")
     _concentrates(p, "rows")
     _concentrates(s, "columns")
     functional = 1.0
@@ -295,23 +347,25 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float) -> tuple[floa
         sigma2, counts, _ = coordinates(spaces)
         row_form = sigma2
         for _ in range(iterations // 2):
-            col_form = sigma2 * _weights(row_form, counts, inverse_weights)
-            row_form = sigma2 * _weights(col_form, counts, inverse_weights)
-        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights)
-                                  * _weights(col_form, counts, inverse_root_weights)))
+            col_form = sigma2 * _weights(row_form, counts, inverse_weights, laws[0])
+            row_form = sigma2 * _weights(col_form, counts, inverse_weights, laws[1])
+        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights, laws[0])
+                                  * _weights(col_form, counts, inverse_root_weights, laws[1])))
     return scale * np.sqrt(p).sum() * np.sqrt(s).sum() * functional, size
 
 
-def _dropped_rows(spaces, p: np.ndarray, s: np.ndarray, tau: float) -> float:
+def _dropped_rows(spaces, p: np.ndarray, s: np.ndarray, tau: float, laws=BOTH_GAUSSIAN) -> float:
     """An upper bound on the mean probability that a nonzero row's RMS is at most ``tau`` times the rows' mean RMS (read at
     its expectation). Row i's square norm is p_i q W, q = Sum sigma^2 u^2 (1 for independent entries), W = Sum s z^2:
     P(q W <= e) <= P(q <= e / (a Sum s)) + P(W <= a Sum s) for every a in (0, 1), the first <= Prod_k min(1, (2 b /
-    (pi sigma_k^2))^(1/2)) (each coordinate must be small), the second by Chernoff, e^(t a Sum s) E e^(-t W)."""
+    (pi sigma_k^2))^(1/2)) (each coordinate must be small; signals of constant magnitude: q = tr, fixed), the second by
+    Chernoff, e^(t a Sum s) E e^(-t W), for Gaussian inputs (refused otherwise)."""
     if tau == 0:
         return 0.0
+    _premise(spaces, laws, "a Sinkhorn balance's dropped rows", (1,))
     sigma2, counts = (np.ones(1), np.ones(1)) if spaces is None else coordinates(spaces)[:2]
     live = sigma2 > 0
-    root_q = root_mean(sigma2, counts).value
+    root_q = _root_mean(sigma2, counts, laws[0])
     mean_rms = np.sqrt(p).sum() / p.size * root_q * _norm_mean(s) / math.sqrt(s.size)
     a = np.geomspace(1e-12, 0.999, 120)
     t = (1 / a - 1) / (2 * s.mean())
@@ -320,8 +374,8 @@ def _dropped_rows(spaces, p: np.ndarray, s: np.ndarray, tau: float) -> float:
     total = 0.0
     for value, count in zip(values, multiplicity):
         b = tau ** 2 * mean_rms ** 2 * s.size / value / (a * s.sum())
-        if spaces is None:
-            small_q = (b >= 1).astype(float)
+        if spaces is None or laws[0] == CONSTANT:
+            small_q = (b >= float(counts @ sigma2)).astype(float)
         else:
             each = np.minimum(1.0, np.sqrt(2 * b[:, None] / (math.pi * sigma2[live])))
             small_q = np.prod(each ** counts[live], axis=1)

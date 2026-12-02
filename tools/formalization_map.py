@@ -1009,6 +1009,10 @@ ASSUMPTION_DISPOSITIONS = {
                                      "normalisations exact on that ensemble, the rest width limits; random matrix "
                                      "theory, not proved; a reading of a row's or column's use vector is refused "
                                      "where a side's kurtosis is not a Gaussian's"),
+    "Gaussian use vectors": ("conditional modelling assumption — a first step read on each row's and column's own "
+                             "use vector (`use_limit`) takes them Gaussian where its formula needs their law; "
+                             "kurtosis and declared atoms can only contradict it (refused), a constant-magnitude "
+                             "side on independent uses needs none"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction, to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "

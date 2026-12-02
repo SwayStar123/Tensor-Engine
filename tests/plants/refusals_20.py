@@ -21,6 +21,7 @@ from tests.plants import Plant, guards
 ONE = Fraction(1)
 FLAT = ((4, ((1.0,),), ((1.0,),)),)      # four uncorrelated uses
 COHERENT = ((1, ((1.0,),), ((1.0,),)),)  # one use
+CORRELATED = ((3, ((1.0, 0.0), (0.0, 1.0)), ((1.0, 0.3), (0.3, 1.0))),)  # six uses, the inputs correlated in pairs
 UNIT = (np.ones(16), np.ones(16))
 # the moments m1..m4 of a measure of mass 1 with atoms 1 and 3 of mass 1/2 each
 MOMENTS = [2.0, 5.0, 14.0, 41.0]
@@ -77,10 +78,11 @@ def _quadrature_with(**patched):
         return QF._quadrature(QF._ROOT, np.array([1.0, 2.0]), np.array([3.0, 4.0]), np.zeros(1))
 
 
-def _gaussian_uses(signal_kurt: float, input_kurt: float) -> None:
-    """`SC._gaussian_uses` on a dense law of 4 uses whose signals and inputs have the given kurtoses."""
-    x = SC.Stat(1.0, kurt=input_kurt)
-    SC._gaussian_uses(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x))
+def _use_laws(signal_kurt: float, input_kurt: float, atom=None):
+    """`SC.use_laws` on a dense law of 4 uses whose signals and inputs have the given kurtoses (an entry atom on the
+    inputs)."""
+    x = SC.Stat(1.0, kurt=input_kurt, atom=atom)
+    return SC.use_laws(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x))
 
 
 def _gain_bounds(exponent: float):
@@ -152,8 +154,13 @@ PLANTS = {
         Plant(lambda: _law(_flat(30), (_flat(60),), _moments=_moments_off_by_a_thousandth),
               lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused),
         Plant(lambda: _law_with_response(1.01), lambda: _law_with_response(1.0), raises=FirstStepRefused)),
-    "tensor_engine.step_constants:_gaussian_uses": guards(
-        _gaussian_uses, (3.0, 3.0), [(6.0, 3.0), (3.0, 1.8)], FirstStepRefused),
+    "tensor_engine.step_constants:use_laws": guards(
+        _use_laws, (1.0, 3.0), [(6.0, 3.0), (3.0, 1.8), (3.0, 3.0, SC.PointMass(2 / 3, zero=True))], FirstStepRefused),
+    "tensor_engine.use_limit:_premise": guards(
+        UL._premise, (FLAT, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)), {
+            (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a row step", (1,)): FirstStepRefused,
+            (CORRELATED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
+            (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError}),
     "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(

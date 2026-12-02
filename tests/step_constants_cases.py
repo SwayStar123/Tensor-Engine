@@ -8,6 +8,7 @@ locally.
 """
 import collections
 import dataclasses
+import functools
 import inspect
 import itertools
 import math
@@ -2137,7 +2138,7 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_root(128, 0.4, 7.5)),
                                      pytest.approx(math.sqrt(1280)))
     with pytest.raises(FirstStepRefused, match=PREMISE):        # the Gaussian ensemble's reading, 26% high: refused
-        use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, "rows"))
+        use_step(law, functools.partial(use_limit.normalised_step, block="rows"))
     columns = Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
     assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
 
@@ -2237,7 +2238,7 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
 # the gelu MLP's 8 uses under a step read on each row's and column's use vector (`use_limit`): its signals (gelu', the
 # cross-entropy's) and inputs (gelu) are not Gaussian, and the Gaussian ensemble's reading sat 1.20x Adafactor's
 # executed gain (findings 2026-11-04, 2026-12-02)
-PREMISE = "Gaussian premise not established"
+PREMISE = "Gaussian premise contradicted"
 PREMISE_REFUSED = {"adafactor", "adam_mini", "normuon"}       # on several uses of this file's nonlinear models
 
 
@@ -2259,6 +2260,64 @@ def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimize
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
           {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
+
+
+@pytest.mark.parametrize("name", ["W_h1", "W_out"])
+def test_adafactor_on_eight_uses_refuses_each_formerly_listed_weight(name):
+    """The two weights whose Adafactor gain sat 1.20x the executed one at batch 8 (formerly listed misses), each on
+    its own law: the whole-model reading stops at its first refusal. The law is the one Adam's composition of the
+    same model gives the weight (the transform reads it after the composition)."""
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    law = predict(graph, ADAM, base, {"width": 1.0}, 8, 1).params[(name, 0)].law
+    assert law.uses == 8 and not math.isclose(law.delta.kurt, 3.0)
+    with pytest.raises(FirstStepRefused, match=f"signals have kurtosis.*{PREMISE}"):
+        ADAFACTOR.transform.first_step(law, DEFAULT_BETAS)
+
+
+def _use_law(signals: float = 3.0, inputs: float = 3.0, atom=None, context=None):
+    """`_law`'s 8 flat uses on 16 x 16 with the signals' and inputs' kurtoses, and an entry atom on the inputs."""
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    x = Stat(1.0, kurt=inputs, atom=atom)
+    return GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1, kurt=signals), 8.0, True, x, context=context)
+
+
+def test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_contradicted():
+    """`GAUSSIAN_USES`: stated by a gain read on a side taken Gaussian, not where both sides have constant magnitude
+    (nothing assumed) nor by an action ratio (`GRADIENT_ENSEMBLE`'s); a kurtosis that is neither 3 nor 1 or a declared
+    entry atom contradicts it and refuses; the kurtosis-3 atom law of
+    `tests/test_use_limit.py::test_an_input_with_a_gaussians_kurtosis_can_break_the_premise`, undeclared, passes
+    with the premise stated: it is an assumption, which its kurtosis cannot establish."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import GAUSSIAN_USES, PointMass, StepContext
+    rows, factored = Elementwise(moment="rows"), Elementwise(power=2, moment="factored")
+    for transform, method, kurtoses, stated in ((rows, "first_step", (3.0, 3.0), True),
+                                                (rows, "first_step", (1.0, 3.0), True),
+                                                (factored, "first_step", (1.0, 1.0), False),
+                                                (rows, "action_ratio", (3.0, 3.0), False)):
+        sc = StepContext(None, 1, 1, tracked=frozenset())
+        getattr(transform, method)(_use_law(*kurtoses, context=sc), DEFAULT_BETAS)
+        assert (GAUSSIAN_USES in sc.stated) == stated, (method, kurtoses)
+    for law in (_use_law(signals=6.0), _use_law(inputs=1.8), _use_law(atom=PointMass(2 / 3, zero=True))):
+        with pytest.raises(FirstStepRefused, match=PREMISE):
+            rows.first_step(law, DEFAULT_BETAS)
+
+
+def test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms():
+    """Signals of kurtosis 1 (one magnitude) on independent uses with Gaussian inputs: Adam-mini's row step reads
+    `use_limit`'s exact form at the signals' constant d^T C_x d (E chi_8 / sqrt(8) above the Gaussian reading), and
+    its column step, whose columns are Gaussian given the inputs only for Gaussian signals, is refused."""
+    from tensor_engine import use_limit
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import chi_mean
+    law, gaussian = _use_law(signals=1.0), _use_law()
+    *ensemble, scale = _flat_ensemble(law)
+    gain, size = use_limit.normalised_step(*ensemble, "rows", laws=(use_limit.CONSTANT, use_limit.GAUSSIAN))
+    step = Elementwise(moment="rows").first_step(law, DEFAULT_BETAS)
+    assert (step.gain, step.fro) == (pytest.approx(scale * gain, rel=1e-12), pytest.approx(size, rel=1e-12))
+    assert Elementwise(moment="rows").first_step(gaussian, DEFAULT_BETAS).gain / step.gain == pytest.approx(
+        chi_mean(8) / math.sqrt(8), rel=1e-9)
+    with pytest.raises(FirstStepRefused, match="only for Gaussian signals"):
+        Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
 
 
 def test_adamuon_refuses_several_uses():

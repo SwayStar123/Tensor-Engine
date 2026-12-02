@@ -1,13 +1,11 @@
 """Muon's first step on the deterministic equivalent (`step_constants`) against the executed quintic, which divides each
 realisation's G by its own ||G||_F (`newton_schulz.orthogonalise`), while `SpectralLaw.tau` is normalised at E ||G||_F^2.
 
-Each comparison is judged at Z standard errors of the simulation plus, for a law read at finite size, a declared model
-band: the equivalent's finite-size error is not derived (nor does it follow one size here), so the bands are declared
-a little above the worst measured gap on these grids (EXECUTED_NORM_BUDGET: Muon's gain and size, 1.8% at 32 uses on
-16 x 16 and at 3 on 64 x 64; RANK_CAP_COUNT_BUDGET: the rank cap's count, 3.7% at 8 uses on 4 x 16, delta 0.15; the
-executed size is held
-above the lower end only, one-sided). A rank-one gradient of flat
-parts is exact (no model term, only the standard errors and float32's rounding)."""
+The equivalent's finite-size error is not derived, so its band is calibrated, never typed. Frozen rule: for each statistic
+(Muon's gain; its size; the rank cap's count at each delta), budget = max over CALIBRATION (CAP_GRID) shapes and their
+seeds of |relative gap| + Z relative standard errors; a comparison on HELD_OUT (CAP_HELD_OUT) shapes, on another seed
+stream, passes within budget + Z of its own standard errors. A rank-one gradient of flat parts is exact (no model term,
+only the standard errors and float32's rounding)."""
 from __future__ import annotations
 
 import functools
@@ -30,14 +28,15 @@ from tests.patching import patch_claim, with_constants
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 Z = bands.z(tests=40)       # two-sided normal quantile, Bonferroni over the comparisons of this file
-EXECUTED_NORM_BUDGET = 0.03     # budget: the equivalent's Muon gain and size at finite sizes (findings 2026-12-02)
-RANK_CAP_COUNT_BUDGET = 0.04    # budget: its count of singular values above the cap's cut (findings 2026-12-02)
 FLOAT32 = 1e-6              # relative rounding of the executed float32 quintic
 DRAWS = 10000
-GRID = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (8, 1, 64), (1, 16, 16),
-        (32, 16, 16)]       # (uses, rows, cols)
+CALIBRATION = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (32, 16, 16)]   # (uses, rows, cols)
+HELD_OUT = [(6, 12, 12), (5, 32, 32), (12, 8, 24), (24, 12, 16), (4, 48, 64), (3, 40, 40), (20, 16, 16)]
+RANK_ONE = [(8, 1, 64), (1, 16, 16)]
+HELD_OUT_SEEDS = 10_000     # offset of the held-out seed stream
 REFUSED = [(2, 2, 2), (8, 2, 64)]
 CAP_GRID = [(8, 8, 8), (16, 16, 16), (32, 32, 32), (4, 16, 16), (8, 4, 16), (16, 8, 8)]
+CAP_HELD_OUT = [(12, 12, 12), (24, 24, 24), (6, 8, 16), (12, 6, 12), (6, 24, 24), (20, 10, 10)]
 
 
 def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) -> GradientLaw:
@@ -46,15 +45,16 @@ def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) ->
                        context=context)
 
 
-def tolerance(case, error: float) -> float:
-    """Relative band for a statistic with relative standard error ``error``: exact for a rank-one gradient of flat parts."""
-    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else EXECUTED_NORM_BUDGET)
+def tolerance(case, error: float, budget) -> float:
+    """Relative band for a statistic with relative standard error ``error``: exact for a rank-one gradient of flat parts,
+    else widened by ``budget()`` (calibrated)."""
+    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else budget())
 
 
 @dataclass(frozen=True)
 class Draws:
-    """``DRAWS`` draws of G = scale Z1 Z2^T (uses columns each, scale making E ||G||_F^2 the law's `grad_f2`): the executed
-    quintic's <G, O(G)> and ||O(G)||_F^2, G's singular values and norm, and the same step normalised at sqrt(E ||G||_F^2)
+    """``DRAWS`` draws (seeded by the case, on the held-out stream if ``held_out``) of G = scale Z1 Z2^T (uses columns
+    each, scale making E ||G||_F^2 the law's `grad_f2`): the executed quintic's <G, O(G)> and ||O(G)||_F^2, G's singular values and norm, and the same step normalised at sqrt(E ||G||_F^2)
     (the fault: the equivalent's own normalisation) on the singular values, as it is and with each normalised singular
     value capped at 1 (as `SpectralLaw.values` caps tau)."""
     gain: np.ndarray
@@ -69,11 +69,11 @@ class Draws:
 
 
 @functools.cache
-def draws(case) -> Draws:
+def draws(case, held_out: bool = False) -> Draws:
     uses, rows, cols = case
     expected = math.sqrt(gradient_law(*case).grad_f2())
     scale = expected / math.sqrt(rows * cols * uses)
-    gen = torch.Generator().manual_seed(sum(case))
+    gen = torch.Generator().manual_seed(sum(case) + HELD_OUT_SEEDS * held_out)
     columns = {name: np.empty(DRAWS) for name in ("gain", "square", "norm", "fault_gain", "fault_square", "capped_gain", "capped_square")}
     s = np.empty((DRAWS, min(case[1:])))
     with np.errstate(all="ignore"):         # the fault's quintic diverges on singular values past ~1.15
@@ -91,21 +91,53 @@ def draws(case) -> Draws:
     return Draws(s=s, expected_norm=expected, **columns)
 
 
+def gain_gap(gain: float, gains: np.ndarray) -> tuple[float, float]:
+    """The relative gap of ``gain`` to the draws' mean, and its relative standard error."""
+    return gain / gains.mean() - 1.0, gains.std(ddof=1) / math.sqrt(len(gains)) / gains.mean()
+
+
+def fro_gap(fro: float, squares: np.ndarray) -> tuple[float, float]:
+    """The same for the size sqrt(E ||O(G)||_F^2) (a square root halves the relative error)."""
+    return fro / math.sqrt(squares.mean()) - 1.0, 0.5 * squares.std(ddof=1) / math.sqrt(len(squares)) / squares.mean()
+
+
+@functools.cache
+def budgets() -> tuple[float, float]:
+    """The frozen rule's (gain, size) budgets: the worst |gap| + Z standard errors over CALIBRATION."""
+    gaps = []
+    for case in CALIBRATION:
+        response, d = SC.muon_spectrum_response(gradient_law(*case)), draws(case)
+        gaps.append([abs(gap) + Z * error
+                     for gap, error in (gain_gap(response.gain, d.gain), fro_gap(response.fro, d.square))])
+    return tuple(np.max(gaps, axis=0))
+
+
 def gain_error(case, gain: float, gains: np.ndarray) -> tuple[float, float]:
     """The relative gap of ``gain`` to the draws' mean, and its band."""
-    return gain / gains.mean() - 1.0, tolerance(case, gains.std(ddof=1) / math.sqrt(len(gains)) / gains.mean())
+    gap, error = gain_gap(gain, gains)
+    return gap, tolerance(case, error, lambda: budgets()[0])
 
 
 def fro_error(case, fro: float, squares: np.ndarray) -> tuple[float, float]:
-    """The same for the size sqrt(E ||O(G)||_F^2) (a square root halves the relative error)."""
-    return fro / math.sqrt(squares.mean()) - 1.0, tolerance(
-        case, 0.5 * squares.std(ddof=1) / math.sqrt(len(squares)) / squares.mean())
+    """The same for the size."""
+    gap, error = fro_gap(fro, squares)
+    return gap, tolerance(case, error, lambda: budgets()[1])
 
 
-@pytest.mark.parametrize("case", GRID)
-def test_muons_gain_and_size_match_the_executed_quintic(case):
+@pytest.mark.parametrize("case", HELD_OUT)
+def test_muons_gain_and_size_match_the_executed_quintic_on_held_out_shapes(case):
     """`muon_spectrum_response` against the mean of <G, O(G)> and sqrt(E ||O(G)||_F^2) through the shipped
-    `orthogonalise` (default steps and eps), normalised by each draw's own norm."""
+    `orthogonalise` (default steps and eps), normalised by each draw's own norm, inside the band calibrated on other
+    shapes and seeds."""
+    response = SC.muon_spectrum_response(gradient_law(*case))
+    d = draws(case, held_out=True)
+    for error, band in (gain_error(case, response.gain, d.gain), fro_error(case, response.fro, d.square)):
+        assert abs(error) <= band, (case, error, band)
+
+
+@pytest.mark.parametrize("case", RANK_ONE)
+def test_muons_gain_and_size_are_exact_on_a_rank_one_gradient_of_flat_parts(case):
+    """The same comparison with no model term: only the standard errors and float32's rounding."""
     response = SC.muon_spectrum_response(gradient_law(*case))
     d = draws(case)
     for error, band in (gain_error(case, response.gain, d.gain), fro_error(case, response.fro, d.square)):
@@ -130,7 +162,7 @@ def test_the_equivalents_own_normalisation_is_not_the_executed_one(case):
 @pytest.mark.parametrize("case", [(8, 1, 64), (1, 16, 16)])
 def test_the_equivalents_normalisation_with_values_capped_at_one_is_not_the_executed_one_on_rank_one(case):
     """Planted: the finite version of the fault above (each normalised singular value capped at 1): a rank-one gradient's
-    value is ||G||_F, not sqrt(xi) (-12% in gain, -17% in size, measured, against bands of 1%)."""
+    value is ||G||_F, not sqrt(xi) (-12% in gain, -17% in size, measured, against the exact band)."""
     response = SC.muon_spectrum_response(gradient_law(*case))
     d = draws(case)
     assert np.isfinite(d.capped_gain).all()
@@ -162,24 +194,44 @@ def cap_delta(monkeypatch, delta: float | None) -> float:
 CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction counts) and one that cuts a bulk's middle
 
 
+def law_count(case) -> float:
+    """The law's count ((lower / lo)^2) of the rank cap on ``case`` under the claim as it now stands."""
+    return (SC.muon_rank_cap_range(gradient_law(*case))[0] / float(MUON_RANK_CAP.value("lo"))) ** 2
+
+
+@functools.cache
+def count_budget(delta: float | None) -> float:
+    """The frozen rule's count budget at ``delta`` (None: the claim's): the worst |law / executed - 1| + Z relative
+    standard errors over CAP_GRID, the law read under the claim patched to ``delta``."""
+    gaps = []
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        delta = cap_delta(monkeypatch, delta)
+        for case in CAP_GRID:
+            d = draws(case)
+            counts = executed_count(d, delta, d.norm)
+            error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
+            gaps.append(abs(law_count(case) / counts.mean() - 1.0) + Z * error)
+    return max(gaps)
+
+
 @pytest.mark.parametrize("delta", CAP_DELTAS)
-@pytest.mark.parametrize("case", CAP_GRID)
+@pytest.mark.parametrize("case", CAP_HELD_OUT)
 def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch):
-    """The law's count ((lower / lo)^2) against E #{(s_j / (||G||_F + eps))^2 >= delta^2} over the draws, each over its
-    own norm, and the executed size inside [lower, upper]: the upper end (the claim's) up to the standard errors, the
-    lower end (the equivalent's estimate of it) up to the standard errors and RANK_CAP_COUNT_BUDGET."""
+    """The law's count against E #{(s_j / (||G||_F + eps))^2 >= delta^2} over the draws (held out), each over its own
+    norm, inside the calibrated budget; and the executed size inside [lower, upper]: the upper end (the claim's) up to
+    the standard errors, the lower end (the equivalent's estimate of it) up to the standard errors and the budget,
+    one-sided (the executed size is held above the lower end only)."""
+    budget = count_budget(delta)
     delta = cap_delta(monkeypatch, delta)
-    lo, hi = (float(MUON_RANK_CAP.value(k)) for k in ("lo", "hi"))
+    hi = float(MUON_RANK_CAP.value("hi"))
     lower, upper = SC.muon_rank_cap_range(gradient_law(*case))
-    d = draws(case)
+    d = draws(case, held_out=True)
     counts = executed_count(d, delta, d.norm)
-    error = counts.std(ddof=1) / math.sqrt(DRAWS)
-    law_count = (lower / lo) ** 2
-    band = Z * error + RANK_CAP_COUNT_BUDGET * counts.mean()
-    assert abs(law_count - counts.mean()) <= band, (case, law_count, counts.mean())
+    error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
+    assert abs(law_count(case) - counts.mean()) <= (budget + Z * error) * counts.mean(), (case, law_count(case), counts.mean())
     size = math.sqrt(d.square.mean())
     size_error = 0.5 * d.square.std(ddof=1) / math.sqrt(DRAWS) / size
-    assert size >= lower * (1 - RANK_CAP_COUNT_BUDGET) - Z * size_error
+    assert size >= lower * (1 - budget) - Z * size_error
     assert size <= upper + Z * size_error
     assert upper == pytest.approx(hi * math.sqrt(min(case)), rel=1e-6)
 
@@ -197,7 +249,6 @@ def test_the_count_check_tells_the_expected_norm_from_the_executed_one(case):
 # ----- a rank-one gradient: one value at tau = 1, ||G||_F^2 over its mean a product of Gaussian quadratic forms
 
 RANK_ONE_DRAWS = 1_000_000
-GAMMA_BAND = 0.05       # declared: relative, a little above the worst measured Gamma moment-match gap (2.8%)
 PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
 
 
@@ -215,19 +266,20 @@ def norm_root_draws(profile, cols: int) -> tuple[float, float]:
 
 
 def rank_one_reading(profile, cols: int):
-    """The rank-one law's E xi^(1/2) (`SpectralLaw.sum` at power 1/2 of 1), whether it is matched, and whether the law's
-    step context states `ISOLATED_VALUE`."""
+    """The rank-one law's E xi^(1/2) (`SpectralLaw.sum` at power 1/2 of 1), whether it is matched, whether the law's
+    step context states `ISOLATED_VALUE`, and E xi^2 = prod (1 + 1 / shape) over the forms' Gamma shapes."""
     context = StepContext(None, 1, 1, tracked=frozenset())
     law = gradient_law(1, len(profile), cols, np.asarray(profile) / np.mean(profile), context)
     spectrum, _ = SC.gradient_spectrum(law)
     assert spectrum.rank == 1.0 and spectrum.single.sum() == 1 and spectrum.tau[spectrum.single][0] == pytest.approx(1.0)
-    return spectrum.sum(lambda tau: np.ones_like(tau), 0.5), spectrum.matched, ISOLATED_VALUE in context.stated
+    second_moment = math.prod(1.0 + 1.0 / shape for shape in spectrum.norms)
+    return spectrum.sum(lambda tau: np.ones_like(tau), 0.5), spectrum.matched, ISOLATED_VALUE in context.stated, second_moment
 
 
 def test_a_rank_one_gradient_of_flat_parts_is_exact_and_unstated():
     """Flat rows and columns: ||G||_F^2 is a product of chi^2 forms, which the norm rule integrates: the law's E xi^(1/2)
     equals the draws' to their standard errors; `matched` is False and `ISOLATED_VALUE` is not stated."""
-    law, matched, stated = rank_one_reading([1.0] * 8, 16)
+    law, matched, stated, _ = rank_one_reading([1.0] * 8, 16)
     draw, error = norm_root_draws([1.0] * 8, 16)
     assert abs(law - draw) <= Z * error and not matched and not stated
 
@@ -235,17 +287,20 @@ def test_a_rank_one_gradient_of_flat_parts_is_exact_and_unstated():
 @pytest.mark.parametrize("name", PROFILES)
 def test_a_rank_one_gradient_over_nonflat_rows_is_a_gamma_match_and_stated(name):
     """A weighted chi^2 over the rows is read as a Gamma at its mean and variance: `matched`, `ISOLATED_VALUE` stated. The
-    reading is close to the simulated E xi^(1/2) (within GAMMA_BAND) but not equal to it (the gap is resolved: moderate
-    rows -0.4%, strong -2.8%, measured)."""
-    law, matched, stated = rank_one_reading(PROFILES[name], 16)
+    reading is not equal to the simulated E xi^(1/2) (the gap is resolved) but inside the derived moment bracket: for any
+    xi >= 0 with E xi = 1, 1 / sqrt(E xi^2) <= E xi^(1/2) <= 1 (Jensen; Hoelder), and the Gamma match has the true E xi^2,
+    so both lie in it and |law / draw - 1| <= sqrt(E xi^2) - 1. The bound is loose; the measured gaps (moderate rows -0.4%,
+    strong -2.8%) are measurements, not thresholds."""
+    law, matched, stated, second_moment = rank_one_reading(PROFILES[name], 16)
     draw, error = norm_root_draws(PROFILES[name], 16)
     assert matched and stated
-    assert Z * error < abs(law / draw - 1.0) <= GAMMA_BAND
+    gap = abs(law / draw - 1.0)
+    assert Z * error < gap <= math.sqrt(second_moment) - 1.0 + Z * error
 
 
 def test_the_gamma_reading_check_fails_for_the_flat_reading_of_nonflat_rows():
     """Planted: a flat-rows law (a chi^2, exact) against the strongly non-flat draws is farther than the Gamma match."""
-    flat, _, _ = rank_one_reading([1.0] * 4, 16)
-    law, _, _ = rank_one_reading(PROFILES["strong"], 16)
-    draw, _ = norm_root_draws(PROFILES["strong"], 16)
-    assert abs(flat / draw - 1.0) > abs(law / draw - 1.0) + GAMMA_BAND / 10
+    flat, _, _, _ = rank_one_reading([1.0] * 4, 16)
+    law, _, _, _ = rank_one_reading(PROFILES["strong"], 16)
+    draw, error = norm_root_draws(PROFILES["strong"], 16)
+    assert abs(flat / draw - 1.0) > abs(law / draw - 1.0) + Z * error

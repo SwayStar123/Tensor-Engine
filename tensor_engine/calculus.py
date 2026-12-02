@@ -1606,7 +1606,7 @@ class Elementwise(Transform):
         if self.moment is SecondMoment.FACTORED and not self.moment.sign_first_step(law):
             return use_step(law, use_limit.factored_step)
         if not self.moment.sign_first_step(law):
-            return use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, self.moment.value))
+            return use_step(law, functools.partial(use_limit.normalised_step, block=self.moment.value))
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
