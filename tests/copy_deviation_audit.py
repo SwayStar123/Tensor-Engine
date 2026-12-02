@@ -235,14 +235,12 @@ def named_stream() -> Graph:
 
 
 def stream_deviation_refused() -> Fired:
-    """Whether `named_stream`'s derivation is refused on its stream's init deviation's O(1) row (any other refusal
-    raises)."""
+    """Whether `named_stream`'s derivation is refused with its stream's init deviation's O(1) row among the conflicting
+    rows."""
     try:
         derive_for(named_stream(), ADAM)
     except DerivationError as error:
-        if "stream stream's init deviation is O(1)" not in str(error):
-            raise
-        return True
+        return "stream stream's init deviation is O(1)" in str(error)
     return False
 
 
@@ -352,7 +350,7 @@ def derived(case: Case):
 
 def _uncapped(check, *args):
     """``check(*args)`` with no copy deviation capped at its tensor's trained scale (`copies.capped` the identity)."""
-    with mock.patch.object(copies, "capped", lambda op, terms, cap, ctx: terms):
+    with mock.patch.object(copies, "capped", lambda op, terms, cap, ctx, part: terms):
         return check(*args)
 
 

@@ -857,21 +857,41 @@ class _LPContext(_Channels):
 
     @_formal_choice
     def saturate(self, op: Op, x, cap, why: str | None = None):
-        """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
-        nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
+        """min(x, cap), which is not linear: x where every feasible point has x <= cap (`_below`), else the exact
         minimum (`minimum`, its case split named ``why``). The negative reads in x take the previous solve's scales
         where they have no exact affine form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each
         saturation of a stream's norm would add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
-        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False)):
-            result = x
-        else:
+        if not self._below(x, cap):
             self.frozen = frozen or self.used_known
-            result = self.minimum(op, x, cap, why)
+            x = self.minimum(op, x, cap, why)
         self.frozen, self.used_known = frozen, used or self.used_known
-        return result
+        return x
+
+    def _below(self, x, cap) -> bool:
+        """Whether every feasible point has x <= cap: their difference is a nonnegative sum of upper-bound variables,
+        each <= 1, plus a constant <= 1 on every ray (`nonpositive`)."""
+        return _proof(self._known_reads(Affine(ONE) + x - cap, hold=False))
+
+    def saturate_max(self, op: Op, terms: list, cap, name: str, why: str) -> list:
+        """max(terms) at most ``cap`` (`saturate`), with one case split at most: two or more terms not proved below it
+        are bounded by one variable R[name] (no upper bound of its own: it may exceed 1), which is saturated."""
+        used, frozen, self.used_known = self.used_known, self.frozen, False
+        read = [self._known_reads(t, hold=False) if isinstance(t, Affine) else t for t in terms]
+        loose = [t for t in read if not self._below(t, cap)]
+        self.frozen = frozen or self.used_known
+        if len(loose) > 1:
+            raw = Affine.var(Var("R", name))
+            self.terms[Var("R", name)] = loose
+            if self.frozen:
+                self.frozen_terms.add(Var("R", name))
+            for term in loose:
+                self.le(term - raw, ONE, f"term of R[{name}]")
+            read = [t for t in read if t not in loose] + [raw]
+        self.frozen, self.used_known = frozen, used or self.used_known
+        return [self.saturate(op, t, cap, why) for t in read]
 
     @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
@@ -1055,11 +1075,12 @@ BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", "Vi", "Vt", *(k + c for k 
 
 
 def _bound(v: Var) -> bool:
-    """Whether an LP variable is an upper-bound variable, not a parameter's exponent, a multiplier or an exact minimum
-    (`_LPContext.minimum`, which has no upper bound of its own)."""
+    """Whether an LP variable is an upper-bound variable, not a parameter's exponent, a multiplier, an exact minimum
+    (`_LPContext.minimum`) or the max a saturation caps (`_LPContext.saturate_max`), which have no upper bound of their
+    own."""
     if v.kind in BOUND_KINDS:
         return True
-    if v.kind in ("sigma", "mu", "alpha", "M"):
+    if v.kind in ("sigma", "mu", "alpha", "M", "R"):
         return False
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
@@ -2200,9 +2221,9 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
     stream op's terms, registered at the first stream op visited where the stream can deviate (`Flow.streams`);
-    None for copies exact at init that nothing makes deviate. Each term is capped at the output's trained scale
-    (`copies.capped`: an exact minimum where not proved below it), so each variable's O(1) row holds whatever an
-    over-stated term reads."""
+    None for copies exact at init that nothing makes deviate. Each part is capped at the output's trained scale
+    (`copies.capped`: one exact minimum per part where not proved below it), so each variable's O(1) row holds whatever
+    an over-stated term reads."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
@@ -2218,7 +2239,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
     trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
                                          ctx, flow)
-    init_terms, trained_terms = (copies.capped(op, terms, trained[out], ctx) for terms in (init_terms, trained_terms))
+    init_terms, trained_terms = (copies.capped(op, terms, trained[out], ctx, f"{out.name}@{axis}:{part}")
+                                 for terms, part in ((init_terms, "init"), (trained_terms, "trained")))
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
         ctx.frozen = False
@@ -6666,6 +6688,9 @@ class _EvalContext(_Channels):
 
     def saturate(self, op: Op, x: Mono, cap: Mono, why: str | None = None) -> Mono:
         return x.min(cap)
+
+    def saturate_max(self, op: Op, terms: list, cap: Mono, name: str, why: str) -> list:
+        return [t.min(cap) for t in terms]
 
     def factor(self, op: Op) -> Mono:
         fixed = op.factor

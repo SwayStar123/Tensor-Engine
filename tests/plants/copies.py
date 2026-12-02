@@ -80,8 +80,8 @@ def _uncapped_in(context: type, check, *args):
     LP's `solve._LPContext` or the evaluation's `solve._EvalContext`): the two caps disagreeing."""
     real = copies.capped
 
-    def capped(op, terms, cap, ctx):
-        return terms if isinstance(ctx, context) else real(op, terms, cap, ctx)
+    def capped(op, terms, cap, ctx, part):
+        return terms if isinstance(ctx, context) else real(op, terms, cap, ctx, part)
     return _without(copies, "capped", capped, check, *args)
 
 

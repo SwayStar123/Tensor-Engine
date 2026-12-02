@@ -482,12 +482,12 @@ def deviation_row(axis: str) -> str:
     return DEVIATION_ROW + axis
 
 
-def capped(op: Op, terms: list, cap, ctx) -> list:
-    """``terms`` of a part of op's output deviation, each at most ``cap``, the output's trained scale (`ctx.saturate`).
-    Sound per part: the init part is the deviation of the output less its parameters' updates' action, the trained part
-    that of its change, each at most the trained scale (|c_b - c_bar| <= 2 max_b |c_b|), and so at most an upper bound
-    of it."""
-    return [ctx.saturate(op, term, cap, f"{op.output.name}'s deviation at most its trained scale") for term in terms]
+def capped(op: Op, terms: list, cap, ctx, part: str) -> list:
+    """``terms`` of ``part`` of op's output deviation, their max at most ``cap``, the output's trained scale
+    (`ctx.saturate_max`). Sound per part: the init part is the deviation of the output less its parameters' updates'
+    action, the trained part that of its change, each at most the trained scale (|c_b - c_bar| <= 2 max_b |c_b|), and so
+    at most an upper bound of it."""
+    return ctx.saturate_max(op, terms, cap, part, f"{op.output.name}'s deviation at most its trained scale")
 
 
 def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, flow: Flow, cap: Mono) -> tuple:
@@ -495,8 +495,9 @@ def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, f
     and changes by channel (`trained_terms`), each `capped` at its trained scale ``cap``."""
     inits, trains = [part[0] for part in parts], [part[1] for part in parts]
     init = None if op.output.name in flow.exact else mono_max(capped(op, init_terms(op, xs, inits, p, ctx, flow), cap,
-                                                                     ctx))
-    return init, mono_max(capped(op, trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow), cap, ctx))
+                                                                     ctx, "init"))
+    return init, mono_max(capped(op, trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow), cap, ctx,
+                                 "trained"))
 
 
 def total(parts: tuple):
