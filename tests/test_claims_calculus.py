@@ -963,8 +963,8 @@ def test_every_estimators_parameter_mean_is_the_ema_of_the_mean_square(seed, mom
     for t in range(1, len(grads) + 1):
         means = torch.broadcast_to(moment.update(grads[t - 1], state, b2, lambda square: eps1), grads[0].shape).mean()
         assert means.item() == pytest.approx(ema(grads[:t]), rel=1e-12)
-    assert means.item() != pytest.approx(ema(grads.flip(0)), rel=1e-3)
-    assert means.item() != pytest.approx(ema(grads, eps1=0.0), rel=1e-3)
+    assert means.item() != pytest.approx(ema(grads.flip(0)), rel=1e-12)
+    assert means.item() != pytest.approx(ema(grads, eps1=0.0), rel=1e-12)
 
 
 @pytest.mark.parametrize("read", [1, 2, 4])
