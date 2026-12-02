@@ -184,8 +184,8 @@ def measured(model: str) -> tuple:
 
 # per premise check, the executed tensor its margin reads (an input of the source's op by index; None: the source as
 # its consumers read it) and a factor taking it past the premise: a floored norm's rows 1e-12 of their moment (below
-# eps), a Sinkhorn's logits 1e3 (past H*), a pool's output 1e-2 (below its floor)
-REFUTING = {FLOOR_ROWS_CHECK: (0, 1e-6), SINKHORN_RANGE_CHECK: (0, 1e3), POOL_OUTPUT_CHECK: (None, 1e-2)}
+# eps), a Sinkhorn's logits 1e3 (past H*), a pool's output 1e-6 (below its lower base)
+REFUTING = {FLOOR_ROWS_CHECK: (0, 1e-6), SINKHORN_RANGE_CHECK: (0, 1e3), POOL_OUTPUT_CHECK: (None, 1e-6)}
 
 
 @contextmanager
