@@ -215,27 +215,47 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def premised_retention(self, op, base):
         """An executed mixing whose producer bounds the mean's per-block share by its logits' range
-        (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, with write
-        coefficients nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2), for a
-        stream started as exact copies (the spread invariant's base case, `Stream.base_value`)."""
-        from . import of
-        mixing, write = op.inputs[1], op.inputs[2]
-        bound = None if mixing.producer is None else of(mixing.producer).mixing_bound(
-            mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
-        if (bound is None or bound.retention is None or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
-                or not self._keeps_mean(op, base)):
+        (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, where the structure
+        keeps the share (`retains_along`), for a stream whose start's spread is bounded (`Stream.base_value`)."""
+        axis = self.retains_along(op)
+        if axis is None or not self._bounds_mean(op, base):
             return None
-        axis = op.attrs["copy_axis"]
+        mixing = op.inputs[1]
         return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({axis})), SINKHORN_RANGE_CHECK,
-                         mixing.producer.output.name, bound.retention, axis)
+                         mixing.producer.output.name, self._mixing_bound(op).retention, axis)
+
+    def retains_along(self, op):
+        """Its copy axis where the mixing is not exactly doubly stochastic (such a mixing keeps the mean itself,
+        `keeps_stream_moment`, which claims no spread bound), its producer bounds the share by the logits' range, the
+        write coefficients are nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2) and
+        the branch is centred given the stream, the mixing and the coefficients (`centred_write`): each block then keeps
+        the spread invariant (claims.STREAM_MEAN_RETENTION)."""
+        stream, mixing, write, branch = op.inputs
+        bound = self._mixing_bound(op)
+        if (op.attrs["doubly_stochastic"] or bound is None or bound.retention is None
+                or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
+                or centred_write(branch, stream, mixing, write) is None):
+            return None
+        return op.attrs["copy_axis"]
 
     @staticmethod
-    def _keeps_mean(op, base) -> bool:
-        """Whether the input's base bounds its mean over the copy axis from below and the write is centred given the
-        stream, the mixing and the write coefficients (`centred_write`)."""
+    def _mixing_bound(op):
+        from . import of
+        mixing = op.inputs[1]
+        return None if mixing.producer is None else of(mixing.producer).mixing_bound(
+            mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
+
+    @staticmethod
+    def _bounds_mean(op, base) -> bool:
+        """Whether the input's base bounds its mean over the copy axis from below."""
+        return base.side in (EXACT, AT_LEAST) and op.attrs["copy_axis"] in base.mean_over
+
+    @classmethod
+    def _keeps_mean(cls, op, base) -> bool:
+        """`_bounds_mean`, and the write centred given the stream, the mixing and the write coefficients
+        (`centred_write`)."""
         stream, mixing, write, branch = op.inputs
-        return (base.side in (EXACT, AT_LEAST) and op.attrs["copy_axis"] in base.mean_over
-                and centred_write(branch, stream, mixing, write) is not None)
+        return cls._bounds_mean(op, base) and centred_write(branch, stream, mixing, write) is not None
 
     def base_value(self, op, bases, graph):
         """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
