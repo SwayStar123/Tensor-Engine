@@ -1983,7 +1983,8 @@ def _stored_reshaped(traced: Traced, engine, name: str) -> bool:
         for op in engine.graph.ops)
 
 
-def check_names(traced: Traced, names, key: str, members: Mapping[str, tuple[str, ...]] | None = None) -> list[str]:
+def loaded_names(traced: Traced, names, key: str,
+                 members: Mapping[str, tuple[str, ...]] | None = None) -> list[str]:
     """The module parameter names of ``names`` the check graph's stored parameter ``key`` (``<engine name>__<layer>``)
     is loaded from."""
     engine_name, layer = key.rsplit("__", 1)
@@ -1998,7 +1999,7 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                   for name, value in model.named_parameters(remove_duplicate=False)}
     with torch.no_grad():
         for key, target in engine.params.items():
-            candidates = check_names(traced, parameters, key, members)
+            candidates = loaded_names(traced, parameters, key, members)
             engine_name = key.rsplit("__", 1)[0]
             if not candidates:
                 raise FrontendError(f"graph check: no module parameter maps to {key!r}")

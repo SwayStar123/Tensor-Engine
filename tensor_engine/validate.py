@@ -85,7 +85,7 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, canonical_graph, check_names, child_path, node_block, original_parameter_name,
+from .frontend import (_MULTIPLIERS, canonical_graph, child_path, loaded_names, node_block, original_parameter_name,
                        stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
 from .setup_runtime import parameters, unique
@@ -4108,8 +4108,8 @@ class UserModule:
 
     def init_std(self, built, key: str, op) -> float | None | str:
         """As `ShippedModel.init_std`, from the init plan's entries of the module parameters loaded into ``key``
-        (`frontend.check_names`), which the check graph reads unmultiplied: a multiplied one is refused."""
-        kinds = {self._init_plan[name] for name in check_names(self.traced, self._init_plan, key)}
+        (`frontend.loaded_names`), which the check graph reads unmultiplied: a multiplied one is refused."""
+        kinds = {self._init_plan[name] for name in loaded_names(self.traced, self._init_plan, key)}
         if len(kinds) != 1:
             return f"its module parameters start differently: {sorted(map(str, kinds))}"
         ((kind, value, multiplier),) = kinds
