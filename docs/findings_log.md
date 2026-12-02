@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Narrowing frees no release coefficient: LP rows carry no premise, and most contracts are one-sided
+
+Splitting each coefficient's status into the shared existence part and its value's own part (todo O32) moves no
+release coefficient: dense Llama 273, DeepSeek-V4.1 565 and Kimi K3 831 coefficients stay stated. Their value parts
+give 39 / 83 / 120 proved (the MultiplierFree multipliers: ONE for every LP solution), 234 / 482 / 711 stated, and
+render-only premises now sit only on the coefficients they act on (dense Llama: 14 of 62). The existence part keeps every
+LP premise (48 / 107 / 93) and claim (25 / 47 / 46 uncredited), because no LP row records the premises its rule read, so
+the narrowing calculus (`narrowing`, test B) has no engine input. Even with row tags, the contracts of the 13 most
+frequent premises (`research/failure_contracts.md`) are mostly one-sided with an unbounded lower side: a failure
+deletes the lower-bound rows that pin a maximal coefficient, so a binding row's tag stays charged. No coefficient can
+be module-checked either: every one reads uncredited claims.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
