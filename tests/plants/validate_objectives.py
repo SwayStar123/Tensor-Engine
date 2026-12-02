@@ -351,8 +351,9 @@ PLANTS = {
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),
-        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError),
-        Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
+        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError)),
+    "tensor_engine.validate:_read_slices": Plant(lambda: _slices_lost(True), lambda: _slices_lost(False),
+                                                 raises=ValueError),
     "tensor_engine.validate:module_conformance": (
         Plant(lambda: _module_run(True), lambda: _module_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
