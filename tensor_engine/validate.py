@@ -45,7 +45,7 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import finite_width, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHANGE_PARTS, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
@@ -56,7 +56,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR
+from .crossover import FLOORED_DIVISOR, LOWERS, RAISES, UNIT_CROSSOVER_CONSTANT, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -2427,9 +2427,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
-        parts = change_parts(changes, name, axis, ratios) if quantity == "delta" else None
-        if parts is not None:
-            bound = parts if bound is None else _merged(key, bound, parts, axis)
+        if (unit := unit_reach(first if quantity == "forward" else changes, key, m, axis, step)
+                if quantity in ("forward", "delta") else None) is not None:
+            bound = unit if bound is None else _merged(key, bound, unit, axis)
         if bound is not None and bound.side == UNDETERMINED:
             checks.append(undetermined(f"its derived exponent's side is undetermined: {bound.why}"))
             continue
@@ -2444,7 +2444,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 # its attained part leads over these ratios: two-sided here, but for a raising lift
                 bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
-            own_stated if quantity == "own" else ()) + ((CHANGE_PARTS,) if parts is not None else ())
+            own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
@@ -2511,45 +2511,33 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
 
 
-def _rest_reading(d: Derivation, name: str, axis: str) -> Derivation:
-    """``d`` read with ``name`` stepping and growing `OWN_SUPPRESSION` powers of ``axis`` below its own, every other
-    class as ``d`` reads it (the mirror of `_own_reading`), memoised on ``d``."""
-    key = ("rest", name, axis)
-    if key not in d.orders_memo:
-        s, low = d.scales[name], Mono.of(**{axis: -OWN_SUPPRESSION})
-        d.orders_memo[key] = reading(d, {**d.scales, name: replace(s, mu=s.mu + low, grown=(
-            None if s.grown is None else s.grown + low))})
-    return d.orders_memo[key]
+def unit_reach(d: Derivation, key: tuple[str, str], m, axis: str, step: int) -> Bound | None:
+    """The bound row ``key`` of exponent ``m`` carries along ``axis`` where an identity's crossover located only by a
+    unit constant reaches it (`crossover.UNIT_CROSSOVER_CONSTANT`: its dropped term's size against its leading one's
+    is neither derived nor bounded, so the dropped term may lead at any measured size). The row's slope then lies
+    between its exponent and that moved by each such crossover's gap times its reach coefficient
+    (`Derivation.crossover_reach`): an upper bound floored there where each lowers it, a lower bound where each raises
+    it, undetermined where they disagree or one's coefficient is not derived."""
+    found = [r for r in d.crossover_reach(axis).get(key, ()) if unit_located(r.crossover) and r.crossover.applies(step)]
+    if not found:
+        return None
+    why = "; ".join(dict.fromkeys(f"{r.crossover}" for r in found))
+    sides = {r.direction for r in found}
+    if any(r.coefficient is None for r in found) or not sides <= {LOWERS} and not sides <= {RAISES}:
+        return Bound(UNDETERMINED, f"reached by unit-located crossovers with no one direction: {why}",
+                     UNIT_CROSSOVER_CONSTANT)
+    if sides == {RAISES}:
+        return Bound(LOWER, f"its dropped terms may lead and raise it: {why}", UNIT_CROSSOVER_CONSTANT)
+    gap = sum(r.coefficient * (r.crossover.leading - r.crossover.dropped) for r in found)
+    return Bound(UPPER, f"its dropped terms may lead, their constants not derived: {why}", UNIT_CROSSOVER_CONSTANT,
+                 m + Mono.of(**{axis: -gap}))
 
 
-def change_parts(d: Derivation, t: str, axis: str, ratios) -> Bound | None:
-    """The bound parameter use ``t``'s change row carries over ``ratios`` where its class's step leads it: the row is
-    that step's part plus the rest (its input's change through the weight, `_rest_reading`), whose constants' ratio is
-    not derived, so its slope lies between their exponents (`CHANGE_PARTS`): an upper bound at the row's exponent,
-    floored at the rest where the rest is attained (its own bound's floor where it is an upper bound). None where ``t``
-    is no stepped use, the rest is none or ties with the row (two-sided), or the rest does not evaluate (two-sided:
-    no part is claimed)."""
-    op = d.graph.tensors[t].producer
-    if op is None or op.param is None or op.attrs.get("parameter_detached") or d.scales[op.param.name].mu is None \
-            or d.delta.get(t) is None:
-        return None
-    try:
-        e = _rest_reading(d, op.param.name, axis)
-    except UNSOLVED:
-        return None
-    rest, row = e.delta.get(t), engine_slope(d.delta[t], axis, ratios)
-    low = None if rest is None else engine_slope(rest, axis, ratios)
-    # at or below the step's suppressed part, the rest is none (an unchanging input)
-    if low is None or not row - OWN_SUPPRESSION + SLOPE_ROUNDING < low < row - SLOPE_ROUNDING:
-        return None
-    why = (f"its class's step leads it, its input's change through the weight ({rest}) lies below, their constants' "
-           "ratio not derived")
-    own = bounds(e, e, axis, None).get(("delta", t))
-    if own is None or own.side == LOWER:
-        return Bound(UPPER, why, CHANGE_PARTS, rest)
-    if own.side == UPPER and own.floor is not None:
-        return Bound(UPPER, f"{why}; the rest is an upper bound: floored at its attained part", CHANGE_PARTS, own.floor)
-    return Bound(UPPER, f"{why}; no floor: the rest is not attained ({own.why})", CHANGE_PARTS)
+def unit_located(c: Crossover) -> bool:
+    """Whether an "above" identity's crossover is located only by a unit reading: no law's span, a constant not
+    derived or a non-count argument read at 1, and no upper bound on its place."""
+    return (c.kind == "identity" and c.holds == "above" and c.span is None and not c.conservative
+            and (c.constant is None or bool(c.unit)))
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,

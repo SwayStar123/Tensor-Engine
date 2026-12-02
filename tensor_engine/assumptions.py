@@ -2111,12 +2111,6 @@ FIRST_STEP_ALIGNMENT = Stated(
     "allowance; it fails where B T reaches a growing fan (the overlaps lead and fall, a CLT sum). The rows' weights "
     "(output gradients) are read as incoherent; one base build reads nu, not its exponent (`nu >= 1`: partial).",
     check="first_step_alignment")
-CHANGE_PARTS = Stated(
-    "uncorrelated change parts",
-    "a parameter use's one-step change is the part its class's step moves (its own step on its input, and that step's "
-    "reach into the input) plus the rest (the input's change through the weight); the two are uncorrelated (a "
-    "non-negative cross term), so the row's mean square is the sum of theirs and its log-slope over any ratios an "
-    "energy-weighted mean of theirs, between their exponents. Their constants' ratio is not derived.")
 SMALL_POLAR_RETRACTION = Stated(
     "small polar retraction",
     "a first step retracted onto a Stiefel manifold (s x polar) moves the weight no farther than the step itself to "
