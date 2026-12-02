@@ -24,6 +24,45 @@ O27 (break-it #427), reproduced through shipped ops and fixed in the rules.
   has E x.b = 0 but cos ~ 1/hd per draw at every width (hd = 1: +-1, the row cancels on half the draws). The first
   guard (`centred_write` not None) passed it; `keeps_stream_moment` (O26) still reads that expectation (todo O27 e).
 
+## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
+
+Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
+JSON (no descriptor) and a quintic-derived Muon rendered for exact-polar Muon (same four structure reads, different
+orthogonaliser proof and spectrum). Now `derive_for` records, per stepped parameter, a text of everything the rules read
+of the descriptor (`calculus.update_contract`; Adam's implicit clocks normalised to `MemoryClocks.default`);
+`parameterize` refuses a requested optimizer with another contract, `param_groups` compares each rule's recorded
+contract with the target's and refuses rules without one, `export_rules` / `load_rules` keep it, and groups run a copy
+of the descriptor. New-user trip-up: rules from `derive(graph)` (no optimizer read) render for display but no longer
+execute; the refusal names `derive_for`. Limits: a stock `torch.optim` class still cannot check the descriptor; the
+contract records where each descriptor, transform and manifold attribute is defined, what a user function reads
+(code digest, closures, defaults, globals, bound objects) and each group's stored layout; state it cannot describe is
+refused (`Unrecordable`). Codegen's target class is checked by running it against `EngineOptimizer` (10 steps).
+Moving the frontend tests to `derive_for` showed a weight read through a layout view (`w.t()`, stored transposed)
+does not state Adam's dense gradient support (`DENSE_GRADIENT_SUPPORT` and `DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`)
+while the same weight stored (out, in) does; both derive the same coefficients. Open: whether the view's support is derived or the statement dropped.
+A use that reaches no loss is pruned from the derivation's stepped copy (`Derivation.graph`) but stays in the model's
+geometry, so a step reading its uses' norms (`Dual`) is derived without it and executed with it: the contract (recorded
+on what the derivation read) refuses that execution.
+
+## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
+
+A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
+Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_groups.py`): `widths` not a pair, equal,
+or given with `axes`; a non-base build failing on the example (possibly a builder whose first parameter is not the
+width); an objective passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced`
+or a torch optimizer where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module;
+an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for; `param_groups` requires
+`optimizer=`, refuses rules whose descriptor updates a parameter otherwise than it (equal update data under another
+name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
+derived for different optimizers. `parameterize(d, X)` refuses a derivation made for an optimizer that reads the
+update structures, ranks, rescaled steps or weight reads otherwise than X (`solve.structure_mismatch`, beside the eps
+and row-block checks; assumptions overridden on the derivation, as in an ablation, are not a mismatch):
+an Adam derivation rendered for Muon or SOAP changed 24 of a transformer's coefficients silently and kept Adam's
+premises. An optimizer reading the same (another name, Lion) still renders, with certificates restated. Limits:
+- **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
+- **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
+  an optimizer records none and `parameterize` sizes it for its own (by design).
+- **A builder that ignores its first argument** (the same model at every width) is not detected.
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
@@ -34,6 +73,90 @@ deviation is O(1)" under the pinned norm gains), a test written before #509 (cop
 - Executed (`experiments/ngram_gate_spread.py`, widths 128-512, 8 seed sets): the spread over the 4 branches is 0.87
   at init (sqrt(3/4) for unit-variance gates), slope -0.003 +- 0.008; one Adam step's change: slope -0.61 +- 0.02.
 - Measuring it found a #504 crash: setup's check read the n-gram rows' law along a target's stack axes too.
+## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
+
+`test_vitmoe_misses_three_classes_own_steps_along_depth` (slow) finds rows beyond its listed misses, at 0.06 standard
+errors since #475's module loss cotangent (about 0.15 before, where the same gaps hid in the noise):
+- grad / param / eps / damped of `patch.*`, `flatten`, `transpose`: measured +0.27 ± 0.055 along depth against the
+  engine's −1/2, which #442 (N3, unread positions) set from L^0; N3 was checked only on LayerScale ViTs, vitmoe has none.
+- grad / param / eps of `moe.up`, grad `gelu_1`: −0.17 ± 0.064 against −1; own `moe.up` +0.86 against 0.
+Its listed `step attn.k` and `step moe.down` no longer fire. Open: theory first (possibly N3's position-read sweep);
+the test is a strict xfail until then.
+## 2026-11-29 — GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows
+
+Archfuzz's fixed-seed subset on master 6879f9622:
+- Engine, fixed: a key bias before grouped-query attention's `repeat_interleave` (`expand`) has an exactly zero
+  gradient (the key softmax cancels q . b_k), but `expand` passed only a feature-constant shift, so the engine stepped
+  it (seed 182: float64 / float32 gradient RMS 2.1e-9, a failed `signal` finding). An expand copies within a position,
+  so it passes position and key shifts too (`Expand.invariance`); the liveness tests' GQA graph (`gqa_biases`) agrees
+  with autograd at seeds 0, 1, 2 and fails without the rule. A zero-RMS crash hid it at #464; exposed since #475.
+- Engine, fixed: since #475 a first-step reading gives a parameter whose first update comes later no step (`mu` None);
+  the evaluation's normalisation (`solve._scales`) then dropped its grown part, which `first_updates` keeps, so a
+  zero-init bias's forward rule read nothing (seeds 112, 195: `KeyError: 'grown'`).
+- Measurement: Muon's use-count check (#476) refused the run where a use's tensor has no FX record (the packed
+  in_proj of `nn.MultiheadAttention`, seed 80); that count is now unverified, the rows resting on it undetermined
+  (`validate._unrecorded_uses`), as a routed member's.
+- Referee: the gate judged every row, but its null (master 36fae2e) measured forward, grad, delta and param rows only.
+  The damped (#454) and update (#476) rows, near-copies of a parameter's own rows, split the level until the 12
+  confirmation seeds were underpowered (seeds 6, 13, 80, 112, 173, 195, 210). It now judges the quantities its null
+  covers (`gate.CALIBRATED_QUANTITIES`); a null over the others is open.
+- Seed 32's along-copies under-statement (copies17, ln16) also confirms at step 3 since #484 (upper bounds no
+  longer read as attained; at its parent only step 1 does): listed with the step-1 rows.
+- Open: seed 76 stays underpowered under every optimizer on a calibrated row, the depth slope of its norm gain's
+  gradient (engine 0, +0.25 ± 0.093 at 12 seeds, three tests), a suspect since #475's module-loss cotangent; the fixed
+  12 confirmation seeds cannot power it, and the gate has no power-sized look.
+
+## 2026-11-29 — Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish
+
+The slow tier on master 6879f9622 (merge trains run the fast tier only):
+- Closed (`tests/metamorphic_known.json` shrinks): (c), the written-out LayerNorm's residual biases now init at L^-1
+  like the module's (#489's non-lazy row fix); identity reshapes and double transposes on the stream (GPT, Llama,
+  release Llama) keep the residual since #472; (e), a feature regroup after a conv, since train v49 (#450 / #459).
+- `x * 1` on the stream (a) read as a stream rescale since #472: a literal 1 multiplied is now an exact no-op like an
+  added 0 (`_Builder.multiply`, `fx_ops.identity_root`), and the four pairs agree. One between blocks stays refused,
+  its message extended by #450 (the lists may extend a refusal's message, `test_the_lists_only_shrink`).
+- Regression, fixed: since #472's carried chains, `sum([a, b])` (`0 + a + b`) was "no residual add found": the
+  literal zero hid the skip from the branch's ancestors. `fx_ops.identity_root` now passes through an added literal 0.
+- Since #459 a biased route reads its margin at the router's logits (`route.SELECTION_BIAS`): every MoE replica's
+  routers report that diagnostic vanishing along width, now part of the replica test's expected reads.
+## 2026-11-28 — Every sign read's P_eff declared: the replica's dense meetings sit inside its widths
+
+With every sign read's P_eff from its counts (`finite_width.counted`: uses per step at its exposure, a dense read's 1),
+the replica's dense sign-coherence meetings sit at width ratios 0.78-6.25 and the routed ones at 1.56-3.11. Rows past
+them are judged; the listed lr misses' rows rest on the 6.25x meetings, so measuring them needs ratios 8 .. 32, past
+the 16 GB VM (ratios 4 .. 16 peak at 12.2 GB), and the release gate reports their coverage lost. The dense meetings
+rest on stated premises the replica does not establish: uncorrelated inputs (its attention mixes positions, its token
+lookups repeat ids) and input-independent cotangents (false below the last layer). A read whose P_eff is left
+undeclared has an unlocated crossover that undetermines every row across it, which had hidden these rows before.
+The release run (8 seeds, 14419ac: 15 failed, 72 passed) confirms it and exposes seven unlisted misses that the
+unlocated crossovers and the whole-cell past redirect had hidden. The four mHC `fn.weight` eps cells (`damped` engine
+-1, measured +5.0, or -0.54 for `dec.0.moe`) are undetermined (mixed roundoff), not proven artefacts: their damped
+rows drop different units at roundoff at different ratios, so the candidate units changed (the cutoff is relative to
+each damped quantity's largest unit); such rows are now undetermined (`validate._mixed_roundoff`). Three remain to
+explain: `enc_collapse.fn.weight`'s eps, where the solver derives no eps reading, and the decoder mHC `base_res` update
+rows (engine 0, measured -0.92 and -0.83 / -0.44).
+
+## 2026-11-26 — The replica's routed W_down lr is open along width until P_eff is declared
+
+The DeepSeek-V4.1 replica's conformance crash (`OpenBranchConstants`, `enc.0.moe.body.w_down.lr` at the width ratio)
+predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identical and certified as coupled over
+(granularity, width) at a3499d07 and at every v48 commit. Module conformance raises at a3499d07 too. It started with
+#448 (2a525d4, train v47), whose `exponents.joint` refuses a factor that rests on branch constants.
+- **Theory** (an independent referee's, which corrected this entry's first draft):
+  - A sign-like step-one update over the expert fan-in h = n/(2g) moves an output by
+    A^2 = h<s>(1 + (2/pi)(h - 1)/P_eff) (`effective_positions`, P300 (8)), coherence mu^2 ~ 2/(pi P_eff).
+  - The branches therefore meet at h* = pi P_eff / 2 - 1. A numpy toy agrees within about 10% for h from 8 to 2048.
+  - mu is not O(1), and tokens per expert is not an untraced constant: P_eff is a modelled premise the engine reads
+    when declared (`finite_width.declare`). A shared input mean caps it below the raw token count.
+- **Refuted fix.** Restricting coupled cones to rays where no stored dim shrinks breaks the zoo MoE's certificate
+  (the per-axis granularity solve certifies mu[W_down] = g^(1/2)). It also drops a regime the builds reach.
+- **Change.**
+  - At a declared P_eff, conformance executes the branch whose side both builds sit on (`finite_width.branch`), and
+    the coefficient's cell states it with its premises. Builds that straddle the meeting are a stated finite-width
+    crossover.
+  - Undeclared, the coefficient executes at its base value. Every row its first update reaches is undetermined,
+    naming the `finite_width.declare` that would decide it.
+  - The release rules (#473's 581 rows) are byte-identical at a3499d07 and v48.
 
 ## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 
@@ -154,6 +277,30 @@ receiver's changed state passed the cached check while a fresh check refused it.
 README premise is gone. The four-way oracle (GraphModel, Traced + EngineOptimizer, Traced + stock class, codegen +
 stock class; `tests/test_setup_oracle.py`) agrees on two steps for every case it covers; the mHC model's unit gauge is
 refused alike by every consumer (unit scaling's op constants have no rule for its correlated mix operands).
+## 2026-11-28 — A routed member's eps transfers inside its limiting member's tail bound; a tied use's base value is its draw's
+
+- **Eps and the limiting member.** A damped row reads a parameter's limiting live unit (#454). A routed member is
+  live only at the steps selecting it, and then sums Binomial(P, k / N) positions, mean c = P k / N; the least over N
+  members departs from c near c ~ log N, before the coverage does at 1. By the Chernoff lower tail and a union over
+  the members and the run's T = D / B steps, every member's count is at least c / 2 at every step with chance 99%
+  wherever c >= 8 ln(100 N T) (`LIMITING_MEMBER_TAIL`, delta and eta stated), and always where k = N. Holding at every
+  step at once, it covers a running moment. Each routed eps rests on that region (`route.SelectionTail`): it transfers
+  between two builds of the same counts over the same steps, or two inside it, each with the steps its trainer executes
+  (`route.Run`: floor or ceil of D / B; undeclared, or a traced seq move with one build's declared: refused), P read
+  at the step's effective batch (`Graph.step_batch`) and c a rational mean, kept exact through the rank crossovers
+  (`use_terms`); an axis with no traced count law (a
+  runtime-only seq) refuses. Coupled L2's g + lambda W has no law in c and transfers only at fixed counts. W_gate along
+  experts at 512 positions per step (c 256 .. 64, 32 seeds, one step) passes the gate; at 2 (c 1 .. 1/4, outside) it
+  measures +0.08 against the rule's -0.50. The route case (c = 16) leaves its experts damped rows undetermined; the
+  release sweep's DeepSeek proxy (c = 32768, T ~ 10^4: bound ~128) derives.
+- **Tied uses.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
+  √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tied use reads a
+  fresh draw where no use of the parameter, and no stream (whose last layer a block's use computes), is upstream
+  (`base.fresh_use`), at its initialising use's gain (`Param.init_use`, its first use as built, kept through a
+  reorder and `reaching`'s pruning, as `GraphModel` draws it): the base value is gauge-free only where the two gains
+  are equal, or the uses sum over the same dims (a dense 64 -> 4 W's parallel transposed read executes at RMS 1/4,
+  not 1). Gemma's crossover is now at ~8e6x the base width. A depth tie is the parameter's (`Param.depth_tied`), so rules read without the graph
+  (`floor_bound`) see the same base.
 
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 

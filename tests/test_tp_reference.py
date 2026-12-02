@@ -823,14 +823,26 @@ def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
-    """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
-    per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
-    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+    """At 32 particles the limit may not tell the scalar gate's common part from zero (its mean is about 0.04 of the
+    per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06). Each
+    gradient row after the first step is classified by its order: one the limit resolved sits at the engine's own
+    derived order and agrees; one below its floor sits at the mean-zero reading's (`common_parts`) and is a
+    nondegeneracy row resting on the stated part, not a real one."""
     d = derive_for(scalar_gate(), optimizer)
     rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
-    found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
-    assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
-    assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
+    (part,) = common_parts(d)
+    own, zero = orders(d, optimizer, True), orders(d, optimizer, True, reading=part.without)
+    gate = [r for r in rows if r.quantity == "grad" and r.name in ("scalar", "gate", "W_gate") and r.step in (1, 2)]
+    assert len(gate) == 6
+    for r in gate:
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        resolved, mean_zero = (scalar_exp(o.at(quantity, r.name, r.step - shift), None) for o in (own, zero))
+        assert resolved != mean_zero and r.tp in (resolved, mean_zero)
+        if r.tp == resolved:
+            assert r.kind == "agree" and r.engine == resolved
+        else:
+            assert r.kind == "nondegeneracy" and f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note
+    assert any(r.kind == "nondegeneracy" for r in gate)         # the case's subject: a part below the floor
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 
 

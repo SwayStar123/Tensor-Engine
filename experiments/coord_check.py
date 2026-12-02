@@ -20,7 +20,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -69,7 +69,7 @@ def main():
 
     scale = None if args.alpha is None else Mono.of(depth=f"-{args.alpha}")
     graph = deep_transformer(branch_scale=scale)
-    derivation = derive(graph, init_independent_of=("depth",))
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     ratios_list = [1, 2, 4, 8, 16]
     stripped_rules, stripped_derivation = strip_axis(rules, derivation, args.axis)

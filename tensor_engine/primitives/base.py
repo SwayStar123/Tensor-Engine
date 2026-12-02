@@ -1071,6 +1071,22 @@ class Primitive:
         reads them itself."""
         return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
 
+    def key_inputs(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
+        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
+        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        return tuple(sorted({*self.pair_inputs(op), *same}))
+
+    def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:
+        """`key_inputs` where those are laid out (batch, queries, keys, ...) (`laid_out_pairwise` walks only such).
+        Default: the same."""
+        return self.key_inputs(op)
+
+    def key_consumed(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose key axis the op contracts away (`key_axis`).
+        Top: none (a key axis the op may drop reads as not determined, never refused at build)."""
+        return ()
+
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
         return None
@@ -2061,17 +2077,33 @@ def broadcast_axes(t: Tensor) -> frozenset[int]:
     return found[id(t)]
 
 
-def _upstream_params(t: Tensor) -> set[str]:
-    found, seen, pending = set(), set(), [t]
+def _upstream_ops(t: Tensor) -> list[Op]:
+    found, seen, pending = [], set(), [t]
     while pending:
         x = pending.pop()
         if id(x) in seen or x.producer is None:
             continue
         seen.add(id(x))
-        if x.producer.param is not None:
-            found.add(x.producer.param.name)
+        found.append(x.producer)
         pending += x.producer.inputs
     return found
+
+
+def _upstream_params(t: Tensor) -> set[str]:
+    return {op.param.name for op in _upstream_ops(t) if op.param is not None}
+
+
+def fresh_use(op: Op) -> bool:
+    """Whether ``op``'s inputs are computed from no use of its parameter, so it reads the draw afresh: an untied one,
+    or a tied one's use upstream of its others; a depth-tied one never (its later layers read it), nor one reading a
+    stream (`Primitive.stream_role`): its value is the last layer's, which a use in the block may compute (the
+    back-edge no producer records)."""
+    from . import of
+    p = op.param
+    if not p.tied:
+        return True
+    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or of(o).stream_role is not None
+                                        for x in op.inputs for o in _upstream_ops(x))
 
 
 def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
@@ -2488,6 +2520,55 @@ def own_counts(op) -> PairCounts:
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
+def key_axis(t) -> bool | None:
+    """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
+    (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
+    whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
+    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
+    from . import of
+    found: dict = {}
+    stack = [t]
+    while stack:
+        x = stack[-1]
+        op = x.producer
+        if x in found:
+            pass
+        elif op is None:
+            layout = x.physical_layout
+            found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
+        elif of(op).contracts_pairs:
+            found[x] = True
+        elif pending := [y for y in op.inputs if y not in found]:
+            stack.extend(pending)
+            continue
+        else:
+            kept, consumed = of(op).key_inputs(op), of(op).key_consumed(op)
+            ins = [found[y] for y in op.inputs]
+            found[x] = (True if any(ins[i] for i in kept) else
+                        None if any(v is not False for i, v in enumerate(ins) if i not in consumed) else False)
+        stack.pop()
+    return found[t]
+
+
+def laid_out_pairwise(t) -> bool:
+    """Whether ``t`` is laid out (batch, queries, keys, ...): a contraction's output through ops keeping its key axis
+    where so laid out (`Primitive.pairwise_key_inputs`), each reading it at its own positions or a selection or part
+    of them, however it reads the keys (`index_map`; an integer pick or a permute changes which axis is which)."""
+    from . import of
+    seen, stack = set(), [t]
+    while stack:
+        op = stack.pop().producer
+        if op is None or id(op) in seen:
+            continue
+        seen.add(id(op))
+        if of(op).contracts_pairs:
+            return True
+        if kept := of(op).pairwise_key_inputs(op):
+            maps = of(op).index_map(op).inputs
+            stack.extend(op.inputs[i] for i in kept if maps[i].kind in ("identity", "slice", "part"))
+    return False
 
 
 def contracted_pairs(t) -> PairCounts | None:

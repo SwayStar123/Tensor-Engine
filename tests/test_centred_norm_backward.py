@@ -26,7 +26,7 @@ from tensor_engine.nondegeneracy import RowInfo, row_status
 from tensor_engine.onset import zero_at_init
 from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.solve import unattained_gradients
+from tensor_engine.solve import unattained_gradients, unattained_paths
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -357,9 +357,11 @@ def test_the_count_includes_fixed_positions_inside_each_group(kind, positions, e
     d = g.dim("channels", base_size=2)
     x = g.input("x", d)
     over = Reduction.of(g, (d, Count(ONE, positions)), "norm", executed=((2, 1), 3), groups=2)
-    g.loss(g.norm(x, "norm", gain=False, kind=kind, over=over))
+    out = g.norm(x, "norm", gain=False, kind=kind, over=over)
+    g.loss(out)
     assert classification(g)[0] == ("conditional" if enough else "upper_only")
-    assert (x in unattained_gradients(g, rules.Assumptions(), set())[1]) == (not enough)
+    # the backward edge into x (a centred group of one entry is identically zero: x then gets no gradient at all)
+    assert ((id(out.producer), 0) in unattained_paths(g, rules.Assumptions(), set()).edges) == (not enough)
 
 
 @pytest.mark.parametrize("scale", [None, Mono.of(width=1), Mono.of(width=-1)])
