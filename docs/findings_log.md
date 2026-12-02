@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Two premises the graph could see: a LayerNorm past a shift, a normalised stream's cancelling write
+
+O27 (break-it #427), reproduced through shipped ops and fixed in the rules.
+- **LayerNorm after a dominating shift.** x -> embed -> width^-1 -> offset(1) -> LayerNorm -> head: master derived grad
+  embed -1.5, delta ln -1, grad of the norm's input -1/2 (the divisor read at the offset's 1); the centred divisor is
+  the deviation's (width^-1): -1, 0, 0, executed under Adam and SGD at eps 0 and 1e-6 (past the recorded crossover
+  the rows are undetermined). The norm's rules now read the tensor before shifts its centring removes exactly
+  (`Primitive.shifted_operand`: a scalar offset, a summand broadcast along every feature).
+- **A shift behind a map.** tanh(x + 1), x ~ width^-1: the common part dominates and no exact shift separates it (grad
+  embed -1.5 derived, -0.87 +- 0.01 executed); the base-build check confirmed it (share 0.997 at a large base factor).
+  The derivation refuses it; the check's statement is at the sample, with a beyond-sample remainder.
+- **The check is a constant-level premise.** LayerNorm after ReLU / GELU: centred share 0.67 / 0.80, refuted 40 / 40
+  runs, exponents conform (`centred_mean_square`'s constant misses, not a slope).
+- **A cancelling write.** b = -x + 1e-6 width^-1/2 u on a normalised stream: forward -0.450 +- 0.001 against 0. The
+  cos-below-1 premise of `Residual.eps_moment` was not stated at all; it is `normalised-stream writes uncorrelated at
+  init`, checked (refutes b = -x + u, depth-tied, shared-draw and pretrained -I writes), derived only where the write
+  is zero or odd in a fresh untied draw covering every renormalised dim.
+- **Zero in expectation is not enough.** Break-it: one hd x hd draw applied at every position of a (heads, hd) stream
+  has E x.b = 0 but cos ~ 1/hd per draw at every width (hd = 1: +-1, the row cancels on half the draws). The first
+  guard (`centred_write` not None) passed it; `keeps_stream_moment` (O26) still reads that expectation (todo O27 e).
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

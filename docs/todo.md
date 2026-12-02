@@ -283,11 +283,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     width targets refuse; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
     1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
     1 + 2 / n), which retires `upstream floored rows above eps`.
-  - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
-    constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
-    eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
-    `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
-    through an offset and the writes' correlation from lineage, or check them.
+  - **O27 Structure-visible premise violations: what is left (2026-12-02).** Done: a centred norm reads the tensor
+    before exact shifts and refuses a dominated shift behind an elementwise map; both premises are checked at the base
+    build (the writes' one derived where a fresh draw covers the renormalised row). Open: (a) no rule for a cancelling
+    write (b = -x + u is stated and refuted, its exponents still derived: needs a signed lower bound on E|h|^2); (b)
+    the exact shift invariances `invariance` lists for other readers (softmax over keys, attention scores) are not read
+    past (`shift_invariant` is the norm's alone); (c) a common part the walk cannot see and negligible at the base build
+    passes the check: only the beyond-sample statement covers it; (d) the centred-share check refutes a LayerNorm after
+    ReLU / GELU (share 0.67 / 0.80, a constant-level miss of `centred_mean_square`; exponents conform); (e)
+    `keeps_stream_moment` (O26) reads `centred_write` in expectation over draws: a fixed-size draw shared across the
+    width does not self-average (cos ~ 1/hd per draw).
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the

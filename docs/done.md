@@ -2246,3 +2246,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **O27 Two stated premises the structure can see (2026-12-02).** A centred norm's rules read the tensor before the
+  shifts its centring removes exactly (`rules.read_inputs`: a scalar offset, a summand broadcast along every feature;
+  probed) and refuse a dominated shift behind an elementwise map. `LayerNorm uncorrelated coordinates` and the new
+  `normalised-stream writes uncorrelated at init` are checked on the module at the base build, each with a
+  beyond-sample / trained remainder; the writes' premise is derived where a fresh untied draw covers the renormalised
+  row (findings 2026-12-02).
