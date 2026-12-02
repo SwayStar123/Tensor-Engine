@@ -279,7 +279,7 @@ def softmax_derivative_scaling : Prop :=
 
 /-- Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = r i + 1 keys k <= r i; r = the identity for square causal rows, r i = min(i, Tk - 1) for Tq queries over Tk keys, top-left as torch's is_causal). (i) At constant scores the weights' energy is exactly sum_i 1/K_i. (ii) At scores whose range on each row's visible keys is at most 2M the score gradient's energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the row law (each row's visible cotangent energy at most K_i rho^2, one rho for all rows) it is at most e^{4M} rho^2 sum_i 1/K_i: an upper bound. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible cotangent energy) for any bound pmax_i on row i's visible weights (pmax_i ~ 1/K_i is not proved here). (v) Without the row law the aggregate fails: a cotangent (1, -1) on a 2-key row at constant scores keeps energy 1/2, a quarter of its own 2, whatever T. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and sum_q (q+1) = T(T+1)/2, so the per-visible-pair mean square (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log T)/(T(T+1)). The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i, min(queries, keys) up to a log; for rectangular rows that asymptotic is not proved here.
     Used by: primitives.softmax.row_count (the keys a causal softmax or sink softmax's rules read).
-    Mentioned, not read, by (generated): primitives.softmax.Softmax, primitives.sink_softmax.SinkSoftmax. -/
+    Mentioned, not read, by (generated): primitives.softmax.row_count, primitives.softmax.Softmax. -/
 def softmax_row_count_identity : Prop :=
   (∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),
       ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
@@ -301,6 +301,14 @@ def softmax_row_count_identity : Prop :=
           (fun k => if (k : ℕ) = 0 then 1 else if (k : ℕ) = 1 then -1 else 0) k ^ 2 = 1 / 2) ∧
     ∀ T : ℕ, (∑ q : Fin T, 1 / (((q : ℕ) : ℝ) + 1)) ≤ 1 + Real.log T ∧
       ∑ q : Fin T, (((q : ℕ) : ℝ) + 1) = (T : ℝ) * (T + 1) / 2
+
+/-- Consequence `row_law_aggregate` of `softmax_row_count_identity`, read by the rules. -/
+def softmax_row_count_row_law_aggregate : Prop :=
+  ∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M ρ : ℝ),
+      (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
+      (∀ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2) →
+      ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+        ≤ Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)
 
 /-- The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries attending to key k. For output gradients g_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated over q (the independent case: corollary `attend_backward_values_independent`), mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + (sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound): T = N^count queries that see key k (the op's ``queries``), weights N^weight, mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' case is the aligned one (mean = g's scale), its 'init' case a common part of relative size T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see `contract_backward_queries`). The identity takes the weights p as fixed (deterministic): treating them as independent of the gradient's noise is the gradient-independence approximation, not part of this identity.
     Used by: rules.backward (attend: gradient to the values, a sum over the queries).

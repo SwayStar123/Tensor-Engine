@@ -27,6 +27,7 @@ namespace TensorEngine
 #print axioms softmax_derivative_identity_holds
 #print axioms softmax_derivative_scaling_holds
 #print axioms softmax_row_count_identity_holds
+#print axioms softmax_row_count_row_law_aggregate_holds
 #print axioms attend_backward_values_identity_holds
 #print axioms attend_backward_values_scaling_holds
 #print axioms attend_backward_probs_identity_holds

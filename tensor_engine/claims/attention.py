@@ -707,6 +707,13 @@ ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
 """,
 )
 
+# (iii): under the row law the causal rows' score-gradient energy is at most e^{4M} rho^2 sum_i 1/K_i
+_ROW_LAW_AGGREGATE = """∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M ρ : ℝ),
+    (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
+    (∀ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2) →
+    ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+      ≤ Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)"""
+
 SOFTMAX_ROW_COUNT = Claim(
     name="softmax_row_count",
     used_by="primitives.softmax.row_count (the keys a causal softmax or sink softmax's rules read)",
@@ -724,6 +731,7 @@ SOFTMAX_ROW_COUNT = Claim(
                "T)/(T(T+1)). The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i, min(queries, keys) up to a "
                "log; for rectangular rows that asymptotic is not proved here."),
     terms=(),
+    facts={"row_law_aggregate": _ROW_LAW_AGGREGATE},
     lean_identity="""
 (∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),
     ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
@@ -731,11 +739,7 @@ SOFTMAX_ROW_COUNT = Claim(
     (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
     ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
       ≤ Real.exp (4 * M) * ∑ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) ∧
-  (∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M ρ : ℝ),
-    (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
-    (∀ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2) →
-    ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
-      ≤ Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
+  (""" + _ROW_LAW_AGGREGATE + """) ∧
   (∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (b : ℝ) (pmax : Fin R → ℝ),
     (∀ i k, k ≤ r i → Ops.causalSinkRow (r i) (s i) b k ≤ pmax i) →
     ∑ i, ∑ k, Ops.causalSinkBackRow (r i) (s i) b (v i) k ^ 2

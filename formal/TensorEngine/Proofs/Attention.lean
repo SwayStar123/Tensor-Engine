@@ -316,6 +316,9 @@ theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
     rw [hQ, hS, hK]
     norm_num
 
+theorem softmax_row_count_row_law_aggregate_holds : softmax_row_count_row_law_aggregate :=
+  softmax_row_count_identity_holds.2.2.1
+
 theorem attend_backward_values_scaling_holds : attend_backward_values_scaling := by
   intro N t w μ σ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]

@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
-from ..claims import KEY_POSITION_NULL
+from ..claims import KEY_POSITION_NULL, SOFTMAX_ROW_COUNT
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import Graph, Tensor
@@ -357,6 +357,8 @@ def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     1/K_q ~ max(1, queries / keys) up to a log, so K = min(queries, keys) up to a log (square: T / (2 H_T)^1/2)."""
     if mask == "none":
         return keys
+    if "row_law_aggregate" not in SOFTMAX_ROW_COUNT.facts:
+        raise DerivationError("a causal softmax's rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
     count = mono_min([keys, queries])
     if not is_mono(count):
         raise DerivationError(f"a causal softmax's rows see min({keys}, {queries}) keys, which differs by ray "

@@ -117,7 +117,7 @@ class SinkSoftmax(Primitive):
         param_activation=Sum(WEIGHT, broadcast_pick(
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
-    claims = rule_set.claims() + ("SOFTMAX_ROW_COUNT",)       # its rows (`softmax.row_count`)
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
