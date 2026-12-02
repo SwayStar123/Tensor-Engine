@@ -977,16 +977,16 @@ class Primitive:
         return None
 
     def shift_invariant(self, op: Op) -> list[frozenset]:
-        """Per input, the shifts (`SHIFTS`, `FEATURES`) the output is exactly invariant to at every input value, which
-        its rules then read past (`rules.read_inputs`). Probed by `soundness.check_shift_invariant`.
-        Top: none, its rules read each input whole."""
+        """Per input, the shifts (`SHIFTS`, `FEATURES`) the output is exactly invariant to, which its rules read past
+        (`rules.read_inputs`). Only `Norm` declares it: the exact shift invariances `invariance` lists (softmax, scores)
+        are not wired here. Probed by `soundness.check_shift_invariant`.
+        Top: none."""
         return [frozenset()] * len(op.inputs)
 
     def shifted_operand(self, op: Op, kinds: frozenset) -> int | None:
-        """An input the output equals plus a shift of one of ``kinds`` (`SHIFTS`, `FEATURES`) at every value, if any:
-        a reader exactly invariant to those shifts reads that input's scale instead (`rules.shift_source`). Probed by
+        """An input the output equals plus a shift of one of ``kinds``, if any (`rules.shift_source`). Probed by
         `soundness.check_shifted_operand`.
-        Top: none, its readers read the output whole."""
+        Top: none."""
         return None
 
     def jet(self, op: Op, xs: list):

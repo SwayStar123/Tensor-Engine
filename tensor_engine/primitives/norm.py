@@ -244,7 +244,31 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
+        self._refuse_dominated_shift(op, d)
         return floor_read(op, d, readers) if self.floored(op) else ()
+
+    def _refuse_dominated_shift(self, op, d):
+        """Refuse an input mapped elementwise from a shift's output (`Primitive.shifted_operand`) whose operand is
+        below it along an axis: the shift, a common part the map keeps dominating, falsifies `LAYER_NORM_UNCORRELATED`
+        in exponent while the rules read the input's whole scale."""
+        from . import of
+        (kinds,) = self.shift_invariant(op)
+        t, mapped = op.inputs[0], False
+        while kinds and (p := t.producer) is not None:
+            if of(p).shifted_operand(p, kinds) is not None:
+                source = rules.shift_source(t, kinds)
+                below = [a for a in d.forward[t.name].axes | d.forward[source.name].axes
+                         if d.forward[source.name].get(a) < d.forward[t.name].get(a)]
+                if mapped and below:
+                    raise DerivationError(
+                        f"{op.output.name}: its input {op.inputs[0].name} maps {t.name}, the output of {p.kind}, "
+                        f"elementwise, and the shift outgrows {source.name} along {below[0]} "
+                        f"({d.forward[source.name]} below {d.forward[t.name]}): the common part dominates the "
+                        f"deviation, so `{LAYER_NORM_UNCORRELATED.name}` is false in exponent")
+                return
+            if len(p.inputs) != 1 or not of(p).elementwise:
+                return
+            t, mapped = p.inputs[0], True
 
     def row_multiple(self, op, over):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
@@ -555,14 +579,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
-    def centred_share(self, op, x, read) -> float:
+    def centred_share(self, op, x, read) -> float | str:
         """The mean square ``x`` keeps once centred per statistic over (1 - 1/n) of ``read``'s (the tensor its rules
         read, `rules.read_inputs`: ``x`` less shifts the centring removes), pooled over the statistics of n entries: 1
-        in expectation under `LAYER_NORM_UNCORRELATED`, below it where the entries share a part."""
+        in expectation under `LAYER_NORM_UNCORRELATED`, below it where the entries share a part. Else why it is not
+        defined."""
         x = x.double()
-        kept = (x - _per_statistic(op, x, lambda t, axes: t.mean(axes, keepdim=True))).pow(2).mean().item()
         n = _per_statistic(op, x.new_ones(x.shape), lambda t, axes: t.sum(axes, keepdim=True)).flatten()[0].item()
-        return kept / ((1 - 1 / n) * read.double().pow(2).mean().item())
+        if n == 1:
+            return "its statistic is over one entry: centring leaves the constant 0"
+        whole = read.double().pow(2).mean().item()
+        if whole == 0:
+            return "the tensor its rules read is exactly zero"
+        kept = (x - _per_statistic(op, x, lambda t, axes: t.mean(axes, keepdim=True))).pow(2).mean().item()
+        return kept / ((1 - 1 / n) * whole)
 
     def tangential_fraction(self, op, use):
         if op.attrs["norm_kind"] == "layer":

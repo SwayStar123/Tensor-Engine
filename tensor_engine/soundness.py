@@ -1021,15 +1021,15 @@ def check_shifted_operand(site: Site):
     (`_shift`'s axes)."""
     op, found, checked = site.op, [], False
     out = site.run()
+    features = {out.dim() + a for a in feature_axes(op.output)}
     for kind in sorted(SHIFTS | {FEATURES}):
         i = of(op).shifted_operand(op, frozenset({kind}))
-        if i is None:
+        axes = [k for k in range(out.dim()) if (k in features) == (kind == FEATURES)]
+        if i is None or not axes:
             continue
         checked = True
         rest = out - site.xs[i]
-        features = {out.dim() + a for a in feature_axes(op.output)}
-        axes = [k for k in range(out.dim()) if (k in features) == (kind == FEATURES)]
-        if axes and not same(rest, rest.amax(axes, keepdim=True).expand_as(rest)):
+        if not same(rest, rest.amax(axes, keepdim=True).expand_as(rest)):
             found.append(refute(site, "shifted_operand", f"the output less input {i} varies along a {kind} shift"))
     return found if checked else None
 

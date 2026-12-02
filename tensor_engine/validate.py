@@ -4502,21 +4502,19 @@ def _read_values(model, op, seed: int) -> list | str:
     return [(x, of(read.producer).run(read.producer, list(xs), w, ctx)) for x, (xs, w, ctx) in zip(inputs, runs)]
 
 
-def _floor_margin(ratios: np.ndarray, level: float) -> float:
-    """exp(b / 2), b the one-sided Student-t upper bound at ``level`` on the mean log of the seeds' ``ratios``: at least
-    1 where E[ratio] >= 1 is not rejected; 0 for a zero or non-finite ratio."""
-    if not (np.isfinite(ratios) & (ratios > 0)).all():
-        return 0.0
-    logs = np.log(ratios)
-    return math.exp((logs.mean() + t_ppf(1 - level, len(logs) - 1) * logs.std(ddof=1) / math.sqrt(len(logs))) / 2)
+def _share_margin(shares: np.ndarray, level: float) -> float:
+    """The one-sided Student-t upper bound at ``level`` on the mean of the seeds' ``shares``: at least 1 where
+    E[share] >= 1 is not rejected."""
+    return float(shares.mean() + t_isf(level, len(shares) - 1) * shares.std(ddof=1) / math.sqrt(len(shares)))
 
 
 def layer_norm_uncorrelated(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
     """`assumptions.LAYER_NORM_UNCORRELATED` checked at init: per op stating it, each seed's pooled centred share
     (`Norm.centred_share`: the mean square centring keeps over (1 - 1/n) of the read tensor's, 1 in expectation under
-    the premise) against 1 across seeds (`_floor_margin`), `ERROR_RATE` split over the ops: the seeds' own spread is
-    the noise. A part the entries share (a common mean, a shift the graph does not separate) lowers it. Read where
-    the inputs are evidence about the user's data (`model.undeclared`)."""
+    the premise) against 1 across seeds (`_share_margin`), `ERROR_RATE` split over the ops: the seeds' own spread is
+    the noise. A part the entries share (a common mean, a shift the graph does not separate) lowers it; a statistic
+    over one entry or an exactly zero read tensor is unmeasured. Read where the inputs are evidence about the user's
+    data (`model.undeclared`)."""
     if seeds < 2:
         raise ValueError(f"layer_norm_uncorrelated compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -4529,10 +4527,14 @@ def layer_norm_uncorrelated(model: ShippedModel | UserModule, *, seeds: int = 5,
             found = _read_values(model, op, seed)
             if isinstance(found, str) or not found:
                 unmeasured.setdefault(op.output.name, found or "not executed")
+                continue
+            seen = [of(op).centred_share(op, x, read) for x, read in found]
+            if why := next((s for s in seen if isinstance(s, str)), None):
+                unmeasured.setdefault(op.output.name, why)
             else:
-                shares[op].append(float(np.mean([of(op).centred_share(op, x, read) for x, read in found])))
+                shares[op].append(float(np.mean(seen)))
     level = ERROR_RATE / max(len(ops), 1)
-    return CheckReading({op.output.name: (_floor_margin(np.array(found), level),) for op, found in shares.items()
+    return CheckReading({op.output.name: (_share_margin(np.array(found), level),) for op, found in shares.items()
                          if op.output.name not in unmeasured}, unmeasured)
 
 
