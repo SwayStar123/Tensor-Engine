@@ -8,7 +8,6 @@
    `zdot_ae_derivative_counterexample`: for g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n the a.e. derivative of 𝟏{u₀ > 0} is 0,
    so the a.e. reading gives E Z^{g¹} = E Ẑ^{g¹} = 0, while the averages of g¹ converge to a positive limit. -/
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
-import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology

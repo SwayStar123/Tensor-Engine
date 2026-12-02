@@ -5,7 +5,6 @@
    (`Identify.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.Programs.Measurable.Identify
 
 namespace TensorEngine
