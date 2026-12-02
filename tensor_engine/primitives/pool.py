@@ -37,16 +37,16 @@ import math
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_LOGITS_CHECK, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING,
+                           Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
-from .base import (AT_LEAST, EXACT, PARAM, Accumulation, Base, BaseValue, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
+from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
+                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
@@ -88,10 +88,22 @@ def _moved(change: Expr) -> Expr:
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
+LOGIT_SHARE = 0.5   # the share of its base value's RMS a pool's logits are premised to keep (`Pool.base_value`)
+
+
 def tail_mean(rho: float, c: float) -> float:
     """E (rho N - c)_+ for a standard Gaussian N, rho > 0."""
     a = c / rho
     return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
+
+
+def _shared_fresh_maps(op):
+    """Pool ``op``'s values' and logits' producers where they are distinct fresh maps (`_fresh_map`) of one input;
+    else None."""
+    values, logits = (_fresh_map(t) for t in op.inputs)
+    if values is None or logits is None or values is logits or values.inputs[0] is not logits.inputs[0]:
+        return None
+    return values, logits
 
 
 def _fresh_map(t: Tensor):
@@ -156,29 +168,24 @@ class Pool(BaseValue, Primitive):
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     def base_value(self, op, bases, graph):
-        """One slot a block (n = 1): its values'. Else a lower bound (claims.POOLED_BASE_LOWER) where the values and
-        the logits are fresh maps of one input h (`_fresh_map`) and the logits' bias is zero at init: given h, E out^2
-        is s_v ||sum_j w_j h_j||^2 (the value map's row variance s_v, independent of the weights), at least
-        s_v (E_g S_+)^2 / (s_z n) by Cauchy-Schwarz on S = sum_j w_j z_j = <sum_j w_j h_j, g> (the logit row g, its
-        projection on the block's span of rank <= n), with S >= z_k - log n for every slot k; so the output's RMS is at
-        least (s_v / s_z)^1/2 E (rho N - log n)_+ / n^1/2 at the logits' RMS rho (convex in rho^2, Jensen). Gaussian
-        logit rows (the law the init claims are proved for); the logits' RMS read at the unit base constants, as every
-        base value is, though the bound is not linear in it."""
+        """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
+        (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at logits of RMS
+        `LOGIT_SHARE` times their base value's, `PREMISED` on the executed logits keeping that RMS over the slots read
+        (`Premise`): the bound grows with it and is not linear in the logit map's constant."""
         block = op.attrs["block"].base_size
         if block is None:
             return None
         n = block * (2 if op.attrs["overlap"] else 1)
         if n == 1:
             return bases[0]
-        values, logits = (_fresh_map(t) for t in op.inputs)
-        z = bases[1]
-        if (values is None or logits is None or values.inputs[0] is not logits.inputs[0] or z is None
-                or z.side not in (EXACT, AT_LEAST) or z.value <= 0 or op.value_mapped
+        maps, z = _shared_fresh_maps(op), bases[1]
+        if (maps is None or z is None or z.side not in (EXACT, AT_LEAST) or z.value <= 0 or op.value_mapped
                 or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
             return None
-        factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in (values, logits))
-        low = factor_v / factor_z * tail_mean(z.value, math.log(n)) / math.sqrt(n)
-        return Base(low, AT_LEAST) if low > 0 else None
+        factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
+        floor = LOGIT_SHARE * z.value
+        low = factor_v / factor_z * tail_mean(floor, math.log(n)) / (LOGIT_SHARE * math.sqrt(n))
+        return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_LOGITS_CHECK, op.output.name, floor)}))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,

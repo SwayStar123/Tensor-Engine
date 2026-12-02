@@ -2270,9 +2270,9 @@ def _replayed_logits(d, value: float):
                                 seeds=1)
 
 
-def _sublayer(g, X, prefix: str, write: str = "sigmoid"):
-    """One mHC sublayer on stream X (n, d): sigmoid read, ``write`` gate, Sinkhorn mixing (eps 1e-6) of logits scaled
-    by 0.05, an MLP branch."""
+def _sublayer(g, X, prefix: str, write: str = "sigmoid", centred: bool = False, branch_factor: float = 1.0):
+    """One mHC sublayer on stream X (n, d): sigmoid read, ``write`` gate (``centred``: layer-normalised over the
+    copies, zero mean), Sinkhorn mixing (eps 1e-6) of logits scaled by 0.05, an MLP branch times ``branch_factor``."""
     n, d = X.dims
     xh = g.norm(X, prefix + "xh", gain=False)
 
@@ -2282,20 +2282,27 @@ def _sublayer(g, X, prefix: str, write: str = "sigmoid"):
                         eps=1e-6)
     h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name=prefix + "A"), X, n, prefix + "read"), prefix + "ln")
     branch = g.linear(g.act(g.linear(h, d, prefix + "W_up"), "relu", name=prefix + "act"), d, prefix + "W_down")
-    return g.hyper_residual(X, mixing, g.act(gate((n,), "post"), write, name=prefix + "C"), branch, prefix + "res")
+    if branch_factor != 1.0:
+        branch = g.scale(branch, ONE, prefix + "big", base_factor=branch_factor)
+    c = g.act(gate((n,), "post"), write, name=prefix + "C")
+    if centred:
+        c = g.norm(c, prefix + "Cc", gain=False, over=(n,), kind="layer")
+    return g.hyper_residual(X, mixing, c, branch, prefix + "res")
 
 
 def _two_updates(second: str | None):
     """A copy-started mHC stream of one Sinkhorn sublayer and ``second`` on it: a residual whose per-copy write has
     zero mean over the copies, a sublayer with a tanh write and an exactly doubly stochastic mixing, or a second mHC
     stream started from the first one's output, directly (``chained``) or after a residual on the first stream
-    (``residual chained``), a tanh (``tanh chained``) or a per-copy linear map (``linear chained``) of it."""
+    (``residual chained``), a tanh (``tanh chained``) or a per-copy linear map (``linear chained``) of it; or, the
+    first sublayer with a zero-mean write and a large branch (``centred chained``)."""
     g = Graph()
     vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     g.base_depths["stream"] = BLOCKS
-    X = _sublayer(g, X, "a")
+    big = second == "centred chained"
+    X = _sublayer(g, X, "a", centred=big, branch_factor=20.0 if big else 1.0)
     if second in ("residual", "residual chained"):
         X = g.residual(X, g.linear(g.norm(X, "rn", gain=False), (n, d), "W_r"), "r")
     elif second == "exact tanh":
@@ -2344,7 +2351,6 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     from tensor_engine.primitives.stream import KEPT_SHARE, _largest_bound
     from tensor_engine.validate import _backward_pass
     g = _two_updates("chained")
-    g.base_depths["stream"] = g.base_depths["stream2"] = BLOCKS
     d = derive_for(g, ADAM)
     bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
     stream2 = d.graph.tensors["stream2"]
@@ -2369,7 +2375,7 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
 
 
 @pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
-def test_negative_control_a_stream_started_outside_the_spread_invariant_gives_the_chained_stream_no_premised_base(second):
+def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained_stream_no_premised_base(second):
     """A second stream started from an output no premise keeps spread-bounded gets no premised base: the first stream
     also carries a per-copy residual write, or the start is a tanh or a per-copy linear map of its output."""
     from tensor_engine.primitives.base import premised_base
@@ -2381,13 +2387,47 @@ def test_negative_control_a_stream_started_outside_the_spread_invariant_gives_th
     assert (premised_base(g.tensors["stream"], g) is None) is (second == "residual chained")
 
 
+def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant_the_guard_refuses(monkeypatch):
+    """The first stream's mixing declared exactly doubly stochastic keeps its mean with no spread bound, and its write
+    is zero-mean with a large branch: the executed spread at its output exceeds n (n - 1) times its mean's square.
+    Only `spread_bounded` refuses the stream started from it (patched true, it has a premised base)."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives import stream
+    from tensor_engine.primitives.base import premised_base
+    from tensor_engine.primitives.sinkhorn import Sinkhorn
+    from tensor_engine.validate import _backward_pass
+    real = Sinkhorn.mixing_bound
+    monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, op, *args: (
+        None if (found := real(self, op, *args)) is None
+        else replace(found, doubly_stochastic=op.output.name == "aB")))
+    g = _two_updates("centred chained")
+    n = g.tensors["copies"].dims[0]
+    start = g.tensors["stream2"].producer.inputs[0]
+    assert not stream.spread_bounded(start, n, g) and premised_base(g.tensors["stream2"], g) is None
+    with monkeypatch.context() as patched:
+        patched.setattr(stream, "spread_bounded", lambda *args: True)
+        assert premised_base(g.tensors["stream2"], g) is not None
+    d = derive_for(g, ADAM)
+    spread = mean = 0.0
+    for seed in range(BAND_SEEDS):
+        run = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+                             base_depth={"stream": BLOCKS, "stream2": BLOCKS}, data=None, derivation=d,
+                             init_independent_of=())[-2]
+        for t in run[start.name]:
+            spread += (t - t.mean(-2, keepdim=True)).pow(2).sum().item()
+            mean += t.mean(-2).pow(2).sum().item()
+    assert spread / mean > n.base_size * (n.base_size - 1)
+
+
 def test_spread_bounded_holds_at_copies_and_a_premised_streams_output_only():
     """True at an expand's copies and at the output of a Sinkhorn stream started from them; False at a tanh of that
     output and at the output of a stream with a zero-mean per-copy residual update."""
     from tensor_engine.primitives.stream import spread_bounded
     chained, residual = _two_updates("tanh chained"), _two_updates("residual")
     n = chained.tensors["copies"].dims[0]
-    assert [spread_bounded(chained.tensors[name], n, chained) for name in ("copies", "ares", "t")] == [True, True, False]
+    bounded = [spread_bounded(chained.tensors[name], n, chained) for name in ("copies", "ares", "t")]
+    assert bounded == [True, True, False]
     assert not spread_bounded(residual.tensors["r"], n, residual)
 
 
@@ -2508,23 +2548,48 @@ def test_mean_retention_withholds_a_scalar_stream():
     assert mean_retention(1, 1e-6, 20, 0.1) is None
 
 
+def _floored_sinkhorn_stream():
+    """One mHC sublayer's stream into a floored RMS norm h (eps 1e-6), a map and an L2 norm ln_f (eps 1e-6): ln_f's
+    location rests on the Sinkhorn premise and on h's floor premise."""
+    g = Graph()
+    vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
+                 depth=Mono.of(depth=1))
+    g.base_depths["stream"] = BLOCKS
+    h = g.norm(_sublayer(g, X, "a"), "h", eps=1e-6, gain=False, over=(d,))
+    g.loss(g.linear(g.norm(g.linear(h, d, "W_q"), "ln_f", eps=1e-6, kind="l2", over=(d,)), vocab, "head"),
+           CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("premises", ["sinkhorn", "floor and sinkhorn"])
 @pytest.mark.parametrize("on_branch", [True, False])
-def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as_underived(on_branch):
+def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as_underived(premises, on_branch):
     """Measured runs read no Sinkhorn logit range: ln_f's location (premised on it) is read as underived, as without
     the premise, so ln_f's rows on its branch at every run hold it outside the measured sizes; off it, unknown. A floor
-    premise the runs refute keeps the location premised and unknown (`test_the_upstream_premise_is_read_against_...`)."""
+    premise the runs refute keeps the location premised and unknown (`test_the_upstream_premise_is_read_against_...`),
+    also beside an unread Sinkhorn one: it keeps its premises."""
+    from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.validate import Executed, _evidenced
-    d = _premised_mhc(logit_scale=0.05)
+    d = _premised_mhc(logit_scale=0.05) if premises == "sinkhorn" else _floored_sinkhorn_stream()
 
     def onset(found):
         (c,) = [c for c in found.crossovers[("forward", "ln_f")] if c.claim == FLOORED_DIVISOR and c.tensor == "ln_f"]
         return c
     assert onset(d).premised and onset(d).crossover is not None
-    read = onset(_evidenced(d, Executed((), None, True, on_branch=frozenset({"ln_f"} if on_branch else ()))))
+    read = onset(_evidenced(d, Executed((), None, True, on_branch=frozenset({"ln_f"} if on_branch else ()),
+                                        above_eps=frozenset())))
+    if premises == "floor and sinkhorn":
+        assert read.premised and read.crossover is None and read.under == onset(d).under
+        assert {s.check for s in read.under} >= {FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK}
+        return
     assert not read.premised and read.under == tuple(s for s in onset(d).under if s.check not in PREMISE_CHECKS)
-    held = 0.0 if read.holds == "above" else math.inf
-    assert read.crossover == (held if on_branch else None)
+    if not on_branch:
+        assert read.crossover is None
+        return
+    for ratio in (0.25, 1.0, 64.0):      # held: the location lies outside every ratio, on the side the rule holds
+        assert read.crossover <= ratio if read.holds == "above" else read.crossover >= ratio
 
 
 def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):

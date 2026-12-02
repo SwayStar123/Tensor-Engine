@@ -17,6 +17,7 @@ from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
+from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
 
 NOT_CHECKS = {
@@ -154,10 +155,12 @@ PLANTS = {
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
-    "tensor_engine.validate:sinkhorn_logit_range": (
-        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
-        Plant(lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
-              raises=FloatingPointError)),
+    "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+    "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
+        lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
+        raises=FloatingPointError),
+    "tensor_engine.validate:pool_logit_scale": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
+    "tensor_engine.validate:_on_base_build": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),

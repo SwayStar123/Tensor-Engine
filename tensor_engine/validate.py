@@ -46,8 +46,8 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, PREMISE_CHECKS,
-                          SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_LOGITS_CHECK,
+                          PREMISE_CHECKS, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -1969,21 +1969,21 @@ def _floored(graph) -> frozenset[str]:
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
-    """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its every premise is a
-    floored divisor's rows the runs kept above eps; one resting on a premise the runs do not read (a Sinkhorn's logit
-    range) is read as underived, as without it, and one refuted (rows below eps) stays premised; an underived one whose
-    divisor stayed on its branch at every run is read as outside the measured sizes."""
+    """``d`` with the measured runs' evidence (`Executed`), which reads floored rows only: a premised location whose
+    floor premise the runs refute (rows below eps) is unknown; one resting on a premise they do not read (a Sinkhorn's
+    or a pool's) is read as without it, underived. An underived one whose divisor stayed on its branch at every run is
+    read as outside the measured sizes (`_held_over`)."""
     premised = _premised(d)
     refuted = {op.output.name for op, found in premised.items()
                if any(p.check == FLOOR_ROWS_CHECK and p.source not in executed.above_eps for p in found)}
     unread = {op.output.name for op, found in premised.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
 
     def read(c):
-        if not c.premised or c.tensor not in refuted | unread:
-            return c
-        if c.tensor in refuted:
+        if c.premised and c.tensor in refuted:
             return replace(c, crossover=None)
-        return replace(c, crossover=None, under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+        if c.premised and c.tensor in unread:
+            return replace(c, crossover=None, under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+        return c
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
     return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
@@ -4594,23 +4594,58 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked on the base build, which the premise is about (the base value it
     places a location from is the base build's): per Sinkhorn it names, each seed's ratio of its derived bound H* to
-    the largest executed |logit| (inf for zero logits), at least 1: every logit within H*. Unmeasured: one ``model``
-    executes at another build (a scaling dim off its declared base size, or none declared, or other than its stream's
-    base block count), or whose inputs
-    as executed are no evidence about the user's data (`model.undeclared`). A non-finite logit raises."""
+    the largest executed |logit| (inf for zero logits), at least 1: every logit within H* (`_on_base_build` for what is
+    unmeasured). A non-finite logit raises."""
     graph = model.derivation.graph
     bounds: dict = {}       # a Sinkhorn under several premises (streams of other depths) is held to the tightest
     for p in (p for found in _premised(model.derivation).values() for p in found if p.check == SINKHORN_RANGE_CHECK):
         op = graph.tensors[p.source].producer
         bounds[op] = min(bounds.get(op, math.inf), p.bound)
+
+    def margin(op, xs):
+        largest = xs[0].abs().max().item()
+        if not math.isfinite(largest):
+            raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
+        return bounds[op] / largest if largest else math.inf
+    return _on_base_build(model, list(bounds), margin, seeds, first_seed)
+
+
+
+def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.pool_logits_scaled` checked on the base build: per pool it names, each seed's executed RMS of its
+    logits over the slots each output pools from its own block (complete blocks; with overlap the second channel
+    half) over the floor the premise reads, at least 1 (`_on_base_build` for what is unmeasured)."""
+    graph = model.derivation.graph
+    floors: dict = {}
+    for p in (p for found in _premised(model.derivation).values() for p in found if p.check == POOL_LOGITS_CHECK):
+        op = graph.tensors[p.source].producer
+        floors[op] = max(floors.get(op, 0.0), p.bound)
+
+    def margin(op, xs):
+        z, r = xs[1], op.attrs["block"].base_size
+        z = z[:, :z.shape[1] // r * r]
+        z = z[..., z.shape[-1] // 2:] if op.attrs["overlap"] else z
+        return z.double().pow(2).mean().sqrt().item() / floors[op]
+    return _on_base_build(model, list(floors), margin, seeds, first_seed)
+
+
+pool_logit_scale.checks = CHECKS[pool_logit_scale.__name__]
+
+
+def _on_base_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
+    """Per op of ``ops``, each seed's ``margin(op, inputs)`` over its executions at the base build. Unmeasured: one
+    ``model`` executes at another build (a scaling dim off its declared base size, or none declared, or other than its
+    stream's base block count), or whose inputs as executed are no evidence about the user's data
+    (`model.undeclared`)."""
+    graph = model.derivation.graph
     moving = [d for d in graph.dims.values() if d.size.powers]
     sizes = {d.name: model.dim_size(d) for d in moving}
     off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]
     why = ("no base build: a dim without a base size" if None in sizes.values() else
            f"not the base build: {', '.join(off)} off a declared base size")
-    unmeasured = {op.output.name: why for op in bounds if off}
-    unmeasured |= {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
-    ops = [op for op in bounds if op.output.name not in unmeasured]
+    unmeasured = {op.output.name: why for op in ops if off}
+    unmeasured |= {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    ops = [op for op in ops if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
         executed = model.executions(ops, seed)
@@ -4621,11 +4656,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
             if len(found) != (blocks := _base_blocks(graph, op)):
                 unmeasured.setdefault(op.output.name, f"not the base build: {len(found)} blocks, not {blocks}")
                 continue
-            for xs, *_ in found:
-                largest = xs[0].abs().max().item()
-                if not math.isfinite(largest):
-                    raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
-                margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
+            margins[op.output.name] += [margin(op, xs) for xs, *_ in found]
     return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
 
 
