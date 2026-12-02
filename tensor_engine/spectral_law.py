@@ -94,7 +94,6 @@ class SpectralLaw:
     # the mass below tau goes as tau^edge as tau -> 0 (1/2: the rank fills two of the ensemble's sizes; 1/3: all three);
     # None: the nonzero singular values are bounded away from 0
     edge: float | None
-    gap: float                  # the second smallest of the ensemble's sizes less the rank (0 where ``edge`` is set)
     single: np.ndarray          # the grid points that are one singular value alone in its support component
     norms: tuple[float, ...]    # per Gaussian factor, the Gamma shape of a unit direction's squared norm over its mean
 
@@ -322,9 +321,7 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
     tau, weights, response, single = _single_values(x / (base.size * m1), weights, response, inside)
     norms = tuple(x.size * x.moment(1) ** 2 / (2 * x.moment(2)) for x in factors)
-    sizes = sorted((base.size, *(x.size for x in factors)))
-    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, sizes[1] - rank,
-                       single, norms)
+    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, single, norms)
 
 
 def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, inside: np.ndarray):

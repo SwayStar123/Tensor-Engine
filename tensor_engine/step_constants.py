@@ -1119,6 +1119,23 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     return power_bounds(exponent, rank, [moment * unit ** k for k, moment in enumerate(moments, start=1)])
 
 
+def inverse_square_sum(law: GradientLaw) -> float:
+    """E Sum_j s_j^-2 of the gradient's Gaussian ensemble, exactly, where its uses (a lookup's live columns) are its
+    rank and its factors flat: each Gaussian factor's Gram is a Wishart of d degrees on those N directions, whose
+    inverse has mean 1 / (d - N - 1), so E tr (G G^T)^-1 = tr(C^-1) / prod_i x_i (d_i - N - 1) on the population C.
+    Infinite for d <= N + 1, and no closed form past the rank or under a non-flat factor: refused."""
+    base, factors = gradient_ensemble(law)
+    margins = [x.size - base.size - 1 for x in factors]
+    if min(margins) <= 0 or any(len(x.values) > 1 for x in factors):
+        raise FirstStepRefused(f"the expected size of an inverse spectral step on {base.size:g} uses of factors of "
+                               f"sizes {', '.join(f'{x.size:g}' for x in factors)}: infinite within one of the rank "
+                               "plus one, and not derived past the rank or under a non-flat factor")
+    inverse = sum(c / v for v, c in zip(base.values, base.counts)) / math.prod(
+        m * x.values[0] for m, x in zip(margins, factors))
+    energy = base.size * base.moment(1) * math.prod(x.size * x.values[0] for x in factors)
+    return inverse * energy / law.grad_f2()
+
+
 def mean_response(law: GradientLaw, spectrum: SpectralLaw, chi: Callable,
                   power: float) -> tuple[float | None, Template | None]:
     """The coherence ratio R = K tr((S M)^2) / tr(S M)^2 of a spectral step F = U f(S) V^T on correlated uses (as
@@ -1192,16 +1209,17 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the law of `gradient_spectrum`;
     the singular directions the gradient does not have stay zero. The gain, and the size of a positive power, are
     held inside their certified bounds (`gain_bounds`). A negative power reads the smallest singular values, whose
-    squares have density lambda^((gap - 1) / 2) at 0 at the law's sizes (gap: the next size less the rank, a
-    Wishart's): E Sum_j s_j^(2 power) is infinite for power <= -(gap + 1) / 2, refused (as where the rank fills two
-    sizes, unresolved); above it the law's error grows as 1 / (gap + 1 + 2 power)."""
+    law at the sizes the equivalent does not carry (its error there is O(1 / gap), gap the next size less the rank):
+    power -1 is exact instead (gain the rank, size `inverse_square_sum`), any other refused."""
     spectrum, frob = gradient_spectrum(law)
     if spectrum is None:
         return StepResponse(0.0, 0.0)
-    if power < 0 and (spectrum.edge is not None or power + (spectrum.gap + 1) / 2 <= 0):
-        raise FirstStepRefused(f"a spectral step s -> s^{power:g} on a gradient of rank {spectrum.rank:g} whose next "
-                               f"size is {spectrum.gap:g} above it: its singular values reach 0, where the step's "
-                               "expected size is infinite or not resolved at eps = 0")
+    if power < 0:
+        if power != -1:
+            raise FirstStepRefused(f"a spectral step s -> s^{power:g}: a negative power's size reads the smallest "
+                                   "singular values, whose law at the gradient's sizes is derived for power -1 only")
+        return StepResponse(spectrum.rank, math.sqrt(inverse_square_sum(law)),
+                            *mean_response(law, spectrum, np.ones_like, 0.0))
     exponent = (1 + power) / 2
 
     def gain(tau):
