@@ -94,9 +94,12 @@ def test_the_sweep_phase_equals_the_lean_model_state_by_state(monkeypatch):
                     + " ".join(str(LEAVES.index(leaf)) for leaf in LEAVES if s[leaf] is not None) for s in STATES]
             queries.append(f"{len(LEAVES)} {len(STATES)} {STATES.index(start)} {len(limits)} " + " ".join(rows))
     answers = run_exe(build_exe("sweepphasecheck"), queries)
+    assert len(answers) == len(cases)
     outcomes = set()
     for (table, start), answer in zip(cases, answers):
-        for limit, lean in zip(limits, answer.split(" | ")):
+        phases = answer.split(" | ")
+        assert len(phases) == len(limits), answer
+        for limit, lean in zip(limits, phases):
             monkeypatch.setattr(solve, "SOLVE_AFTER", limit)
             (_, state, _), swept, handed = _run(monkeypatch, lambda s: dict(table[_key(s)]), start)
             how = "settled" if handed is None else "counted"

@@ -14,8 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for
 from tensor_engine import fixpoint, solve
+from tensor_engine.model_zoo.models import multi_stream
+from tensor_engine.onset import orders
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
                                    sweeping, witness)
 from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
@@ -392,6 +394,108 @@ def test_a_channel_first_changing_after_the_counted_sweeps_is_swept_on(monkeypat
     ctx, _, _, streams = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {}, weak=(set(), set()))
     assert ctx.unsettled == [] and set(streams["s"].values()) == {ONE}
     assert len(starts) == len(channels) + 1 > solve.SOLVE_AFTER
+
+
+def _restarting_rounds(monkeypatch):
+    """`solve._sweep` on rounds with constant streams and one copy part p whose total is the deviation d, in width
+    exponents: a(d) = max(-1, min(d + 1, 2d + 1, 29 - 6d), min(3d - 20, 10)) and a copy sweep
+    p -> max(-1, min(p + 1, a(d)), min(p + d - 4, 2p - 4, 10)). A round solves p from exact copies (-1) by the shipped
+    `solve.least_swept`; with ``previous`` parts it is one sweep from them (`copies.deviation_pass`'s contract).
+    Returns the context and each round's deviation."""
+    w, seen = n(width=1), []
+
+    def context(deviations):
+        return SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
+
+    def copy_sweep(p, d):
+        a = mono_max([-w, mono_min([d + w, d * 2 + w, w * 29 - d * 6]), mono_min([d * 3 - w * 20, w * 10])])
+        return mono_max([-w, mono_min([p + w, a]), mono_min([p + d - w * 4, p * 2 - w * 4, w * 10])])
+
+    def deviations(graph, flows, fwd, change, scales, ctx, previous=None):
+        d = next((v for v in ctx.deviations.values() if v is not None), ONE)
+        if previous is None:
+            _, state, why = solve.least_swept(lambda state, checking: (context(None), {"p": copy_sweep(state["p"], d)}),
+                                              {"p": -w})
+            assert why is None
+            p = state["p"]
+        else:
+            p = copy_sweep(next(iter(previous.values()))[1], d)
+        seen.append(p)
+        ctx.deviation_parts = dict.fromkeys(ctx.deviations, (ONE, p))
+        return dict.fromkeys(ctx.deviations, p)
+    monkeypatch.setattr(solve, "_sweep_changes", lambda g, s, a, f, i, deviations, *rest: (context(deviations), {}, {},
+                                                                                           {}))
+    monkeypatch.setattr(solve, "_trained_deviations", deviations)
+    return solve._sweep(conformance_graph(), {}, Assumptions(), {}, weak=(set(), set()))[0], seen
+
+
+def test_rounds_whose_copy_part_restarts_below_the_iterate_are_refused_not_read_at_a_higher_fixed_point(monkeypatch):
+    """`_restarting_rounds`: the rounds go 1, 2, 3, 4, 5 and would fall to -1 (at d = 5 the part, restarted from exact
+    copies, stays at -1). One sweep of the streams and the part from (5, 5) is monotone and climbs to (10, 10), a
+    fixed point of the rounds too, but not their limit. The round's own map is what is solved: its copy solve needs an
+    exact solve on free axes, so it is not extractable and the rounds are refused; n^10 is never read."""
+    ctx, seen = _restarting_rounds(monkeypatch)
+    assert seen[:5] == [n(width=k) for k in range(1, 6)]
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and "not extractable" in why
+    assert n(width=10) not in ctx.deviations.values()
+
+
+def test_a_divergence_at_copy_deviations_read_at_a_bound_is_refused_not_derived(monkeypatch):
+    """The stream sweep x -> max(1, x d / n) settles at 1 while the deviation d stays at exact copies (the exact
+    rounds). Inside `fixpoint.bounded` the first round's deviations are read at a bound (planted: n^2), where the next
+    round's streams diverge: the bound's divergence, refused by the shipped stream solve, not derived."""
+    def stream_pass(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
+        d = next((v for v in deviations.values() if v is not None), ONE)
+        x = streams["s"]["c"] if streams else ONE
+        ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
+        return ctx, {}, {}, {"s": {"c": mono_max([ONE, x + d - n(width=1)])}}
+
+    def read(graph, flows, fwd, change, scales, ctx, previous=None):
+        ctx.deviation_parts = {}
+        if fixpoint.bounds() == []:
+            fixpoint.bounds().append("copy deviations read at a planted pre-fixed point")
+            return dict.fromkeys(ctx.deviations, n(width=2))
+        return dict.fromkeys(ctx.deviations, ONE)
+    monkeypatch.setattr(solve, "_pass", stream_pass)
+    monkeypatch.setattr(solve, "_trained_deviations", read)
+    with fixpoint.bounded():
+        ctx = solve._sweep(conformance_graph(), {}, Assumptions(), {}, weak=(set(), set()))[0]
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and "read at a bound" in why and "(derived)" not in why
+    ctx, _, _, streams = solve._sweep(conformance_graph(), {}, Assumptions(), {}, weak=(set(), set()))
+    assert ctx.settled and streams == {"s": {"c": ONE}}
+
+
+class _OneCopyRound(solve._Sweeps):
+    """`solve._Sweeps` ending `solve._sweep`'s rounds (its states are by (tensor, copy axis)) after one."""
+
+    def more(self) -> bool:
+        return not getattr(self, "cut", False) and super().more()
+
+    def count(self, state: dict) -> None:
+        super().count(state)
+        self.cut = any(isinstance(key, tuple) for key in state)
+
+
+def test_real_copy_rounds_cut_to_the_solve_give_the_rounds_own_limit_on_no_premise(monkeypatch):
+    """multi_stream (eps 0) under Adam: its copy rounds settle alone. Cut after one round, the solve of the round
+    decides them on shipped rules: the same derivation, stating nothing more (no premise is left to carry to the
+    rules, the built parts, a training state or the onset orders)."""
+    def derived():
+        return derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
+    def rows(d):
+        return {name: (r.sigma, r.mu, r.grad) for name, r in d.params.items()}, d.forward, d.delta
+    alone = derived()
+    monkeypatch.setattr(solve, "_Sweeps", _OneCopyRound)
+    solved = []
+    monkeypatch.setattr(solve, "_solved", lambda sweep, *rest, real=solve._solved: solved.append(
+        sweep.__qualname__) or real(sweep, *rest))
+    cut = derived()
+    assert "_sweep.<locals>.rounds" in solved
+    assert cut.settled and rows(cut) == rows(alone)
+    assert cut.stated == alone.stated and cut.param_stated == alone.param_stated
+    assert orders(cut, ADAM).stated == orders(alone, ADAM).stated
 
 
 def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):

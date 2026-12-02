@@ -35,8 +35,8 @@ Read the system with the waiting groups of a set N enforced (those pieces remove
 dropped, and let u be the least fixed point of that reading. While every group of N is violated by its slope >= 1
 pieces at the least fixed point w*, w* is a pre-fixed point of the reading, so u <= w*; a dropped group violated
 at u is then violated at w* by those pieces, and joins N; with none violated u is a pre-fixed point of the system,
-so u = w*. From N empty that is at most one round per waiting group; a reading with no finite u on the ray has
-w* = +oo there (`Diverges`).
+so u = w*. From N empty that is one reading and at most one more per waiting group; a reading with no finite u on
+the ray has w* = +oo there (`Diverges`).
 
 Inside `bounded` a jump, or the first equation where every one waits and `_enforced` decides nothing, raises lower
 to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed point above the
@@ -249,13 +249,11 @@ def _exactly():
 
 def _enforced(system: dict[str, Scale], eliminated: list[str]) -> dict[str, Scale]:
     """The least fixed point of a system each equation of which waits on the others (the rays its only parameters),
-    by enforcement iteration (the module docstring): exact, at most one round per waiting group on a ray, each
-    round's reduced system solved by `least_fixed_point` on fewer waiting variables (its first equation is decided).
-    The rounds run on a ray of each cell of the arrangement of the forms their comparisons read, refined until it
-    holds them all (finitely many: a round's solution depends on its enforced set alone); the cells' values are
-    joined as `_by_cells`' are (`Jumps`). `Diverges` where a round's system has no finite solution on its ray;
-    `Unsolved` where it has no scale on every ray otherwise (it diverges or jumps on other rays, or its own solve is
-    refused)."""
+    by enforcement iteration (the module docstring), exact: one reading, then one per round that enforces a group,
+    each solved by `least_fixed_point` on fewer waiting variables (its first equation is decided). The rounds run on
+    a ray of each cell of the arrangement of the forms their comparisons read, refined until it holds them all; the
+    cells' values are joined as `_by_cells`' are (`Jumps`). `Diverges` where a reading has no finite solution on its
+    ray; `Unsolved` where it has no scale on every ray otherwise."""
     after = f" (after substituting {', '.join(eliminated)})" if eliminated else ""
     kept: dict[str, list[Scale]] = {v: [ONE] for v in system}       # ONE: v >= 0, the variables' range
     waits = []      # (v, a group of v's equation with a piece of slope >= 1 in v)

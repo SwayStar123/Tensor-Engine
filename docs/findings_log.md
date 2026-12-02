@@ -16,6 +16,14 @@ Todo O14, review of #538.
   (`tests/test_fixpoint.py`).
 - **Still refused:** an enforced reading that is finite on a cell's ray but diverges or jumps on other rays (or whose
   own solve is refused) has no scale to read; a cone-restricted solve would decide the first. No Lean proof yet.
+- **One sweep of streams and copy parts is not a round.** Rounds 1, 2, 3, 4, 5, -1 (the copy part restarts from
+  exact copies each round and falls at d = 5) have a joint one-sweep map that is monotone above (5, 5) and climbs to
+  (10, 10), also a fixed point of the rounds: the joint solve read it, and no checked prefix or endpoint excludes it
+  (Codex, #538). What is solved now is the round's own map on the deviations, extracted above the last iterate and
+  checked monotone, so the rounds themselves rise to its least fixed point: no premise (`JOINT_ROUNDS` is deleted).
+  A round whose inner loops need an exact solve is not extractable and is refused. multi_stream's rounds cut to the
+  solve reproduce its derivation. Inside `fixpoint.bounded`, what is derived or solved above a round read at a
+  bound is refused.
 - **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
   diverge and added their refusals; that round's divergence ends the rounds (their limit is defined through it).
 - **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised

@@ -32,6 +32,7 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
 from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
 from tensor_engine.step_constants import Stat
@@ -331,7 +332,44 @@ def _uncertified(*patches):
     return _in_solve(lambda: solve.derive_uncertified(*_uncertified_args()), patches)
 
 
+def _bound_read(read: bool):
+    """`solve._bound_read` inside `fixpoint.bounded` and a `_sweep`'s mark, a bound recorded since if ``read``."""
+    with fixpoint.bounded() as bounds:
+        token = solve._BOUND_MARK.set(0)
+        try:
+            bounds.extend(["planted"] * read)
+            return solve._bound_read()
+        finally:
+            solve._BOUND_MARK.reset(token)
+
+
+def _copy_rounds(settling: bool):
+    """`solve._sweep` on rounds growing every deviation by n (no stream change), the solve of the round replaced by
+    one run of it as a sweep, whose streams do not settle unless ``settling``."""
+    solving = []
+
+    def changes(graph, scales, assumptions, factors, injected, deviations, *rest):
+        ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
+        if solving and not settling:
+            ctx.unsettle("planted", solve.REFUSED)
+        return ctx, {}, {}, {}
+
+    def grown(graph, flows, fwd, change, scales, ctx, previous=None):
+        return {key: (ONE if v is None else v) + Mono.of(width=1) for key, v in ctx.deviations.items()}
+
+    def swept_once(sweep, state):
+        solving.append(state)
+        return state, sweep(state, False), False
+    with mock.patch.object(solve, "_sweep_changes", changes), mock.patch.object(solve, "_trained_deviations", grown), \
+            mock.patch.object(solve, "_solved", swept_once):
+        return solve._sweep(conformance_graph(), {}, Assumptions(), {}, weak=(set(), set()))
+
+
 SOLVER = {
+    "tensor_engine.solve:_bound_read": Plant(lambda: _bound_read(True), lambda: _bound_read(False),
+                                             fired=lambda found: found == "planted",
+                                             silent=lambda found: found is None),
+    "tensor_engine.solve:_sweep.<locals>.rounds": guards(_copy_rounds, (True,), [(False,)], fixpoint.Unsolved),
     "tensor_engine.solve:Infeasible.conflict": guards(_conflict, (lambda: solve.Conflict(("planted",)),), [
         (raiser(solve.CertificateValidationError("a planted witness fails")),)], solve.CertificateValidationError),
     "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
