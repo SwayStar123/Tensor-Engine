@@ -141,15 +141,15 @@ def _bound(rows: list[Row], columns: int, objective: dict[int, Fraction],
     return proof
 
 
-def _point(rows: list[Row], columns: int, fixed: dict[int, Fraction]) -> list[Fraction] | None:
-    """An exact point of ``rows`` with the ``fixed`` coordinates, or None where none is found."""
+def _point(rows: list[Row], columns: int, fixed: dict[int, Fraction]) -> list[Fraction] | str:
+    """An exact point of ``rows`` with the ``fixed`` coordinates, else the solver's status or why it is inexact."""
     result = Polyhedron(rows, columns).maximize({}, fixed)
     if not result.optimal:
-        return None
+        return result.status
     try:
         return rational_point(rows, fixed, result.x)
-    except ValueError:
-        return None
+    except ValueError as error:
+        return f"inexact ({error})"
 
 
 def _maximum(rows: list[Row], columns: int, target: int) -> Fraction | str:
@@ -193,7 +193,7 @@ def _test(family: ParametricFamily, box: Box, renderer: Row,
         for world in (world for world in worlds(family) if world[0] == failed):
             rows = joint_system(family, box, world, values)
             points = [_point(rows, columns, {n + p: c for p, c in enumerate(vertex)}) for vertex in vertices]
-            if all(point is not None for point in points):
+            if not any(isinstance(point, str) for point in points):
                 witnesses += [Witness(world, vertex, tuple(point[:n])) for vertex, point in zip(vertices, points)]
                 break
         else:
