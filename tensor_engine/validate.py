@@ -69,8 +69,8 @@ from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, para
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
-from .primitives.softmax import plain_rows
 from .primitives.residual import UNCORRELATED_WRITES_AT_INIT
+from .primitives.softmax import plain_rows
 from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
@@ -4538,7 +4538,8 @@ def write_units(x: torch.Tensor, b: torch.Tensor, features: int) -> torch.Tensor
 
 def uncorrelation_p(units: torch.Tensor) -> float:
     """The two-sided p-value of the sum of ``units`` against independent sign-symmetric units of their magnitudes
-    (Hoeffding given the magnitudes): 2 exp(-t^2 / 2), t = |sum| / sqrt(sum of squares), at most 1 (1 for zero units)."""
+    (Hoeffding given the magnitudes): 2 exp(-t^2 / 2), t = |sum| / sqrt(sum of squares), at most 1 (1 for zero units).
+    That null is what `UNCORRELATED_WRITES_AT_INIT` asserts of the realised draw, not a law every write meets."""
     square = units.pow(2).sum().item()
     t2 = units.sum().item() ** 2 / square if square else 0.0
     return min(1.0, 2 * math.exp(-t2 / 2))
@@ -4546,9 +4547,9 @@ def uncorrelation_p(units: torch.Tensor) -> float:
 
 def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`residual.UNCORRELATED_WRITES_AT_INIT` checked at init: per op stating it, per layer, its stream x and write b
-    over the seeds as feature units (`write_units`) against independent sign-symmetric ones (`uncorrelation_p`), the
-    null a write odd in a fresh draw's rows meets exactly (flipping one row's sign negates its unit alone, given every
-    magnitude); margin p / level, `ERROR_RATE` split over the layers tested. Two-sided: aligned writes refute too. Reads
+    over the seeds as feature units (`write_units`) against independent sign-symmetric ones (`uncorrelation_p`); margin
+    p / level, `ERROR_RATE` split over the layers read. Two-sided: aligned writes refute too. An op with a layer whose
+    most extreme sample (every unit one sign and size: t^2 = n) stays above the level cannot reject: unmeasured. Reads
     no step (measured on a user's module); its law is the inputs': unmeasured where they decide it (`model.undeclared`)."""
     d = model.derivation
     ops = [op for op in d.graph.ops if UNCORRELATED_WRITES_AT_INIT in of(op).stated(op, d.assumptions)]
@@ -4571,7 +4572,12 @@ def uncorrelated_writes(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     level = ERROR_RATE / max(sum(map(len, tested.values())), 1)
     margins, failures = {}, {}
     for name, by_layer in tested.items():
-        p = {layer: uncorrelation_p(torch.cat(found)) for layer, found in by_layer.items()}
+        units_by_layer = {layer: torch.cat(found) for layer, found in by_layer.items()}
+        if (least := max(uncorrelation_p(torch.ones(len(u))) for u in units_by_layer.values())) >= level:
+            unmeasured[name] = (f"the sample cannot reject: all of its units one sign would have p {least:.3g}, not "
+                                f"below the level {level:.3g}")
+            continue
+        p = {layer: uncorrelation_p(u) for layer, u in units_by_layer.items()}
         layer = min(p, key=p.get)
         margins[name] = (p[layer] / level,)
         if p[layer] < level:

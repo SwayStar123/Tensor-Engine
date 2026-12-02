@@ -1,6 +1,6 @@
 """A normalised residual's write uncorrelated with its stream at init (`residual.UNCORRELATED_WRITES_AT_INIT`): derived
-where the write is centred (`centred_write`), else stated and checked (`validate.uncorrelated_writes`), executed through
-`GraphModel`. A write cancelling the stream (b = -x + u, break-it #427) moves the renormalised output off its derived
+where the write is centred over every dim its stream is renormalised over (`centred_write`), else stated and checked
+(`validate.uncorrelated_writes`), executed through `ShippedModel`. A write cancelling the stream (b = -x + u, break-it #427) moves the renormalised output off its derived
 exponent; its premise is stated and refuted."""
 import pytest
 import torch
@@ -63,8 +63,25 @@ def _minus_identity(model):
             p.copy_(-torch.eye(p.shape[-1], dtype=p.dtype))
 
 
-def shipped(write: str, edit=lambda model: None, **kwargs) -> ShippedModel:
-    return Edited(derive_for(graph(write, **kwargs), ADAM), ADAM, BASE, DEPTH, edit=edit)
+def shipped(write: str, edit=lambda model: None, base=BASE, **kwargs) -> ShippedModel:
+    return Edited(derive_for(graph(write, **kwargs), ADAM), ADAM, base, DEPTH, edit=edit)
+
+
+def small_block(gain: bool = False, whole_row: bool = False) -> Graph:
+    """A write through one fixed-size hd x hd draw shared by every `heads` position (``whole_row``: a draw over every
+    stream dim instead), the stream of dims (heads, hd) with `heads` the width."""
+    g = Graph()
+    vocab, heads, hd = g.dim("vocab"), g.dim("heads", width=1), g.dim("hd")
+    h = g.stream(g.norm(g.linear(g.input("tokens", vocab), (heads, hd), "embed"), "n0", gain=False), "s",
+                 depth=Mono.of(depth=1))
+    write = g.linear(h, (heads, hd), "W") if whole_row else g.linear(h, hd, "W", over=(hd,))
+    g.loss(g.linear(g.residual(h, g.norm(write, "nb", gain=gain), "res", normalized="step"), vocab, "head"),
+           CROSS_ENTROPY)
+    return g
+
+
+def small_shipped(hd: int, heads: int = 64, **kwargs) -> ShippedModel:
+    return ShippedModel(derive_for(small_block(**kwargs), ADAM), ADAM, {"vocab": 16, "heads": heads, "hd": hd}, DEPTH)
 
 
 def _premise(d) -> tuple[bool, list[Decision]]:
@@ -94,7 +111,9 @@ def test_a_cancelling_write_moves_the_renormalised_output_off_its_derived_expone
 def test_a_fresh_write_derives_its_premise(write):
     d = derive_for(graph(write), ADAM)
     assert _premise(d) == (False, [Decision.DERIVED])
-    assert uncorrelated_writes(ShippedModel(d, ADAM, BASE, DEPTH)).observations == 0      # nothing left to check
+    reading = uncorrelated_writes(ShippedModel(d, ADAM, BASE, DEPTH))
+    assert not reading.margins and not reading.unmeasured      # nothing left to check
+    assert UNCORRELATED_WRITES in d.stated                     # its trained writes stay stated
 
 
 def test_the_zoo_ngpt_derives_its_premise_at_every_residual():
@@ -125,6 +144,32 @@ def test_just_outside_the_guard_the_premise_is_stated_and_refuted(write, kwargs,
     assert _premise(model.derivation) == (True, []) and UNCORRELATED_WRITES in model.derivation.stated
     reading = uncorrelated_writes(model)
     assert reading.refuted == ("res",) and "res" in reading.failures
+
+
+def test_a_draw_covering_the_whole_row_derives_and_a_fixed_size_one_is_stated_and_refuted():
+    """One hd x hd draw shared by every head is centred in expectation, but x . b does not self-average over its
+    heads (cos = +-1 at hd = 1, 0.2 at hd = 4 at every width): stated, and refuted executed. A draw over every dim
+    the renormalisation sums over derives."""
+    assert _premise(derive_for(small_block(whole_row=True), ADAM)) == (False, [Decision.DERIVED])
+    fixed = small_shipped(1)
+    assert _premise(fixed.derivation) == (True, []) and UNCORRELATED_WRITES in fixed.derivation.stated
+    assert uncorrelated_writes(fixed).refuted == ("res",)
+
+
+def test_a_stated_fixed_size_draw_is_refuted():
+    """Through a gain (lineage ended), the same shared draw: its realised cross term is +-1 times |x| |b| per seed,
+    not within the noise of independent units, which the premise asserts: a true refutation."""
+    model = small_shipped(1, gain=True)
+    assert _premise(model.derivation) == (True, [])
+    assert uncorrelated_writes(model).refuted == ("res",)
+
+
+@pytest.mark.parametrize("width, seeds", [(2, 3), (8, 1)])
+def test_a_sample_that_cannot_reject_is_unmeasured(width, seeds):
+    """n units give p >= 2 exp(-n / 2): above the level, even a write cancelling the stream (the plant's) would
+    read as confirmed."""
+    reading = uncorrelated_writes(shipped("minus_stream", base={**BASE, "d": width}), seeds=seeds)
+    assert reading.unmeasured["res"].startswith("the sample cannot reject") and not reading.margins
 
 
 def test_the_check_holds_its_level_on_uncorrelated_writes():

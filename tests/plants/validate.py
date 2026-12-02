@@ -391,9 +391,11 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
-    "tensor_engine.validate:uncorrelated_writes": Plant(
-        lambda: uncorrelated_writes(writes.shipped("minus_stream")),
-        lambda: uncorrelated_writes(writes.shipped("gained"))),
+    "tensor_engine.validate:uncorrelated_writes": (
+        Plant(lambda: uncorrelated_writes(writes.shipped("minus_stream")),
+              lambda: uncorrelated_writes(writes.shipped("gained"))),
+        Plant(lambda: uncorrelated_writes(writes.shipped("gained", base={**writes.BASE, "d": 2})),
+              lambda: uncorrelated_writes(writes.shipped("gained")), fired=lambda reading: bool(reading.unmeasured))),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),
