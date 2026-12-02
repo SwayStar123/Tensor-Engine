@@ -141,7 +141,8 @@ def test_an_unknown_base_leaves_the_crossover_unknown():
 
 def test_a_claim_argument_read_by_counts_of_different_bases_is_unknown():
     """Two counts reading one argument with different base values leave the crossover unknown in either order
-    (`crossovers`, through `_read`); a repeat of one base reads that count, as one count alone does."""
+    (`crossovers`, through `_read`); a repeat of one base reads that count, as one count alone does; none reading it
+    (absent, another input, another size) leaves it unknown."""
     experts = Mono.of(experts=1)
     reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
     rest = (BaseCount("top", "selected", Mono(), 2), BaseCount("members", "members", experts, 8))
@@ -152,6 +153,9 @@ def test_a_claim_argument_read_by_counts_of_different_bases_is_unknown():
     for positions in ((a,), (a, replace(a, what="again"))):
         (c,) = crossovers("W", "delta", reads, (*positions, *rest))
         assert c.crossover == pytest.approx(16) and c.base[0] is a, positions
+    for positions in ((), (replace(a, input="fan_in"),), (replace(a, size=Mono.of(width=-1)),)):    # none reads it
+        (c,) = crossovers("W", "delta", reads, (*positions, *rest))
+        assert c.crossover is None and c.base[0].base is None, positions
 
 
 @pytest.mark.parametrize("optimizer, uses", [(SGD, 200), (ADAM, 1)])
