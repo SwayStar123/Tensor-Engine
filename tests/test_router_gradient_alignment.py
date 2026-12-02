@@ -15,8 +15,10 @@ def test_trained_router_score_sum_against_its_derived_readings():
     excess of a fully aligned sum. Tolerances are the nulls' calibrated endpoint brackets (shifted to the aligned
     prediction for the aligned comparisons). The score and shuffle slopes themselves are not compared: the selected
     members' value differences are pre-asymptotic at these widths (findings 2026-11-04), and the contrast cancels them.
+    The batch is the least that puts every build inside the routed rules' selection tails (`tail_batch`), so the engine
+    renders every eps group.
     """
-    results = run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4)
+    results = run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8)     # `tail_batch`'s batch
     for optimizer in OPTIMIZERS:
         measured = results[optimizer.name]
         assert COEFFICIENT_GRADIENT_INDEPENDENCE in derivation(optimizer).stated
