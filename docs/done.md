@@ -2268,8 +2268,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
 - **O6 sign_update_coherence (2026-12-01).** Its Lean identity is distribution-free (`SignStein.response_sum` on the
   executed linear map, with the mean; the Gaussian model an instance supplying 2/π); the scaling reads
-  a / P_eff ≤ μ² ≤ b / P_eff, the own term (Var y) alone μ² ≤ s < 1 (Rademacher x = G: Var y = 0), all in the Stated.
-  A located crossover's 2/π rests on its own Stated (`Gaussian sign response constant`). Stays conditional.
+  a / P_eff ≤ μ² ≤ b / P_eff, the own term (Var y) alone μ² ≤ s < 1 (Rademacher x = G: Var y = 0), all in
+  `conditionally Gaussian update coherence`. A located crossover's 2/π rests on its own Stated (`Gaussian sign
+  response constant`). Stays conditional.
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

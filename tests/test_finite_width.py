@@ -11,7 +11,7 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import GAUSSIAN_SIGN_RESPONSE, Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
@@ -306,7 +306,7 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
         read = fw.declare(d, optimizer, given, **SIGN)
         first = {c for found in read.crossovers.values() for c in found if c.tensor == "W1" and c.applies(1)
                  and c.claim == SIGN_UPDATE_COHERENCE.name}
-        assert first and all(c.span == (0, math.inf) for c in first)
+        assert first and all(c.span == (0, math.inf) and GAUSSIAN_SIGN_RESPONSE not in c.under for c in first)
         # only a read given no P_eff rests on an unlocated crossover by name (`unlocated`)
         named = "rests on W1's lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
         expected = named if isinstance(given, dict) else None
@@ -467,13 +467,17 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
 
 
 def test_declare_records_the_supplied_damping():
-    """The first-step law `declare` attaches states the declared u, as `report` prints it."""
+    """The first-step law `declare` attaches states the declared u, as `report` prints it, and reads its own constants:
+    only the crossover past step one keeps the stored constants' premise."""
     d = derive_for(head(), ADAM)
     for u in (0.0, 0.5):
         read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
         first = {c for found in read.crossovers.values() for c in found if c.exact}
         assert first and all(Stated("declared damping", f"u = {u:g}") in c.under for c in first)
-        assert all(fw.FIRST_STEP_SIGN_LAW in c.under for c in first)
+        assert all(fw.FIRST_STEP_SIGN_LAW in c.under and GAUSSIAN_SIGN_RESPONSE not in c.under for c in first)
+        later = {c for found in read.crossovers.values() for c in found
+                 if c.claim == SIGN_UPDATE_COHERENCE.name and c.regime == "past step one"}
+        assert later and all(GAUSSIAN_SIGN_RESPONSE in c.under for c in later)
         (r,) = (x for x in fw.report(d, ADAM, declared(40.0, "x"), "width", (1,), damping=u) if x.tensor == "W1")
         assert f"damping u = {u:g}" in str(r)
 

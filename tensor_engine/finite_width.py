@@ -23,7 +23,7 @@ from scipy import integrate
 
 from . import primitives, provenance
 from .assumptions import Stated
-from .claims import SIGN_UPDATE_COHERENCE
+from .claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
@@ -341,6 +341,12 @@ def _crossing(law, fan_in: BaseCount, axis: str) -> float:
     return (law.meeting / fan_in.base) ** (1 / float(fan_in.size.at({axis: Fraction(1)})))
 
 
+def _own_premises(c: Crossover) -> tuple[Stated, ...]:
+    """``c``'s premises without the one its claim's stored constants rest on (`Claim.identity_under`): a law reads its
+    own constants."""
+    return tuple(s for s in c.under if s is not CLAIMS[c.claim].identity_under)
+
+
 def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     """``c`` (the hard count's) read at step one by ``law``: where the fan-in is its meeting, over P_eff's interval
     (`SignAction.ends`), its upper end with that end's constant; past step one it stays."""
@@ -348,7 +354,7 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
-                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
+                    under=tuple(dict.fromkeys(_own_premises(c) + law.stated)), regime="step one", span=(low, high))
     return first, replace(c, regime="past step one")
 
 
@@ -358,7 +364,7 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
     one it stays."""
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s first-step {law.reads} (undetermined)", b.size, None)
                  if b.input == law.reads else b for b in c.base)
-    under = c.under + (record,) + ((UNDECLARED,) if undeclared else ())
+    under = _own_premises(c) + (record,) + ((UNDECLARED,) if undeclared else ())
     first = replace(c, base=base, crossover=None, constant=None, unit=(), conservative=True,
                     under=under, regime="step one", span=(0.0, math.inf))
     return first, replace(c, regime="past step one")

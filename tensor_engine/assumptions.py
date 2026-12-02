@@ -1451,23 +1451,20 @@ DECAY_STEP_STATIONARITY = Stated(
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
     "A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient "
-    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for pairs (x_j, G_j) pairwise independent across j with "
-    "E x_j^2 = 1, a common mu and G_j != 0 almost surely, `sign_response_sum`; ties, zero-gradient atoms with "
-    "sign(0) = 0, lower the n term). The "
-    "covariance-based P_eff satisfies P_sign = (pi/2) P_eff for conditionally Gaussian coordinates; for activated "
-    "coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance "
-    "included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong "
-    "sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, "
-    "E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| <= q_2 |c| / sqrt(v) holds for R "
-    "conditionally symmetric with small-ball bounds, or median zero and log-concave (P41, unformalised gpt-pro "
-    "answer); a nonzero median "
-    "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). Uniformly over a "
-    "class of conditional remainder laws (every normalised x), P41's unformalised gpt-pro answer says that order "
-    "with sign mu = sign c holds iff every law's "
-    "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
-    "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
-    "a tail-energy bound. The rule reads E y^2 = n + n (n - 1) mu^2: pairs (x_j, G_j) pairwise independent across the "
-    "fan-in with a common mu, and the declared positions P_eff as the response order, a / P_eff <= mu^2 <= b / P_eff "
+    "entry (P_sign = mu^-2). The covariance-based P_eff satisfies P_sign = (pi/2) P_eff for conditionally Gaussian "
+    "coordinates; for activated coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and "
+    "positive-definite latent covariance included) covariance can call the action coherent when it is not, incoherent "
+    "when it is, or give it the wrong sign, so the general quantity is the actual-transform optimizer-response "
+    "fraction. With G = c x + R, E x^2 = 1, E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| "
+    "<= q_2 |c| / sqrt(v) holds for R conditionally symmetric with small-ball bounds, or median zero and log-concave "
+    "(P41, unformalised gpt-pro answer); a nonzero median costs an additive loss, and median zero with radial "
+    "small-ball bounds alone fails (mu = c^2). Uniformly over a class of conditional remainder laws (every normalised "
+    "x), P41's unformalised gpt-pro answer says that order with sign mu = sign c holds iff every law's kernel h(t) = "
+    "E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, t/sqrt v)] for t > "
+    "0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under a tail-energy bound. "
+    "The rule reads E y^2 = n + n (n - 1) mu^2 (`sign_response_sum`): pairs (x_j, G_j) pairwise independent across "
+    "the fan-in with E x_j^2 = 1, G_j != 0 almost surely (ties, zero-gradient atoms with sign(0) = 0, lower the n "
+    "term) and a common mu; and the declared positions P_eff as the response order, a / P_eff <= mu^2 <= b / P_eff "
     "with a > 0 and a, b independent of the scaling axes (a = b = 2/pi for conditionally Gaussian coordinates, P_eff "
     "= (c^2 + v) / c^2 there). Read alone (the change channels' own part), the n term Var y = n (1 - mu^2) is of "
     "order n only where mu^2 <= s < 1 with s independent of the scaling axes (s = 2/pi for conditionally Gaussian "
@@ -1482,11 +1479,12 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
 
 GAUSSIAN_SIGN_RESPONSE = Stated(
     "Gaussian sign response constant",
-    "A located sign-coherence crossover (`crossover`, `finite_width.SignAction`; `sign_update_coherence`'s terms' "
-    "constants 2/pi and 1) reads the conditionally Gaussian response mu^2 P_eff = 2/pi (the claim's Gaussian "
-    "conjunct) and is an upper bound only where mu^2 P_eff >= 2/pi at the declared P_eff: a response constant "
-    "a < 2/pi moves the meeting out by about (2/pi)/a. It locates where the derived exponent is measurable, not the "
-    "exponent.",
+    "A sign-coherence crossover located from `sign_update_coherence`'s terms' constants (`crossover`: 2/pi for the "
+    "n^2 term; 1 for the n term, n (1 - mu^2) <= n) reads the conditionally Gaussian response mu^2 P_eff = 2/pi (the "
+    "claim's Gaussian conjunct). It is an upper bound where mu^2 P_eff >= 2/pi at the declared P_eff (a bounded "
+    "count's bound); a response constant a < 2/pi moves the meeting out by about (2/pi)/a. A sign-structure read that "
+    "is no elementwise sign step borrows the constant, underived there. It locates where the derived exponent is "
+    "measurable, not the exponent.",
 )
 
 

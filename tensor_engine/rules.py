@@ -366,7 +366,7 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): E y^2 = n^2 mu^2 + n (1 - mu^2)
         (claims.SIGN_UPDATE_COHERENCE), mu^2 read as order 1 / P_eff (`positions`: the declared or derived covariance
         P_eff, not the actual response mu, claims.SIGN_RESPONSE_SUM; assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE):
-        gain max(fi - p/2, fi/2). Derivation and checks: docs/findings.md.
+        gain max(fi - positions/2, fi/2). Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
@@ -382,7 +382,7 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
     if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
-    if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
+    if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (the sign response identity)
         return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
