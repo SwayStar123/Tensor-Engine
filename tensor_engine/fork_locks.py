@@ -1,49 +1,59 @@
-"""Locks held across a fork: while a caller forks inside `holding`, each lock made by `fork_held` is taken before the fork
-(waiting at most the caller's bound) and released on both sides (`os.register_at_fork`), so a forked child
-never waits on such a lock whose owner lives only in its parent (`validate._own_rows`' workers). A lock not taken in
-time is marked (`Holding.missed`), for the caller to stop the child it forked."""
+"""Locks held across a fork: while one thread forks inside `holding`, each lock made by `fork_held` is taken before each
+of that thread's forks (all of them by one deadline) and released on both sides (`os.register_at_fork`), so its forked
+child never waits on such a lock whose owner lives only in the parent (`validate._own_rows`' workers). Forks by other
+threads, or outside `holding`, take none. A lock not taken in time is marked (`Holding.missed`), for the caller to stop
+the child it forked."""
 import os
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from threading import Lock
 from time import monotonic
 from typing import Iterator
 
-_LOCKS: list[Lock] = []
+_LOCKS: list[threading.Lock] = []
 
 
 @dataclass
 class Holding:
-    wait: float                 # seconds a fork waits at most for the locks
+    until: float                # the monotonic deadline for every lock taken at the holder's forks
+    thread: int                 # the holder (its identity carries into the child)
     taken: list = field(default_factory=list)
     missed: bool = False
 
 
-_HOLDING: list[Holding] = []        # the caller's, while it forks
+_HOLDER: list[Holding | None] = [None]       # one holder at a time (`validate._own_rows` holds its fork lock)
 
 
-def fork_held() -> Lock:
-    """A new module-level lock, taken before a fork inside `holding` (a thread holding one must not fork there)."""
-    lock = Lock()
+def fork_held() -> threading.Lock:
+    """A new module-level lock, taken before the holder's forks (the holder must not fork while holding one)."""
+    lock = threading.Lock()
     _LOCKS.append(lock)
     return lock
 
 
+def _held() -> Holding | None:
+    held = _HOLDER[0]
+    return held if held is not None and held.thread == threading.get_ident() else None
+
+
 def _take() -> None:
-    if not _HOLDING:
+    if (held := _held()) is None:
         return
-    held = _HOLDING[0]
-    until = monotonic() + held.wait
-    for lock in _LOCKS:
-        if not lock.acquire(timeout=max(0.0, until - monotonic())):
-            held.missed = True
-            return
-        held.taken.append(lock)
+    try:
+        for lock in _LOCKS:
+            if not lock.acquire(timeout=max(0.0, held.until - monotonic())):
+                held.missed = True
+                return
+            held.taken.append(lock)
+    except BaseException:       # an interrupt: the fork goes on, so the caller stops its child
+        held.missed = True
+        raise
 
 
 def _release() -> None:
-    while _HOLDING and _HOLDING[0].taken:
-        _HOLDING[0].taken.pop().release()
+    if (held := _held()) is not None:
+        while held.taken:
+            held.taken.pop().release()
 
 
 if hasattr(os, "register_at_fork"):
@@ -51,11 +61,11 @@ if hasattr(os, "register_at_fork"):
 
 
 @contextmanager
-def holding(wait: float) -> Iterator[Holding]:
-    """Forks made inside take the locks, each fork waiting at most ``wait`` seconds for them."""
-    held = Holding(wait)
-    _HOLDING.append(held)
+def holding(until: float) -> Iterator[Holding]:
+    """This thread's forks inside take the locks, by the monotonic deadline ``until``."""
+    held = Holding(until, threading.get_ident())
+    _HOLDER[0] = held
     try:
         yield held
     finally:
-        _HOLDING.clear()
+        _HOLDER[0] = None

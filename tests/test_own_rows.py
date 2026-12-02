@@ -4,6 +4,7 @@ held (read at its place, with a warning), even one sent and unread; any other en
 worker past the row budget included, fails its row; the first failing row in order raises its own error, with its row,
 and stops the workers holding later rows; the fork lock and the engine's locks are waited for within the budget only;
 workers forked after threaded torch work, while another thread holds the empty-cone lock, run."""
+import faulthandler
 import multiprocessing
 import os
 import pickle
@@ -23,7 +24,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import exponents, validate
+from tensor_engine import exponents, fork_locks, validate
 from tensor_engine.claims.core import claims_used, log_claim_reads
 
 FORKS = "fork" in multiprocessing.get_all_start_methods()
@@ -51,6 +52,16 @@ def _await(mark: Path) -> None:
 
 
 @contextmanager
+def watchdog(seconds: float) -> Iterator[None]:
+    """The block outlasting ``seconds`` ends this process with its tracebacks dumped: a hang fails, never waits."""
+    faulthandler.dump_traceback_later(seconds, exit=True)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+@contextmanager
 def held(lock) -> Iterator[None]:
     """Another thread holds ``lock`` throughout."""
     taken, done = threading.Event(), threading.Event()
@@ -61,7 +72,8 @@ def held(lock) -> Iterator[None]:
             done.wait()
     thread = threading.Thread(target=hold)
     thread.start()
-    taken.wait()
+    if not taken.wait(60):
+        raise TimeoutError("the lock was not taken")
     try:
         yield
     finally:
@@ -73,7 +85,7 @@ def held(lock) -> Iterator[None]:
 def reading(serial: list, workers: int = 2) -> Iterator[Path]:
     """``workers`` forked workers and an ``_own_row`` logging one claim per row; read in a worker, a row named for it
     is killed by SIGKILL (at once, or once this process has received a result: `_marking_reads`), killed just after its
-    result, segfaults, exits, raises (after ``late`` seconds, or once a message failed to unpickle here), sleeps, waits
+    result, or beside a bystander process (killed at once with it), segfaults, exits, raises (after ``late`` seconds, or once a message failed to unpickle here), sleeps, waits
     for good on a lock ("stuck"), or returns what does not pickle or not unpickle; read here, it joins ``serial``.
     Yields the directory of the marks."""
     parent = os.getpid()
@@ -81,6 +93,9 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
     def row(name, *args):
         if os.getpid() != parent:
             if name == "killed":
+                os.kill(os.getpid(), signal.SIGKILL)
+            if name == "killed beside a bystander":
+                os.kill(int((marks / "bystander").read_text()), signal.SIGKILL)
                 os.kill(os.getpid(), signal.SIGKILL)
             if name == "killed after a result":
                 _await(marks / "received")
@@ -203,14 +218,15 @@ def test_a_row_failing_in_its_worker_raises_with_its_row(names, raised, match):
 
 @forking
 def test_a_sigkill_beside_an_unrelated_kill_is_read_unattributed():
-    """An unrelated process is killed by SIGKILL as a worker is: only the worker's row is read here, its warning naming
-    no cause (no host-wide count is read, so the unrelated kill changes nothing)."""
+    """The worker holding "killed beside a bystander" kills an unrelated process and then itself, both by SIGKILL: only
+    the worker's row is read here, its warning naming no cause (the reread reads nothing host-wide, so a kill elsewhere
+    at the same moment neither adds a row nor a cause)."""
     bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    bystander.kill()
-    with reading([]), pytest.warns(RuntimeWarning, match=r"\['killed'\] read here: worker killed by SIGKILL; cause not "
-                                                         "attributed") as warned:
-        ahead = validate._own_rows(["a", "killed", "b"])
-    bystander.wait()
+    with reading([]) as marks, pytest.warns(RuntimeWarning, match=r"\['killed beside a bystander'\] read here: worker "
+                                                                  "killed by SIGKILL; cause not attributed") as warned:
+        (marks / "bystander").write_text(str(bystander.pid))
+        ahead = validate._own_rows(["a", "killed beside a bystander", "b"])
+    assert bystander.wait(60) == -signal.SIGKILL
     assert sorted(ahead) == ["a", "b"] and len([w for w in warned if w.category is RuntimeWarning]) == 1
 
 
@@ -219,7 +235,8 @@ def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
     """"stuck" waits for good on a lock: within its 2 s budget plus a little the run raises that row's timeout and no
     worker outlives it."""
     start = time.monotonic()
-    with reading([]), pytest.raises(TimeoutError, match=r"own row stuck: unread after the row budget \(2 s\)"):
+    with (watchdog(120), reading([]),
+          pytest.raises(TimeoutError, match=r"own row stuck: unread after the row budget \(2 s\)")):
         validate._own_rows(["a", "stuck", "b"], budget=2)
     assert time.monotonic() - start < 30
     assert not multiprocessing.active_children()
@@ -231,10 +248,24 @@ def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
     (exponents._EMPTY_CONES_LOCK, "the engine's locks were not free within the row budget")])
 def test_a_lock_held_past_the_budget_at_the_forks_raises(lock, match):
     start = time.monotonic()
-    with reading([]), held(lock), pytest.raises(TimeoutError, match=match):
+    with watchdog(120), reading([]), held(lock), pytest.raises(TimeoutError, match=match):
         validate._own_rows(["a", "b"], budget=0.5)
     assert time.monotonic() - start < 30
     assert not multiprocessing.active_children()
+
+
+def test_another_threads_fork_takes_and_releases_none_of_the_holders_locks():
+    """While this thread holds the locks for its forks, another thread's fork hooks (its own fork) take none, release
+    none of this thread's taken ones and mark nothing missed; this thread's take them all, by its deadline."""
+    with fork_locks.holding(time.monotonic() + 60) as holder:
+        fork_locks._take()      # this thread's fork
+        other = threading.Thread(target=lambda: (fork_locks._take(), fork_locks._release()))
+        other.start()
+        other.join()
+        assert holder.taken == fork_locks._LOCKS and not holder.missed
+        assert all(lock.locked() for lock in fork_locks._LOCKS)
+        fork_locks._release()
+    assert not any(lock.locked() for lock in fork_locks._LOCKS)
 
 
 @forking
@@ -305,7 +336,7 @@ def test_workers_forked_after_threaded_torch_while_a_thread_holds_the_empty_cone
         import threading
         import time
         import torch
-        from tensor_engine import exponents, validate
+        from tensor_engine import exponents, fork_locks, validate
         from tensor_engine.exponents import Mono
         torch.set_num_threads(4)
         x = torch.randn(4_000_000)

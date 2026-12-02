@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Own rows: the per-row budget's basis
+
+`validate.OWN_ROW_BUDGET` bounds a forked own-row worker. It is 12,000 s: the longest own row timed in a release part
+times a margin of 4.
+
+- **The row:** DeepSeek-V4.1 experts' `enc.0.moe.body.w_down`, at 14c3733 on a 4-core 16 GB VM. Its worker was
+  SIGKILLed, and the row was then read serially in the parent, with no worker alive, in 2,994 s. The resume store
+  (R2 `perf-ae65z5/p1-14c3733/resume/`) received it at 07:18:39 and 08:08:33.
+- **What else was seen:** the other serial read, `enc.0.attn.body.sink`, took about 25 min. Rows read in workers
+  cannot be timed one by one from that store. Whole own-row phases took 960–2,782 s per axis.
+- **What the margin covers:** VM variance (measurement differs up to 30 % between VMs) and a worker's share of the
+  cores.
+- **Why one torch thread does not matter:** own rows are symbolic. Llama dense's 39 own rows, read serially under torch
+  dispatch and function modes, dispatched 0 torch ops (68.6 s).
+- **Open:** a user model whose correct own row takes longer fails with a timeout. `module_conformance(own_row_budget=)`
+  declares another budget.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

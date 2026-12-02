@@ -34,7 +34,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
-from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading
+from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -310,8 +310,9 @@ def _single(bias: bool = False) -> Graph:
 def _read_ahead(*names: str, fork_fails: int = 0, lock=None):
     """`_own_rows` over ``names`` in two workers (`tests.test_own_rows.reading`), fork ``fork_fails`` failing, ``lock``
     held by another thread throughout (a half-second budget)."""
-    with reading([]), failing_fork(fork_fails) if fork_fails else nullcontext(), held(lock) if lock else nullcontext():
-        return validate._own_rows(list(names), budget=0.5 if lock else validate.OWN_ROW_BUDGET)
+    with (watchdog(120), reading([]), failing_fork(fork_fails) if fork_fails else nullcontext(),
+          held(lock) if lock else nullcontext()):
+        return validate._own_rows(list(names), budget=0.5 if lock else None)
 
 
 OWN_ROWS = {"tensor_engine.validate:_own_rows": (

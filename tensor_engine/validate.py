@@ -2241,7 +2241,7 @@ UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds abov
 
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
-            left_out: frozenset = frozenset()) -> list[Check]:
+            left_out: frozenset = frozenset(), own_row_budget: float | None = None) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
     derivation's exponent is only a bound (`bounds`). ``left_out``: measured keys the caller judged and removed.
@@ -2311,7 +2311,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step) for name in damped}
     own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
-                         axis, ratios, step, executed)
+                         axis, ratios, step, executed, budget=own_row_budget)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2527,24 +2527,26 @@ def _decoded(message: bytes, name: str) -> tuple:
 
 
 _FORKING = Lock()       # torch's thread count is held at one across one `_own_rows`' forks
-# The seconds a forked worker may take over one own row before it is stopped and the row fails: the longest own row read
-# serially in a release part (DeepSeek-V4.1 experts' enc.0.moe.body.w_down, ~3,000 s on a 4-core VM) times a margin of
-# 4 for VM variance and memory pressure. It also bounds the wait for the locks taken at each fork (`fork_locks`).
+# The seconds a forked worker may take over one own row before it is stopped and the row fails (default of
+# `module_conformance`'s ``own_row_budget``): the longest own row timed in a release part, DeepSeek-V4.1 experts'
+# enc.0.moe.body.w_down read serially in 2,994 s on a 4-core VM, times a margin of 4 for VM variance (up to 30 %) and
+# a worker's lost share of the cores; own rows are symbolic (no torch op), so one torch thread does not slow them
+# (findings_log 2026-12-02).
 OWN_ROW_BUDGET = 12_000.0
 
 
-def _own_rows(names: list[str], *args, budget: float = OWN_ROW_BUDGET) -> dict:
+def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
     what they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a
     recording must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a
     worker never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
-    ``budget`` seconds for them, else it raises). A worker holding a row past ``budget`` seconds is stopped and the row
-    fails (a worker stuck on a lock or pool another thread held at the fork, inside torch, HiGHS or an import). A row
+    ``budget`` seconds for the fork lock and every fork's locks together, else it raises). A worker holding a row past
+    ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another thread held at the fork, inside torch, HiGHS or an import). A row
     whose worker is killed by SIGKILL (the kernel for memory, or an external kill: not told apart) is left to be read
     here, with a warning; the first row in order that fails otherwise raises (a message that does not unpickle, or any
     other end, fails its row), the rows after it unread."""
-    names = list(dict.fromkeys(names))
+    names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
     if (count < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
@@ -2605,30 +2607,33 @@ def _own_rows(names: list[str], *args, budget: float = OWN_ROW_BUDGET) -> dict:
         except OSError:     # killed since its last result (a broken pipe)
             ended(pipe)
     try:
+        until = time.monotonic() + budget       # the forks' start: the fork lock and every fork's locks
         if not _FORKING.acquire(timeout=budget):
             raise TimeoutError(f"own rows: another thread's forks held the fork lock past the row budget ({budget:g} s)")
-        threads = torch.get_num_threads()
         try:
+            threads = torch.get_num_threads()
             torch.set_num_threads(1)
             gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
-            with fork_locks.holding(budget) as held:
-                for _ in range(count):
-                    pipe, end = context.Pipe()
-                    try:
-                        worker = context.Process(target=_own_worker, args=(end, args), daemon=True)
-                        worker.start()
-                    except BaseException:
-                        pipe.close()
-                        raise
-                    finally:
-                        end.close()
-                    workers[pipe] = [worker, None]
-                    if held.missed:
-                        raise TimeoutError(f"own rows: the engine's locks were not free within the row budget "
-                                           f"({budget:g} s) at a fork: a worker could wait on one for good")
+            try:
+                with fork_locks.holding(until) as held:
+                    for _ in range(count):
+                        pipe, end = context.Pipe()
+                        try:
+                            worker = context.Process(target=_own_worker, args=(end, args), daemon=True)
+                            worker.start()
+                        except BaseException:
+                            pipe.close()
+                            raise
+                        finally:
+                            end.close()
+                        workers[pipe] = [worker, None]
+                        if held.missed:
+                            raise TimeoutError(f"own rows: the engine's locks were not free within the row budget "
+                                               f"({budget:g} s) at a fork: a worker could wait on one for good")
+            finally:
+                gc.unfreeze()
+                torch.set_num_threads(threads)
         finally:
-            gc.unfreeze()
-            torch.set_num_threads(threads)
             _FORKING.release()
         for pipe in workers:
             hand(pipe)
@@ -2644,7 +2649,8 @@ def _own_rows(names: list[str], *args, budget: float = OWN_ROW_BUDGET) -> dict:
                 else:
                     received(pipe, message)
             for pipe in busy:
-                if pipe not in ready and workers[pipe][1] is not None and time.monotonic() - since[pipe] > budget:
+                if (pipe not in ready and workers[pipe][1] is not None and time.monotonic() - since[pipe] > budget
+                        and not pipe.poll()):
                     late(pipe)
     finally:
         for pipe, (worker, _) in workers.items():
@@ -3808,7 +3814,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                        axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
-                       level: float | None = None, past: bool = False) -> ModuleConformance:
+                       level: float | None = None, past: bool = False,
+                       own_row_budget: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -3834,7 +3841,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open lr's builds straddle its
     declared meeting (`finite_width.past`), also measure the axis at ``ratios`` carried past it (`_past_ratios`; not a
     stack's), at this run's level: `ModuleConformance.past`, read by `coverage` row by row (`_merged_rows`). Its builds
-    decide the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
+    decide the branch over their span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``:
+    the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3904,7 +3912,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps)
+                               executed, step=steps, own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
@@ -3940,7 +3948,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                 build, example, traced, derivation, rules, optimizer, {**given, axis: past_ratios}, base_lr=base_lr,
                 base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
                 device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
-                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level)
+                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level,
+                own_row_budget=own_row_budget)
     return result
 
 
