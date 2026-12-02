@@ -9,6 +9,7 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -155,6 +156,17 @@ def _downstream(d: Derivation, starts) -> set:
     return found
 
 
+def _upstream_names(op) -> set[str]:
+    """The outputs of the ops ``op`` is computed from."""
+    found, pending = set(), list(op.inputs)
+    while pending:
+        t = pending.pop()
+        if t.producer is not None and t.name not in found:
+            found.add(t.name)
+            pending += t.producer.inputs
+    return found
+
+
 def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
     found: dict[Crossover, tuple[str, ...]] = {}
@@ -171,12 +183,18 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
+    divisors = [c for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR and c.quantity == "forward"]
+
+    @functools.cache
     def premise(c: Crossover) -> tuple[str, ...]:
-        if not c.premised:
-            return ()
-        sources = tuple(sorted({p.source for p in lower_premises(ops[c.tensor], d.graph)}))
-        assert sources, f"{c.tensor}: a premised location names no premised source"
-        return sources
+        """Its own premised sources, and, located, those of the upstream divisors along its axis: it is read over the
+        region their readings hold (`solve._inside`), so it may be clipped to their ends."""
+        sources = {p.source for p in lower_premises(ops[c.tensor], d.graph)} if c.premised else set()
+        assert sources or not c.premised, f"{c.tensor}: a premised location names no premised source"
+        if c.crossover is not None:
+            upstream = _upstream_names(ops[c.tensor])
+            sources |= {s for u in divisors if u.axis == c.axis and u.tensor in upstream for s in premise(u)}
+        return tuple(sorted(sources))
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
@@ -222,9 +240,10 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
     by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
-    Sinkhorns by `validate.sinkhorn_logit_range` on the base build (their premise is about the base value the location
-    is placed from); only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the
-    base values hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
+    Sinkhorns by `validate.sinkhorn_logit_range` and pools by `validate.pool_logit_scale` on the base build (their
+    premise is about the base value the location is placed from); only these confirm a premised location
+    (`PastCrossover.premise`). ``reference``: the build the base values hold at, ``steps``: the run's steps there
+    (`PastCrossover.excludes`)."""
     off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover
            if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
