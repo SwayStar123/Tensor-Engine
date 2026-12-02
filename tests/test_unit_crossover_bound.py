@@ -1,7 +1,8 @@
-"""A row reached by a crossover located only by a unit constant (`Crossover.unit_located`) is bounded between its
-exponent and its dropped term's (`validate.unit_reach`), not judged two-sided at the exponent: on the MoE block's
-router, whose change is its own step (n^0) beside its input's change through the init weight (n^-1/2), their
-constants' ratio not derived."""
+"""A parameter use's change row is its class's own step plus the rest (its input's change through the init weight);
+where the rule's crossover between them is placed only by a unit constant (`Crossover.unit_located`) and the measured
+own step carries too little of the row's energy, the row is bounded between its exponent and its dropped term's
+(`validate.dropped_term_led`), not judged two-sided at the exponent. On three stacked MoE blocks, whose head reads a
+stream many classes move, as the DeepSeek-V4.1 replica's router does (findings 2026-12-01)."""
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -9,82 +10,101 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM
-from tensor_engine.bounds import LOWER, UNDETERMINED, UPPER
-from tensor_engine.crossover import LOWERS, MIXED, RAISES, UNIT_CROSSOVER_CONSTANT, Reach
+from tensor_engine.bounds import UPPER
+from tensor_engine.crossover import LOWERS, RAISES, UNIT_CROSSOVER_CONSTANT, Reach
 from tensor_engine.exponents import Mono
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import derive_for
-from tensor_engine.validate import SMALL_SIZES, at_measurement, conformance, first_step_reading, gate, unit_reach
+from tensor_engine.validate import SMALL_SIZES, at_measurement, conformance, dropped_term_led, gate
 from tests.cached import cache
 
-SETTINGS = {"base": MOE_BASE, "batch": 2, "seq": 16}
-ROUTER, EXPERT = ("delta", "W_router"), ("delta", "W_gate")
+RATIOS = (1, 2, 4)
+FIRST, LATER, HEAD = "W_router", ("W_router1", "W_router2"), "unembed"
 
 
 def _graph():
-    return moe_block("sqrt_softplus", shared_act="softplus")
+    return moe_block("sqrt_softplus", shared_act="softplus", layers=3)
 
 
 @cache
 def _rows() -> dict:
-    """The MoE block's change rows along the width, by (quantity, name)."""
-    checks = conformance(_graph(), ADAM, "width", seeds=4, ratios=(1, 2, 4), gradient_scale="init", **SETTINGS)
-    return {(c.quantity, c.name): c for c in checks if c.quantity == "delta"}
+    """Three stacked MoE blocks' change rows along the width, by name."""
+    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, base=MOE_BASE, batch=2, seq=16,
+                         gradient_scale="init")
+    return {c.name: c for c in checks if c.quantity == "delta"}
 
 
 @cache
-def _reading():
-    """The block's first-step change reading (what conformance compares its change rows with)."""
-    return first_step_reading(derive_for(at_measurement(_graph(), MOE_BASE, {}, batch=2, seq=16), ADAM), ADAM)[1]
+def _derived():
+    return derive_for(at_measurement(_graph(), MOE_BASE, {}, batch=2, seq=16), ADAM)
 
 
-def _reach(direction: str = LOWERS, coefficient=Fraction(1), **changes) -> Reach:
-    """The router's own propagation split's reach of its change row, with ``changes`` of the crossover's fields."""
-    (found,) = (r for r in _reading().crossover_reach("width")[ROUTER] if r.crossover.unit_located)
-    why = "planted" if direction == MIXED or coefficient is None else None
-    return Reach(replace(found.crossover, **changes), direction, coefficient, why)
+def _led(reaches=None, own: float = 0.36, name: str = FIRST, measured: bool = True):
+    """`dropped_term_led` of ``name``'s row of exponent 0 along the width, its own step's RMS ``own`` of the row's 1
+    at every ratio (the replica's router: 0.36), with planted ``reaches`` of the row (default: the derivation's)."""
+    d = _derived()
+    if reaches is not None:
+        d = SimpleNamespace(graph=d.graph, crossover_reach=lambda axis: {("delta", name): tuple(reaches)})
+    param = d.graph.tensors[name].producer.param.name
+    data = {r: {("delta", name): [1.0, 1.0], **({("own", param): [own, own]} if measured else {})} for r in RATIOS}
+    return dropped_term_led(d, name, Mono(), "width", RATIOS, 1, data)
 
 
-def test_the_routers_change_is_an_upper_bound_floored_at_its_input_s_change():
-    """The router's change row is reached by its own propagation split, placed by a unit share: an upper bound at its
-    exponent 0 stating `UNIT_CROSSOVER_CONSTANT`, floored at the dropped term's -1/2; an expert's row, reached by no
-    such crossover, stays two-sided."""
-    router, expert = _rows()[ROUTER], _rows()[EXPERT]
-    assert router.bound.side == UPPER and router.bound.stated is UNIT_CROSSOVER_CONSTANT, router
-    assert (router.engine, router.floor) == (0.0, -0.5), router
-    assert expert.bound is None and expert.floor is None, expert
+def _reach(direction: str = LOWERS, **changes) -> Reach:
+    """The first router's own propagation split's reach of its change row, with ``changes`` of the crossover."""
+    (found,) = (r for r in _derived().crossover_reach("width")["delta", FIRST] if r.crossover.unit_located)
+    return Reach(replace(found.crossover, **changes), direction, Fraction(1))
 
 
-def test_a_row_at_its_dropped_term_passes_floored_and_fails_two_sided():
-    """A router row measured at the DeepSeek-V4.1 replica's slope (-0.449 +- 0.018: its input's change leads at the
-    measured widths, findings 2026-12-01) passes the floored reading; the two-sided reading at the leading exponent
-    alone, the check as it was, fails it. The floored reading still fails a row above its exponent or below its floor
-    by more than the allowance."""
-    row = replace(_rows()[ROUTER], measured=-0.449, se=0.018, seeds=8)
+def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_step_stays_two_sided():
+    """The head reads a stream every block moves: its own step carries under a tenth of its change row's energy, and
+    the row is an upper bound stating `UNIT_CROSSOVER_CONSTANT`, floored at the dropped term's -1/2. The first block's
+    router, led by its own step, stays two-sided and still fails an exponent 1/2 off on either side. The later
+    routers' rows, upper bounds already (an unattained part), keep no floor: the merged bound claims none."""
+    rows = _rows()
+    head, first = rows[HEAD], rows[FIRST]
+    assert head.bound.side == UPPER and head.bound.stated is UNIT_CROSSOVER_CONSTANT, head
+    assert (head.engine, head.floor) == (0.0, -0.5), head
+    assert first.bound is None and gate([head, first], SMALL_SIZES) == ([], []), (head, first)
+    for shift in (0.5, -0.5):
+        assert gate([replace(first, engine=first.engine + shift)], SMALL_SIZES)[0], shift
+    assert all(rows[name].bound.side == UPPER and rows[name].floor is None for name in LATER)
+
+
+def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
+    """A floored row measured at the replica router's slope (-0.449 +- 0.018, 8 seeds: its input's change leads at
+    the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was, fails it.
+    The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
+    row = replace(_rows()[HEAD], measured=-0.449, se=0.018)
     assert gate([row], SMALL_SIZES) == ([], [])
     assert gate([replace(row, bound=None, floor=None)], SMALL_SIZES)[0]
     for measured in (0.45, -0.95):
         assert gate([replace(row, measured=measured)], SMALL_SIZES)[0], measured
 
 
-@pytest.mark.parametrize("reaches, side, floor", [
-    ((), None, None),
-    ((_reach,), UPPER, Fraction(-1, 2)),
-    ((_reach, lambda: _reach(coefficient=Fraction(2))), UPPER, Fraction(-3, 2)),
-    ((lambda: _reach(RAISES),), LOWER, None),
-    ((_reach, lambda: _reach(RAISES)), UNDETERMINED, None),
-    ((lambda: _reach(MIXED, None),), UNDETERMINED, None),
-    ((lambda: _reach(unit=(), constant=Fraction(1)),), None, None),
-    ((lambda: _reach(conservative=True),), None, None),
-    ((lambda: _reach(regime="past step one"),), None, None),
-], ids=["none", "lowers", "two lower", "raises", "both ways", "mixed", "derived constant", "upper bound", "later steps"])
-def test_unit_reach_bounds_the_side_its_unit_located_crossovers_move(reaches, side, floor):
-    """`unit_reach` over planted reaches of a row of exponent 0: none or only located ones (a derived constant, an
-    upper bound on its place, another step's) leave it two-sided; lowering ones floor it at the sum of their gaps
-    times their coefficients; raising ones leave it a lower bound; both directions, or a mixed one, undetermined."""
-    d = SimpleNamespace(crossover_reach=lambda axis: {ROUTER: tuple(build() for build in reaches)})
-    bound = unit_reach(d, ROUTER, Mono(), "width", 1)
-    assert (None if bound is None else bound.side) == side
-    if side is not None:
-        assert bound.stated is UNIT_CROSSOVER_CONSTANT
-        assert (None if bound.floor is None else bound.floor.get("width")) == floor
+def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():
+    """`dropped_term_led` on the first router's row with planted own steps and reaches: an own step at the replica's
+    0.36 of the row's RMS (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the
+    slope within the allowance (share x gap = `SMALL_SIZES`), just less does not; no floor where the own change is
+    not measured, the crossover is located (a derived constant, an upper bound on its place), another step's or
+    another op's, or raises the row; nor on a row with no such crossover (an expert's)."""
+    bound = _led()
+    assert bound.side == UPPER and bound.stated is UNIT_CROSSOVER_CONSTANT
+    assert bound.floor.get("width") == Fraction(-1, 2)
+    assert _led(own=0.5 ** 0.5) is None and _led(own=0.7) is not None
+    assert _led(measured=False) is None
+    for located in (_reach(unit=(), constant=Fraction(1)), _reach(conservative=True), _reach(regime="past step one"),
+                    _reach(tensor="W_gate"), _reach(RAISES)):
+        assert _led([located]) is None, located
+    assert _led([_reach(), _reach()]).floor.get("width") == -1
+    assert _led(name="W_gate") is None
+
+
+def test_a_weight_another_use_reads_carries_no_floor():
+    """The own row pools a weight's uses, so a use's share of it is not read: a shared weight's rows stay two-sided."""
+    assert _led(name=HEAD) is not None
+    d = _derived()
+    twice = SimpleNamespace(graph=SimpleNamespace(tensors=d.graph.tensors, ops=[*d.graph.ops, d.graph.tensors[
+        HEAD].producer]), crossover_reach=d.crossover_reach)
+    data = {r: {("delta", HEAD): [1.0], ("own", HEAD): [0.36]} for r in RATIOS}
+    assert dropped_term_led(twice, HEAD, Mono(), "width", RATIOS, 1, data) is None
