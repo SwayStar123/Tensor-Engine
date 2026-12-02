@@ -7351,10 +7351,11 @@ def _solved(sweep, state: dict, first: set | None = None):
 def least_swept(sweep, state: dict):
     """(``sweep``'s results at its least fixed point above ``state``, that fixed point, None), or (its last results,
     the last iterate, why none is read: `_outcome`'s `Unreached`). ``sweep(state, checking)``: a sweep's results, its
-    certifying context first and the next state last. The sweeps reach the fixed point within their counted number (`_Sweeps`),
-    else `_solved` decides it: a solved or derived outcome depends on no sweep count; a map outside the solver's class
-    (not monotone, not extractable) is refused where the counted sweeps end, never swept on. Sweeps that settle are
-    their own limit; only the solve rests on the map's monotonicity, which it checks (`fixpoint.check_monotone`).
+    certifying context first and the next state last. The sweeps reach the fixed point within their counted number
+    (`_Sweeps`), else `_solved` decides it: a solved or derived outcome depends on no sweep count; a map outside the
+    solver's class (not monotone, not extractable) is refused where the counted sweeps end, never swept on. Sweeps that
+    settle are their own limit; only the solve rests on the map's monotonicity, which it checks
+    (`fixpoint.check_monotone`).
     Inside `fixpoint.bounded` the solve can return a pre-fixed point above the least (`_solved`). A sweep after the
     first that outgrows the scale cap goes to the solve as the last counted sweep does, a refusal naming it; the
     first raises (`ScaleTooComplex`)."""
