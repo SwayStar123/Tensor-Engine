@@ -10,6 +10,7 @@ from tensor_engine import ADAM, onset, validate
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
+from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -114,8 +115,8 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
 
-def _every_slice(stepper, positions, changed_null):
-    return frozenset(key[1] for key in changed_null if key[0] == "grad")
+def _every_slice(recorded):
+    return frozenset(recorded)
 
 
 def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
@@ -155,6 +156,19 @@ def test_a_slice_no_kept_row_rests_on_is_dropped_and_left_unchecked(monkeypatch)
     kept = validate._read_slices(None, dict.fromkeys(grads, ()), flags, rests, read, residues, unchecked)
     assert kept == {("delta", "own"): (True, False), ("grad", "s3"): (True, False)}
     assert read == {"s3"} and set(residues) == {("grad", "s3", 0)} and set(unchecked) == {("delta", "both")}
+
+
+def test_a_slice_only_unmeasured_rows_rest_on_is_dropped_before_any_pass():
+    """Change rows the run does not measure (unobservable, or no recorded position) keep no slice alive: their slice
+    is never read nor checked to cancel; an unrecorded slice unchecks the measured rows resting on it."""
+    flags = {("delta", "hidden"): (True, False), ("grad", "s1"): (True, False), ("delta", "seen"): (True, False),
+             ("grad", "s2"): (True, False), ("delta", "lost"): (True, False), ("grad", "s3"): (True, False)}
+    rests = {"hidden": frozenset({"s1"}), "seen": frozenset({"s2"}), "lost": frozenset({"s3"})}
+    unchecked = {}
+    kept = validate._measured_changes(flags, rests, dict.fromkeys(["seen", "lost", "s1", "s2"], ()),
+                                      {("delta", "hidden")}, unchecked)
+    assert kept == {("delta", "seen"): (True, False), ("grad", "s2"): (True, False)}
+    assert set(unchecked) == {("delta", "lost")}
 
 
 def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
@@ -352,6 +366,7 @@ def test_negative_control_a_slice_of_another_streams_projection_is_not_null():
     stream's later blocks, so the slice and the rows reading it are live there (executed: those rows get a gradient);
     the first stream's own slices stay null."""
     graph = _sliced_gate("cross_slice")
+    assert ANY in onset._block_invariances(graph, ())[0].kinds["dpre"]     # the slice's gradient cancels there
     found = onset.null_changes(graph, _everywhere)
     assert ("delta", "pre") in found.flags and found.rests["pre"] == {"pre"}
     assert not {key for key in found.flags if key[1] in ("dpre", "Ad", "cross")}, found.flags
@@ -361,8 +376,11 @@ def test_negative_control_a_slice_of_another_streams_projection_is_not_null():
     torch.manual_seed(0)
     logits, _ = model(None, inputs=validate._inputs(d.graph, shape, 2, 4))
     validate.mean_loss(d.graph, logits, torch.randint(0, 64, (2, 4)), 2).backward()
-    grad = model.params[GraphModel.key("W", 1)].grad        # the first stream's last block's, which the second reads
-    assert grad[8:].abs().max() > 1e-3 * grad.abs().max(), grad[8:]       # the third the second stream's slice reads
+    # the third of W's rows the second stream's slice reads: every one of its blocks reads the first stream's last
+    # block's copy (live), none an earlier block's
+    grad = model.params[GraphModel.key("W", 1)].grad
+    assert grad[8:].abs().max() > 1e-3 * grad.abs().max(), grad[8:]
+    assert not model.params[GraphModel.key("W", 0)].grad[8:].any()
 
 
 def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():

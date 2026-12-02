@@ -220,11 +220,9 @@ def _slices_lost(lost: bool):
     d = derive_for(traced.graph, ADAM)
     real, passes = V._slices_unrecorded, []
 
-    def unrecorded(stepper, positions, changed_null):
+    def unrecorded(recorded):
         passes.append(None)
-        if lost and len(passes) > 1:
-            return frozenset(key[1] for key in changed_null if key[0] == "grad")
-        return real(stepper, positions, changed_null)
+        return frozenset(recorded) if lost and len(passes) > 1 else real(recorded)
     with mock.patch.object(V, "_slices_unrecorded", unrecorded):
         return V._module_measure(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d,
                                  parameterize(d, ADAM), ADAM, "depth", (2, 4), base_lr=1e-3, base_eps=V.BASE_EPS,

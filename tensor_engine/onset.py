@@ -444,24 +444,28 @@ def null_changes(graph: Graph, steps_rows: Callable[[str], bool], zero: Iterable
     """Per tensor of a stream's block whose first-step change at some block lacks every own step: each block parameter
     upstream either has a gradient that cancels at that block's copies (`_block_invariances`) or reaches it only through
     a row slice the loss ignores there (`parts.row_slices`: the slice reads its rows' whole gradient, zero; its split
-    tree used only in this stream's block, one copy per block), whose rows then take no step where ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no
-    whole-matrix manifold); a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed
+    tree's every use in one of the tensor's streams' block, one copy per block), whose rows then take no step where
+    ``steps_rows`` (its optimizer moves a zero-gradient row nowhere at step one: no decay, no whole-matrix manifold);
+    a depth-tied parameter or one used outside the block steps on every block's gradient. Keyed
     as its "delta" row, per block as `null_blocks`; each row slice it rests on as its "grad" row, whose null blocks the
     caller checks to cancel (`validate._cancellations`): the slice's invariance at copies is read as its zero gradient
     on that check alone (a tensor's invariance at copies zeros only its tangent part in general)."""
     from .parts import row_slices       # cycle: parts imports solve, which imports this module's callers
     found, inside = _block_invariances(graph, zero), roles.containing(graph)
-    outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
+    homes: dict[str, frozenset[str]] = {}       # per parameter: the streams whose block holds its every use
+    outside = set()
+    for op in graph.ops:
+        if op.param is not None:
+            mine = frozenset(inside.get(id(op), ()))
+            homes[op.param.name] = homes.get(op.param.name, mine) & mine
+            if not mine:
+                outside.add(op.param.name)
 
     def stepped(p: str) -> bool:
         return p in graph.depth_tied or p in outside
 
-    uses: dict[str, list[Op]] = {}
-    for op in graph.ops:
-        if op.param is not None:
-            uses.setdefault(op.param.name, []).append(op)
     # each slice -> (the use it slices, the streams whose block holds every use of its split tree's parameters)
-    rows = {t: (root, frozenset.intersection(*(frozenset(inside.get(id(op), ())) for p in tree for op in uses[p])))
+    rows = {t: (root, frozenset.intersection(*(homes[p] for p in tree)))
             for t, (root, tree) in row_slices(graph).items() if all(steps_rows(p) and not stepped(p) for p in tree)}
     flags, rests = {}, {}
     for op in graph.ops:
