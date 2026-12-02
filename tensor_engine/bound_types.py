@@ -311,15 +311,20 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
     (`Primitive.unattained_inputs`); none where one of them has no count or the op has no backward rule for input i."""
     from . import claims, primitives, rulelang
     primitive = primitives.of(op)
-    if primitive.rule_set is None or i >= len(primitive.rule_set.backward):
+    backward = None if primitive.rule_set is None else primitive.rule_set.backward
+    if isinstance(backward, rulelang.Each):
+        root, item = backward.body, i
+    elif backward is not None and i < len(backward):
+        root, item = backward[i], None
+    else:
         return ()
     counts = []
-    for node in rulelang.walk(primitive.rule_set.backward[i]):
+    for node in rulelang.walk(root):
         if not isinstance(node, rulelang.Claim):
             continue
         claim = getattr(claims, node.name)
         if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
             if not claim.counts:
                 return ()
-            counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
+            counts += [rulelang.semantics.quantity(e, op, item=item) for arg, e in node.args if arg in claim.counts]
     return tuple(counts)
