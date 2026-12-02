@@ -1097,6 +1097,7 @@ class Primitive:
         return None
 
     nan_on_empty_rows = False
+    finite_output = False                 # the executor writes finite values independently of its inputs
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
@@ -2221,10 +2222,14 @@ def _key_state(t) -> tuple[KeyRestriction | None, bool]:
     try:
         for op in order:
             primitive = of(op)
+            if primitive.finite_output:
+                memo[id(op)] = None, False
+                continue
             may_nan = any(_key_state(x)[1] for x in op.inputs)
             if primitive.nan_on_empty_rows:
                 scores = visible_keys(op.inputs[0])
-                may_nan = may_nan or (scores is not None and scores.hidden == MASKED and scores.empty)
+                may_nan = may_nan or (scores is not None and scores.hidden == MASKED
+                                      and (scores.empty or scores.pairs is None))
             memo[id(op)] = primitive.visible_keys(op), may_nan
     finally:
         _KEY_STATE.reset(token)

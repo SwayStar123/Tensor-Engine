@@ -330,30 +330,22 @@ class Concat(Gather, Primitive):
             for layout, value in zip(layouts, xs):
                 ctx.check_extent(op, f"concat axis {axis}", layout[axis], value.shape[axis])
             return torch.cat(xs, dim=axis)
-        lead = xs[0].dim() - len(op.inputs[0].dims)
-        if any(tuple(value.shape[lead:]) != tuple(ctx.size(dim) for dim in tensor.dims)
-               for tensor, value in zip(op.inputs, xs)):
-            raise ValueError(f"{op.output.name}: concat feature extents differ from the build")
         joined = attr_axes(self, op, None, "axis")[0]
-        for tensor, value in zip(op.inputs, xs):
-            dim = tensor.dims[joined]
-            ctx.check_extent(op, dim.name, dim, value.shape[lead + joined])
-        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
-        if geometry is not None:
-            prefixes, broadcast, fibres = geometry
-            if len(rows) != len(broadcast) or any(
-                    actual != (full if (fixed := _exact_extent(op, declared)) is None else fixed)
-                    for x, prefix in zip(xs, prefixes)
-                    for actual, declared, full in zip(x.shape[:lead], prefix, rows)):
-                raise ValueError(f"{op.output.name}: executed concat broadcast differs from its recorded layout")
-            copied = {axis for fibre in fibres for axis in fibre}
-            for declared, full in zip(broadcast, rows):
-                if declared in copied:
-                    ctx.check_extent(op, "executed concat broadcast axis", declared, full)
-        elif any(x.shape[:lead] != rows for x in xs):
-            raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
-        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
-        return torch.cat(xs, dim=lead + joined)
+        features = len(op.output.dims)
+        prefixes = [value.shape[:-features] for value in xs]
+        rows = torch.broadcast_shapes(*prefixes)
+        if ctx.guard_shape_counts:
+            for tensor, value in zip(op.inputs, xs):
+                if value.ndim < features or tuple(value.shape[-features:]) != tuple(ctx.size(d) for d in tensor.dims):
+                    raise ValueError(f"{op.output.name}: concat feature extents differ from the build")
+                dim = tensor.dims[joined]
+                ctx.check_extent(op, dim.name, dim, value.shape[-features + joined])
+            if geometry is not None:
+                _check_broadcast(op, ctx, geometry, prefixes, rows)
+            elif any(prefix != rows for prefix in prefixes):
+                raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
+        xs = [x.expand(*rows, *x.shape[-features:]) for x in xs]
+        return torch.cat(xs, dim=len(rows) + joined)
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
@@ -475,6 +467,19 @@ class FeatureLayout(NamedTuple):
     fibres: tuple[tuple, ...]
 
 
+def _check_broadcast(op, ctx, layout, prefixes, rows):
+    if tuple(map(len, prefixes)) != tuple(map(len, layout.prefixes)) or any(
+            actual != (1 if _exact_extent(op, entry) == 1 and _exact_extent(op, axis) != 1 else full)
+            for prefix, declared in zip(prefixes, layout.prefixes)
+            for actual, entry, axis, full in zip(reversed(prefix), reversed(declared), reversed(layout.rows),
+                                                  reversed(rows))):
+        raise ValueError(f"{op.output.name}: executed concat broadcast differs from its recorded layout")
+    copied = {axis for fibre in layout.fibres for axis in fibre}
+    for axis, full in zip(layout.rows, rows):
+        if axis in copied:
+            ctx.check_extent(op, "executed concat broadcast axis", axis, full)
+
+
 def concat_layout(op):
     """Resolve one layout for the output, the count rule and execution."""
     from .. import rule_memo
@@ -493,16 +498,18 @@ def _concat_layout(op):
            for layout, t in zip(layouts, op.inputs)):
         return None
     prefixes = tuple(layout[:len(layout) - len(t.dims)] for layout, t in zip(layouts, op.inputs))
-    if len({len(prefix) for prefix in prefixes}) != 1:
-        return None
+    rank = max(map(len, prefixes))
+    aligned = tuple((1,) * (rank - len(prefix)) + prefix for prefix in prefixes)
     rows = []
-    for column in zip(*prefixes):
+    for column in zip(*aligned):
         active = [axis for axis in column if _exact_extent(op, axis) != 1]
-        if active and any(axis != active[0] for axis in active):
+        lead = active[0] if active else 1
+        fixed = _exact_extent(op, lead)
+        if any(axis != lead and (fixed is None or _exact_extent(op, axis) != fixed) for axis in active[1:]):
             return None
-        rows.append(active[0] if active else 1)
+        rows.append(lead)
     fibres = tuple(tuple(row for axis, row in zip(prefix, rows) if _exact_extent(op, axis) == 1
-                         and _exact_extent(op, row) != 1) for prefix in prefixes)
+                         and _exact_extent(op, row) != 1) for prefix in aligned)
     return FeatureLayout(prefixes, tuple(rows), fibres)
 
 

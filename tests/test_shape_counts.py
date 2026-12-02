@@ -12,11 +12,78 @@ from tensor_engine.claims import attainment, coefficient_certificates as cert, p
 from tensor_engine.claims.attainment import InitStructure, attains_table
 from tensor_engine.claims.core import claims_used, regimes_read
 from tensor_engine.claims.positivity import READINGS, SELECTION_KEYS
+from tensor_engine.counts import Positions, position_counts
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import visible_keys
 from tensor_engine.rulelang.lean import dispatch
+from tensor_engine.torch_ops import indexed_bias
 from tensor_engine.torch_model import GraphModel, Shape
+
+
+@pytest.mark.parametrize("shared_keys", [False, True], ids=["self_attention", "broadcast_keys"])
+def test_attention_position_counts_follow_queries(shared_keys):
+    seq = Mono.of(seq=1)
+    graph = Graph(seq=seq)
+    heads, channels = graph.dim("heads", base_size=2), graph.dim("channels", base_size=1)
+    q, k = [graph.input(name, (heads, channels), encoding="dense") for name in ("q", "k")]
+    if shared_keys:
+        k.layout = (1, 3, heads, channels)
+    scores = graph.contract(q, k, over=channels, name="scores")
+    probs = graph.softmax(scores, "probs", mask="none")
+    graph.loss(probs)
+    assert probs.physical_layout == ("batch", seq, 3 if shared_keys else seq, heads)
+    assert position_counts(graph)[probs.name] == Positions(None, seq)
+    model = GraphModel(graph, None, {}, Shape({"heads": 2, "channels": 1}, {}, {}))
+    queries = torch.arange(16, dtype=torch.float64).reshape(2, 4, 2, 1) / 8
+    keys = torch.arange(6, dtype=torch.float64).reshape(1, 3, 2, 1) / 4 if shared_keys else queries
+    (out,), _ = model(None, inputs={"q": queries, "k": keys})
+    expected = (queries.squeeze(-1).unsqueeze(2) * keys.squeeze(-1).unsqueeze(1)).softmax(dim=2)
+    torch.testing.assert_close(out, expected)
+
+
+def test_per_head_score_bias_accepts_canonical_recorded_scores():
+    graph = Graph()
+    heads, channels, rows = [graph.dim(name, base_size=n) for name, n in (("heads", 2), ("channels", 1), ("rows", 2))]
+    q, k = [graph.input(name, (heads, channels), encoding="dense") for name in ("q", "k")]
+    q.layout, k.layout = ("batch", 2, heads, channels), ("batch", 3, heads, channels)
+    scores = graph.contract(q, k, over=channels, name="scores")
+    table = ((0, -1, 1), (1, 0, -1))
+    biased = graph.score_bias(scores, "biased", rows, table, (heads,))
+    graph.freeze(biased.producer.param.name)
+    masked = graph.keymask(biased, "window", "window", count=1)
+    probs = graph.softmax(masked, "probs", mask="none")
+    permuted = graph.reshape(scores, (heads,), "permuted", order=(0, 3, 1, 2))
+    model = GraphModel(graph, None, {}, Shape({"heads": 2, "channels": 1, "rows": 2}, {}, {}))
+    offset = torch.tensor([[1.0, 2.0], [-3.0, 4.0]])
+    with torch.no_grad():
+        model.params["biased__0"].copy_(offset)
+    raw = model.execute(scores.producer, [torch.ones(3, 2, 2, 1), torch.ones(3, 3, 2, 1)], 0)
+    out = model.execute(biased.producer, [raw], 0)
+    expected = torch.stack((offset[0], torch.zeros(2), offset[1], offset[1], offset[0], torch.zeros(2)))
+    torch.testing.assert_close(out - raw, expected.reshape(1, 2, 3, 2).expand_as(raw))
+    assert not visible_keys(masked).empty and not probs.may_be_nonfinite
+    weights = model.execute(probs.producer, [model.execute(masked.producer, [out], 0)], 0)
+    torch.testing.assert_close(weights, torch.eye(2, 3).reshape(1, 2, 3, 1).expand_as(weights))
+    with pytest.raises(DerivationError, match="scores in the physical layout"):
+        graph.score_bias(permuted, "bad", rows, table, (heads,))
+    with pytest.raises(ValueError, match="index table of shape"):
+        indexed_bias(model.execute(permuted.producer, [raw], 0), offset, table)
+
+
+def test_head_expansion_checks_the_executed_repeat_ratio():
+    graph = Graph()
+    groups, heads = graph.dim("groups", base_size=2), graph.dim("heads", base_size=4)
+    keys = graph.input("keys", groups, encoding="dense")
+    op = graph.expand(keys, (heads,), "heads", new=()).producer
+    model = GraphModel(graph, None, {}, Shape({"groups": 2, "heads": 4}, {}, {}))
+    value = torch.arange(6.0).reshape(1, 3, 2).requires_grad_()
+    repeated = model.execute(op, [value], 0)
+    torch.testing.assert_close(repeated, value.repeat_interleave(2, dim=-1))
+    (grad,) = torch.autograd.grad(repeated.sum(), value)
+    torch.testing.assert_close(grad, torch.full_like(value, 2))
+    with pytest.raises(ValueError, match="expand feature extents differ from the build"):
+        model.execute(op, [value[..., :1]], 0)
 
 
 @pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])
@@ -231,9 +298,32 @@ def test_a_slice_that_can_become_empty_has_no_rms_rule():
     op = graph.slice(x, (d,), "picked", position_index=(1, slice(-1, 2))).producer
     model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}))
     assert model.execute(op, [torch.ones(1, 2, 3)], 0).shape == (1, 1, 3)
+    with pytest.raises(ValueError, match="reshape RMS requires a nonempty output"):
+        model.execute(op, [torch.ones(1, 8, 3)], 0)
+    model._guard_shape_counts = False
     empty = model.execute(op, [torch.ones(1, 8, 3)], 0)
     assert empty.shape == (1, 0, 3) and empty.square().mean().isnan()
     _assert_selection_rms_undetermined(graph, op)
+
+
+def test_selection_uses_its_fixed_traced_reference_extent():
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    x = graph.input("x", d, encoding="dense")
+    graph.position_extents[("x", 1)] = (4, ONE)
+    x.layout = ("batch", ("input", "x", 1), d)
+    op = graph.slice(x, (d,), "picked", position_index=(1, slice(1, 3))).producer
+    with claims_used() as used:
+        assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
+    assert {c.name for c in used} == {"reshape_backward_scatter"}
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    value = torch.arange(4.0).reshape(1, 4, 1).requires_grad_()
+    selected = model.execute(op, [value], 0)
+    torch.testing.assert_close(selected, value[:, 1:3])
+    (grad,) = torch.autograd.grad(selected.sum(), value)
+    torch.testing.assert_close(grad.flatten(), torch.tensor([0.0, 1.0, 1.0, 0.0]))
+    with pytest.raises(ValueError, match="selected axis 1 has extent 3, expected 4"):
+        model.execute(op, [value[:, :3]], 0)
 
 
 def test_rounded_feature_crop_at_the_reference_build_has_no_rms_rule():
@@ -358,6 +448,26 @@ def test_concat_backward_bounds_the_executed_slice_and_copy_sum(mode):
             enlarged = y.repeat(1, n, 1)
             with pytest.raises(ValueError, match=rf"concat broadcast axis has extent {n ** 2}, expected {n}$"):
                 model.execute(op, [x, enlarged], 0)
+
+
+def test_feature_concat_counts_implicit_batch_copies():
+    graph = Graph()
+    feature, joined = graph.dim("feature", base_size=1), graph.dim("joined", base_size=2)
+    x, y = [graph.input(name, feature, encoding="dense") for name in ("x", "y")]
+    x.layout = (2, feature)
+    y.layout = ("batch", 2, feature)
+    op = graph.concat([x, y], (joined,), "concat").producer
+    first, second = rules.backward(op, [ONE, ONE], ONE, None, None, Assumptions())
+    assert first == graph.batch and second == ONE
+    model = GraphModel(graph, None, {}, Shape({"feature": 1, "joined": 2}, {"batch": 4}, {}, base_batch=1))
+    shared = torch.ones(2, 1, requires_grad=True)
+    per_batch = torch.zeros(4, 2, 1)
+    result = model.execute(op, [shared, per_batch], 0)
+    torch.testing.assert_close(result[..., 0], torch.ones(4, 2))
+    (grad,) = torch.autograd.grad(result.sum(), shared)
+    torch.testing.assert_close(grad, torch.full_like(shared, 4))
+    with pytest.raises(ValueError, match="concat broadcast axis has extent 3, expected 4"):
+        model.execute(op, [shared, per_batch[:3]], 0)
 
 
 def test_position_concat_forward_delta_and_training_read_whole_tensor_shares():
@@ -499,3 +609,11 @@ def test_reshape_rms_after_masked_softmax(mode, empty_rows):
         assert {claim.name for claim in used} == (set() if expect_nan else {"reshape_forward"})
     if sink:
         assert output[empty].eq(0).all()
+    if expect_nan:
+        zeros = graph.zero(probs, "zero_probs")
+        clean = graph.reshape(zeros, (), "finite_copy")
+        assert not zeros.may_be_nonfinite
+        value = model.execute(zeros.producer, [output], 0)
+        torch.testing.assert_close(model.execute(clean.producer, [value], 0), torch.zeros_like(output))
+        for read in _rms_reads(clean.producer, [ONE]):
+            assert read() == [ONE]

@@ -245,9 +245,10 @@ def _input_axis(t: Tensor):
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
-    from .primitives.base import pairwise_contractions
+    from .primitives.base import key_axis
     axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins])
-    recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
+    # Pairwise maps track query positions; the physical layout counts query-key pairs.
+    recorded = None if key_axis(op.output) is True else layout_positions(op.output, analysis)
     rule, layout = absolute(count), absolute(recorded)
     if rule is not None and layout is not None and rule.source is None and rule != layout:
         if not building:

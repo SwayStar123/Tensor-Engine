@@ -437,9 +437,9 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
   if fn == "backward_claim" then
     let env : Env := { op := ← opInfo f, xs := ← list f "xs", g := some (← mono f "g"), p := ← params f, ctx }
-    match (Gen.backwardRules env.op.kind).map (·.backward) with
-    | some (.inputs [rule]) =>
-      let (name, _) ← (branchClaim env rule).run {}
+    match Option.map RuleSet.backward (Gen.backwardRules env.op.kind) with
+    | some (Backward.inputs [expr]) =>
+      let (name, _) ← (branchClaim env expr).run {}
       return s!"ok claim={name}"
     | _ => throw "backward rule does not have one input arm"
   if fn == "param_activation" then

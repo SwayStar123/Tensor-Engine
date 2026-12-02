@@ -81,7 +81,7 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     have hqm := (List.of_mem_zip hoq).2
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K (hid q hqm) h0) (by simp)⟩
-  | @concatScatter _ _ _ _ _ _ qs hk hslice hlen hq h0 K hid =>
+  | concatScatter hk hslice hlen hq h0 K hid =>
     rw [backward_concat hk, concat_backward_scatter_eq _ _ g _ _ a hslice hlen.le] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     rw [List.forall₂_iff_zip]
@@ -89,14 +89,12 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     obtain ⟨i, hi, hp⟩ := List.getElem_of_mem hoq
     simp only [List.length_zip, List.length_map, List.length_range] at hi
     have hiC : i < op.concatGainCounts.length := by omega
-    have hiQ : i < qs.length := by omega
-    have hm : (op.concatGainCounts[i], qs[i]) ∈ op.concatGainCounts.zip qs := by
-      rw [List.mem_iff_getElem]
-      exact ⟨i, by simp; omega, by simp⟩
     simp only [List.getElem_zip, List.getElem_map, List.getElem_range, List.getElem?_eq_getElem hiC,
       Option.map_some, Prod.mk.injEq] at hp
     obtain ⟨rfl, rfl⟩ := hp
-    exact ⟨_, rfl, concat_scatter_slot_upper hg h0 K (hid _ hm)⟩
+    refine ⟨_, rfl, concat_scatter_slot_upper hg h0 K (hid _ ?_)⟩
+    rw [List.mem_iff_getElem]
+    exact ⟨i, by simp; omega, by simp⟩
   | add hk h0 K hida hidb =>
     exact slots2 (backward_add_sound op hk _ g _ _ a {} out s' h _ _ qg hg h0 K hida hidb)
 

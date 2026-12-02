@@ -679,7 +679,8 @@ def _kept_coordinates(op, layout) -> set[tuple[int, int]]:
 
     shape = _executed_shape(layout)
     x = torch.arange(math.prod(shape)).reshape(shape)
-    y = of(op).run(op, [x], None, SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None))
+    ctx = SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None, guard_shape_counts=False)
+    y = of(op).run(op, [x], None, ctx)
     out_layout = of(op).output_layout(op)
     y_at = ([i for i, e in enumerate(out_layout) if isinstance(e, Dim)] if out_layout is not None
             else list(range(y.ndim - len(op.output.dims), y.ndim)))
@@ -2032,8 +2033,7 @@ def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused
 
 
 def test_physical_index_of_positions_keeps_lineage():
-    from types import SimpleNamespace
-    from tensor_engine.primitives import of
+    from tensor_engine.torch_model import GraphModel, Shape
 
     g = Graph()
     c = g.dim("c", base_size=4, width=1)
@@ -2042,7 +2042,8 @@ def test_physical_index_of_positions_keeps_lineage():
     read = init_provenance(g)
     assert read.lineage[selected.name] == read.lineage[x.name]
     values = torch.arange(12, dtype=torch.float64).reshape(1, 3, 4)
-    result = of(selected.producer).run(selected.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    model = GraphModel(g, None, {}, Shape({"c": 4}, {"width": 1}, {}, base_seq=3))
+    result = model.execute(selected.producer, [values], 0)
     torch.testing.assert_close(result, values[:, 1])
 
 
@@ -2059,7 +2060,8 @@ def test_unrecorded_order_keeps_its_canonical_feature_permutation():
     assert read.lineage[y.name] == lineage.copied(read.lineage[x.name], (1, 0))
     assert all(p.own for p in read.lineage[y.name][x.name])
     values = torch.arange(6).reshape(1, 1, 3, 2)
-    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    ctx = SimpleNamespace(size=lambda d: d.base_size, guard_shape_counts=True)
+    result = of(y.producer).run(y.producer, [values], None, ctx)
     torch.testing.assert_close(result, values.transpose(-1, -2))
 
 
@@ -2133,7 +2135,8 @@ def test_expand_repeating_an_existing_axis_reads_it_as_a_repeat():
     assert all(p.own and p.repeats == {0} for p in read.lineage[y.name][x.name])
     assert lineage.repeated_along(read.lineage[y.name], 0, large.extent) == [x.name]
     values = torch.tensor([[[2.0, 5.0]]])
-    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda dim: dim.base_size))
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, guard_shape_counts=True)
+    result = of(y.producer).run(y.producer, [values], None, ctx)
     torch.testing.assert_close(result, torch.tensor([[[2.0, 2.0, 2.0, 5.0, 5.0, 5.0]]]))
 
 

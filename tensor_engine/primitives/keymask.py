@@ -37,7 +37,7 @@ from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
@@ -444,27 +444,35 @@ def conformance_graph() -> Graph:
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
 def shows_every_row(op) -> bool:
-    """A positive window preserves each diagonal key of a recorded square contraction through pair identities,
-    provided an earlier mask leaves each row with a key."""
+    """A positive window preserves the diagonal of a contraction with at least as many keys as queries."""
     if op.attrs["mode"] != "window":
         return False
     count = op.attrs["count"]
     scores = op.inputs[0]
     shown = visible_keys(scores)
     return (not isinstance(count, int) or count > 0) and _own_pairs(scores) and (
-        shown is None or shown.hidden != MASKED or not shown.empty)
+        shown is None or shown.hidden != MASKED or (shown.pairs is not None and not shown.empty))
 
 
 def _own_pairs(t) -> bool:
-    """Whether ``t`` preserves both position axes of contractions with matching recorded extents and default counts."""
+    """Whether ``t`` preserves both position axes of contractions whose diagonal exists."""
     from . import of
     op = t.producer
     if op is None:
         return False
     primitive = of(op)
     if primitive.contracts_pairs:
+        if op.inputs[0] is op.inputs[1]:
+            return True
         layout = primitive.output_layout(op)
-        return key_position_count(op) is None and layout is not None and layout[1] == layout[2] != "infer"
+        if layout is None:
+            return False
+        queries, keys = layout[1:3]
+        if queries == keys != "infer" and key_position_count(op) is None:
+            return True
+        refs = None if op.graph is None else op.graph.position_extents
+        q, k = exact_count(queries, refs), exact_count(keys, refs)
+        return q is not None and k is not None and 0 < q <= k
     maps, passed = primitive.index_map(op).inputs, primitive.pair_inputs(op)
     return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
                                 for i in passed)

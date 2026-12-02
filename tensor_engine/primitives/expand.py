@@ -178,9 +178,13 @@ class Expand(BaseValue, Gather, Primitive):
                 check_repeat(f"expand {op.output.name}", x[i], out, have, want)
 
     def run(self, op, xs, w, ctx):
-        if ctx.guard_shape_counts and xs[0].numel() == 0:
-            raise ValueError(f"{op.output.name}: expand RMS requires a nonempty input")
-        return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+        value, dims = xs[0], op.inputs[0].dims
+        if ctx.guard_shape_counts:
+            if value.numel() == 0:
+                raise ValueError(f"{op.output.name}: expand RMS requires a nonempty input")
+            if dims and tuple(value.shape[-len(dims):]) != tuple(ctx.size(d) for d in dims):
+                raise ValueError(f"{op.output.name}: expand feature extents differ from the build")
+        return expand_copies(value, op.attrs["sources"], op.output.dims, ctx.size)
 
     def predict(self, op, xs, ctx):
         return xs[0]

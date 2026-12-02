@@ -692,7 +692,8 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs, graph=self if kind in ("reshape", "concat") else None)  # type: ignore[arg-type]
+        extent_graph = self if kind in ("reshape", "concat", "contract") else None
+        op = Op(kind, inputs, None, param, attrs, graph=extent_graph)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

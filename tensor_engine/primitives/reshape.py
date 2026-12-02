@@ -868,8 +868,7 @@ def _effective_selection(op) -> Selection | None:
     extent = layout[axis]
     feature = axis - (len(layout) - len(x.dims))
     graph = op.graph
-    # A recorded input extent gives a scaling law, but the native forward can run at other extents.
-    exact = exact_count(extent)
+    exact = exact_count(extent, None if graph is None else graph.position_extents)
     if exact is not None:
         if exact <= 0:
             return None

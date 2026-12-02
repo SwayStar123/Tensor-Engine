@@ -194,7 +194,10 @@ def test_feature_selection_first_step_pads_the_kept_feature(operation):
     traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
     x = torch.ones(2, 3, 3, dtype=torch.float64, requires_grad=True)
-    output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {}, {}))
+    output = model.execute(op, [x], 0)
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
     sizes = traced.base_sizes
