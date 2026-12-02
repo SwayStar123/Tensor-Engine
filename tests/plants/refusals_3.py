@@ -497,7 +497,7 @@ _ORDERS = onset.Orders([{"grad": {"W": onset.Estimate(Mono())}}], {}, ())
 _TINY, _SMALL = (1e-300,) * 4, (1e-152,) * 4
 
 ONSET = {
-    "tensor_engine.onset:Orders.at": guards(_ORDERS.at, ("grad", "W", 1), [("grad", "W", 0)]),
+    "tensor_engine.onset:Orders.estimate": guards(_ORDERS.estimate, ("grad", "W", 1), [("grad", "W", 0)]),
     "tensor_engine.onset:zero_params": guards(lambda zero: onset.zero_params(M.mlp(), zero), ((),), [(("nope",),)]),
     "tensor_engine.onset:_linearized_log_increment": guards(onset.linearized_log_growth_factor, (1.0,) * 4, [
         (0.0, 1.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0), (1.0, 1.0, 1.0, -1.0)]),
@@ -995,7 +995,8 @@ EVALUATE = {
                                             DerivationError),
     "tensor_engine.solve:state": guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
     "tensor_engine.solve:path_change": guards(_path_change, (), [
-        ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],)], DerivationError),
+        ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],),
+        ([("solve.Derivation.trained_read", lambda self, name: None)],)], DerivationError),
     "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False, (), False), [
         (True,), (False, ("sigma[b_in]",))], (solve._UnverifiedInits, DerivationError)),
 }

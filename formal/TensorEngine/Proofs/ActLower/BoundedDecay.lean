@@ -100,7 +100,6 @@ lemma boundedDecayVjp_one_sq_ge (x : ℝ) :
     have hk := slope_ge hlo hhi
     rw [boundedDecayVjp_real, sigmoid_real, if_pos (exp_lt_cap (sigmoid_ge_ninth hlo))]
     have e10 : Real.exp (-10) = Real.exp (-5) * Real.exp (-5) := by rw [← Real.exp_add]; norm_num
-    have h5 := Real.exp_pos (-5)
     have key : 25 * Real.exp (-10) / 121
         ≤ (1 * Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2 := by
       have e : (1 * Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2

@@ -101,7 +101,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, lower, marked, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -313,7 +313,7 @@ class ParamResult:
     proven_grad: Mono | Envelope | None = None
     # where its stream blocks' layers read it differently, the representative layer's gradient, then each differing
     # earliest layer's (`earliest_layer`): ``grad`` is their largest, its eps reads them all
-    layer_grads: tuple[Mono | Envelope, ...] = ()
+    layer_grads: tuple[Scale | None, ...] = ()    # init readings keep a slot for each vanishing layer
     layer_estimates: tuple[Estimate, ...] = ()
 
 
@@ -3773,18 +3773,19 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
-        r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
         readings = [EpsReading(d.gradient_read(name), scales[0]),
                     EpsReading(other.gradient_read(name) if name in other.params else None, scales[1])]
-        # a block parameter's layers' readings, the earliest one's too (`earliest_layer`)
-        readings += [EpsReading(g, at_scale, earliest=k > 0) for at, at_scale in zip((d, other), scales)
-                     if name in at.params for k, g in enumerate(at.params[name].layer_estimates)]
+        # a block parameter's live layer readings, preserving the earliest label if its representative vanished
+        for at, at_scale in zip((d, other), scales):
+            if (r := at.params.get(name)) is not None:
+                readings += [EpsReading(g, at_scale, earliest=k > 0 or r.layer_grads[0] is None)
+                             for k, g in enumerate(r.layer_estimates)]
         # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
         for at, at_scale in zip((d, other), scales):
-            if name in at.params and at.params[name].unproven:
+            if (r := at.params.get(name)) is not None and r.unproven:
                 g = at.gradient_read(name)
-                value = at.params[name].proven_grad
+                value = r.proven_grad
                 readings.append(EpsReading(None if value is None or g is None else Estimate(
                     value, "lower_bound" if g.status == "exact" else "undetermined", g.stated), at_scale))
         per_entry = per_entry_eps(d, optimizer, name) if rows is None else name in rows

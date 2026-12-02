@@ -175,7 +175,7 @@ SEEDED = {
                                          raises=DerivationError),
     "tensor_engine.seeded:_attained": guards(seeded._attained, (solve.Estimate(ONE), "x"),
                                              [(solve.Estimate(ONE, "upper_bound"), "x")], DerivationError),
-    "tensor_engine.seeded:_blocks": _against(
+    "tensor_engine.seeded:blocks": _against(
         _blocks, (lambda: _blocks(ADAM), DerivationError), (lambda: _blocks(SGD, True), DerivationError),
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)

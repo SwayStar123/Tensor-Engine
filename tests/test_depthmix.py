@@ -925,6 +925,25 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
                          replaced(graph_executed, earliest=frozenset()), step=1)
 
 
+@pytest.mark.parametrize("vanishing_first", [False, True])
+def test_init_reading_keeps_only_live_layer_estimates(monkeypatch, vanishing_first):
+    from tensor_engine import onset, solve, validate
+    from tensor_engine.model_zoo.models import mlp
+
+    d = derive_for(mlp(depth=1), ADAM)
+    live = solve.Estimate(n(1), "upper_bound", (solve.EARLIEST_LAYER,))
+    zero = solve.Estimate(Mono.from_dict({"zero[b_in]": -1}))
+    layers = (zero, live) if vanishing_first else (live, zero)
+    w = replace(d.params["W_in"], grad=live.value, layer_grads=tuple(r.value for r in layers), layer_estimates=layers)
+    evaluated = replace(d, params=dict(d.params, W_in=w))
+    monkeypatch.setattr(onset, "evaluate_resolved", lambda *args, **kwargs: evaluated)
+
+    first = onset.init_reading(d)
+    assert first.params["W_in"].layer_estimates == (live,)
+    assert first.params["W_in"].layer_grads == ((None, live.value) if vanishing_first else (live.value, None))
+    assert ("W_in" in validate.earliest_on(first, "width", (1, 2))) is vanishing_first
+
+
 def test_each_onset_step_reads_every_layer():
     """`onset.Orders.layer_grad`: the AttnRes queries' step readings carry their earliest layer, so the damping gate
     sees the smallest live reading at the steps it executes: step 1's sizes their eps."""

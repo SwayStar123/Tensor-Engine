@@ -28,7 +28,7 @@ from . import copies as copy_sets, provenance, roles, rule_memo, rules
 from .assumptions import (CROSS_ENTROPY_SHIFT, EPS_DAMPED_ONSET, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, is_envelope, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -1060,8 +1060,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
                    params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)),
-                                      layer_estimates=tuple(None if (g := limit(s.value)) is None else replace(s, value=g)
-                                                            for s in r.layer_estimates))
+                                      layer_estimates=tuple(replace(s, value=g) for s in r.layer_estimates
+                                                            if (g := limit(s.value)) is not None))
                            for p, r in e.params.items()})
 
 

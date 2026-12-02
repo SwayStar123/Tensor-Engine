@@ -1787,9 +1787,10 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
     copy, every other one over its copies."""
     found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
-    # no representative gradient: the earliest layer's is the one
-    return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
-        engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
+    return frozenset(name for name, layers in found if any(
+        g is not None and (layers[0] is None or
+                           engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9)
+        for g in layers[1:]))
 
 
 def unfed_first_layer(graph) -> frozenset[str]:
