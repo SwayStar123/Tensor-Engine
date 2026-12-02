@@ -752,7 +752,7 @@ def test_each_build_checks_the_reference_on_its_measured_passes_not_on_its_class
     monkeypatch.setattr(validate._ModuleRecorder, "check_reference", recording)
     monkeypatch.setattr(validate, "_initialised", counted)
     _sdpa_conformance(sdpa_case, seeds=1)
-    assert builds and len(checked) == 3 * len(builds) and len(unchecked) > len(builds)     # the probes ran
+    assert builds and len(checked) == 3 * len(builds) and len(unchecked) >= 2 * len(builds)     # each build's probes ran
     for (first, graded), (step, stepped), (after, after_graded) in zip(*[iter(checked)] * 3):
         assert (first is after is not step) and (graded, stepped, after_graded) == (True, True, False)
 

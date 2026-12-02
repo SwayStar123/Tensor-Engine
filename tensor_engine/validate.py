@@ -2921,7 +2921,8 @@ def _layout(gm, traced) -> tuple:
         entering = stream_inputs(gm.graph.nodes, lambda n: node_block(n, stacks), traced.stream_carried)
     except FrontendError as exc:
         raise UnsupportedMeasurementError(str(exc)) from exc
-    entering = {key: node.name for key, node in entering.items()}      # names: a node would hold ``gm`` alive
+    # names: a node would hold ``gm`` alive (as would ``traced``, were ``gm`` one of its own: no recorder runs those)
+    entering = {key: node.name for key, node in entering.items()}
     by_traced[id(traced)] = traced, (positions, at, blocks, entering, frozenset(entering.values()))
     return by_traced[id(traced)][1]
 
