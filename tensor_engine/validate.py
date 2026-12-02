@@ -33,6 +33,7 @@ import math
 import multiprocessing
 import os
 import signal
+import struct
 import time
 import warnings
 from bisect import bisect_left
@@ -2505,18 +2506,53 @@ def _forks_fitting() -> int:
     return max(1, available // max(resident, 1))
 
 
-def _own_worker(rows, args: tuple) -> None:
+_FRAME = struct.Struct("!Q")     # a worker message's length, before its pickle
+
+
+def _send_framed(fd: int, message) -> None:
+    """``message`` pickled down the pipe ``fd``, framed by its length (read by `_own_rows` a chunk at a time)."""
+    data = bytes(ForkingPickler.dumps(message))
+    view = memoryview(_FRAME.pack(len(data)) + data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _own_worker(rows, results: int, args: tuple) -> None:
     """A forked worker: the kernel's first out-of-memory victim; for each row name ``rows`` sends (until None), it sends
-    ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised), then ends."""
+    down ``results`` ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
+    then ends."""
     if os.path.exists("/proc/self/oom_score_adj"):
         with open("/proc/self/oom_score_adj", "w") as score:
             score.write("1000")
     while (name := rows.recv()) is not None:
         try:
-            rows.send(("row", rule_memo.recorded(lambda: _own_row(name, *args))))
+            _send_framed(results, ("row", rule_memo.recorded(lambda: _own_row(name, *args))))
         except BaseException as error:      # sent with its row, then raised here
-            rows.send(("error", error))
+            _send_framed(results, ("error", error))
             raise
+
+
+@dataclass(eq=False)
+class _Worker:
+    """A forked own-row worker as `_own_rows` holds it: its process, the pipe its rows go down, the read end its framed
+    results come up (`_send_framed`) with the bytes read so far, its row (None: none held) and when that was sent."""
+    process: multiprocessing.Process
+    rows: object
+    results: int
+    read: bytearray = field(default_factory=bytearray)
+    row: str | None = None
+    since: float = 0.0
+
+    def fileno(self) -> int:        # `wait` selects on its results
+        return self.results
+
+    def message(self) -> bytes | None:
+        """A whole message read, taken off the bytes read; None while it is partial."""
+        if len(self.read) < _FRAME.size or len(self.read) < _FRAME.size + (size := _FRAME.unpack_from(self.read)[0]):
+            return None
+        message = bytes(self.read[_FRAME.size:_FRAME.size + size])
+        del self.read[:_FRAME.size + size]
+        return message
 
 
 class Undecoded(RuntimeError):
@@ -2547,10 +2583,10 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
     never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
     ``budget`` seconds for the fork lock and every fork's locks together, else it raises). A worker holding a row past
     ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another
-    thread held at the fork, inside torch, HiGHS or an import). A row whose worker is killed by SIGKILL (the kernel for
-    memory, or an external kill: not told apart) is left to be read here, with a warning; the first row in order that
-    fails otherwise raises (a message that does not unpickle, or any other end, fails its row), the rows after it
-    unread."""
+    thread held at the fork, inside torch, HiGHS or an import, or mid-message: results are read as they come, framed,
+    and every join waits by the deadline). A row whose worker is killed by SIGKILL (the kernel for memory, or an
+    external kill: not told apart) is left to be read here, with a warning; the first row in order that fails otherwise
+    raises (a message that does not unpickle, or any other end, fails its row), the rows after it unread."""
     names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
     if not 0 < budget < math.inf:
         raise ValueError(f"own rows: a row budget is a positive finite number of seconds, not {budget}")
@@ -2560,59 +2596,79 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
             or rule_memo.must_run() or search_steps_remaining() is not None):
         return {}
     context, order = multiprocessing.get_context("fork"), {name: k for k, name in enumerate(names)}
-    workers, todo, found, lost, failed = {}, names[::-1], {}, [], {}     # workers: its pipe -> [process, its row]
-    since = {}      # per pipe, when its row was sent
+    workers, todo, found, lost, failed, unreaped = [], names[::-1], {}, [], {}, []
 
-    def fail(pipe, error: BaseException) -> None:
-        """Row ``workers[pipe]``'s failure; the workers holding later rows are stopped (a serial run reads none)."""
-        failed[workers[pipe][1]] = error
-        workers[pipe][1] = None
+    def join(worker: _Worker, until: float) -> None:
+        worker.process.join(max(0.0, until - time.monotonic()))
+
+    def stop(worker: _Worker, error: BaseException | None = None) -> None:
+        """``worker`` killed and reaped within the budget; else its pid is kept (``error``, its row's, notes it)."""
+        worker.process.kill()
+        join(worker, time.monotonic() + budget)
+        if worker.process.exitcode is None:
+            unreaped.append(worker.process.pid)
+            if error is not None:
+                error.add_note(f"its worker (pid {worker.process.pid}) was not reaped within the row budget")
+
+    def fail(worker: _Worker, error: BaseException) -> None:
+        """``worker``'s row's failure; the workers holding later rows are stopped (a serial run reads none)."""
+        failed[worker.row] = error
+        worker.row = None
         first = min(failed, key=order.get)
-        for held in workers.values():
-            if held[1] is not None and order[held[1]] > order[first]:
-                held[0].kill()
-                held[1] = None
+        for other in workers:
+            if other.row is not None and order[other.row] > order[first]:
+                other.process.kill()
+                other.row = None
 
-    def ended(pipe) -> None:
-        """The worker on ``pipe`` ended: killed by SIGKILL, the row it held is read here; else that row fails."""
-        worker, name = workers[pipe]
-        worker.join()
-        if name is None:        # it had sent every result
+    def ended(worker: _Worker) -> None:
+        """``worker``'s results ended: killed by SIGKILL, the row it held is read here; past its deadline still alive,
+        it is stopped and its row fails; else that row fails."""
+        name = worker.row
+        join(worker, worker.since + budget)
+        if worker.process.exitcode is None:
+            if name is not None:
+                error = TimeoutError(f"own row {name}: its worker closed its pipe but did not end within the row "
+                                     f"budget ({budget:g} s); it was stopped")
+                fail(worker, error)
+                stop(worker, error)
+            else:
+                stop(worker)
+        elif name is None:      # it had sent every result
             return
-        if worker.exitcode == -signal.SIGKILL:
+        elif worker.process.exitcode == -signal.SIGKILL:
             lost.append(name)
-            workers[pipe][1] = None
+            worker.row = None
         else:
-            fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
+            fail(worker, RuntimeError(f"own row {name}: its worker ended with exit code {worker.process.exitcode}"))
 
-    def received(pipe, message: bytes) -> None:
-        name = workers[pipe][1]
+    def received(worker: _Worker, message: bytes) -> None:
+        name = worker.row
         try:
             kind, value = _decoded(message, name)
         except Undecoded as error:      # failed in row order, as a row raising
-            fail(pipe, error)
+            fail(worker, error)
             return
         if kind == "error":
             value.add_note(f"own row {name}, read in a forked worker")
-            fail(pipe, value)
+            fail(worker, value)
         else:
             found[name] = value
-            hand(pipe)
+            hand(worker)
 
-    def late(pipe) -> None:
-        """The worker on ``pipe`` held its row past the budget: it is stopped and the row fails."""
-        fail(pipe, TimeoutError(f"own row {workers[pipe][1]}: unread after the row budget ({budget:g} s); its worker "
-                                "was stopped"))
-        workers[pipe][0].kill()
-        workers[pipe][0].join()
+    def late(worker: _Worker) -> None:
+        """``worker`` held its row past the budget (a message unsent or half sent): it is stopped and the row fails."""
+        error = TimeoutError(f"own row {worker.row}: unread after the row budget ({budget:g} s); its worker was "
+                             "stopped")
+        fail(worker, error)
+        stop(worker, error)
 
-    def hand(pipe) -> None:
-        workers[pipe][1] = todo.pop() if todo and not failed else None
-        since[pipe] = time.monotonic()
+    def hand(worker: _Worker) -> None:
+        worker.row = todo.pop() if todo and not failed else None
+        worker.since = time.monotonic()
         try:
-            pipe.send(workers[pipe][1])
+            worker.rows.send(worker.row)
         except OSError:     # killed since its last result (a broken pipe)
-            ended(pipe)
+            ended(worker)
     try:
         until = time.monotonic() + budget       # the forks' start: the fork lock and every fork's locks
         if not _FORKING.acquire(timeout=budget):
@@ -2624,16 +2680,18 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
             try:
                 with fork_locks.holding(until) as held:
                     for _ in range(count):
-                        pipe, end = context.Pipe()
+                        (taken, rows), (readable, writable) = context.Pipe(duplex=False), os.pipe()
                         try:
-                            worker = context.Process(target=_own_worker, args=(end, args), daemon=True)
-                            worker.start()
+                            process = context.Process(target=_own_worker, args=(taken, writable, args), daemon=True)
+                            process.start()
                         except BaseException:
-                            pipe.close()
+                            rows.close()
+                            os.close(readable)
                             raise
                         finally:
-                            end.close()
-                        workers[pipe] = [worker, None]
+                            taken.close()
+                            os.close(writable)
+                        workers.append(_Worker(process, rows, readable))
                         if held.missed:
                             raise TimeoutError(f"own rows: the engine's locks were not free within the row budget "
                                                f"({budget:g} s) at a fork: a worker could wait on one for good")
@@ -2642,29 +2700,34 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
                 torch.set_num_threads(threads)
         finally:
             _FORKING.release()
-        for pipe in workers:
-            hand(pipe)
-        while busy := [pipe for pipe, (_, name) in workers.items() if name is not None]:
-            ready = wait(busy, timeout=max(0.0, min(since[pipe] for pipe in busy) + budget - time.monotonic()))
-            for pipe in ready:
-                if workers[pipe][1] is None:        # stopped by a failure read earlier in this batch
+        for worker in workers:
+            hand(worker)
+        while busy := [worker for worker in workers if worker.row is not None]:
+            ready = wait(busy, timeout=max(0.0, min(worker.since for worker in busy) + budget - time.monotonic()))
+            for worker in ready:
+                if worker.row is None:      # stopped by a failure read earlier in this batch
                     continue
-                try:
-                    message = pipe.recv_bytes()
-                except (EOFError, OSError):     # it ended (a reset where a row it was sent is unread)
-                    ended(pipe)
-                else:
-                    received(pipe, message)
-            for pipe in busy:
-                if (pipe not in ready and workers[pipe][1] is not None and time.monotonic() - since[pipe] > budget
-                        and not pipe.poll()):
-                    late(pipe)
+                chunk = os.read(worker.results, 1 << 16)
+                if not chunk:       # it ended (a row it was sent unread, or a message half sent)
+                    ended(worker)
+                worker.read += chunk
+                while worker.row is not None and (message := worker.message()) is not None:
+                    received(worker, message)
+            overdue = [worker for worker in busy if worker.row is not None and worker not in ready
+                       and time.monotonic() - worker.since > budget]
+            fresh = set(wait(overdue, timeout=0))       # bytes came since: read next round
+            for worker in sorted(overdue, key=lambda worker: order[worker.row]):
+                if worker.row is not None and worker not in fresh:      # not stopped by an earlier one's failure
+                    late(worker)
     finally:
-        for pipe, (worker, _) in workers.items():
-            pipe.close()
-            if worker.is_alive():       # its results, if any, are received
-                worker.kill()
-            worker.join()
+        for worker in workers:
+            worker.rows.close()
+            os.close(worker.results)
+            if worker.process.exitcode is None:     # its results, if any, are received
+                stop(worker)
+    if unreaped:
+        warnings.warn(f"own rows: workers {unreaped} were killed but not reaped within the row budget",
+                      RuntimeWarning, stacklevel=2)
     if failed:
         raise failed[min(failed, key=order.get)]
     if lost:

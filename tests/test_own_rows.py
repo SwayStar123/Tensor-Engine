@@ -135,7 +135,7 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
 
 def _marking_reads(monkeypatch, marks: Path) -> None:
     """This process marks each worker message it unpickles ("received") or fails to ("undecoded")."""
-    loads = validate.ForkingPickler.loads
+    loads, dumps = validate.ForkingPickler.loads, validate.ForkingPickler.dumps
 
     def marking(message):
         try:
@@ -145,7 +145,7 @@ def _marking_reads(monkeypatch, marks: Path) -> None:
             raise
         (marks / "received").touch()
         return value
-    monkeypatch.setattr(validate, "ForkingPickler", SimpleNamespace(loads=marking))
+    monkeypatch.setattr(validate, "ForkingPickler", SimpleNamespace(loads=marking, dumps=dumps))
 
 
 @contextmanager
@@ -188,11 +188,11 @@ def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(
     its closed pipe) is left to be read here; every other row comes from the other worker."""
     worker = validate._own_worker
 
-    def first_dies(rows, args):
+    def first_dies(rows, results, args):
         try:
             os.close(os.open(marks / "first", os.O_CREAT | os.O_EXCL))
         except FileExistsError:
-            return worker(rows, args)
+            return worker(rows, results, args)
         os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.setattr(validate, "_own_worker", first_dies)
     with reading([]) as marks, pytest.warns(RuntimeWarning, match="killed") as warned:
@@ -238,6 +238,28 @@ def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
     with (watchdog(120), reading([]),
           pytest.raises(TimeoutError, match=r"own row stuck: unread after the row budget \(2 s\)")):
         validate._own_rows(["a", "stuck", "b"], budget=2)
+    assert time.monotonic() - start < 30
+    assert not multiprocessing.active_children()
+
+
+@forking
+@pytest.mark.parametrize("stall, match", [
+    ("half writes", r"own row a: unread after the row budget \(2 s\)"),
+    ("lingers", r"own row a: its worker closed its pipe but did not end within the row budget \(2 s\)")])
+def test_a_worker_stalled_mid_message_or_after_closing_its_pipe_is_stopped_and_its_row_fails(monkeypatch, stall, match):
+    """Each worker takes its row, then sends half a message and stalls, or closes its results and stays: within the 2 s
+    budget plus a little the first row's error raises, by name, and no worker outlives it."""
+    def stalled(rows, results, args):
+        rows.recv()
+        if stall == "half writes":
+            os.write(results, validate._FRAME.pack(1000) + b"half")
+        else:
+            os.close(results)
+        time.sleep(600)
+    monkeypatch.setattr(validate, "_own_worker", stalled)
+    start = time.monotonic()
+    with watchdog(120), reading([]), pytest.raises(TimeoutError, match=match):
+        validate._own_rows(["a", "b"], budget=2)
     assert time.monotonic() - start < 30
     assert not multiprocessing.active_children()
 
@@ -296,7 +318,7 @@ def _slow_reads(monkeypatch) -> None:
     """This process takes a second to unpickle each worker message: the others' messages queue meanwhile."""
     loads = validate.ForkingPickler.loads
     monkeypatch.setattr(validate, "ForkingPickler", SimpleNamespace(
-        loads=lambda message: time.sleep(1) or loads(message)))
+        loads=lambda message: time.sleep(1) or loads(message), dumps=validate.ForkingPickler.dumps))
 
 
 @forking
