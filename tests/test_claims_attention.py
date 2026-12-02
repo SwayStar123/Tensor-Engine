@@ -797,6 +797,20 @@ def test_an_op_between_the_scores_and_their_causal_softmax_still_narrows_the_con
         _assert_credit_withheld(graph)
 
 
+def test_an_attend_is_whole_only_through_weights_a_normaliser_makes_of_the_scores_directly():
+    """An op between the normaliser and the attend (here a dropout of causal weights) leaves the attend not whole, even
+    where its values are themselves a whole normaliser's weights: every input the attend does not carry must be one."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head = g.dim("width"), g.dim("head")
+    x = g.input("tokens", width, encoding="dense")
+    scores, other = (g.contract(g.linear(x, head, f"W_q{i}"), g.linear(x, head, f"W_k{i}"), over=head,
+                                name=f"scores{i}") for i in (1, 2))
+    values = g.softmax(other, "values", mask="none")
+    direct = g.attend(g.softmax(scores, "probs", mask="causal"), values, "direct").producer
+    dropped = g.attend(g.dropout(g.softmax(scores, "again", mask="causal"), 0.1, "dropped"), values, "through").producer
+    assert whole_pairs(direct) and not whole_pairs(dropped)
+
+
 def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term_reading():
     """Negative control (hole c): a softmax declaring seq^2 keys over a contraction of seq keys (its forward reads
     seq^-2), unmasked. Executed (shipped softmax and attend, T queries over T keys, zero logits, unit gradients):

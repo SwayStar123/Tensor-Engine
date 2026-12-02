@@ -2465,16 +2465,21 @@ def contracted_pairs(t) -> PairCounts | None:
 
 def whole_pairs(op) -> bool:
     """Whether ``op`` sums over all the pairs of its scores' contractions: each has its operands' derived position
-    counts (`Contract.contract`'s ``positions_match``), every consumer of its scores left them whole (`read_by`'s
-    ``narrowed``), and ``op`` declares its counts. ``op`` is the contraction, or reads the weights a normaliser makes of
-    contractions' scores directly (`Primitive.normalises`); False for anything else."""
+    counts (`Contract.contract`'s ``positions_match``), every consumer of its scores left them whole (`consume`'s
+    ``narrowed``), and ``op`` declares its counts. ``op`` is the contraction, or every input whose coordinates it does
+    not carry (`Primitive.carried`: its weights) is what a normaliser makes of contractions' scores directly
+    (`Primitive.normalises`); False for anything else."""
     from . import of
 
-    def behind(t):          # the contractions a normaliser makes ``t`` of; None in their place for other logits
+    def behind(t):          # the contractions a normaliser makes ``t`` of; None in place of anything else
         logits = (of(t.producer).normalises or (None, None))[1] if t.producer is not None else None
         return [c if c is not None and of(c).contracts_pairs else None
-                for c in (t.producer.inputs[i].producer for i in logits or ())]
-    contractions = [op] if of(op).contracts_pairs else [c for x in op.inputs for c in behind(x)]
+                for c in (t.producer.inputs[i].producer for i in logits or ())] or [None]
+    if of(op).contracts_pairs:
+        contractions = [op]
+    else:
+        carried = {id(x) for x in of(op).carried(op)}
+        contractions = [c for x in op.inputs if id(x) not in carried for c in behind(x)]
     return bool(contractions) and all(
         c is not None and c.attrs.get("positions_match") and not c.attrs.get("narrowed")
         and (op.attrs.get("keys"), op.attrs.get("queries")) == own_counts(c)[:2] for c in contractions)
