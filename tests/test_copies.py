@@ -891,17 +891,16 @@ def test_a_detached_probe_of_deviating_copies_keeps_its_own_init():
     derived, measured = audit.readings(audit.detached_probe), audit.slopes(audit.detached_probe)
     for key, slope in measured.items():
         assert slope.conforms(derived[key]), (key, slope, derived[key])
-    assert measured["trained spread"].rejects(audit.uncapped_reading(audit.detached_probe), at=derived["trained spread"])
+    uncapped = audit.uncapped_reading(audit.detached_probe)
+    assert measured["trained spread"].rejects(uncapped, at=derived["trained spread"])
 
 
 def test_a_stream_on_a_copy_axis_s_name_derives_with_its_deviation_capped():
-    """A stream whose fixed axis is also a copy axis's name (fuzz ops seed 120, shrunk) deviates fully along it. Uncapped,
-    W_b's per-copy init part bounds the stream's init deviation above the stream's own scale and the derivation is
-    refused (master: "residual op 'res' has imposed scale on input 1 (parameters 'W_a', 'W_b', 'W_in'): imposed scale
-    cannot be honoured (no stable parameterization exists: every case of the stability and desiderata constraints is
-    infeasible; conflicting rows: term of F[W_in]; term of F[W_a]; term of F[stream]; term of T[stream]; stream
-    stream's init deviation is O(1); term of Vi[W_b@f]; init deviation of stream stream, ..."). Capped, it derives;
-    the stream's executed RMS, change and spread along f conform at init and after one Adam step."""
+    """A stream whose fixed axis is also a copy axis's name (fuzz ops seed 120, shrunk) deviates fully along it.
+    Uncapped, W_b's per-copy init part bounds the stream's init deviation above the stream's own scale and the
+    derivation is refused (master: "... conflicting rows: ... stream stream's init deviation is O(1); term of
+    Vi[W_b@f]; ..."). Capped, it derives; the stream's executed RMS, change and spread along f conform at init and
+    after one Adam step."""
     assert not audit.stream_deviation_refused()
     assert not audit.deviation_above_scale(audit.named_stream())
     derived, measured = audit.readings(audit.named_stream), audit.slopes(audit.named_stream)

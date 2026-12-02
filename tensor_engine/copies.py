@@ -25,8 +25,8 @@ COPY_DEVIATION = Stated(
     "change rule, its coherence tracked as outside copies (per-copy draws and init parts met by changes included), a "
     "shared update on a non-linear op bounded by its action on the whole output (over-stating); a non-linear op's init "
     "part met by its operands' changes keeps its init reading (second order). Each part is capped at its tensor's "
-    "trained scale (|x_b - x_bar| <= 2 max_b |x_b|). Centered gradients use each "
-    "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
+    "trained scale (over the copies, rms(x_b - x_bar) <= rms(x_b)). Centered gradients use each primitive's Jacobian "
+    "rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
     "density at each kink.")
 
 
@@ -485,8 +485,9 @@ def deviation_row(axis: str) -> str:
 def capped(op: Op, terms: list, cap, ctx, part: str) -> list:
     """``terms`` of ``part`` of op's output deviation, their max at most ``cap``, the output's trained scale
     (`ctx.saturate_max`). Sound per part: the init part is the deviation of the output less its parameters' updates'
-    action, the trained part that of its change, each at most the trained scale (|c_b - c_bar| <= 2 max_b |c_b|), and so
-    at most an upper bound of it."""
+    action, the trained part that of its change, each at most the trained scale (over the copies, rms(c_b - c_bar) <=
+    rms(c_b)), and so at most an upper bound of it. Readers get upper-bound variables above the capped terms
+    (`solve._deviation_var`), never the minimum itself."""
     return ctx.saturate_max(op, terms, cap, part, f"{op.output.name}'s deviation at most its trained scale")
 
 

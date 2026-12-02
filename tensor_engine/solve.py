@@ -1589,9 +1589,10 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
-    reads a change's value. Its runs (`bound_types.typed_run`'s) share their exact minimums, which join the LP with their
-    rows and case splits but those of a tagged piece (`_keep_minimums`), and a term reading one of those is dropped
-    (`_kept`); its other rows are dropped. ``exact``: the exact forward scales of the inputs, for the desiderata."""
+    reads a change's value. Its runs (`bound_types.typed_run`'s) share their exact minimums, which join the LP with
+    their rows and case splits but those of a tagged piece (`_keep_minimums`), and a term reading one of those is
+    dropped (`_kept`); its other rows are dropped. ``exact``: the exact forward scales of the inputs, for the
+    desiderata."""
     name = op.param.name if op.param else None
     if _in_stream(op):
         return {}
@@ -1939,7 +1940,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
-                scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.divisors, scratch.minimums, scratch.names = ctx.divisors, ctx.minimums, ctx.names
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
