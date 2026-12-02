@@ -2313,3 +2313,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
 - **Hybrid cgroup fixtures (2026-12-02).** The memory cap's tests hold memory on v1 or on v2 of a hybrid host; a limit
   only an invisible ancestor enforces is stated as unseen (an OOM, never a wrong verdict).
+- **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
+  batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
+  (class, attributes, parameter and buffer values and identity).

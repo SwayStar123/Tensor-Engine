@@ -135,6 +135,19 @@ def _dropout_module(training: bool) -> list[dict]:
     return _configuration(fx.symbolic_trace(torch.nn.Sequential(torch.nn.Dropout(0.1))).train(training))
 
 
+def _attention(change: str = "") -> tuple[list[dict], list[dict]]:
+    """(executed, checked) `_configuration`s of a self-attention leaf, its output projection between them kept, its
+    bias refilled in place (``change`` "bias") or swapped for a same-shaped one ("swap")."""
+    attention = torch.nn.MultiheadAttention(4, 2, batch_first=True)
+    module = torch.nn.Sequential(attention)
+    checked = _configuration(fx.symbolic_trace(module))
+    if change == "bias":
+        torch.nn.init.constant_(attention.out_proj.bias, 1.0)
+    if change == "swap":
+        attention.out_proj = torch.nn.modules.linear.NonDynamicallyQuantizableLinear(4, 4)
+    return _configuration(fx.symbolic_trace(module)), checked
+
+
 def _loss(function) -> list[dict]:
     """The `_configuration` of ``function`` (a loss taking a ``target`` argument) of two inputs."""
     return _configuration(fx.symbolic_trace(lambda x, y: function(x, y)))
@@ -206,7 +219,10 @@ PLANTS = {
     + guards(_checked_mode, (_dropout(False), _dropout(True)), [(_dropout(True), _dropout(False))],
              raises=UnsupportedMeasurementError)
     + guards(_checked_mode, (_dropout_module(False), _dropout_module(True)),
-             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError),
+             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError)
+    # an opaque leaf's submodules: their values and identity
+    + guards(_checked_mode, _attention(), [_attention("bias"), _attention("swap")],
+             raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
                                                                    raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),

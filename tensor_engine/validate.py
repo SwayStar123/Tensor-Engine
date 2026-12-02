@@ -3286,14 +3286,28 @@ class _Entries:
         return f"a {self.dtype} tensor of shape {self.shape}"
 
 
-TRAINING = ("training",)    # a mask's or module's training flag in `_configuration`: it may only switch off
+class _Same:
+    """A parameter or buffer held as itself, equal only to the same object."""
+
+    def __init__(self, t: torch.Tensor):
+        self.t = t
+
+    def __eq__(self, other) -> Passed:
+        return isinstance(other, _Same) and self.t is other.t
+
+    def __repr__(self) -> str:
+        return f"tensor object {id(self.t):#x}"
+
+
+TRAINING = "training"   # a training flag's first key in `_configuration`: it may only switch off
 
 
 def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
-    """Per FX node of ``gm``, copied when read: its op, target, bound arguments, a get_attr node's value, and a called
-    module's class (before parametrizations), public attributes, parameters and buffers, by value (`_Entries` for
-    tensors; any other object raises). A dropout's ``training`` argument (default applied) and a module's flag are kept
-    as `TRAINING`, which `_checked_mode` lets switch off only."""
+    """Per FX node of ``gm``, copied when read: its op, target, bound arguments, a get_attr node's value, and for a
+    called module and each of its submodules (an opaque leaf runs them inside its call) its class (before
+    parametrizations), public attributes, parameters and buffers by value (`_Entries` for tensors; any other object
+    raises) and identity (`_Same`). A dropout's ``training`` argument (default applied) and a module's flag are keyed
+    under `TRAINING`, which `_checked_mode` lets switch off only."""
     index = {node: k for k, node in enumerate(gm.graph.nodes)}
     dropout = PRIMITIVES["dropout"].traced()
 
@@ -3326,18 +3340,18 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
             if node.op == "call_function" and node.target in dropout:
                 bound.apply_defaults()
                 arguments.pop("training", None)
-                entry[TRAINING] = plain(bound.arguments["training"], f"{node.name} argument training")
+                entry[(TRAINING,)] = plain(bound.arguments["training"], f"{node.name} argument training")
         entry |= {("argument", key): plain(v, f"{node.name} argument {key}") for key, v in arguments.items()}
         if node.op == "get_attr":
             entry[("value",)] = plain(reduce(getattr, node.target.split("."), gm), f"{node.name} value")
-        if node.op == "call_module":
-            module = gm.get_submodule(node.target)
-            held = {**vars(module), **module._parameters, **module._buffers}
+        for path, module in gm.get_submodule(node.target).named_modules() if node.op == "call_module" else ():
+            at, tensors = (path,) if path else (), {**module._parameters, **module._buffers}
             # a supported leaf reading its flag only masks (dropout, attention's dropout) or is held (`hold_modes`)
-            entry |= {("class",): qualified(parametrize.type_before_parametrizations(module)),
-                      TRAINING: module.training}
-            entry |= {("attribute", key): plain(v, f"{node.target}.{key}") for key, v in held.items()
-                      if not key.startswith("_") and key != "training"}
+            entry |= {("class", *at): qualified(parametrize.type_before_parametrizations(module)),
+                      (TRAINING, *at): module.training}
+            entry |= {("attribute", *at, key): plain(v, f"{node.target}.{key}")
+                      for key, v in {**vars(module), **tensors}.items() if not key.startswith("_") and key != "training"}
+            entry |= {("identity", *at, key): _Same(v) for key, v in tensors.items() if v is not None}
         found.append(entry)
     return found
 
@@ -3355,7 +3369,7 @@ def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
     for k, (ran, held) in enumerate(zip(executed, checked)):
         if differ := [f"{' '.join(key)} {shown(ran, key)}, checked {shown(held, key)}" for key in {**ran, **held}
                       if key not in ran or key not in held or (ran[key] != held[key] and not (
-                          key == TRAINING and held[key] is True and ran[key] is False))]:
+                          key[0] == TRAINING and held[key] is True and ran[key] is False))]:
             raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held[('target',)]}) runs "
                                               f"{'; '.join(differ)} (`Traced.init_`)")
 
@@ -4473,6 +4487,7 @@ class UserModule:
                     inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
                                    for x in inputs)
                 multipliers = dict(_MULTIPLIERS)
+                self.traced.hold_modes(model)       # both snapshots in the held (effective) modes
                 checked = _configuration(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
                 self.traced.hold_modes(model.eval())
                 graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
