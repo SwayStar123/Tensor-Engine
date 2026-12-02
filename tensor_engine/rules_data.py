@@ -26,9 +26,10 @@ from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Outcome as Conformance, Part, Verification, charged, follows, verified, weakest
+from .verification import (Level, ModuleCheck, Outcome as Conformance, Part, Verification, awarded, charged, follows,
+                           verified, weakest)
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -543,6 +544,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient]["value"] = _part(found.value)
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
+                entries[coefficient]["checked"] = list(map(_module_data, found.checked))
         # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
         # at load against the update's transform and manifold (`Rule.update_identity`).
         parameters[name] = {
@@ -642,6 +644,40 @@ def _load_conformance(notes, where: str) -> tuple:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
+def _span(span: tuple[float, float] | None) -> list | None:
+    return None if span is None else [x if math.isfinite(x) else str(x) for x in span]     # JSON has no infinity
+
+
+def _module_data(c: ModuleCheck) -> dict:
+    return {**{f.name: getattr(c, f.name) for f in fields(ModuleCheck)}, "window": list(c.window),
+            "acceptable": _span(c.acceptable), "region": _span(c.region)}
+
+
+def _number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _load_span(x) -> tuple[float, float] | None:
+    """An interval's (lo, hi) as `_span` wrote it; None where malformed."""
+    if isinstance(x, list) and len(x) == 2 and all(_number(b) or b in ("inf", "-inf") for b in x):
+        return float(x[0]), float(x[1])
+    return None
+
+
+def _load_checked(data, where: str) -> tuple[ModuleCheck, ...]:
+    """A coefficient's module checks (`verification.checked`); `ModuleCheck` refuses inconsistent values."""
+    names = [f.name for f in fields(ModuleCheck)]
+    if not isinstance(data, list) or not all(
+            isinstance(c, Mapping) and set(c) == set(names)
+            and all(isinstance(c[k], str) for k in ("assumption", "check", "axis", "regime", "why"))
+            and isinstance(c["window"], list) and all(map(_number, c["window"])) and _load_span(c["acceptable"])
+            and (c["region"] is None or _load_span(c["region"])) and _number(c["level"])
+            and all(c[k] is None or _number(c[k]) for k in ("power", "departure")) for c in data):
+        raise ValueError(f"{where}.checked: expected a list of module checks {{{', '.join(names)}}}")
+    return tuple(ModuleCheck(**{**c, "window": tuple(c["window"]), "acceptable": _load_span(c["acceptable"]),
+                                "region": None if c["region"] is None else _load_span(c["region"])}) for c in data)
+
+
 def _load_update(value, name: str) -> tuple[str, bool] | None:
     """A rule's update identity (`Rule.update_identity`): null, or its transform's name and whether on a manifold."""
     if value is None:
@@ -709,8 +745,10 @@ def _parts(*found) -> bool:
                for part in found)
 
 
-def _load_verification(level, links, value, where: str, *, undetermined: bool = False) -> Verification:
-    """A coefficient's `Verification` from its level, its owner's shared ``links`` and its ``value`` part."""
+def _load_verification(level, links, value, where: str, *, undetermined: bool = False,
+                       checked: tuple[ModuleCheck, ...] = ()) -> Verification:
+    """A coefficient's `Verification` from its level, its owner's shared ``links``, its ``value`` part and the module
+    checks it records, its level the one they give (`verification.checked`): never a stronger one."""
     if (not isinstance(links, Mapping) or set(links) != set(LINKS) or not _strings(links["misses"])
             or not _parts(links["exists"], value)):
         raise ValueError(f"{where}.verification: expected {{exists: {{{', '.join(PART)}}}, misses}} and a value part "
@@ -720,15 +758,18 @@ def _load_verification(level, links, value, where: str, *, undetermined: bool = 
     except ValueError:
         raise ValueError(f"{where}.verification: unknown level {level!r}") from None
     exists, value = (Part(**{k: tuple(part[k]) for k in PART}) for part in (links["exists"], value))
+    found = Verification(level, value, exists, tuple(links["misses"]), checked=checked)
+    if stray := sorted({c.assumption for c in checked} - set(found.stated)):
+        raise ValueError(f"{where}.checked: checks of {stray}, which it does not state")
     if undetermined:
         expected = Level.UNDETERMINED
     elif links["misses"]:
         expected = Level.CONFORMANCE_FAILED
-    else:
-        expected = weakest(exists.level, value.level)
+    elif (expected := weakest(exists.level, value.level)) is Level.STATED and awarded(found):
+        expected = Level.MODULE_CHECKED
     if level is not expected:
         raise ValueError(f"{where}.verification: expected level {expected.value!r}, got {level.value!r}")
-    return Verification(level, value, exists, tuple(links["misses"]))
+    return found
 
 
 def _capture(c: Capture) -> dict:
@@ -838,7 +879,8 @@ def load_rules(data: Mapping) -> LoadedRules:
             if values[coefficient] is not None:
                 verification[coefficient] = replace(_load_verification(
                     entry["level"], parameter.get("verification"), entry.get("value"), f"{name}.{coefficient}",
-                    undetermined=isinstance(values[coefficient], Undetermined)),
+                    undetermined=isinstance(values[coefficient], Undetermined),
+                    checked=_load_checked(entry.get("checked"), f"{name}.{coefficient}")),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]

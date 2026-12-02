@@ -18,11 +18,12 @@ from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
-from tensor_engine.rules_data import PART, _load_verification, base_gains
+from tensor_engine.rules_data import PART, _load_checked, _load_verification, _module_data, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
-from tests.plants import Plant
+from tests.plants import Plant, guards
+from tests.plants.validate import CHECKED, STRADDLING
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -236,11 +237,16 @@ def _gains(drop: str | None):
 EMPTY = dict.fromkeys(PART, [])
 
 
-def _verification(level: str, undetermined: bool = False, misses=(), **value):
-    """A coefficient's loaded verification at ``level`` with ``misses`` and the value links ``value`` (each a list of
-    names), its existence resting on nothing."""
+def _verification(level: str, undetermined: bool = False, misses=(), checked=(), **value):
+    """A coefficient's loaded verification at ``level`` with ``misses``, the module checks ``checked`` and the value
+    links ``value`` (each a list of names), its existence resting on nothing."""
     links = {"exists": EMPTY, "misses": list(misses)}
-    return _load_verification(level, links, EMPTY | value, "fc1.weight", undetermined=undetermined)
+    return _load_verification(level, links, EMPTY | value, "fc1.weight", undetermined=undetermined, checked=checked)
+
+
+def _checked(level: str, check=CHECKED):
+    """`_verification` stating `CHECKED`'s premise, ``check`` recorded on it."""
+    return _verification(level, checked=(check,), stated=[CHECKED.assumption])
 
 
 PLANTS = {
@@ -280,7 +286,14 @@ PLANTS = {
             lambda: _verification("proved", stated=["an assumption"]),
             lambda: _verification("bogus"),
             lambda: _verification("proved", misses=["planted miss"]),
-            lambda: _verification("proved", undetermined=True)))),
+            lambda: _verification("proved", undetermined=True))),
+        Plant(fault=lambda: _checked("module-checked", STRADDLING), clean=lambda: _checked("module-checked"),
+              raises=ValueError),
+        Plant(fault=lambda: _checked("stated", replace(CHECKED, assumption="another")), clean=lambda: _checked("stated",
+              replace(CHECKED, region=None)), raises=ValueError)),
+    "tensor_engine.rules_data:_load_checked": guards(_load_checked, ([_module_data(CHECKED)], "W.lr"), (
+        (None, "W.lr"), ([{**_module_data(CHECKED), "region": [1.0]}], "W.lr"),
+        ([{**_module_data(CHECKED), "level": "0.01"}], "W.lr"))),
     "tensor_engine.rules_data:base_gains": Plant(
         fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }

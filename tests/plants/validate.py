@@ -30,7 +30,8 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
-from tensor_engine.verification import Level, Part, Verification, _follows_one, failed, follows, statuses, verified
+from tensor_engine.verification import (Level, ModuleCheck, Part, Verification, _follows_one, awarded, checked, failed,
+                                        follows, statuses, verified)
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
@@ -279,6 +280,12 @@ def _zeros(runs) -> str | None:
 
 NOTED = Verification(Level.STATED, Part(stated=("an assumption",)))
 MISSED = replace(NOTED, level=Level.CONFORMANCE_FAILED, misses=("param W: off",))
+# NOTED's premise checked: its region inside the acceptable interval, one straddling it, one departure-only
+CHECKED = ModuleCheck("an assumption", "a planted test", "width", (1.0, 2.0), "first step", (-0.25, 0.25), 0.01,
+                      (-0.1, 0.1))
+STRADDLING = replace(CHECKED, region=(0.2, 0.3))
+CONSISTENT = replace(CHECKED, region=None, power=0.9, departure=0.25)
+EARNED = replace(NOTED, level=Level.MODULE_CHECKED, checked=(CHECKED,))
 
 
 @cache
@@ -441,7 +448,27 @@ PLANTS = {
         Plant(lambda: _follows_one(replace(NOTED, misses=MISSED.misses), NOTED), lambda: _follows_one(MISSED, NOTED)),
         Plant(lambda: _follows_one(replace(NOTED, value=Part()), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
-              lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
+              lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED)),
+        Plant(lambda: _follows_one(replace(EARNED, checked=(STRADDLING,)), NOTED), lambda: _follows_one(EARNED, NOTED)),
+        Plant(lambda: _follows_one(replace(NOTED, checked=(replace(CONSISTENT, assumption="another"),)), NOTED),
+              lambda: _follows_one(replace(NOTED, checked=(CONSISTENT,)), NOTED))),
+    "tensor_engine.verification:ModuleCheck.__post_init__": tuple(
+        Plant(lambda change=change: replace(CHECKED, **change), lambda: replace(CHECKED), raises=ValueError)
+        for change in ({"level": 0.0}, {"window": ()}, {"region": (0.1, -0.1)}, {"power": 0.9}, {"power": 1.5,
+                                                                                               "departure": 0.25})),
+    "tensor_engine.verification:ModuleCheck.inside": tuple(
+        Plant(lambda fault=fault: fault.inside, lambda: CHECKED.inside) for fault in (STRADDLING, CONSISTENT)),
+    "tensor_engine.verification:awarded": tuple(Plant(lambda fault=fault: awarded(fault), lambda: awarded(EARNED))
+                                                for fault in (
+        replace(EARNED, checked=(STRADDLING,)), replace(EARNED, checked=(CONSISTENT,)), replace(EARNED, checked=()),
+        replace(EARNED, value=replace(NOTED.value, uncredited=("a claim",))),
+        replace(EARNED, value=replace(NOTED.value, issues=("violated: h is O(1)",))),
+        replace(EARNED, value=Part(stated=("an assumption", "another"))))),
+    "tensor_engine.verification:checked": tuple(
+        Plant(lambda args=args: checked(*args), lambda: checked(_sgd_mlp()[1], [CHECKED], 0.05),
+              raises=ValueError)
+        for args in (({}, [CHECKED], 1.0), ({}, [replace(CHECKED, level=0.03)] * 2, 0.05),
+                     ({"W": SimpleNamespace(verification={"lr": EARNED})}, [CHECKED], 0.05))),
 }
 
 NOT_CHECKS = {

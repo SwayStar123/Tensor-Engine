@@ -177,7 +177,10 @@ exported under `capture`). The derivation's issues and unmet desiderata are expo
 Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` and `value` links
 beside its parameter's `verification`: the shared `exists` links and misses), its weakest link: `proved` (every claim
 it reads is Lean-credited, nothing stated), `derived` (some claim it reads has no Lean credit), `stated` (it rests on
-named assumptions or the derivation's unresolved issues), `conformance-failed` (an executed check misses:
+named assumptions or the derivation's unresolved issues), `module-checked` (stated, but every claim credited and each
+assumption's confidence region on the user's module inside its prespecified acceptable one, within the checks' axes,
+windows and regimes only: `verification.checked`, a false award at most the family level by a union bound),
+`conformance-failed` (an executed check misses:
 `validate.misses` of a conformance run, applied by `verification.failed` or `lint(..., conformance=...)`) or
 `undetermined`. It has two parts: that the derivation exists (shared: every link of the solve) and its value given that
 (what its rendering reads: a multiplier fixed by the gauge reads nothing). `verification.summary(rules)` prints the
