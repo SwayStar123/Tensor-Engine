@@ -148,8 +148,8 @@ def _many_pieces(x, y):
 def test_a_map_of_more_pieces_than_the_deleted_free_pass_budget_is_solved_exactly(monkeypatch):
     """Under a 1-monomial cap `_many_pieces`' states fit (one axis: monomials) and its free pass forms a scale of more
     than 4 monomials, the budget a `free` block had on master (four times the cap; master refused: "a reduced scale
-    of 7 monomials (more than 4)"): solved at (2, 1), which the plain sweeps only approach. A seam: no real graph past the old budget is known (DeepSeek-V4's free passes hold at most
-    22 monomials under the cap of 32)."""
+    of 7 monomials (more than 4)"): solved at (2, 1), which the plain sweeps only approach. A seam: no real graph
+    past the old budget is known (DeepSeek-V4's free passes hold at most 22 monomials under the cap of 32)."""
     state = (n(), n())
     for _ in range(200):
         state = _many_pieces(*state)

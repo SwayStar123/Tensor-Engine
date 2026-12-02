@@ -1,7 +1,7 @@
 """`solve.evaluate`'s stream loop: a solved or derived fixed point of the streams depends on no sweep count (a slow
-stream solved, a diverging one derived to diverge); the map extraction refuses any branch on a read of the state that can
-differ between states, so the exact solve never answers against the plain sweeps; copy deviations with the streams
-settle by the same solve (`solve._sweep`'s joint one)."""
+stream solved, a diverging one derived to diverge); the map extraction refuses any branch on a read of the state that
+can differ between states, so the exact solve never answers against the plain sweeps; copy deviations with the
+streams settle by the same solve (`solve._sweep`'s joint one)."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import ast
 import builtins
@@ -354,8 +354,8 @@ def test_deviations_approaching_geometrically_are_solved_at_their_limit(monkeypa
 
 def test_deviations_reaching_one_new_leaf_a_round_settle_by_the_rounds_alone(monkeypatch):
     """Key i gets its value (a constant, ONE) one round after key i - 1 has one: a monotone map reaching one new leaf
-    a round, each resetting the count, so the rounds settle by themselves (no joint solve, no premise) in one round per key still
-    to reach plus the round that finds the fixed point, though that is more than `solve.SOLVE_AFTER`."""
+    a round, each resetting the count, so the rounds settle by themselves (no joint solve, no premise) in one round
+    per key still to reach plus the round that finds the fixed point, though that is more than `solve.SOLVE_AFTER`."""
     def staircase(deviations):
         keys = list(deviations)
         return {key: ONE if i == 0 or deviations[keys[i - 1]] is not None else None for i, key in enumerate(keys)}

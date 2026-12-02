@@ -7032,8 +7032,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     streams solved at the deviations, then the deviations they imply; counted as `_Sweeps` counts), else `_solved`'s of
     one sweep of both, the least joint fixed point above the rounds' last iterate, checked a fixed point of the rounds
     and stated (`JOINT_ROUNDS`, among the context's regimes: it is the rounds' limit where the streams' fixed point
-    from none rises with the deviations, Bekić's lemma, which nothing checks below the iterate), or unsettled with
-    the solve's reason.
+    from none rises with the deviations, Bekić's lemma, which nothing checks below the iterate; `_resolved` states
+    it with the derivation, the sub-evaluations that sweep for a size alone do not carry it), or unsettled with the
+    solve's reason.
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
