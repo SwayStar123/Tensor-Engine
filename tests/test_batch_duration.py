@@ -21,7 +21,6 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
-from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
