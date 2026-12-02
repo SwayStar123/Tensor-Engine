@@ -179,7 +179,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     concentration` where K_eff is one); a causal softmax reads its rows' aggregate (`softmax.row_count`, under the
     stated row cotangent law). Open: an attend over values of another position count than its keys does not read the
     broadcast's sum over the keys; `softmax_row_count` proves neither the sink rows' pmax ~ 1/K nor the rectangular
-    rows' min(queries, keys) asymptotic. `contract_init_forward`
+    rows' min(queries, keys) asymptotic; causal rows over independently scaled queries and keys refuse (their count is
+    an envelope, which the Mono-only rules do not read). `contract_init_forward`
     and `attend_mean_plus_noise` stay conditional (the moments premise, the values' beta): crediting a claim whose
     premises a use decides (`Derivation.decided`) needs credit per use, which `verification.credited` does not have.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
