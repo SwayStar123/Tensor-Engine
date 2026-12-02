@@ -2295,3 +2295,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Kimi K3's width targets apply (findings 2026-12-01).
 - **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
   `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.
+- **Eval-mode configuration checked (2026-12-02).** `_checked_mode` compares node arguments (flags included) and leaf
+  modules' attributes by value, sparing only dropout's training flag; a refused build reaches gradient checks per row.

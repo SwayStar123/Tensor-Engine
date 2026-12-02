@@ -16,7 +16,7 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, divisor_rows, floor_branch,
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, divisor_rows, floor_branch,
                                    upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
@@ -119,9 +119,10 @@ def _divisor_rows(latent_eps: float | None, ratio: int):
     return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
 
 
-def _norm(eps: float | None, shift: bool = False) -> fx.GraphModule:
-    """A functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation more)."""
-    return fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps))
+def _norm(eps: float | None, shift: bool = False) -> list[dict]:
+    """The `_configuration` of a functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation
+    more)."""
+    return _configuration(fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps)))
 
 
 def _scaled_at(scale: dict) -> dict:

@@ -26,8 +26,10 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import inspect
 import itertools
 import math
+import numbers
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -69,7 +71,7 @@ from .onset import (changed_alone, gradient_tracked, init_reading, invariant_lay
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, Rule, at_build, factor_branches, parameterize
 from .index_maps import position_map
-from .primitives import of
+from .primitives import PRIMITIVES, of
 from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
 from .primitives.softmax import plain_rows
 from .primitives.route import eps_selections, selects_every_member
@@ -85,7 +87,7 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .forward_check import entries
+from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, node_block,
                        original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
@@ -3255,19 +3257,51 @@ def _rng_kept() -> Iterator[None]:
         _set_rng_state(state)
 
 
-def _checked_mode(executed, checked) -> None:
-    """Raise unless ``executed`` (the forward traced in eval mode, where rows run) holds ``checked``'s operations and
-    numbers (traced in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change
-    either, an epsilon included."""
-    ran, held = (entries(gm, lambda node: None) for gm in (executed, checked))
-    if len(ran) != len(held):
-        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(ran)} operations, not the {len(held)} "
-                                          "the frontend checked (`Traced.init_`)")
-    if differ := next(((a, b) for a, b in zip(ran, held) if (a.op, a.target, a.numbers) != (b.op, b.target, b.numbers)),
-                      None):
-        a, b = differ
-        raise UnsupportedMeasurementError(f"in eval mode {a.described()} reads numbers {a.numbers}, where the frontend "
-                                          f"checked {b.described()} reading {b.numbers} (`Traced.init_`)")
+def _configuration(gm) -> list[dict]:
+    """Per FX node of ``gm``, by value (a later mode switch leaves it as read): its op, target, arguments (by name where
+    its target's signature binds them; a node as its index) and a called module's public attributes. Left out: a
+    dropout's ``training`` argument and a module's ``training`` flag, since eval mode drops the dropout mask (rows are
+    read without it) and the modules reading the flag otherwise are batch norms, held by `Traced.hold_modes`."""
+    index = {node: k for k, node in enumerate(gm.graph.nodes)}
+    dropout = PRIMITIVES["dropout"].traced()
+
+    def plain(value) -> object:
+        if isinstance(value, torch.fx.Node):
+            return "node", index[value]
+        if isinstance(value, (tuple, list)):
+            return type(value).__name__, tuple(map(plain, value))
+        if isinstance(value, dict):
+            return "dict", tuple((key, plain(item)) for key, item in value.items())
+        if isinstance(value, slice):
+            return "slice", plain(value.start), plain(value.stop), plain(value.step)
+        return value if value is None or isinstance(value, (bool, numbers.Number, str)) else qualified(value)
+
+    found = []
+    for node in gm.graph.nodes:
+        try:
+            arguments = dict(inspect.signature(node.target).bind(*node.args, **node.kwargs).arguments)
+        except (TypeError, ValueError):     # a string target (module, method, attribute) or no Python signature
+            arguments = {"args": node.args, **node.kwargs}
+        if node.op == "call_function" and node.target in dropout:
+            arguments.pop("training", None)
+        module = vars(gm.get_submodule(node.target)) if node.op == "call_module" else {}
+        found.append({"op": node.op, "target": plain(node.target), **{key: plain(v) for key, v in arguments.items()},
+                      **{f"{node.target}.{key}": plain(v) for key, v in module.items()
+                         if not key.startswith("_") and key != "training"}})
+    return found
+
+
+def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
+    """Raise unless ``executed`` (the `_configuration` of the forward in eval mode, where rows run) is ``checked``'s
+    (read in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change it."""
+    if len(executed) != len(checked):
+        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(executed)} operations, not the "
+                                          f"{len(checked)} the frontend checked (`Traced.init_`)")
+    for k, (ran, held) in enumerate(zip(executed, checked)):
+        if differ := [f"{key} {ran.get(key)!r}, checked {held.get(key)!r}" for key in {**ran, **held}
+                      if ran.get(key, ...) != held.get(key, ...)]:
+            raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held['target']}) runs "
+                                              f"{'; '.join(differ)} (`Traced.init_`)")
 
 
 def _rng_state() -> tuple:
@@ -4293,27 +4327,32 @@ class UserModule:
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
+        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not,
+        where the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked
+        (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
         with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
             d, rules = self._run
-            model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d, rules,
-                                         self._at, self.device, self.init_law)
-            if dtype is not None:
-                model = model.to(dtype)
-                inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
-                               for x in inputs)
-            multipliers = dict(_MULTIPLIERS)
-            checked = _symbolic_trace(model, inputs, use_export=self.traced.use_export)  # as `Traced.init_` checked it
-            self.traced.hold_modes(model.eval())
-            graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
-            _checked_mode(graph, checked)
-            _canonical(graph, model, inputs)
-            if self.ratios:
-                _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
+            try:
+                model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
+                                             rules, self._at, self.device, self.init_law)
+                if dtype is not None:
+                    model = model.to(dtype)
+                    inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
+                                   for x in inputs)
+                multipliers = dict(_MULTIPLIERS)
+                checked = _configuration(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
+                self.traced.hold_modes(model.eval())
+                graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
+                _checked_mode(_configuration(graph), checked)
+                _canonical(graph, model, inputs)
+                if self.ratios:
+                    _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
+            except (FrontendError, UnsupportedMeasurementError) as error:
+                return f"the build at seed {seed} is refused: {error}"
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -4361,13 +4400,13 @@ class UserModule:
         return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
-        """As `ShippedModel.executions`, on the seed's own instance: one the frontend refuses as not the traced function
-        (`Traced.init_` compares it, every epsilon included) leaves every op unread, saying why."""
+        """As `ShippedModel.executions`, on the seed's own instance: one `_recorded` refuses leaves every op unread,
+        saying why."""
         located = {op: self._located(op.inputs) for op in ops}
-        try:
-            _, recorder, _ = self._recorded(seed, backward=False)
-        except FrontendError as error:
-            return {op: f"the build at seed {seed} is refused: {error}" for op in ops}
+        recorded = self._recorded(seed, backward=False)
+        if isinstance(recorded, str):
+            return {op: recorded for op in ops}
+        _, recorder, _ = recorded
         out = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, op.inputs, found)
