@@ -6,8 +6,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — The replica router's width slope is its own step plus its input's change through the init weight
 
 The DeepSeek-V4.1 replica's decoder router use changed like n^(-0.43 ± 0.02) against 0 (todo O21). The rule stands;
-the two-sided reading of that row at 0 was the check's defect. Derived by an agent that had not seen the measurement
-split, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .. 256, selections held):
+the two-sided reading of that row at 0 was the check's defect. Derived first, with predictions written before each
+run, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .. 256, selections held):
 
 - **Law.** ds = dW x + W0 dx + dW dx. The own step dW x is the sign action (`finite_width.SignAction`): coherent part
   n^0, the row's exponent, incoherent part n^-1/2, meeting at pi P_eff / 2 - 1. W0 dx is the init logits (n^-1/2 by
@@ -20,7 +20,7 @@ split, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .
 - **Own term.** At the declared P_eff = 128 the law gives -0.303, measured -0.23 .. -0.26 (3-6 SE flatter). The
   inputs' Gram carries a width-free excess 1 / V (V = 256 ids over P = 128 positions): repeated ids share their
   input, so P_eff = P / (1 + (P - 1) / V) = 85.6, at which the law gives -0.255 and the base amplitude 9.70e-3
-  (measured 9.70e-3; inverted from dec.0's own term: 86.6 / 85.8 / 86.6). Found after measuring. `finite_width.counted`
+  (measured 9.70e-3; inverted from dec.0's own term: 84.5 / 84.6 / 86.2). Found after measuring. `finite_width.counted`
   declares 128 under `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
 - **Not O30's cause.** The own term is the only path for the scores' backward or the top-k order statistic; at the
   routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it
@@ -36,11 +36,12 @@ split, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .
   (+0.32 .. +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
 - **Muon** (on paper, the polar step): own^2 = r^2 (n^2 / P_eff + n), r the step's entry RMS, meeting at n = P_eff.
   Measured on the envelope's n^-1 branch only (own within 1-3 % at P_eff 85.6): the rule's branch was not run.
-- **Check.** A parameter use's change row whose own rule holds a crossover placed only by a unit constant
-  (`Crossover.unit_located`) is an upper bound floored at its dropped term where its own row is decided and carries
-  too little of the row's energy for the allowance (`validate.dropped_term_led`); the own row then tests the step.
-  On the replica the present gate reads neither row at widths 64 .. 256 (both cross declared meetings) and credits
-  the router's lr through its update row (-1.00 ± 0.000), so the cell stays listed until widths past 6.25x fit.
+- **Check.** At step one, a use's change row whose own rule holds a crossover placed only by a unit constant
+  (`Crossover.unit_located`) is an upper bound floored at its dropped term where its own row is decided, two-sided
+  and carries too little of the row's energy for the allowance (`validate.dropped_term_led`): the own row then tests
+  the step (planted lr and init faults each fail another row). On the replica the present gate reads neither row at
+  widths 64 .. 256 (both cross declared meetings) and credits the router's lr through its update row
+  (-1.00 ± 0.000), so the cell stays listed until widths past 6.25x fit.
 - **Open.** W0 dx's base amplitude (the input's relative change: 0.008 at enc.0 to 0.047 at dec.1), why it is flat
   under Adam, and so its crossover with the coherent own term (near 12x the base for dec.0, from measured
   amplitudes); the collision count through a stream; dec.1's own slope, 2.9 SE off that count; dec.0's own reading

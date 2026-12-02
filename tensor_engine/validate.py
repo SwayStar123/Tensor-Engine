@@ -2446,11 +2446,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
                             unmeasured=unmeasured))
-    # a two-sided change row led by its dropped term is floored there, where its own row decides its own step
-    owned = {c.name for c in checks if isinstance(c, Check) and c.quantity == "own" and c.undetermined is None}
+    # a two-sided change row led by its dropped term is floored there, where its own row tests its own step
+    own_rows = {c.name: c for c in checks if isinstance(c, Check) and c.quantity == "own"}
     for i, c in enumerate(checks):
         if isinstance(c, Check) and c.quantity == "delta" and c.undetermined is None and c.bound is None and (
-                led := dropped_term_led(derived, c.name, changes.delta[c.name], axis, ratios, step, data, owned)):
+                led := dropped_term_led(derived, c.name, changes.delta[c.name], axis, ratios, step, data, own_rows)):
             checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
@@ -2515,25 +2515,29 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
 
 
 def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, data: Mapping,
-                     owned: Collection[str]) -> Bound | None:
-    """The bound parameter use ``name``'s change row of exponent ``m`` carries where its own rule's crossovers placed
-    only by a unit constant (`Crossover.unit_located`: the dropped term's size against the leading one's is neither
-    derived nor bounded) are measured on their dropped side. The row is its class's own step (``data``'s own row, at
-    the leading exponent) plus the rest; its slope is at most the rest's energy share (1 - own^2 / delta^2 of the
-    seeds' mean squares, the largest over ``ratios``) times the crossovers' gap below ``m``. Where that exceeds the
-    finite-size allowance (`SMALL_SIZES`), ``m`` no longer bounds the slope from below: an upper bound floored at the
-    dropped term. None where the rule has no such crossover, its weight has another use, the share keeps the slope
-    within the allowance, or its own row is not among the decided ones ``owned``: a low row is then all that tests
-    the leading exponent, and stays two-sided."""
+                     own_rows: Mapping[str, Check]) -> Bound | None:
+    """The bound parameter use ``name``'s first-step change row of exponent ``m`` carries where a crossover of its own
+    rule placed only by a unit constant (`Crossover.unit_located`: the dropped term's size against the leading one's
+    is neither derived nor bounded) is measured on its dropped side. The row is its class's own step (``data``'s own
+    row, the class probe's at step one) plus the rest. A rest uncorrelated with the own step, or aligned with it, lowers
+    the slope by at most its energy share (1 - own^2 / delta^2 of the seeds' mean squares, the largest over
+    ``ratios``) times the largest such crossover's gap; an opposed rest reads a smaller share, so its row stays
+    two-sided. Where that exceeds the finite-size allowance (`SMALL_SIZES`), ``m`` no longer bounds the slope from
+    below: an upper bound floored at the lowest dropped term, which claims that the rest is led by those terms.
+    None where ``step`` is past the first, the rule has no such crossover, its weight has another use (the own row
+    pools a weight's uses), the share keeps the slope within the allowance, or its own row (``own_rows``) is
+    undetermined or one-sided: the row is then all that tests the leading exponent from below."""
     op = d.graph.tensors[name].producer
-    if op is None or op.param is None or op.param.name not in owned or len(param_uses(d.graph, op.param.name)) != 1:
+    own = None if op is None or op.param is None else own_rows.get(op.param.name)
+    if (step != 1 or own is None or own.undetermined is not None or own.bound is not None or not is_mono(m)
+            or len(param_uses(d.graph, op.param.name)) != 1):
         return None
     found = [c for c in d.crossovers_along(axis, step=step).get(("delta", name), ())
              if (c.tensor, c.quantity) == (name, "delta") and c.unit_located]
     if not found:
         return None
-    gap, own = sum(c.leading - c.dropped for c in found), ("own", op.param.name)
-    rest = max(1.0 - np.mean(np.square(data[r][own])) / np.mean(np.square(data[r]["delta", name])) for r in ratios)
+    gap, key = max(c.leading - c.dropped for c in found), ("own", op.param.name)
+    rest = max(1.0 - np.mean(np.square(data[r][key])) / np.mean(np.square(data[r]["delta", name])) for r in ratios)
     if rest * gap <= SMALL_SIZES:
         return None
     return Bound(UPPER, f"its own step carries {1.0 - rest:.2f} of its energy at the least, so its dropped terms may "

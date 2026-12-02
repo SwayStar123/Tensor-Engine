@@ -6,9 +6,9 @@ the after-step pass: a different quantity, which adds the flip term). Each open 
 branch at every ratio, as conformance's sweep past the meetings does. Per router: the seeds' mean slope of each term
 with its standard error (its base value in brackets), kappa = rms(W dx) rms(x) / (rms(s) rms(dx)) (1: dx random
 against W's rows) and, at each ratio, the P_eff at which the sign action law (`finite_width.SignAction`, damping 0)
-gives the measured own term. ``--plant q`` steps every router at ratio^q times its derived lr (the planted fault: the
-own term moves by q, the total by less); ``--init c`` scales every router's init (the own term does not move, the
-input term moves by c).
+gives the measured own term (the routers read a unit-RMS input at multiplier 1). ``--plant q`` steps every router at
+ratio^q times its derived lr (the planted fault: the own term moves by q, the total by less); ``--init c`` scales
+every router's init (the own term does not move, the input term moves by c).
 
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8 --plant 0.5

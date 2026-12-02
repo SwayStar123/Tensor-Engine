@@ -54,8 +54,8 @@ _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps mo
 _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
           "lead)")
 _ROUTER = ("explained, the rule stands (findings 2026-12-02): the row adds the router's own step (its sign crossover: "
-           "-0.26) and its input's change through the init weight (n^-1/2, twice the own step at the base, no lr in "
-           "it); listed until the row is read past its meetings")
+           "-0.26) and its input's change through the init weight (n^-1/2, 2 to 3 times the own step at the base, no "
+           "lr in it); listed until the row is read past its meetings")
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 

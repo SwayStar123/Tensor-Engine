@@ -5,17 +5,18 @@ own step carries too little of the row's energy, the row is bounded between its 
 stream many classes move, as the DeepSeek-V4.1 replica's routers do (findings 2026-12-02)."""
 from dataclasses import replace
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
 from tensor_engine import ADAM
-from tensor_engine.bounds import UPPER
+from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import derive_for
-from tensor_engine.validate import SMALL_SIZES, at_measurement, conformance, dropped_term_led, gate
+from tensor_engine.validate import SMALL_SIZES, Check, at_measurement, conformance, dropped_term_led, fired, gate
 from tests.cached import cache
 
 RATIOS = (1, 2, 4)
@@ -35,29 +36,40 @@ def _rows() -> dict:
 
 
 @cache
-def _derived():
-    return derive_for(at_measurement(_graph(), MOE_BASE, {}, batch=2, seq=16), ADAM)
+def _derived(shared: bool = False):
+    """Two vocab heads on a token embedding, one behind a hidden layer, sharing their weight or not."""
+    g = Graph()
+    vocab, width = g.dim("vocab"), g.dim("n", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), width, "embed"), "ln")
+    deep = g.linear(g.norm(g.linear(x, width, "hidden"), "ln2"), vocab, HEAD)
+    g.loss(g.add(deep, g.linear(x, vocab, "second", **({"shared": HEAD} if shared else {})), "sum"), CROSS_ENTROPY)
+    return derive_for(at_measurement(g, {"vocab": 64, "n": 32}, {}, batch=2, seq=16), ADAM)
 
 
-def _led(planted=None, own: float = 0.36, name: str = FIRST, decided: bool = True):
-    """`dropped_term_led` of ``name``'s row of exponent 0 along the width, its own step's RMS ``own`` of the row's 1
-    at every ratio (the replica's decoder routers: 0.33 to 0.44), with ``planted`` crossovers of the row (default: the
-    derivation's); ``decided``: whether its own row is."""
-    d = _derived()
+OWN = Check("own", "", 0.0, 0.0, 0.01, 8)     # a decided two-sided own row
+
+
+def _led(planted=None, own: float = 0.36, name: str = HEAD, own_row: Check | None = OWN, step: int = 1,
+         shared: bool = False):
+    """`dropped_term_led` of the two heads' row ``name`` of exponent 0 along the width, its own step's RMS ``own`` of
+    the row's 1 at every ratio (the replica's decoder routers: 0.33 to 0.44), with ``planted`` crossovers of the row
+    (default: the derivation's) and its parameter's own row ``own_row`` (None: none), at optimizer step ``step``."""
+    d = _derived(shared)
     if planted is not None:
-        d = SimpleNamespace(graph=d.graph, crossovers_along=lambda axis, step: {("delta", name): tuple(planted)})
+        d = replace(d, crossovers={**d.crossovers, ("delta", name): tuple(planted)})
     param = d.graph.tensors[name].producer.param.name
     data = {r: {("delta", name): [1.0, 1.0], ("own", param): [own, own]} for r in RATIOS}
-    return dropped_term_led(d, name, Mono(), "width", RATIOS, 1, data, {param} if decided else ())
+    return dropped_term_led(d, name, Mono(), "width", RATIOS, step, data, {} if own_row is None else {param: own_row})
 
 
 def _split(**changes):
-    """The first router's own propagation split along the width, with ``changes`` of its fields."""
-    (found,) = (c for c in _derived().crossovers_along("width", step=1)["delta", FIRST]
-                if c.tensor == FIRST and c.unit_located)
+    """The head's own propagation split along the width, with ``changes`` of its fields."""
+    (found,) = (c for c in _derived().crossovers_along("width", step=1)["delta", HEAD]
+                if c.tensor == HEAD and c.unit_located)
     return replace(found, **changes)
 
 
+@pytest.mark.slow
 def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_step_stays_two_sided():
     """The head reads a stream every block moves: its own step carries under a tenth of its change row's energy, and
     the row is an upper bound stating `UNIT_CROSSOVER_CONSTANT`, floored at the dropped term's -1/2. The first block's
@@ -73,6 +85,7 @@ def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_
     assert all(rows[name].bound.side == UPPER and rows[name].floor is None for name in LATER)
 
 
+@pytest.mark.slow
 def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
     """A floored row measured at the replica's decoder routers' slope (-0.454 +- 0.023, 8 seeds: their input's change
     leads at the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was,
@@ -85,28 +98,52 @@ def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fa
 
 
 def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():
-    """`dropped_term_led` on the first router's row with planted own steps and reaches: an own step at
-    0.36 of the row's RMS (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the
-    slope within the allowance (share x gap = `SMALL_SIZES`), just less does not; no floor where its own row is
-    not decided, or the crossover is located (a derived constant, an upper bound on its place), another op's or
-    another row's; nor on a row with no such crossover (an expert's)."""
+    """`dropped_term_led` on a head's row with planted own steps and crossovers: an own step at 0.36 of the row's RMS
+    (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the slope within the
+    allowance (share x gap = `SMALL_SIZES`), just less does not; of two such crossovers the lower dropped term is the
+    floor; no floor where the crossover is located (a derived constant, an upper bound on its place), another op's or
+    another row's; nor on a row with no such crossover (the hidden layer's)."""
     bound = _led()
     assert bound.side == UPPER and bound.stated is UNIT_CROSSOVER_CONSTANT
     assert bound.floor.get("width") == Fraction(-1, 2)
     assert _led(own=0.5 ** 0.5) is None and _led(own=0.7) is not None
-    assert _led(decided=False) is None
-    for located in (_split(unit=(), constant=Fraction(1)), _split(conservative=True), _split(tensor="W_gate"),
+    for located in (_split(unit=(), constant=Fraction(1)), _split(conservative=True), _split(tensor="hidden"),
                     _split(quantity="forward")):
         assert _led([located]) is None, located
-    assert _led([_split(), _split()]).floor.get("width") == -1
-    assert _led(name="W_gate") is None
+    assert _led([_split(), _split(dropped=_split().dropped - Fraction(1, 2))]).floor.get("width") == -1
+    assert _led(name="hidden") is None
+
+
+def test_the_floor_needs_a_two_sided_decided_own_row_at_the_first_step():
+    """The own row is what tests the step once the change row is floored: no floor where it is missing, undetermined
+    or itself one-sided (the change row is then all that tests the leading exponent from below), nor past the first
+    step (the own row is the class probe's, step one's)."""
+    assert _led() is not None
+    for own_row in (None, replace(OWN, undetermined="measured across a crossover"),
+                    replace(OWN, bound=Bound(UPPER, "an unattained claim"))):
+        assert _led(own_row=own_row) is None, own_row
+    assert _led(step=2) is None
 
 
 def test_a_weight_another_use_reads_carries_no_floor():
-    """The own row pools a weight's uses, so a use's share of it is not read: a shared weight's rows stay two-sided."""
-    assert _led(name=HEAD) is not None
-    d = _derived()
-    twice = SimpleNamespace(graph=SimpleNamespace(tensors=d.graph.tensors, ops=[*d.graph.ops, d.graph.tensors[
-        HEAD].producer]), crossovers_along=d.crossovers_along)
-    data = {r: {("delta", HEAD): [1.0], ("own", HEAD): [0.36]} for r in RATIOS}
-    assert dropped_term_led(twice, HEAD, Mono(), "width", RATIOS, 1, data, {HEAD}) is None
+    """The own row pools a weight's uses, so one use's share of it is not read: a head sharing its weight with a second
+    head stays two-sided where the same head alone is floored."""
+    for shared in (False, True):
+        crossovers = _derived(shared).crossovers_along("width", step=1)["delta", HEAD]
+        assert any(c.tensor == HEAD and c.unit_located for c in crossovers)
+        assert (_led(shared=shared) is None) == shared
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("coefficient, shift, row", [("lr", Fraction(1, 2), "own"), ("lr", Fraction(-1, 2), "own"),
+                                                     ("init_std", Fraction(-1, 2), "forward")])
+def test_a_planted_coefficient_of_the_floored_head_fails_another_row(coefficient, shift, row):
+    """The planted faults: the floored head run with its lr half a power of the width off either way fails its own
+    row, and with its init half a power off its forward row; the floor hides neither."""
+    def planted(rules):
+        moved = getattr(rules[HEAD], coefficient) + Mono.of(width=shift)
+        return {**rules, HEAD: replace(rules[HEAD], **{coefficient: moved})}
+    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, base=MOE_BASE, batch=2, seq=16,
+                         gradient_scale="init", edit_rules=planted)
+    failing = fired(checks, SMALL_SIZES)
+    assert any(f.split()[:2] == [row, HEAD] for f in failing), failing
