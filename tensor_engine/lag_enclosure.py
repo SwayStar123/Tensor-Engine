@@ -107,7 +107,8 @@ def _point(x: Fraction | float):
     """The tightest float interval holding ``x``."""
     near = float(x)
     exact = Fraction(near)
-    return (near if exact <= x else math.nextafter(near, -math.inf)), (near if exact >= x else math.nextafter(near, math.inf))
+    low = near if exact <= x else math.nextafter(near, -math.inf)
+    return low, near if exact >= x else math.nextafter(near, math.inf)
 
 
 def float_bound(value: Decimal, upper: bool) -> float:
@@ -183,8 +184,8 @@ def _range(energy: Callable, q: float) -> tuple[float, ...]:
 @functools.lru_cache(maxsize=64)
 def _history(filt: Filter):
     """Float intervals of w_k = h_k^2 / sum h^2 (k < T), W_t = sum_{k<t} w_k and eps_t = 1 - W_t (t <= T), T the
-    first power of two from the taps on with eps_T <= `_TAIL` (refused past `_LAGS`); and whether every |h_k| is at most the one before (the
-    head checked, the tails past it nonnegative geometric)."""
+    first power of two from the taps on with eps_T <= `_TAIL` (refused past `_LAGS`); and whether every |h_k| is at
+    most the one before (the head checked, the tails past it nonnegative geometric)."""
     if filt.taps[0] == 0:
         raise ValueError(f"filter {filt}: the lag lift needs a nonzero first step")
     c, r = ([_point(x[i]) for x in filt.tails] for i in (0, 1))
@@ -231,7 +232,8 @@ class Lift(NamedTuple):
 
 @dataclass(frozen=True)
 class LagLift:
-    """The lag lift of the spectral ``energy`` (u -> (A, dA/du) on float intervals) over ``filt``'s lags;
+    """The lag lift of the spectral ``energy`` (u -> (A, dA/du) on float intervals) over ``filt``'s lags (its float
+    coefficients as given: `linear_filter` rounds them once from the declared momentum);
     ``single_direction``: derived at one direction per lag (R = 1) only."""
     filt: Filter
     energy: Callable | None
@@ -282,7 +284,7 @@ def _sums(lift: LagLift, q, pieces):
 
 def _spread(lift: LagLift, q_hi: float, weight: tuple[float, float]):
     """`_sums` over lags of total weight within ``weight``, each at most its upper end, at q <= ``q_hi``."""
-    _, _, _, a_lo, a_hi, ua_lo, ua_hi = _range(lift.energy, q_hi * weight[1] * (1 + 4 * _U))
+    _, _, _, a_lo, a_hi, ua_lo, ua_hi = _range(lift.energy, float(_mul((q_hi, q_hi), (weight[1], weight[1]))[1]))
     return _mul(weight, (a_lo, a_hi)), _mul(weight, (ua_lo, ua_hi))
 
 
@@ -292,7 +294,7 @@ def _weights(w, W, t0: int, single: bool = False):
     t, k = np.tril_indices(t0)
     t, k = t[t > 0], k[t > 0]           # row t - 1 is the history of t + 1 lags
     v = _div((w[0][k], w[1][k]), (W[0][t + 1], W[1][t + 1]))
-    coarse = np.zeros(t0, dtype=int), (w[0][:t0], w[1][:t0] / W[0][t0] * (1 + 4 * _U))
+    coarse = np.zeros(t0, dtype=int), (w[0][:t0], _div((w[1][:t0], w[1][:t0]), (W[0][t0], W[0][t0]))[1])
     whole = [(np.zeros(1, dtype=int), (np.ones(1), np.ones(1))), (np.zeros(len(w[0]), dtype=int), w)]
     return (whole if single else []) + [(t - 1, v), coarse]
 
@@ -326,13 +328,13 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
         return Lift((1.0, 1.0), value, (0.0, 0.0), slope, value)
     while True:
         partial = lifted(*partial_sums)
-        mass = float(eps[1][t0] / W[0][t0] * (1 + 4 * _U))
+        mass = float(_div((eps[1][t0], eps[1][t0]), (W[0][t0], W[0][t0]))[1])
         head, rest = coarse_sums, _spread(lift, q_hi, (0.0, mass))
         n, d = _add(head[0], rest[0]), _add(head[1], rest[1])
         # N_(t+1) - N_t = (w_t / W_(t+1)) [A(q w_t / W_(t+1)) - kappa S], kappa = W_(t+1) log(W_(t+1) / W_t) / w_t in
         # [1, 1 + w_t / W_t], S a value of sum v (A + u A')(q v) over the history so far: one sign makes L_t monotone
-        newest = _range(lift.energy, float(q_hi * mass * (1 + 4 * _U)))[3:5]
-        step = _sub(newest, _mul((1.0, (1 + mass) * (1 + 4 * _U)), _add(n, d)))
+        newest = _range(lift.energy, float(_mul((q_hi, q_hi), (mass, mass))[1]))[3:5]
+        step = _sub(newest, _mul((1.0, _add((1.0, 1.0), (mass, mass))[1]), _add(n, d)))
         step = step[0].item(), step[1].item()
         if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total:
             break
@@ -438,7 +440,8 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         m = (a + b) / 2
         h_m = at(m, m)[0]
         near = Decimal(a if exponent > 0 else b)        # the cell's largest q
-        radius = Fraction(b - a) / 2 * (abs(sigma) + abs(exponent) * Fraction(lift.lipschitz(q_of(I(near, near))[1])))
+        reach = max(Fraction(m) - Fraction(a), Fraction(b) - Fraction(m))     # exact: m is only near the middle
+        radius = reach * (abs(sigma) + abs(exponent) * Fraction(lift.lipschitz(q_of(I(near, near))[1])))
         if h_m.lo > radius or h_m.hi < -radius:
             continue
         if (b - a) * abs(exponent) <= _BOX:

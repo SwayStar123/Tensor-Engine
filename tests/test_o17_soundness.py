@@ -1,6 +1,6 @@
 """The two former scan gaps (todo O17(d)) against independent high-precision references: lifted rank crossings
 (`calculus._lifted_crossings` over `lag_enclosure`) and the stalled tail of a schedule (`stagnation.schedule_tail`),
-with the certified pieces they rest on."""
+with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic)."""
 import importlib
 import math
 from fractions import Fraction
