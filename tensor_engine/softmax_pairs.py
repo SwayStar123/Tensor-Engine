@@ -43,10 +43,10 @@ def _log_abs_moment(k: int) -> Box:
 
 
 @lru_cache(maxsize=None)
-def _log_hermite_energy(d: float) -> list[Box]:
-    """log E|He_k(s + i d)|^2 = log(k! Sum_m C(k, m) d^2m / m!) for k <= `TERMS`."""
+def _log_hermite_energy(d: float, terms: int) -> list[Box]:
+    """log E|He_k(s + i d)|^2 = log(k! Sum_m C(k, m) d^2m / m!) for k <= ``terms``."""
     out = []
-    for k in range(TERMS + 1):
+    for k in range(terms + 1):
         total, term = Box.of(1.0), Box.of(1.0)
         for m in range(1, k + 1):
             term = term * (Box.of(d) * d) * float(k - m + 1) / float(m * m)
@@ -71,7 +71,7 @@ def _hermite(sigma: float, u: np.ndarray, i: int, terms: int | None = None) -> t
         d = min(theta / sigma, 2.0)
         floor = 1.0 - (s_box * d).square() * 0.5                  # <= cos(sigma d)
         shifted = _tilted(sigma, u, 2 * i, (Box.of(2.0) * floor).log())
-        log_m = [Box.of(d * d / 2) + (shifted + energy) * 0.5 for energy in _log_hermite_energy(d)]
+        log_m = [Box.of(d * d / 2) + (shifted + energy) * 0.5 for energy in _log_hermite_energy(d, TERMS)]
         excess = np.max([(m - target[k]).hi for k, m in enumerate(log_m)], axis=0)
         h = 2 * math.pi * d / (excess + math.log(2 / INNER + 1))
         better = h > best_h
