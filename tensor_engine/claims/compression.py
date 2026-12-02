@@ -24,6 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
+from ..assumptions import SPREAD_POOLING
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING
 
@@ -263,8 +264,13 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
 _SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp "
-           "softmax")
+           "concentrated on their mean (stated in SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp softmax")
+# the pooling weights' derivative: two-sided under spread weights in [a/n, b/n] for values with |v - mean v| >= eps |v|
+# (the block analogue of `softmax_derivative_noncancellation`), both of which its spread premise states: the logits'
+# gradient, the bias gradient (the logits'), and the weights' change (a factor of the change terms)
+READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING
+            for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
+                ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")
@@ -276,13 +282,7 @@ ATTAINS_ENTRIES = {
         'upper_only: the common part rests on value_independence beta (an assumption)',
     ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
     ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
-    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
-    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
-        "upper_only: the bias gradient is the logits' " + _SPREAD,
-    # the weights' change through the softmax derivative (a factor of the change terms), and the weights themselves
-    **{('pool', 'delta', 'block_softmax_derivative', 0, role):
-       "upper_only: the weights' change through the softmax derivative, " + _SPREAD
-       for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')},
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in READINGS.items()},
     ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):

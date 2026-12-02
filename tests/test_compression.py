@@ -27,7 +27,8 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
                                               Visibility, keymask, objective, visible)
-from tensor_engine.primitives.pool import SPREAD_POOLING, pool
+from tensor_engine.assumptions import SPREAD_POOLING
+from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient
