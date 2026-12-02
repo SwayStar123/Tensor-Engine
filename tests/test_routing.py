@@ -50,7 +50,8 @@ from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
-from tensor_engine.assumptions import SPREAD_MEMBERS, attained_change_uncancelled
+from tensor_engine.assumptions import SPREAD_MEMBERS, attained_change_uncancelled, partly_witnessed_open
+from tensor_engine.findings import nearest_params
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1758,14 +1759,13 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     assert not d.desiderata_conflicts
 
 
-def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
+def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller():
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
     the unattained part is bounded only by the whole change). The routes' own changes keep only their routers' and
     experts' own updates' parts (the experts' silu changes are Lipschitz bounds, `SILU_CHANGE`), at their forward scale
     below the tanh's Theta(1) read: neither tanh read is met through them, so neither is decided nor stated. The
-    routers' reads are met through their maps on the attained changes: stated. With the experts' silu change attained
-    the blocks derive with no conflict (the control of `test_a_partly_witnessed_read_is_no_stability_conflict`)."""
+    routers' reads are met through their maps on the attained changes: stated."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     _routers_attained(d)
     for i in range(2):
@@ -1782,19 +1782,25 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
-    _exempt(monkeypatch, SILU_CHANGE)
-    assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="a nondegeneracy desideratum is enforced on its witnessed part alone: the second tanh's read "
-                          "of a route whose witnessed change is below its whole one makes the solve infeasible, "
-                          "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness)")
-def test_a_partly_witnessed_read_is_no_stability_conflict():
-    """The squashed blocks are stable (with the experts' silu change attained nothing conflicts): a read whose change is
-    only partly witnessed (its rest a Lipschitz bound) is open, not a proof that no stable parameterization exists."""
+def test_a_partly_witnessed_read_is_no_stability_conflict(monkeypatch):
+    """The squashed blocks are stable: a read whose change is only partly witnessed (its rest the experts' silu change,
+    a Lipschitz bound) is open, not a proof that no stable parameterization exists. Each tanh's read is left open on
+    the ray, stated on the derivation and its routes' nearest parameters; with the silu change attained none is (a
+    fully witnessed conflict stays one: `test_normalized_half_depth_attention_reports_the_forced_tradeoff`)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     assert not d.desiderata_conflicts, d.desiderata_conflicts
+    opened = [(ray, item) for ray, items in d.opened.items() for item in items]
+    reads = {f"routed{i} is Theta(1) in training (read by squash{i})" for i in range(2)}
+    assert {item.why for _, item in opened} == reads and all(item.partial for _, item in opened)
+    (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
+    assert stated == partly_witnessed_open([f"{item.why} on {ray}" for ray, item in opened])
+    assert all(stated in d.param_stated[name] for name in nearest_params(d.graph, "routed0", "routed1"))
+    _exempt(monkeypatch, SILU_CHANGE)
+    attained = derive_for(_stacked_moe(squashed=True), ADAM)
+    assert not attained.desiderata_conflicts and not attained.opened
+    assert stated.name not in {s.name for s in attained.stated}
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():

@@ -142,9 +142,12 @@ _BUILT = _Built()
 @dataclass(frozen=True)
 class Lowered:
     """Witnessed lower-bound terms one consumer reads (``use``), built only by `lower`: a row that needs a lower bound
-    (`desiderata.WITNESSED`) holds one, so it cannot read an upper-typed term unwitnessed."""
+    (`desiderata.WITNESSED`) holds one, so it cannot read an upper-typed term unwitnessed. ``rest``: the upper-only
+    terms it dropped, untagged, but those it kept; with any, a lower bound on its terms suffices for the consumer's
+    but is not necessary."""
     terms: tuple
     use: str
+    rest: tuple = ()
     token: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
@@ -180,12 +183,14 @@ class Divisors(MutableMapping):
 def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
     """The witnessed terms among ``terms`` (an upper-only tag, `typed_run`, marks the others) as one consumer's lower
     bound; None where none is, or a `DerivationError` where the consumer ``required`` one."""
+    terms = tuple(terms)
     kept = tuple(t for t in terms if not marked(t))
     if not kept:
         if required:
             raise DerivationError(f"{use}: no witnessed lower bound")
         return None
-    return Lowered(kept, use, _BUILT)
+    rest = tuple(dict.fromkeys(unmarked(t) for t in terms if marked(t) and unmarked(t) not in kept))
+    return Lowered(kept, use, rest, _BUILT)
 
 
 @dataclass(frozen=True)

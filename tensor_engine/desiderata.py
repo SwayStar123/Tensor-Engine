@@ -112,6 +112,19 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    subject: object = field(default=None, compare=False)    # what `violates` checks it on: its `Read` or tensor name
+
+    @property
+    def partial(self) -> bool:
+        """Whether its witness dropped upper-only terms (`Lowered.rest`): its alternatives suffice for it, but it can
+        hold with none of them, so their infeasibility does not refute it (`solve._opened`)."""
+        return self.family in WITNESSED and bool(self.witness.rest)
+
+    @property
+    def necessary(self) -> Desideratum:
+        """A partial row's necessary condition: its form over every term, the upper-only ones too."""
+        alternatives = tuple(a for term in self.witness.terms + self.witness.rest for a in self.form(term))
+        return Desideratum("necessary", alternatives, f"{self.why} (at its upper bound)", subject=self.subject)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -404,12 +417,16 @@ def _held(entries, point) -> bool:
     return desideratum_level([row for _, row in entries], point) >= 0
 
 
-def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
+def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction],
+             opened: tuple[Desideratum, ...] = ()) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
-    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
+    (axis -> rate), but on the subjects of those ``opened`` (`solve._opened`): `Derivation.degenerate` and `lazy` read
+    exactly on those axes' exponents."""
     from . import roles
     from .solve import _in_stream, _own_budget
     maps = roles.stream_maps(d.graph)
+    reads = tuple(r for r in reads if r not in {item.subject for item in opened if item.family == "nondegenerate"})
+    exempt = (*exempt, *(item.subject for item in opened if item.family == "non_lazy"))
 
     def at(m: Mono) -> Fraction:
         return m.at(weights)

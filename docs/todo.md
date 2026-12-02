@@ -686,11 +686,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
-  - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
-    alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
-    reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper
-    only). Witness: `_stacked_moe(squashed=True)`'s second tanh read (its experts' silu change a Lipschitz bound),
-    `test_a_partly_witnessed_read_is_no_stability_conflict` (strict xfail). Such a row should be open, not a conflict.
   - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
     coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional

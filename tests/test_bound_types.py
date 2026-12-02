@@ -124,7 +124,8 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
 
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     """A nondegenerate or non-lazy row needs a `Lowered` (`bound_types.lower`), the only maker of one, which drops an
-    upper-only tagged term and refuses where a consumer requires a witness and none is left."""
+    upper-only tagged term (kept untagged as its rest unless it keeps that term) and refuses where a consumer requires a witness and none is
+    left."""
     from tensor_engine.bound_types import Lowered, lower
     from tensor_engine.desiderata import Desideratum
     from tensor_engine.errors import DerivationError
@@ -134,10 +135,12 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
         Desideratum("nondegenerate", (Affine(ONE),), "x read")
     for forged in (None, "bound_types.lower", object()):
         with pytest.raises(DerivationError, match="built only by"):
-            Lowered((ONE,), "x read", forged)
+            Lowered((ONE,), "x read", token=forged)
     with pytest.raises(DerivationError, match="no witnessed lower bound"):
         lower([upper], "x read", required=True)
     assert lower([upper], "x read") is None and lower([upper, ONE], "x read").terms == (ONE,)
+    wide = Mono.of(width=1)
+    assert lower([upper, ONE], "x read").rest == () and lower([upper + wide, ONE], "x read").rest == (wide,)
     n = Affine(Mono.of(width=1))
     witness = lower([n], "x read")
     row = Desideratum("non_lazy", (-n,), "x read", witness=witness, form=lambda term: (-term,))
