@@ -3479,7 +3479,8 @@ class Chain(Optimizer):
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
         init reading, lr wd at the squared step-to-radius ratio (lr^2 where the step is lr RMS(W) whatever the
-        gradient), which matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
+        gradient), which matches decay to the step's growth of ||W||^2 at its sizing gradient, whatever ``radius``
+        asks.
         Not an error: the radius is one setting for every group (an assignment mixes relative and absolute steps), and
         the override is a stated assumption of the derivation (`relative.RELATIVE_WEIGHT_SCALE`)."""
         weight_relative = self._for(r.param, r.geometry).weight_relative

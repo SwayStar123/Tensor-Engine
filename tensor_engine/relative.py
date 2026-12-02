@@ -29,12 +29,12 @@ RELATIVE_WEIGHT_SCALE = Stated(
     "slowly against the optimizer's memory, so RMS(W) is a deterministic lr factor in the width, batch and duration "
     "rules; the inner's filter, correlation map and action ratio carry over as RMS(Q(G_t)) concentrates (large "
     "tensors). Decay is decoupled, before the step (LAMB and LARS put it inside the direction), and takes the init "
-    "reading of `weight_decay_equilibrium` whatever the radius asked: lr wd = (lr q)^2, the squared step-to-radius "
-    "ratio (exponent 2 (mu - sigma)) and the step's own relative growth of ||W||^2, q the step's entry per unit "
-    "RMS(W) at the gradient it is sized by (`step_gradient`). q = 1, so lr wd = lr^2, for the trust ratio and an "
-    "unnormalised Adam or clipped inner; an unnormalised spectral inner's q reads the fans, SGD's the gradient. "
-    "Where q reads no gradient, growth and decay are both in proportion to ||W||^2: no radius is restoring (clamp "
-    "not binding); otherwise whether one restores is not derived.",
+    "reading of `weight_decay_equilibrium` whatever the radius asked: on the graph's axes (batch and duration: "
+    "`sde.schedule`'s decay) lr wd = (lr q)^2, the squared step-to-radius ratio (exponent 2 (mu - sigma)) and the "
+    "step's relative growth of ||W||^2 at the gradient it is sized by (`step_gradient`), q the step's entry per unit "
+    "RMS(W) there: 1 (lr wd = lr^2) for LAMB, LARS and relative Adam, the fans' for relative Muon, the gradient's "
+    "for relative SGD. Where q reads no gradient, growth and decay are both in proportion to ||W||^2: no radius is "
+    "restoring (clamp and eps not binding); otherwise whether one restores is not derived.",
     consequence=("weight_decay_equilibrium",))
 
 

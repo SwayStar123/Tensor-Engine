@@ -101,12 +101,13 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
         assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
 
 
-@pytest.mark.parametrize("optimizer,unit", [(LAMB, True), (LARS, True), (ADAM_RELATIVE, True), (SGD_RELATIVE, False),
-                                            (MUON_RELATIVE, False)], ids=lambda v: getattr(v, "name", None))
-def test_relative_decay_is_the_init_readings_balance(optimizer, unit):
+@pytest.mark.parametrize("optimizer,unit,gradient_free", [
+    (LAMB, True, True), (LARS, True, True), (ADAM_RELATIVE, True, True), (SGD_RELATIVE, False, False),
+    (MUON_RELATIVE, False, True)], ids=lambda v: getattr(v, "name", None))
+def test_relative_decay_is_the_init_readings_balance(optimizer, unit, gradient_free):
     """`RELATIVE_WEIGHT_SCALE`: lr wd = (lr q)^2, `weight_decay_equilibrium` at the init radius, q the step's entry per
-    unit RMS(W) at its sizing gradient: 1 (lr wd = lr^2) for the trust ratio and relative Adam, the gradient's for
-    relative SGD, the fans' for relative Muon."""
+    unit RMS(W) at its sizing gradient: 1 (lr wd = lr^2) for LAMB, LARS and relative Adam, the gradient's for relative
+    SGD, the fans' (no gradient) for relative Muon."""
     d = derive_for(mlp(zero_bias=False), optimizer)
     r = d.params["W_h1"]
     transform = optimizer.transform_for(r.param, r.geometry)
@@ -116,6 +117,7 @@ def test_relative_decay_is_the_init_readings_balance(optimizer, unit):
         assert rule.weight_decay == WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=r.mu - r.sigma, lr=rule.lr)[0]
         assert rule.weight_decay == rule.lr + q * 2
         assert (q == ONE) == unit
+    assert (optimizer.noise_powers(r.param, r.geometry)[0] == 0) == gradient_free
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)

@@ -433,7 +433,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "does not state and its reading does not use. "
                "A weight-relative step reads (e) at the init radius, eta lambda ~ (step/radius)^2 "
                "(relative.RELATIVE_WEIGHT_SCALE): where step/radius reads no gradient it is a balance condition "
-               "with no restoring radius (eta^2 where U ~ radius); otherwise whether a radius restores is not "
+               "with no restoring radius (eta^2 where step/radius is eta); otherwise whether a radius restores is not "
                "derived. "
                "eta U sqrt(K) is the long-run step, the total update contribution "
                "(TUC; Kosson et al.) norm for linear filters. "
