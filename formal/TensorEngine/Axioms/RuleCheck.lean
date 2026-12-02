@@ -124,6 +124,9 @@ namespace TensorEngine
 #print axioms Rules.forward_norm_floor_sound
 #print axioms Rules.backward_norm_floor_sound
 #print axioms Rules.backward_norm_floor_centred_sound
+#print axioms Rules.delta_norm_floor_run
+#print axioms Rules.delta_norm_floor_sound
+#print axioms Rules.param_activation_norm_floor_sound
 #print axioms Rules.param_activation_linear_sound
 #print axioms Rules.param_activation_lookup_sound
 #print axioms Rules.param_activation_lookup_injective_sound

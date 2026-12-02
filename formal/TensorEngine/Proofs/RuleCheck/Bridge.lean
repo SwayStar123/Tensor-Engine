@@ -12,6 +12,7 @@ import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Proofs.RuleCheck.Forward2
 import TensorEngine.Proofs.RuleCheck.Forward3
 import TensorEngine.Proofs.RuleCheck.ForwardTied
+import TensorEngine.Proofs.RuleCheck.NormFloor
 import TensorEngine.Proofs.RuleCheck.PerOp7
 
 set_option linter.unusedSimpArgs false
@@ -182,6 +183,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
   | normL2NoGain hk hfb hl ho hn K hid =>
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_norm_l2_nogain_sound op hk hfb hl _ ho _ _ ctx {} ts eff hrun _ _ hn K hid
+    exact fin m hm hU
+  | normFloor hk hfb hl2 hσ hg h0 K hid =>
+    cases hes with | cons hx _ =>
+    obtain ⟨m, hm, hU⟩ := forward_norm_floor_sound hr op hk hfb _ hl2 _ _ _ _ hσ ctx {} ts eff hrun _ _ _ hg hx h0 K hid
     exact fin m hm hU
   | linearZero hk hst hrank hgs hug hf hG hkk hGq h0 K hid =>
     cases hes with | cons hx _ =>

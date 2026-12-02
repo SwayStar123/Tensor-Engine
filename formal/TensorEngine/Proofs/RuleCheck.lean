@@ -49,15 +49,14 @@ import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
+import TensorEngine.Proofs.RuleCheck.Link8
 import TensorEngine.Proofs.RuleCheck.LinkActions
 import TensorEngine.Proofs.RuleCheck.LinkAttendOverlap
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
-import TensorEngine.Proofs.RuleCheck.Link8
 import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkExpNonpositive
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
-import TensorEngine.Proofs.RuleCheck.NormFloor
 import TensorEngine.Proofs.RuleCheck.Param
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow
