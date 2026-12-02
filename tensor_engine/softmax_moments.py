@@ -309,7 +309,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
             hi += 64
         else:
             break
-        if hi - lo > 1 << 13:
+        if hi - lo > 1 << 13 or hi * STEP > 700:           # beyond, t = e^u overflows
             raise QuadratureRefused(f"moment {powers, e} of {row}: no decaying majorant of the outer tails")
     top = float(value.max())
     x = np.exp(value - top)
@@ -370,6 +370,10 @@ class PowerSums:
 
     __rmul__ = __mul__
 
+    def expect(self, row: Row) -> Certified:
+        """Its expectation over ``row``'s law (`_expected`)."""
+        return _expected(row, self)
+
 
 def power_sum(k: int, weights=None) -> PowerSums:
     """P_k(``weights``) = Sum_i w_i p_i^k (None: 1 at every key)."""
@@ -401,7 +405,7 @@ def _patterns(row: Row, factors) -> dict:
 
 
 @lru_cache(maxsize=None)
-def expect(row: Row, poly: PowerSums) -> Certified:
+def _expected(row: Row, poly: PowerSums) -> Certified:
     """E ``poly`` over ``row``'s law (the sink's weight is no key's). Each term is first made homogeneous of the top degree
     D by the factor H^(D - d), H = Sum_i q_i + K / Z = 1, and the coefficients of each moment collected exactly: a
     polynomial positive on the simplex then reads moments with no cancellation between them."""

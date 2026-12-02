@@ -42,7 +42,7 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, T
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from ..softmax_moments import Row, expect, power_sum
+from ..softmax_moments import Row, power_sum
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
@@ -608,7 +608,7 @@ def slot_polynomials(variances: tuple, kappa: float) -> tuple:
 
 def _slot_moments(row: Row, variances: tuple, kappa: float) -> np.ndarray:
     """`slot_polynomials`' expectations over ``row``'s law."""
-    return np.array([[expect(row, poly).checked(f"pool slot moment of {row}") for poly in pair]
+    return np.array([[poly.expect(row).checked(f"pool slot moment of {row}") for poly in pair]
                      for pair in slot_polynomials(variances, kappa)])
 
 

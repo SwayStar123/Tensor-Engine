@@ -21,7 +21,7 @@ from tensor_engine.primitives import softmax
 from tensor_engine.errors import FirstStepRefused, QuadratureRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.softmax_moments import PowerSums, Row, expect
+from tensor_engine.softmax_moments import PowerSums, Row
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -302,7 +302,7 @@ def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
     result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
     score_rms = result.forward["W_z"][-1].rms
     layouts = (((r,), 1), ((r, r), SEQ // r - 1))
-    baseline = sum(count * expect(Row(sum(layout), 0, score_rms), SOFTMAX_BACKWARD_SECOND_MOMENT.formula).value
+    baseline = sum(count * SOFTMAX_BACKWARD_SECOND_MOMENT.formula.expect(Row(sum(layout), 0, score_rms)).value
                    for layout, count in layouts)
     widths = BASE["feats"], d
     shared = sum(count * np.concatenate(list(pool_module._gram_energy_draws(layout, widths, score_rms))).mean()

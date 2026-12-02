@@ -55,12 +55,12 @@ PLANTS = {
         Plant(lambda: sm._complement(60.0, np.array([0.0])), _complement, raises=QuadratureRefused),
         Plant(_unbounded_tails(_complement), _complement, raises=QuadratureRefused)),
     "tensor_engine.softmax_moments:moment": (
-        *guards(sm.moment, (sm.Row(2, 0, 1.0), (2,)), {
+        *guards(sm.moment.__wrapped__, (sm.Row(2, 0, 1.0), (2,)), {
             (sm.Row(2, 0, 1.0), (0,)): ValueError, (sm.Row(2, 0, -1.0), (1,)): ValueError,
             (sm.Row(0, 0, 1.0), (1,)): ValueError, (sm.Row(2, 0, 100.0), (1,)): QuadratureRefused}),
         Plant(_moment(read=_lattice_read(1.0)), _moment(), raises=QuadratureRefused),
         Plant(_moment(read=_lattice_read(0.0), _upper_log_f=lambda v, sigma: (0.0, 1.0)), _moment(),
               raises=QuadratureRefused)),
-    "tensor_engine.softmax_moments:expect": guards(
-        sm.expect, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
+    "tensor_engine.softmax_moments:_expected": guards(
+        sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
 }

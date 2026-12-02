@@ -19,7 +19,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..softmax_moments import PowerSums, Row, expect, mobius, moment, power_sum, set_partitions
+from ..softmax_moments import PowerSums, Row, mobius, moment, power_sum, set_partitions
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
@@ -395,7 +395,7 @@ def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree
 def mean_sum_p2(keys: int, score_rms: float) -> float:
     """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores (exact, `softmax_moments.expect`)."""
     row = Row(keys, 0, score_rms)
-    return expect(row, power_sum(2)).checked(f"E Sum p^2 of {row}")
+    return power_sum(2).expect(row).checked(f"E Sum p^2 of {row}")
 
 
 def _union(pairs):
@@ -604,7 +604,7 @@ def build_score_rows(visible: np.ndarray, score_rms, row_energy: PowerSums, cons
     if not (law.visible.sum(axis=1) > (0 if sink is not None else 1)).any():
         return None
     uniform = sink is None and not np.any(score_rms)
-    energies = [expect(Row(*row, sink), row_energy).checked(f"score row energy of {Row(*row, sink)}")
+    energies = [row_energy.expect(Row(*row, sink)).checked(f"score row energy of {Row(*row, sink)}")
                 for row in law.compositions]
     return ScoreRows(law, float(np.mean(energies)), uniform=uniform)
 

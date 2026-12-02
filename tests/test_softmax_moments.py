@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import softmax_moments
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.errors import QuadratureRefused
-from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, expect, moment, power_sum
+from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment, power_sum
 from tests import bands
 
 P2, P4 = power_sum(2), power_sum(4)
@@ -40,7 +40,7 @@ def test_fixed_weights_are_the_closed_form(row):
         expected = weight ** (sum(powers) + e) if len(powers) <= row.gaussian else 0.0
         assert abs(found.value - expected) <= found.bound
     keys = row.gaussian + row.constant
-    assert expect(row, P2).value == pytest.approx(keys * weight ** 2, rel=1e-15)
+    assert P2.expect(row).value == pytest.approx(keys * weight ** 2, rel=1e-15)
 
 
 @pytest.mark.parametrize("sigma", [0.3, 1.0, 3.0])
@@ -49,8 +49,8 @@ def test_one_key_alone_has_weight_one(sigma):
     row = Row(1, 0, sigma)
     for k in (1, 2, 5, 8):
         assert moment(row, (k,)) == Certified(1.0, 0.0)
-        assert expect(row, power_sum(k)).value == 1.0
-    assert expect(row, ENERGY).value == 0.0
+        assert power_sum(k).expect(row).value == 1.0
+    assert ENERGY.expect(row).value == 0.0
 
 
 def _gaussian_mean(f) -> tuple:
@@ -101,7 +101,7 @@ def test_power_sum_polynomials_match_the_direct_integral_within_their_bound(sigm
     squared = P4 - 4 * power_sum(5) + 4 * power_sum(6) + 2 * P2 * P4 - 4 * P2 * power_sum(5) + P2 * P2 * P4
     for poly, scale, power in ((ENERGY, 4, 2), (squared, 8, 4)):
         value, error = _two_keys(sigma, power, power)
-        found = expect(Row(2, 0, sigma), poly)
+        found = poly.expect(Row(2, 0, sigma))
         assert abs(found.value - scale * float(value)) <= found.bound + scale * float(error)
         assert found.bound <= TOLERANCE * found.value
 
@@ -137,9 +137,9 @@ def _drawn(row: Row, functional, rows: int, seed: int, chunk: int = 200_000) -> 
 
 MONTE_CARLO = [
     (Row(8, 1, 3.0), lambda p, c: c ** 4, lambda row: moment(row, (), 4)),       # `RowLaw`'s old 24 % rare case
-    (Row(8, 0, 1.0), lambda p, c: (p ** 2).sum(1), lambda row: expect(row, P2)),
-    (Row(4, 2, 1.3, 0.0), lambda p, c: ENERGY(p), lambda row: expect(row, ENERGY)),
-    (Row(6, 1, 2.0, -0.5), lambda p, c: P2(p) * P4(p), lambda row: expect(row, P2 * P4)),
+    (Row(8, 0, 1.0), lambda p, c: (p ** 2).sum(1), lambda row: P2.expect(row)),
+    (Row(4, 2, 1.3, 0.0), lambda p, c: ENERGY(p), lambda row: ENERGY.expect(row)),
+    (Row(6, 1, 2.0, -0.5), lambda p, c: P2(p) * P4(p), lambda row: (P2 * P4).expect(row)),
 ]
 
 
@@ -157,7 +157,7 @@ def test_a_large_vocabulary_mean_square_weight_agrees_with_monte_carlo(sigma):
     """A check only: E Sum p^2 over 50 000 classes (the cross-entropy gradient's), 4000 drawn rows (2 * 10^8 logits)."""
     row = Row(50_000, 0, sigma)
     drawn = np.concatenate([_drawn(row, lambda p, c: (p ** 2).sum(1), 1000, seed, chunk=100) for seed in range(4)])
-    assert abs(expect(row, P2).value - drawn.mean()) <= bands.mean(drawn, tests=2)
+    assert abs(P2.expect(row).value - drawn.mean()) <= bands.mean(drawn, tests=2)
 
 
 def test_a_reading_beyond_its_tolerance_or_reach_refuses():
@@ -166,7 +166,7 @@ def test_a_reading_beyond_its_tolerance_or_reach_refuses():
     with pytest.raises(QuadratureRefused, match="reach"):
         moment(Row(4, 0, 100.0), (2,))
     with pytest.raises(ValueError, match="weights of 3 keys"):
-        expect(Row(2, 0, 1.0), power_sum(2, (1.0, 2.0, 3.0)))
+        power_sum(2, (1.0, 2.0, 3.0)).expect(Row(2, 0, 1.0))
 
 
 def _agrees(row, powers, e, reference) -> bool:

@@ -15,7 +15,7 @@ from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .errors import DerivationError
-from .softmax_moments import Row, expect, power_sum
+from .softmax_moments import Row, power_sum
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -341,7 +341,7 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     (a muP readout at init: the logit scale tends to 0) p is uniform and it is (V - 1) / V^2 (claim
     `cross_entropy_uniform_gradient`)."""
     row = Row(classes, 0, logit_rms)
-    return (expect(row, power_sum(2)).checked(f"E |p|^2 of {row}") - 2.0 / classes + 1.0) / classes
+    return (power_sum(2).expect(row).checked(f"E |p|^2 of {row}") - 2.0 / classes + 1.0) / classes
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:

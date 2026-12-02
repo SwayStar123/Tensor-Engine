@@ -21,10 +21,10 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
-from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
+from tensor_engine.primitives import feature_softmax, sink_softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
-from tensor_engine.softmax_moments import TOLERANCE, PowerSums, Row, expect, power_sum
+from tensor_engine.softmax_moments import TOLERANCE, PowerSums, Row, power_sum
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import _backward_pass, measure_first_step
 from tests import bands
@@ -116,7 +116,7 @@ def test_an_uncentred_feature_softmax_backward_fails_the_comparison(monkeypatch)
 
     def uncentred(n, rms):
         m = true(n, rms)
-        return feature_softmax.MemberMoments(m.sum_p2, m.sum_p4, m.sum_p2, m.energy_sq)
+        return feature_softmax.MemberMoments(m.sum_p2, m.sum_p4, m.sum_p2, m.root, m.energy_sq)
     monkeypatch.setattr(feature_softmax, "member_moments", uncentred)
     with pytest.raises(AssertionError, match="W_gate"):
         _check("gate", SGD, 8, 4)
@@ -238,8 +238,8 @@ def test_the_score_rows_energy_is_the_executed_one(sink):
 @pytest.mark.slow
 def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
     """Mutant: the rows' energy averaged over rows without the sink slot (17% above the sink rows' here)."""
-    true = softmax.expect.__wrapped__
-    monkeypatch.setattr(softmax, "expect", lambda row, energy: true(dataclasses.replace(row, sink=None), energy))
+    true = PowerSums.expect
+    monkeypatch.setattr(PowerSums, "expect", lambda energy, row: true(energy, dataclasses.replace(row, sink=None)))
     with pytest.raises(AssertionError):
         _check_score_energy(True)
 
@@ -290,5 +290,5 @@ def test_the_sink_moments_diagonal_is_the_claims_part_two_on_the_row_law():
     within, _ = sink_softmax.sink_moments(law, np.eye(5))
     sink_weight = PowerSums(((1.0, ()),)) - power_sum(1)
     for t in range(5):
-        exact = expect(Row(t + 1, 0, 1.3, 0.0), sink_weight * sink_weight * power_sum(2)).value
+        exact = (sink_weight * sink_weight * power_sum(2)).expect(Row(t + 1, 0, 1.3, 0.0)).value
         assert within[t, t] == pytest.approx(exact, rel=4 * TOLERANCE)
