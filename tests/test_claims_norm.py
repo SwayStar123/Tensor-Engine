@@ -4,9 +4,11 @@ Per claim: (a) the claim's exponent equals what the current rule computes; (b) c
 changes the rule's output (tests marked ``needs rule integration`` fail until the rule is routed through the
 claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report).
 """
+from dataclasses import replace
 from fractions import Fraction
 
-from tensor_engine import Graph, Mono, rules
+from tensor_engine import ADAM, Graph, Mono, derive_for, rules
+from tensor_engine.assumptions import BOUNDED_RADIAL_SHARE, BroadcastMean
 from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD,
                                   L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD, NORM_FLOOR_CHANGE,
                                   NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
@@ -15,12 +17,15 @@ from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tensor_engine.primitives.base import floor_bound
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import floor_bound_graph
-from tests.test_claims_elementwise import broadcast_mean
 from tests.rule_quantities import l2_shift as _l2_shift
 
 F = Fraction
 X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
 A = rules.Assumptions()
+
+
+def broadcast_mean(a, op):
+    return replace(a, broadcast_means=((op.output.name, BroadcastMean(Mono(), "test statistic")),))
 
 
 def _with_terms(claim, terms):
@@ -181,7 +186,6 @@ def test_norm_backward_radial_share_form():
 def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
     """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (below
     eps the rules read the `norm_floor_*` claims instead), and a regime still renders where one is given."""
-    from dataclasses import replace
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims import (GAIN_PARAM_GRADIENT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_BACKWARD,
                                       NORMALIZED_RESIDUAL_FORWARD)
@@ -197,10 +201,21 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
 MU, DX = Mono.of(width=-1), Mono.of(width=F(-1, 2))     # DX: the change stays below the saturating output scale
 
 
+def _l2_gain_graph(base_factor):
+    """An l2 norm with a gain whose input is scaled by a fixed multiplier of base value ``base_factor``."""
+    g = Graph()
+    h = g.scale(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1, base_size=32), "W_in"), Mono(), "small",
+                base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "l2_norm", kind="l2"), g.dim("out"), "W_out"))
+    return g
+
+
 def _floor_ops():
-    """`floor_bound_graph`'s norms (rms and layer with a gain, l2 without), all reading the floor-bound branch."""
-    ops = [op for op in floor_bound_graph().ops if op.kind == "norm"]
-    assert {op.attrs["norm_kind"] for op in ops} == {"rms", "l2", "layer"} and all(map(floor_bound, ops))
+    """`floor_bound_graph`'s norms (rms and layer with a gain, l2 without) and an l2 norm with a gain, all reading the
+    floor-bound branch."""
+    ops = [op for g in (floor_bound_graph(), _l2_gain_graph(1e-8)) for op in g.ops if op.kind == "norm"]
+    assert {(op.attrs["norm_kind"], op.param is not None) for op in ops} == {
+        ("rms", True), ("l2", False), ("layer", True), ("l2", True)} and all(map(floor_bound, ops))
     return ops
 
 
@@ -223,7 +238,7 @@ def test_claim_exponent_equals_rule_floor_forward():
 
 
 def test_claim_exponent_equals_rule_floor_change():
-    """The input change's term reads norm_floor_change; the gain's own step reads norm_floor_output (rms, layer)."""
+    """The input change's term reads norm_floor_change; a gain's own step reads norm_floor_output."""
     for op in _floor_ops():
         (change,) = NORM_FLOOR_CHANGE.exponent(gain=_gain_of(op), dx=DX)
         own = NORM_FLOOR_OUTPUT.exponent(gain=MU, x=X) if op.param is not None else []
@@ -280,3 +295,9 @@ def test_norm_floor_entries_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "NORM_FLOOR_ENTRIES", _with_terms(NORM_FLOOR_ENTRIES, ((("x", F(2)),),)))
     assert rules.param_activation(op, [X], broadcast_mean(A, op)) == _gain_gradient(op, X * 2) != \
         _gain_gradient(op, X)
+
+
+def test_the_floor_bound_branch_states_no_radial_share():
+    """Below eps the backward is two-sided with no radial share (norm_floor_backward); above it the share is stated."""
+    assert BOUNDED_RADIAL_SHARE not in derive_for(_l2_gain_graph(1e-8), ADAM).stated
+    assert BOUNDED_RADIAL_SHARE in derive_for(_l2_gain_graph(1.0), ADAM).stated
