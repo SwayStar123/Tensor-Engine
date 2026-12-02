@@ -1939,7 +1939,8 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
                   f"{name}: at the base build every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
                   "where the spread invariant holds and the stream's mean keeps at least 1/2 of its start's mean "
                   "square over the base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so "
-                  "the stream's base value is at least its start's times sqrt(1/2). It places this crossover's "
+                  "the stream's base value is at least its start's times sqrt(1/2), held as executed there (logits "
+                  "in range on a run need not keep an upstream write's centring). It places this crossover's "
                   "location only, which reads the base build's base value: it is confirmed on the base build, "
                   "whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK)
 
