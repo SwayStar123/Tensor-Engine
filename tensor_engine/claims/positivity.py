@@ -661,6 +661,8 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+
+
 def _column_lookup(op, init) -> bool:
     from ..param_geometry import is_lookup_input  # Import cycle: param_geometry -> graph -> primitives -> claims.
     return is_lookup_input(op.inputs[0])

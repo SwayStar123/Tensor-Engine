@@ -1521,7 +1521,8 @@ USE_SUM_NONCANCELLATION = Stated(
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE,
-    consequence=("linear_lookup_rows",))     # a lookup row's one-use floor where several uses hold its id
+    # a lookup row's one-use floor where several uses hold its id: read per row, premised and checked per parameter
+    consequence=("linear_lookup_rows",))
 
 USE_EFFECTIVE_POSITIONS = Stated(
     "use effective positions",
