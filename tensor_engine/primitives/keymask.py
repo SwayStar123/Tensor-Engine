@@ -315,7 +315,8 @@ class Keymask(Primitive):
         return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
-        # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
+        # the visible scores keep their moments, along fixed axes too; the restriction is noted for the softmax /
+        # attend downstream
         count = op.attrs["count"]
         block = op.attrs["block"]
         from .softmax import noted_visibility       # cycle: softmax imports this module

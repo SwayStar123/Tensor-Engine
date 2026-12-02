@@ -84,8 +84,10 @@ def stream_moments(w: Along, x: Along, over: int, targets: int):
     mw, mx = w.mean, x.mean
     w2, x2 = _seconds(w, x, over, targets)
     cw, cx = w2 - mw ** 2, x2 - mx ** 2
-    # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x)
-    ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
+    # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x), exactly 0 where its terms cancel to their
+    # rounding (weights summing to 0 over copies)
+    second = cancelled(np.einsum("otps,op->ts", w2, x2), np.einsum("otps,op->ts", np.abs(w2), np.abs(x2)), over * over)
+    ms, along = of_second(second, over * mw * mx)
     parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
              np.einsum("otpt,op->", cw, cx) / targets)
     return ms, along, parts
@@ -100,6 +102,8 @@ def correlation(parts, a, b):
 def streamed_moments(w: Moments, x: Moments, over: int, targets: int, scale: float) -> Moments:
     """The `Moments` of y[t] = scale sum_o w[o, t] x[o] from the operands', of derived means (`stream_moments`)."""
     ms, along, parts = stream_moments(w.along, x.along, over, targets)
+    if ms == 0:
+        return Moments(0.0, 0.0, along)
     rho = correlation(parts, fluctuation(w[1], w.along.mean), fluctuation(x[1], x.along.mean))
     return Moments(abs(scale) * w[0] * x[0] * math.sqrt(ms), float(np.clip(rho, -1.0, 1.0)), flipped(along, scale))
 

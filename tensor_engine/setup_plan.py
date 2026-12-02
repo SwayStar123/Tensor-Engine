@@ -15,7 +15,8 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_rules, unit_stated,
+                               unreached_stated)
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import parameters
@@ -108,6 +109,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
+        if unit_rules(rules):       # the op constants its parameter multipliers carry
+            told += traced.unit_constants_stated(rules, ratios, multipliers.derivation, multipliers.seq_len, init_law)
     if groups is not None:
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))

@@ -151,6 +151,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
+        self.init_stated: tuple = ()                      # what the last `predicted_rms` pass's rules stated
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self._fixed_buffer_names: dict[tuple[str, int], str] = {}

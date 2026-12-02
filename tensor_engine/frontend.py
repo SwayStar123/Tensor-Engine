@@ -1249,15 +1249,9 @@ class Traced:
                 multipliers[name] = value
         return multipliers
 
-    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
-                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
-        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
-        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
-        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
-        name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
-        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
-        separately rounded floats, not one rounding."""
-        from .rescaling import absorbed
+    def _unit_constants(self, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                        seq_len: int | None, init_law: InitLaw | str):
+        """(the `GraphModel` at ``ratios``, no parameters drawn; its `GraphModel.unit_op_scales` at ``seq_len``)."""
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
                              "op constants are computed from")
@@ -1269,7 +1263,24 @@ class Traced:
             moved(factor, ratios, name)
         with torch.random.fork_rng(devices=[]), torch.device("meta"):      # read its constants only: no parameters
             engine = self._graph_model(ratios, rules, derivation, init_law, None)
-        constants = absorbed(self.graph, engine.unit_op_scales(seq_len))
+        return engine, engine.unit_op_scales(seq_len)
+
+    def unit_constants_stated(self, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                              seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
+        """What unit scaling's op constants at ``ratios`` assume beyond their rules (`GraphModel.init_stated`)."""
+        return self._unit_constants(rules, ratios, derivation, seq_len, init_law)[0].init_stated
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
+        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
+        separately rounded floats, not one rounding."""
+        from .rescaling import absorbed
+        engine, scales = self._unit_constants(rules, ratios, derivation, seq_len, init_law)
+        constants = absorbed(self.graph, scales)
         uses: dict[str, list[Op]] = {}
         for op in self.graph.ops:
             if op.param is not None:

@@ -18,6 +18,8 @@ from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
 from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.base import stored_std
+from tensor_engine.primitives.mix import STREAM_MOMENTS, mix
+from tensor_engine.setup_plan import Multipliers, setup_plan
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -43,8 +45,27 @@ class _SwiGLU(nn.Module):
         return self.out(self.out_norm(x))
 
 
+class _GatedRead(nn.Module):
+    """Sigmoid gates over four copies of the embedding, read by a weighted sum whose RMS an activation's op constant
+    then reads: it rests on the copies' second moments along their axis."""
+
+    def __init__(self, width, vocab=64, copies=4):
+        super().__init__()
+        self.copies = copies
+        self.tok = nn.Embedding(vocab, width)
+        self.gate = nn.Linear(width, copies, bias=False)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        gates = torch.sigmoid(self.gate(F.rms_norm(x, (x.shape[-1],))))
+        return self.out(F.relu(mix(gates, x.unsqueeze(2).expand(-1, -1, self.copies, -1))))
+
+
 # name: (build at the scale's axes, example, layouts, trace axes, target scale, seq_len of the op constants)
 CASES = {
+    "gated_read": (lambda a: _GatedRead(a["width"]), lambda m: (torch.randint(0, 64, (2, 16)),), {"idx": "BT"},
+                   {"width": (32, 64)}, {"width": 64}, 16),
     "mlp": (lambda a: MLP(a["width"]), lambda m: (torch.randn(4, 32),), {"x": "BF"},
             {"width": (32, 64)}, {"width": 64}, 1),
     "gpt_tied": (lambda a: GPT(a["width"], tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), {"idx": "BT"},
@@ -133,6 +154,16 @@ def test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling(case
     assert gap <= 1e-12 and after <= 1e-12, (gap, after)
     assert stds and all(plan == engine for plan, engine in stds), stds
     assert UNIT_BASE_RATIOS in stated
+
+
+@pytest.mark.parametrize("case, streams", [("gated_read", True), ("swiglu", False)])
+def test_a_plan_states_what_its_op_constants_assume_of_streams(case, streams):
+    """`SetupPlan.stated` names `STREAM_MOMENTS` exactly where an op constant reads a weighted sum of streams."""
+    traced, d, rules = _traced(case)
+    build, _, _, _, scale, seq_len = CASES[case]
+    plan = setup_plan(traced, build(scale), rules, scale,
+                      multipliers=Multipliers(dict(d.factors), factor_branches(d), d, seq_len))
+    assert (STREAM_MOMENTS in plan.stated) == streams
 
 
 @pytest.mark.parametrize("case", ["gpt_tied", "swiglu"])

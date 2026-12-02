@@ -303,7 +303,7 @@ class Sinkhorn(Primitive):
         n = sc.ctx.size(op.attrs["rows"])
         sc.state(SINKHORN_QUADRATURE)
         mean = z.along.mean
-        law = self._law(op, z.rms, mean, sc.ctx)
+        law = executed_law(*self._law(op, z.rms, mean, sc.ctx))
         uz = sc.uses_of(z)
         vz = [fluctuation(m, mean) for m in (uz.within, uz.across_matrix)]
         within, across = (_by_value(law.output_correlation, v) for v in vz)
@@ -364,12 +364,12 @@ class Sinkhorn(Primitive):
 
     def predict(self, op, xs, ctx):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`) where it reads them
-        (`_unread`); else 1 / n and rho 1."""
+        (`_unread`); else 1 / n and rho 1, its entries' moments along the matrix not derived."""
         z = xs[0]
         if self._unread(op, z, ctx):
-            return 1.0 / ctx.size(op.attrs["rows"]), 1.0
+            return Moments(1.0 / ctx.size(op.attrs["rows"]), 1.0, None)
         ctx.state(SINKHORN_QUADRATURE)
-        law = self._law(op, z[0], z.along.mean, ctx)
+        law = executed_moments(*self._law(op, z[0], z.along.mean, ctx))
         rho = float(_by_value(law.output_correlation, fluctuation(z[1], z.along.mean)))
         return Moments(math.sqrt(law.ms), rho, Along(law.mean / math.sqrt(law.ms),
                                                      law.second / law.ms - law.mean ** 2 / law.ms))
@@ -388,10 +388,10 @@ class Sinkhorn(Primitive):
                     "operations")
         return None
 
-    def _law(self, op, rms, mean, ctx) -> "ExecutedLaw":
-        """The executed law at logits of RMS ``rms`` and mean ratio ``mean`` (cached: `executed_law`)."""
-        return executed_law(ctx.size(op.attrs["rows"]), op.attrs["iters"], ctx.numeric(op, "eps"),
-                            rms * math.sqrt(1.0 - mean ** 2))
+    def _law(self, op, rms, mean, ctx) -> tuple:
+        """`ExecutedMoments`' arguments at logits of RMS ``rms`` and mean ratio ``mean``."""
+        return (ctx.size(op.attrs["rows"]), op.attrs["iters"], ctx.numeric(op, "eps"),
+                rms * math.sqrt(1.0 - mean ** 2))
 
     def limit(self, op, model, xs, layer, name):
         # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
@@ -424,12 +424,11 @@ class Sinkhorn(Primitive):
                                        ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
 
 
-class ExecutedLaw:
+class ExecutedMoments:
     """The executed Sinkhorn of an n x n matrix of i.i.d. N(0, sigma^2) logits on a fixed scrambled-Sobol sample
-    (`SINKHORN_QUADRATURE`): the output's moments (``mean``, ``ms``, ``fourth`` per entry, ``second`` = E[B_a B_b]) and
-    its Jacobian J_s[a, b] = dB_a / dZ_b per draw (forward-mode autograd of `torch_ops.sinkhorn`). Expectations are
-    averaged over the cyclic shifts of rows and columns: the map commutes with permutations of either and the logits'
-    law is invariant under them, so the expectations are."""
+    (`SINKHORN_QUADRATURE`): the output's moments (``mean``, ``ms``, ``fourth`` per entry, ``second`` = E[B_a B_b]).
+    Expectations are averaged over the cyclic shifts of rows and columns: the map commutes with permutations of either
+    and the logits' law is invariant under them, so the expectations are."""
 
     def __init__(self, n: int, iters: int, eps: float, sigma: float):
         from ..gaussian_quadrature import scrambled_normals
@@ -443,8 +442,7 @@ class ExecutedLaw:
         self._out = self._outputs(1.0)
         self.mean, self.ms, self.fourth = (float(np.mean(self._out ** k)) for k in (1, 2, 4))
         self.second = self._symmetric(self._out.T @ self._out / SAMPLES)
-        self._jacobian = self._jacobian_at(1.0)
-        self._correlations, self._kernels = {}, {}
+        self._correlations = {}
 
     def _symmetric(self, matrix: np.ndarray) -> np.ndarray:
         """``matrix`` over the entries averaged over the shifts (P M P^T)."""
@@ -457,6 +455,22 @@ class ExecutedLaw:
     def _outputs(self, c: float) -> np.ndarray:
         return self._map(self._logits(c)).reshape(SAMPLES, self.size).numpy()
 
+    def output_correlation(self, c: float) -> float:
+        """E[B_a(Z) B_a(Z')] / E B_a^2, averaged over the entries, at logits correlated c."""
+        if c not in self._correlations:
+            self._correlations[c] = float(np.mean(self._out * self._outputs(c))) / self.ms
+        return self._correlations[c]
+
+
+class ExecutedLaw(ExecutedMoments):
+    """`ExecutedMoments` with the map's Jacobian J_s[a, b] = dB_a / dZ_b per draw (forward-mode autograd of
+    `torch_ops.sinkhorn`), for the first step's backward."""
+
+    def __init__(self, n: int, iters: int, eps: float, sigma: float):
+        super().__init__(n, iters, eps, sigma)
+        self._jacobian = self._jacobian_at(1.0)
+        self._kernels = {}
+
     def _jacobian_at(self, c: float) -> np.ndarray:
         """J_s[a, b] at the logits correlated c with the sample's."""
         import torch
@@ -468,12 +482,6 @@ class ExecutedLaw:
             out = self._map(forward.make_dual(z.unsqueeze(1).expand(shape).contiguous(), tangents))
             tangent = forward.unpack_dual(out).tangent
         return tangent.reshape(SAMPLES, self.size, self.size).transpose(1, 2).numpy()
-
-    def output_correlation(self, c: float) -> float:
-        """E[B_a(Z) B_a(Z')] / E B_a^2, averaged over the entries, at logits correlated c."""
-        if c not in self._correlations:
-            self._correlations[c] = float(np.mean(self._out * self._outputs(c))) / self.ms
-        return self._correlations[c]
 
     def backward(self, cotangent: np.ndarray) -> tuple[np.ndarray, float, float]:
         """For a Gaussian cotangent of covariance ``cotangent`` (per unit mean square) independent of the logits: the
@@ -522,6 +530,11 @@ def _centred(second: np.ndarray, n: int, columns: bool) -> tuple[np.ndarray, int
     e -= e % 2
     unit = Fraction(2) ** -e
     return np.array([float(x * unit) for x in s.flat]).reshape(n * n, n * n), e
+
+
+@functools.lru_cache(maxsize=8)
+def executed_moments(n: int, iters: int, eps: float, sigma: float) -> ExecutedMoments:
+    return ExecutedMoments(n, iters, eps, sigma)
 
 
 @functools.lru_cache(maxsize=8)

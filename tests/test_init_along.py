@@ -1,5 +1,6 @@
 """Init moments along fixed axes (todo O20): `Primitive.predict` carries `along.Along`, so a read of copied or mixed
-streams (mHC) has its second moments along the stream axis and unit scaling's op constants derive on those stacks.
+streams (mHC) has its second moments along the stream axis and unit scaling's op constants derive on those stacks
+(the AttnRes stack, which has no such read, is checked the same way).
 Every expectation is the engine's prediction against the executed `GraphModel`, within the sampling band of the inits
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
 import numpy as np
@@ -11,6 +12,7 @@ from tensor_engine.along import Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import STREAM_MOMENTS
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
@@ -21,13 +23,14 @@ from tests.cached import cache
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 INITS, BATCH, SEQ = 192, 8, 8
 RESOLUTION = 0.1        # the widest sampling band a comparison may have, relative on the mean square (5 % of the RMS)
-FIXED = 1e-12           # a normalised tensor's mean square is one number at every init: its norm's eps, and rounding
+ZERO = 1e-24            # a predicted zero's executed mean square: rounding squared, of unit-scale terms that cancel
+FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
 
 
 def _read(weights: str, dropped: bool = False) -> Graph:
-    """A weighted sum over n exact copies of the embedding: ``weights`` "sigmoid" gates (a nonzero mean) or "linear"
-    (a fresh map's outputs: independent, zero mean); ``dropped``: the copies pass through a dropout, which derives no
-    along."""
+    """A weighted sum over n exact copies of the embedding: ``weights`` "sigmoid" gates (a nonzero mean), "linear" (a
+    fresh map's outputs: independent, zero mean) or "centred" (those through a LayerNorm over the n: they sum to 0);
+    ``dropped``: the copies pass through a dropout, which derives no along."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
@@ -35,19 +38,25 @@ def _read(weights: str, dropped: bool = False) -> Graph:
     w = g.linear(g.norm(e, "ln", gain=False), (n,), "W_gate")
     if weights == "sigmoid":
         w = g.act(w, "sigmoid", name="gate")
+    if weights == "centred":
+        w = g.norm(w, "gate", gain=False, kind="layer", over=(n,))
     read = g.mix(w, g.dropout(copies, 0.25, "dropped") if dropped else copies, n, "read")
-    g.loss(g.linear(g.norm(read, "ln_read"), vocab, "head"), CROSS_ENTROPY)
+    g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
+# name: (graph, base sizes, ratios, blocks per stream)
 CASES = {
-    "multi_stream": (lambda: multi_stream(blocks=2), {"width": 1.0}, {}),
-    "hyper_residual": (lambda: conformance_graph(streams=4), {"width": 1.0, "depth": 1.0}, {"stream": 2}),
-    "gated_read": (lambda: _read("sigmoid"), {"width": 1.0}, {}),
-    "linear_read": (lambda: _read("linear"), {"width": 1.0}, {}),
-    "dropped_linear_read": (lambda: _read("linear", dropped=True), {"width": 1.0}, {}),
+    "multi_stream": (lambda: multi_stream(blocks=2), BASE, {"width": 1.0}, {}),
+    "hyper_residual": (lambda: conformance_graph(streams=4), BASE, {"width": 1.0, "depth": 1.0}, {"stream": 2}),
+    "attnres": (attnres_graph, dict(ATTNRES_BASE), {"width": 1.0, "depth": 1.0}, {"stack": 2}),
+    "gated_read": (lambda: _read("sigmoid"), BASE, {"width": 1.0}, {}),
+    "linear_read": (lambda: _read("linear"), BASE, {"width": 1.0}, {}),
+    "centred_read": (lambda: _read("centred"), BASE, {"width": 1.0}, {}),
+    "dropped_linear_read": (lambda: _read("linear", dropped=True), BASE, {"width": 1.0}, {}),
 }
 STREAMS = ("multi_stream", "hyper_residual")
+STACKS = (*STREAMS, "attnres")
 
 
 @cache
@@ -59,8 +68,8 @@ def _derived(case: str):
 
 def _model(case: str, unit: bool) -> GraphModel:
     graph, d, rules = _derived(case)
-    _, ratios, blocks = CASES[case]
-    return GraphModel(graph, d, rules[unit], Shape(BASE, ratios, blocks), unit=unit, seq_len=SEQ if unit else None)
+    _, base, ratios, blocks = CASES[case]
+    return GraphModel(graph, d, rules[unit], Shape(base, ratios, blocks), unit=unit, seq_len=SEQ if unit else None)
 
 
 @cache
@@ -71,7 +80,7 @@ def _executed(case: str, unit: bool) -> dict:
         torch.manual_seed(seed)
         model = _model(case, unit).double()
         with torch.no_grad():
-            _, recorded = model(torch.randint(0, BASE["vocab"], (BATCH, SEQ)), record=True)
+            _, recorded = model(torch.randint(0, CASES[case][1]["vocab"], (BATCH, SEQ)), record=True)
         for name, layers in recorded.items():
             for layer, value in enumerate(layers):
                 found.setdefault((name, layer), []).append(value.pow(2).mean().item())
@@ -89,7 +98,7 @@ def _misses(case: str, unit: bool) -> dict:
     for key, ms in predicted.items():
         draws = np.array(executed[key])
         if ms == 0:
-            assert not draws.any(), key
+            assert draws.max() <= ZERO, key
             continue
         assert bands.mean_rel(draws, draws.mean(), tests=len(predicted)) < RESOLUTION, key
         band = bands.mean_rel(draws, ms, tests=len(predicted))
@@ -98,22 +107,24 @@ def _misses(case: str, unit: bool) -> dict:
     return out
 
 
-@pytest.mark.parametrize("case, unit", [(case, unit) for case in ("gated_read", "linear_read", *STREAMS)
-                                        for unit in (False, True) if not unit or case in STREAMS])
+@pytest.mark.parametrize("case, unit", [(case, unit) for case in ("gated_read", "linear_read", "centred_read", *STACKS)
+                                        for unit in (False, True) if not unit or case in STACKS])
 def test_predicted_init_moments_match_the_executed_model(case, unit):
-    """Under the mup gauge, and on the mHC stacks under unit scaling's op constants too."""
+    """Under the mup gauge, and on the mHC and AttnRes stacks under unit scaling's op constants too."""
     assert not _misses(case, unit)
 
 
-@pytest.mark.parametrize("case", STREAMS)
-def test_the_unit_gauge_starts_every_unit_constant_op_of_an_mhc_stack_at_unit_scale(case):
+@pytest.mark.parametrize("case", STACKS)
+def test_the_unit_gauge_starts_every_unit_constant_op_of_a_stack_at_unit_scale(case):
+    """And its pass states the stream moments and the Sinkhorn quadrature exactly where the graph has their ops."""
     model = _model(case, True)
     assert model.op_scale
     predicted = model.predicted_rms(SEQ)
     for (op, layer), _ in model.op_scale.items():
         assert predicted[op.output.name][layer] == pytest.approx(1.0, rel=1e-12), op.output.name
-    assert {STREAM_MOMENTS} <= set(model.init_stated)
-    assert (SINKHORN_QUADRATURE in model.init_stated) == any(op.kind == "sinkhorn" for op in model.graph.ops)
+    kinds = {op.kind for op in model.graph.ops}
+    assert (STREAM_MOMENTS in model.init_stated) == ("mix" in kinds)
+    assert (SINKHORN_QUADRATURE in model.init_stated) == ("sinkhorn" in kinds)
 
 
 def _reads(case: str) -> set:

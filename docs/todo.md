@@ -260,23 +260,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
-  - **O20 Init moments beyond second moments along an axis.** Done: `predict` carries `along.Along` (mHC stacks
-    derive under the unit gauge; DeepSeek-V4.1's mHC reads and indexer sums derive). DeepSeek's unit gauge stays
-    refused (`tests/known_misses.py`, 'unit gauge refusals') at:
-    (a) top-k `keymask`, its selector reading the scores' keys. E[s^m | selected] = E s^m exactly where one score
-    operand is a fresh rotation-invariant draw, normed over the contracted axis, that the selector does not read, and
-    the other is normed (its direction is uniform given the rest). Missing deciders: an isotropy carry through norms
-    and RoPE's orthogonal map (`overlap`), the draw absent from the selector's atoms. The selected scores' joint law
-    is not the i.i.d. row law (selected keys' mean cosine 0.089 against 0.003).
-    (b) `attend` over a shared K = V head. Under i.i.d. uniform keys E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j' z_j
-    z_j' (1-D Gauss–Jacobi over the projection law); `attend_out` (Gaussian scores, independent values) is 7 / 17 /
-    34 % below it at 8 / 16 / 32 keys. Not derived: the selected keys' Gram (+9 % at top-4), keys correlated across
-    positions (no function of (RMS, ρ)), the key map's finite fan-in (~0.13 d / fan-in). Numbers: simulations of the
-    stated laws, not shipped ops.
-    (c) Still read without their moments along the axis: a mix of independent entries whose weights and values both
-    have nonzero derived means (orthogonal, at init and the first step), a `hyper_residual` of operands of underived
-    mean (its copy reading), a Sinkhorn of logits its quadrature does not read (1 / n).
-    (d) The op constants' assumptions (`GraphModel.init_stated`) do not reach `SetupPlan.stated`.
+  - **O20 Init moments beyond second moments along an axis.** `predict` carries `along.Along` (done); DeepSeek's unit
+    gauge stays refused (`tests/known_misses.py`, 'unit gauge refusals'; findings 2026-12-02) at:
+    (a) top-k `keymask`, its selector reading the scores' keys: exact where one score operand is a fresh normed
+    rotation-invariant draw the selector does not read and the other is normed; no rule decides it (an isotropy carry
+    through norms and RoPE, the draw absent from the selector's atoms).
+    (b) `attend` over a shared K = V head: E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j' z_j z_j' under i.i.d. uniform
+    keys (1-D quadrature); not derived for selected keys, keys correlated across positions, a finite fan-in.
+    (c) Read without their moments along the axis, as before: a mix of independent entries with nonzero means on both
+    sides (orthogonal), a linear use's rows read independent whatever its init law, an RMS norm over a fixed group of
+    nonzero-mean entries (its statistic at its mean), `route` and non-structured rules' first-step along.
+    (d) A read of copies is a scale mixture (one weight sum per position), read Gaussian by an activation straight
+    after it: tanh after four linear gates predicts 0.635 against 0.459 executed (break-it, 192 inits).
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the

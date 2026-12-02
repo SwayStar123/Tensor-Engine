@@ -380,7 +380,7 @@ class HyperResidual(Primitive):
     def predict(self, op, xs, ctx):
         """The mixed stream plus the independent write, each from second moments (`mix.stream_moments`); with an
         operand of underived mean, the stream as it enters (a mixing of unit sums over copies) plus the write, by
-        power."""
+        power, its moments along the streams not derived."""
         from ..along import sum_rms, summed
         from .mix import STREAM_MOMENTS, streamed_moments
         stream, mixing, write, branch = xs
@@ -389,7 +389,7 @@ class HyperResidual(Primitive):
                 raise DerivationError(f"hyper_residual {op.output.name}: operand {t.name}'s second moments along the "
                                       "streams are not derived")
         if any(x.along.mean is None for x in xs):
-            return mix(stream, (ctx.factor(op) * write[0] * branch[0], write[1] * branch[1]))
+            return Moments(*mix(stream, (ctx.factor(op) * write[0] * branch[0], write[1] * branch[1])), None)
         ctx.state(STREAM_MOMENTS)
         n = ctx.size(op.inputs[0].dims[0])
         mixed = streamed_moments(mixing, stream, n, n, 1.0)

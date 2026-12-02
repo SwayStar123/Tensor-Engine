@@ -7,6 +7,8 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE,
@@ -25,7 +27,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from ..along import Along, fixed_dims
+from ..along import Along, fixed_dims, fixed_size
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -648,16 +650,22 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
         gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return Moments(gain, xs[0][1], self._forward_along(op, xs[0].along))
+        return Moments(gain, xs[0][1], self._forward_along(op, xs[0].along, ctx))
 
-    def _forward_along(self, op, x):
+    def _forward_along(self, op, x, ctx):
         """The output's along from the input's ``x``: one statistic per position divides every entry alike, keeping the
         correlation along fixed axes it reduces over; LayerNorm's centring removes the mean (of independent entries:
-        they stay so; a correlation about a nonzero mean is not derived); fixed axes it does not reduce over get
+        they stay so over a growing group; over a fixed one of n exchangeable entries they sum to 0, E y_i y_j =
+        -E y^2 / (n - 1); a correlation about a nonzero mean is not derived); fixed axes it does not reduce over get
         statistics of their own, which change a correlation across them."""
         layer = op.attrs["norm_kind"] == "layer"
         if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
             return None
+        if layer and not provenance.count_grows(op.attrs["over"].size):
+            if x.cov is not None or not _whole(op):
+                return None
+            n = fixed_size(op.inputs[0].dims, ctx)
+            return Along(0.0, None if n == 1 else (n * np.eye(n) - 1.0) / (n - 1))
         return Along(0.0) if layer and x.mean else x
 
     def init(self, op, shape, scale, ctx):
@@ -745,7 +753,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=self._forward_along(op, x.along))
+                        uses=x.uses, positions=x.positions, along=self._forward_along(op, x.along, ctx))
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))

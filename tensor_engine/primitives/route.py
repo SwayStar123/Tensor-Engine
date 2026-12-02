@@ -717,7 +717,7 @@ class Route(Primitive):
         eps = op.attrs["eps"]
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         y = executed_scale(op, ctx) * weights * v, rho
-        # independent zero-mean values, weighed independently of them, stay so
+        # independent zero-mean values stay so under weights independent of them (a dependent pair: `dependence`)
         return Moments(*y, INDEPENDENT) if centred(xs[1].along) else y
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
