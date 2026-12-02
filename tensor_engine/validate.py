@@ -32,10 +32,9 @@ import itertools
 import math
 import multiprocessing
 import os
+import warnings
 from bisect import bisect_left
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -43,6 +42,7 @@ from fractions import Fraction
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache, cached_property, partial, reduce
+from multiprocessing.connection import wait
 from types import MappingProxyType
 from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
@@ -2367,11 +2367,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             probes = readings[True][0]
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
-            if (found := own_rows.get(name)) is not None:
-                found, logs = found
-                logs.replay()
-            else:
-                found = _own_row(name, derived, grads, rules, axis, ratios, step, executed)
+            found = _own_at(name, own_rows, derived, grads, rules, axis, ratios, step, executed)
             if isinstance(found, str):
                 checks.append(undetermined(found))
                 continue
@@ -2481,11 +2477,6 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
 _OWN_JOB: ContextVar[tuple | None] = ContextVar("own_job", default=None)     # `_own_rows`' arguments, in workers
 
 
-def _own_job(name: str) -> tuple:
-    """`_own_row` in a forked worker with its logs (`rule_memo.recorded`)."""
-    return rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get()))
-
-
 def _forks_fitting() -> int:
     """How many forked copies of this process the memory available holds (a worker can come to copy every page it
     shares): the host's available memory, bounded by this cgroup's limit less its use, over this process's live
@@ -2510,46 +2501,105 @@ def _forks_fitting() -> int:
     return max(1, available // max(resident, 1))
 
 
-def _own_worker() -> None:
-    """A forked worker's setup: torch on one thread (its thread pool does not survive a fork), and the first process
-    the kernel kills for memory, so a squeeze ends a worker (every row then read here), not this process."""
-    torch.set_num_threads(1)
+def _own_worker(rows) -> None:
+    """A forked worker: the kernel's first out-of-memory victim (a squeeze ends a worker, not this process), then each
+    row name ``rows`` sends back as ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) until None; a row
+    that raises (its result not pickling too) goes back as ("error", the error), and the worker ends with it."""
     if os.path.exists("/proc/self/oom_score_adj"):
         with open("/proc/self/oom_score_adj", "w") as score:
             score.write("1000")
+    while (name := rows.recv()) is not None:
+        try:
+            rows.send(("row", rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get()))))
+        except BaseException as error:      # sent with its row, then raised here
+            rows.send(("error", error))
+            raise
 
 
 def _own_rows(names: list[str], *args) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
-    each with the logs a replay at its row gives (as a memo hit's): each reading is a function of its inputs alone
-    (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
+    each with the logs a replay at its row gives (as a memo hit's, `_own_at`): each reading is a function of its inputs
+    alone (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
     process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
     Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
-    (`rule_memo.must_run`), or a search budget is open (its row reads it); a row missing (its worker raised or died,
-    or its logs do not replay here) is read at its place (`_own_worker`)."""
+    (`rule_memo.must_run`), or a search budget is open (its row reads it).
+    Torch runs on one thread across the forks: a worker inherits single-threaded pools (a pool's threads do not survive
+    a fork; resizing it in the worker could wait on them) and never resizes them. Each worker is handed one row at a
+    time over its own pipe, so every result sent is kept; a worker the kernel kills (a signal: out of memory) loses only
+    the row it held, read at its place (with a warning); a row that raises in its worker, or a worker ending otherwise,
+    raises here with the row's name."""
     names = list(dict.fromkeys(names))
-    workers = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
-                  _forks_fitting())
-    if (workers < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
+    count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
+                _forks_fitting())
+    if (count < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
             or rule_memo.must_run() or search_steps_remaining() is not None):
         return {}
-    token, found = _OWN_JOB.set(args), {}
+    context, workers = multiprocessing.get_context("fork"), {}       # its pipe -> [its process, the row it holds]
+    threads, token = torch.get_num_threads(), _OWN_JOB.set(args)
+    torch.set_num_threads(1)
     gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
     try:
-        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"),
-                                 initializer=_own_worker) as pool:
-            try:
-                for name in names:
-                    found[name] = pool.submit(_own_job, name)
-            except BrokenProcessPool:       # a worker died before every row was handed out: the rest are read here
-                pass
-            # a row whose worker raised (its error, its result not pickling) or died (`BrokenProcessPool`, e.g. out of
-            # memory) is read at its place; the rows finished are kept
-            found = {name: read.result() for name, read in found.items() if read.exception() is None}
+        for _ in range(count):
+            pipe, end = context.Pipe()
+            worker = context.Process(target=_own_worker, args=(end,), daemon=True)
+            worker.start()
+            end.close()
+            workers[pipe] = [worker, None]
     finally:
         gc.unfreeze()
         _OWN_JOB.reset(token)
-    return {name: read for name, read in found.items() if read[1].replayable()}
+        torch.set_num_threads(threads)
+    todo, found, lost = names[::-1], {}, {}
+
+    def ended(pipe) -> None:
+        """The worker on ``pipe`` ended: killed (a signal), the row it held is read here; else raise."""
+        worker, name = workers[pipe]
+        worker.join()
+        if worker.exitcode >= 0:
+            raise RuntimeError(f"own row {name}: its worker exited with {worker.exitcode}")
+        if name is not None:
+            lost[name] = -worker.exitcode
+        workers[pipe][1] = None
+
+    def hand(pipe) -> None:
+        workers[pipe][1] = todo.pop() if todo else None
+        try:
+            pipe.send(workers[pipe][1])
+        except BrokenPipeError:     # killed since its last result
+            ended(pipe)
+    try:
+        for pipe in workers:
+            hand(pipe)
+        while busy := [pipe for pipe, (_, name) in workers.items() if name is not None]:
+            for pipe in wait(busy):
+                try:
+                    kind, value = pipe.recv()
+                except EOFError:
+                    ended(pipe)
+                else:
+                    if kind == "error":
+                        raise RuntimeError(f"own row {workers[pipe][1]}: its worker raised") from value
+                    found[workers[pipe][1]] = value
+                    hand(pipe)
+    finally:
+        for pipe, (worker, _) in workers.items():
+            pipe.close()
+            worker.join(timeout=10)
+            if worker.exitcode is None:
+                worker.kill()
+                worker.join()
+    if lost:
+        warnings.warn(f"own rows read here, their workers killed (by signal): {lost}", RuntimeWarning, stacklevel=2)
+    return found
+
+
+def _own_at(name: str, own_rows: dict, *args) -> tuple | str:
+    """Row ``name``'s `_own_row`: read ahead (`_own_rows`), its logs replayed here, else read here."""
+    if (found := own_rows.get(name)) is None:
+        return _own_row(name, *args)
+    found, logs = found
+    logs.replay()
+    return found
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change

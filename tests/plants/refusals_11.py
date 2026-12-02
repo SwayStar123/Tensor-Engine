@@ -178,15 +178,14 @@ def _arrangement() -> fixpoint._Cells:
 
 
 def _cell_ray(empty: bool, outside: bool):
-    """The first cell's ray; ``empty``: of signs no point has (a < b and a > 2b), ``outside``: the exact points
-    both roundings return lie off the cell."""
+    """The first cell's ray; ``empty``: of signs no point has (a < b and a > 2b), ``outside``: the LP's point lies
+    off the cell."""
     cells = _arrangement()
     if empty:
         cells.signs[0] = (-1, 1)
     with contextlib.ExitStack() as stack:
-        for name in ("rational_point", "vertex"):
-            if outside:
-                stack.enter_context(mock.patch.object(fixpoint, name, lambda *_: [Fraction(2)] * 3))
+        if outside:
+            stack.enter_context(mock.patch.object(fixpoint._Margin, "add", lambda *_: ((Fraction(2), Fraction(-1)), [])))
         return cells.ray(0)
 
 

@@ -45,7 +45,6 @@ from .checks import Fired
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
-from .lp import Polyhedron, rational_point, vertex
 
 
 class Unsolved(DerivationError):
@@ -769,28 +768,15 @@ class _Cells:
         return None
 
     def ray(self, cell: int) -> dict[str, Fraction]:
-        """An exact rational ray satisfying every row of the cell."""
-        rows = self._simplex + [row for key, s in zip(self._keys, self.signs[cell]) for row in self._rows(key, s)]
-        n = len(self.axes)
-        lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
-                   for form, bound, strict in rows]
-        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # a margin in [0, 1]
-        result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
-        if result.x is None:
-            raise RuntimeError("a feasible cell has no margin LP point")
-
-        def in_cell(point: list[Fraction]) -> bool:
-            for form, bound, strict in rows:
-                gap = bound - sum(a * b for a, b in zip(form, point))
-                if gap < 0 or (strict and gap == 0):
-                    return False
-            return True
-
-        point = rational_point(lp_rows, {}, result.x)[:n]
-        if not in_cell(point):
-            point = vertex(lp_rows, {}, result.x)[:n]
-            if not in_cell(point):
-                raise RuntimeError("the exact LP vertex is outside its cell")
+        """An exact rational ray of the cell: the point of its strict-feasibility LP (`_Margin`), checked in it."""
+        rows = [row for k, s in enumerate(self.signs[cell]) for row in self._key_rows(k, s)]
+        point, _ = _Margin(len(self.axes)).add([(self._integral[id(row)][0], row[2]) for row in rows])
+        if point is None:
+            raise RuntimeError(f"the found cell {self.signs[cell]} has no point")
+        for form, bound, strict in self._simplex + rows:
+            gap = bound - sum(a * x for a, x in zip(form, point))
+            if gap < 0 or (strict and gap == 0):
+                raise RuntimeError(f"the LP's point {point} is outside the cell {self.signs[cell]}")
         return dict(zip(self.axes, point))
 
 

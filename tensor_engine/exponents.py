@@ -13,6 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
+from threading import Lock
 from typing import Iterable, Mapping, Union
 
 from . import certified
@@ -894,6 +895,9 @@ _EMPTY_CONES: dict[int, list[frozenset[int]]] = {}
 _ROW_IDS: dict[tuple, int] = {}       # cleared with the sets, past four times their cap
 _EMPTY_CONES_HELD = 0           # the sets held
 _EMPTY_CONES_CAP = 1 << 16
+# the clears so far: a certificate is published only in the generation its ids were looked up in (a clear reuses ids)
+_EMPTY_CONES_GENERATION = 0
+_EMPTY_CONES_LOCK = Lock()      # a clear, a lookup and a publication are each atomic
 
 
 # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
@@ -905,16 +909,19 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     if not rows:
         return {}
     axes = sorted({a for r in rows for a in r.axes})
-    global _EMPTY_CONES_HELD
-    if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP or len(_ROW_IDS) > 4 * _EMPTY_CONES_CAP:
-        _EMPTY_CONES.clear()
-        _ROW_IDS.clear()
-        _EMPTY_CONES_HELD = 0
-    ids = [_ROW_IDS.setdefault(tuple((a, x.numerator, x.denominator) for a, x in r._powers), len(_ROW_IDS))
-           for r in rows]
-    held = set(ids)
-    if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
-        return None
+    global _EMPTY_CONES_HELD, _EMPTY_CONES_GENERATION
+    with _EMPTY_CONES_LOCK:
+        if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP or len(_ROW_IDS) > 4 * _EMPTY_CONES_CAP:
+            _EMPTY_CONES.clear()
+            _ROW_IDS.clear()
+            _EMPTY_CONES_HELD = 0
+            _EMPTY_CONES_GENERATION += 1
+        generation = _EMPTY_CONES_GENERATION
+        ids = [_ROW_IDS.setdefault(tuple((a, x.numerator, x.denominator) for a, x in r._powers), len(_ROW_IDS))
+               for r in rows]
+        held = set(ids)
+        if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
+            return None
     n, m = len(axes), len(rows)
     scale = lcm(*(p.denominator for r in rows for _, p in r._powers))
     column = {a: j for j, a in enumerate(axes)}
@@ -951,8 +958,10 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m and table[i][-1]}
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
-    _EMPTY_CONES.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
-    _EMPTY_CONES_HELD += 1
+    with _EMPTY_CONES_LOCK:
+        if generation == _EMPTY_CONES_GENERATION:
+            _EMPTY_CONES.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
+            _EMPTY_CONES_HELD += 1
     return None
 
 
