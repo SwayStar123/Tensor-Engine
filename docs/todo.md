@@ -279,11 +279,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
-  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
-    selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
-    limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
-    self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
-    solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
+  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** Done: the far side is the other branch's own
+    maximal solve, the branch declared and its condition checked (`far_side`; per field in `Rule.past_crossover`:
+    kept, the far side's, or undetermined with why). Open:
+    (a) applying a far side: a build past a crossover is still refused for the fields it changes (the base constant
+    re-based at the crossover, a single axis first);
+    (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
+    is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
+    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`): their order is not
+    derived, so nothing past them is; (d) a joint move across axes past a crossover (a far regime's crossover on
+    another axis gates every field). Next: the eps-dominated Lean theorems for the norm's forward, change, backward
+    and gain gradient.
     Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
     its base depth, its norms' crossovers along depth underived (unit base reading).
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer

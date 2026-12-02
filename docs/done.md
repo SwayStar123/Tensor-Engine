@@ -2290,3 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O25 The far side of a floored divisor's crossover (2026-12-02).** A divisor's branch is graph data (`branch`);
+  past a crossover the other branch's maximal solve is derived, checked self-consistent and chained by continuity
+  (`far_side`), and `Rule.past_crossover` says per field whether it keeps its coefficient, takes the far side's
+  (`beyond`) or is undetermined (`why`); a declared branch is executed by `validate.floor_branch` (findings
+  2026-12-02).
