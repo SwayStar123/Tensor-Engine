@@ -195,21 +195,18 @@ def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
 
-/-- The executed norms (`Ops.rmsnormGain`, `Ops.l2normGain`, `Ops.layernormGain`) with a uniform gain g and eps > 0, for every input x: ms(out) <= g^2 m' / eps, and g^2 m' / (2 eps) <= ms(out) where the normalising moment is at most eps; m' = ms x for rms and l2, ms(centre x) <= ms x for the centred norm. So on that branch the norm is x / sqrt(eps) within the factor 2: exponent gain + x (x the input RMS; centred: the centred RMS, the input's under `LayerNorm uncorrelated coordinates`). Each output is linear in the gain (g to g' moves it by the norm with gain g' - g), so a gain update of entry scale mu moves it by mu + x there. Deterministic; that each row's moment is at most eps is stated per op (`assumptions.floor_attained`).
-    Used by: rules.forward / rules.delta (norm, floor-bound branch: the output; an rms or centred norm's gain update).
+/-- The executed norms (`Ops.rmsnormGain`, `Ops.l2normGain`, `Ops.layernormGain`) with a gain g, lo <= g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, for every input x: ms(out) <= hi m' / eps, and lo m' / (2 eps) <= ms(out) where the normalising moment is at most eps; m' = ms x for rms and l2, ms(centre x) <= ms x for the centred norm. So on that branch the norm is x / sqrt(eps) within the factor 2 times the gain's range hi / lo: exponent gain + x (x the input RMS; centred: the centred RMS, the input's under `LayerNorm uncorrelated coordinates`). Each output is linear in the gain (g to g' moves it by the norm with gain g' - g), so a gain update of entry scale mu moves it by mu + x there. Deterministic; that each row's moment is at most eps is stated per op (`assumptions.floor_attained`).
+    Used by: rules.forward / rules.delta (norm, floor-bound branch: the output; the gain's own update).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def norm_floor_output_identity : Prop :=
-  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 < eps →
-    (Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
-      (Ops.meanSquare n x ≤ eps →
-        g ^ 2 * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x))) ∧
-    (Ops.meanSquare n (Ops.l2normGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
-      (Ops.sumSq n x ≤ eps →
-        g ^ 2 * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.l2normGain eps (fun _ => g) x))) ∧
-    (Ops.meanSquare n (Ops.layernormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n (Ops.centre n x) / eps ∧
+  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps → (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+    (Ops.meanSquare n (Ops.rmsnormGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
+      (Ops.meanSquare n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+    (Ops.meanSquare n (Ops.l2normGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
+      (Ops.sumSq n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.l2normGain eps g x))) ∧
+    (Ops.meanSquare n (Ops.layernormGain eps g x) ≤ hi * Ops.meanSquare n (Ops.centre n x) / eps ∧
       (Ops.meanSquare n (Ops.centre n x) ≤ eps →
-        g ^ 2 * Ops.meanSquare n (Ops.centre n x) / (2 * eps)
-          ≤ Ops.meanSquare n (Ops.layernormGain eps (fun _ => g) x)) ∧
+        lo * Ops.meanSquare n (Ops.centre n x) / (2 * eps) ≤ Ops.meanSquare n (Ops.layernormGain eps g x)) ∧
       Ops.meanSquare n (Ops.centre n x) ≤ Ops.meanSquare n x) ∧
     ∀ g₁ g₂ : Fin n → ℝ,
       (fun i => Ops.rmsnormGain eps g₂ x i - Ops.rmsnormGain eps g₁ x i)
@@ -224,7 +221,7 @@ def norm_floor_output_scaling : Prop :=
   ∀ (N γ ξ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * ξ)) ^ 2
 
-/-- The executed norms with a uniform gain g and eps > 0, for every x and y: ms(N y - N x) <= g^2 ms(y - x) / eps (centred norm: g^2 ms(centre (y - x)) / eps, and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the map is strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps)) at g = 1), so g^2 ms(y - x) / (8 eps) <= ms(N y - N x) (centred: of the centred change; the constant part is removed exactly). Exponent gain + dx, two-sided for every change on that branch, with no tangential hypothesis. Deterministic.
+/-- The executed norms with a uniform gain g and eps > 0, for every x and y: ms(N y - N x) <= g^2 ms(y - x) / eps (centred norm: g^2 ms(centre (y - x)) / eps, and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the map is strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps)) at g = 1), so g^2 ms(y - x) / (8 eps) <= ms(N y - N x) (centred: of the centred change; a constant change moves nothing). Exponent gain + dx: an upper bound for every change, which the rule reads under its saturation; two-sided only where both endpoints' moments are at most eps (not for a change much larger than sqrt(eps)) and, centred, in the centred change. Deterministic.
     Used by: rules.delta (norm, floor-bound branch: the output's change under an input change).
     Read by (generated): primitives.norm.Norm.rule_set.delta. -/
 def norm_floor_change_identity : Prop :=
@@ -252,10 +249,9 @@ def norm_floor_change_scaling : Prop :=
   ∀ (N γ δ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * δ)) ^ 2
 
-/-- The backward maps of the executed RMS and unit-L2 norms (`Ops.rmsnormVjp`, `Ops.l2normVjp`; u the gradient at the normalised output, gain * dy), eps > 0, n > 0, for every u and x, with m the normalising moment (ms x; S = sum x^2): eps^2 ms(u) / (m + eps)^3 <= ms(dx) <= ms(u) / eps (the radial removal is damped by eps / (m + eps), whatever u's radial share). So where m is at most eps, ms(u) / (8 eps) <= ms(dx) <= ms(u) / eps, with no radial-share hypothesis. Exponent g + gain. Deterministic.
+/-- The backward maps of the executed RMS and unit-L2 norms (`Ops.rmsnormVjp`, `Ops.l2normVjp`; u the gradient at the normalised output, gain * dy), eps > 0, n > 0, for every u and x, with m the normalising moment (ms x; S = sum x^2): eps^2 ms(u) / (m + eps)^3 <= ms(dx) <= ms(u) / eps (the radial removal is damped by eps / (m + eps), whatever u's radial share). So where m is at most eps, ms(u) / (8 eps) <= ms(dx) <= ms(u) / eps, with no radial-share hypothesis and over any number of entries. Exponent g + gain. Deterministic.
     Used by: rules.backward (norm, rms and l2 kinds, floor-bound branch: the gain times the gradient over sqrt(eps)).
-    Read by (generated): primitives.norm.Norm.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.norm.Norm.unattained_inputs. -/
+    Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def norm_floor_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 < eps →
     (eps ^ 2 * Ops.meanSquare n u / (Ops.meanSquare n x + eps) ^ 3 ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x) ∧
@@ -270,7 +266,7 @@ def norm_floor_backward_scaling : Prop :=
   ∀ (N β γ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ)) ^ 2
 
-/-- The backward map of the executed centred norm (`Ops.layernormVjp`; u the gradient at the normalised output), eps > 0, n > 0, for every u and x, with v = ms(centre x): eps^2 ms(centre u) / (v + eps)^3 <= ms(dx) <= ms(centre u) / eps, and ms(centre u) <= ms(u). So where v is at most eps, ms(centre u) / (8 eps) <= ms(dx) <= ms(centre u) / eps: the constant direction is annihilated exactly, the radial one only damped. In terms of u: an upper bound ms(u) / eps; two-sided, (1 - c) ms(u) <= ms(centre u), where u's constant share (sum u)^2 / n is at most c sum u^2 (`bounded centred share`). Exponent g + gain. Deterministic.
+/-- The backward map of the executed centred norm (`Ops.layernormVjp`; u the gradient at the normalised output), eps > 0, n > 0, for every u and x, with v = ms(centre x): eps^2 ms(centre u) / (v + eps)^3 <= ms(dx) <= ms(centre u) / eps, and ms(centre u) <= ms(u). So where v is at most eps, ms(centre u) / (8 eps) <= ms(dx) <= ms(centre u) / eps: the constant direction is annihilated exactly, the radial one only damped. In terms of u: an upper bound ms(u) / eps; two-sided, (1 - c) ms(u) <= ms(centre u), where u's constant share (sum u)^2 / n is at most c sum u^2 (`bounded centred share`). Exponent g + gain (g: u's scale): an upper bound, exact in exponent while that share stays below c < 1. Over one entry the centred gradient is 0. Deterministic.
     Used by: rules.backward (norm, centred kind, floor-bound branch: the gain times the gradient over sqrt(eps)).
     Read by (generated): primitives.norm.Norm.rule_set.backward.
     Mentioned, not read, by (generated): primitives.norm.Norm.unattained_inputs. -/
@@ -289,7 +285,7 @@ def centred_norm_floor_backward_scaling : Prop :=
   ∀ (N β γ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ)) ^ 2
 
-/-- Each executed norm without gain (`Ops.rmsnorm`, `Ops.l2norm`, `Ops.layernorm`), eps > 0, is its input (centred: the centred input) times one scale s > 0 with s^2 <= 1 / eps, and s^2 >= 1 / (2 eps) where the normalising moment is at most eps: entry by entry and sign-preserving, the input over sqrt(eps) within the factor 2 (exponent x). The gain's gradient over K copies (`Ops.gainVjpW dy z j = sum_c dy_cj z_cj`) with entries s_c z_cj, one such scale per copy: its square is at most (sum_c |dy_cj z_cj|)^2 / eps, and at least (sum_c dy_cj z_cj)^2 / (2 eps) where every copy is on the floor and the products dy_cj z_cj share one sign. So `gain_param_gradient` reads both its terms at x: the noise term's sum_c (s_c z_cj)^2 two-sided entry by entry, the coherent term two-sided only without cancellation (mixed signs over copies with different s_c: an upper bound, as that claim states). Deterministic.
+/-- Each executed norm without gain (`Ops.rmsnorm`, `Ops.l2norm`, `Ops.layernorm`), eps > 0, is its input (centred: the centred input) times one scale s > 0 with s^2 <= 1 / eps, and s^2 >= 1 / (2 eps) where the normalising moment is at most eps: entry by entry and sign-preserving, the input over sqrt(eps) within the factor 2 (exponent x). The gain's gradient over K copies x_c of the input (`Ops.gainVjpW dy (N x) j = sum_c dy_cj N(x_c)_j`, N the norm, z_c = x_c, centred: centre x_c): its square is at most (sum_c |dy_cj z_cj|)^2 / eps, and at least (sum_c dy_cj z_cj)^2 / (2 eps) where every copy is on the floor and the products dy_cj z_cj are nonnegative (one sign: the gradient's negation is the same statement for -dy). So `gain_param_gradient` reads both its terms at x: the noise term's sum_c (s_c z_cj)^2 two-sided entry by entry, the coherent term two-sided only without cancellation (mixed signs over copies with different s_c: an upper bound, as that claim states). Deterministic.
     Used by: rules.param_activation (norm, floor-bound branch: the normalised entries the gain's gradient reads).
     Read by (generated): primitives.norm.Norm.rule_set.param_activation. -/
 def norm_floor_entries_identity : Prop :=
@@ -300,11 +296,18 @@ def norm_floor_entries_identity : Prop :=
         Ops.l2norm eps x = fun i => s * x i) ∧
       (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
         Ops.layernorm eps x = fun i => s * Ops.centre n x i)) ∧
-    ∀ (K n : ℕ) (eps : ℝ) (s : Fin K → ℝ) (z dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
-      (∀ c, 0 < s c ∧ s c ^ 2 ≤ 1 / eps) →
-      Ops.gainVjpW dy (fun c i => s c * z c i) j ^ 2 ≤ (∑ c, |dy c j * z c j|) ^ 2 / eps ∧
-        ((∀ c, 1 / (2 * eps) ≤ s c ^ 2) → (∀ c, 0 ≤ dy c j * z c j) →
-          Ops.gainVjpW dy z j ^ 2 / (2 * eps) ≤ Ops.gainVjpW dy (fun c i => s c * z c i) j ^ 2)
+    ∀ (K n : ℕ) (eps : ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
+      (Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧
+        ((∀ c, Ops.meanSquare n (x c) ≤ eps) → (∀ c, 0 ≤ dy c j * x c j) →
+          Ops.gainVjpW dy x j ^ 2 / (2 * eps) ≤ Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2)) ∧
+      (Ops.gainVjpW dy (fun c => Ops.l2norm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧
+        ((∀ c, Ops.sumSq n (x c) ≤ eps) → (∀ c, 0 ≤ dy c j * x c j) →
+          Ops.gainVjpW dy x j ^ 2 / (2 * eps) ≤ Ops.gainVjpW dy (fun c => Ops.l2norm eps (x c)) j ^ 2)) ∧
+      (Ops.gainVjpW dy (fun c => Ops.layernorm eps (x c)) j ^ 2
+          ≤ (∑ c, |dy c j * Ops.centre n (x c) j|) ^ 2 / eps ∧
+        ((∀ c, Ops.meanSquare n (Ops.centre n (x c)) ≤ eps) → (∀ c, 0 ≤ dy c j * Ops.centre n (x c) j) →
+          Ops.gainVjpW dy (fun c => Ops.centre n (x c)) j ^ 2 / (2 * eps)
+            ≤ Ops.gainVjpW dy (fun c => Ops.layernorm eps (x c)) j ^ 2))
 
 /-- Exponent reading of `norm_floor_entries_identity` (coefficients generated from the engine). -/
 def norm_floor_entries_scaling : Prop :=

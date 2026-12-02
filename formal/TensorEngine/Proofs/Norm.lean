@@ -576,33 +576,50 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
 /-! ### The floor-bound branch (`norm_floor_*`): the normalising moment at most eps, so the divisor lies in
     [√eps, √(2 eps)] -/
 
-/-- RMSNorm's change with a uniform gain, by `NormFloor.change_bounds` (k = 1/n). -/
+/-- A norm z / √(k Σ z² + eps) with a uniform gain g: its change by `NormFloor.change_bounds`. -/
+private lemma floor_change_of_divisor {n : ℕ} (eps g k : ℝ) (x y : Fin n → ℝ) (hn : 0 < n) (hk : 0 < k)
+    (heps : 0 < eps) :
+    meanSquare n (fun i => y i / Real.sqrt (k * ∑ j, y j ^ 2 + eps) * g - x i / Real.sqrt (k * ∑ j, x j ^ 2 + eps) * g)
+        ≤ g ^ 2 * meanSquare n (fun i => y i - x i) / eps ∧
+      (k * ∑ j, x j ^ 2 ≤ eps → k * ∑ j, y j ^ 2 ≤ eps →
+        g ^ 2 * meanSquare n (fun i => y i - x i) / (8 * eps)
+          ≤ meanSquare n (fun i => y i / Real.sqrt (k * ∑ j, y j ^ 2 + eps) * g
+              - x i / Real.sqrt (k * ∑ j, x j ^ 2 + eps) * g)) := by
+  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hR : ∀ z : Fin n → ℝ, 0 < k * ∑ i, z i ^ 2 + eps := fun z => by
+    have := Finset.sum_nonneg fun i (_ : i ∈ Finset.univ) => sq_nonneg (z i)
+    nlinarith
+  have h2 : ∀ z : Fin n → ℝ, Real.sqrt (k * ∑ i, z i ^ 2 + eps) ^ 2 = k * ∑ i, z i ^ 2 + eps := fun z =>
+    Real.sq_sqrt (hR z).le
+  obtain ⟨hup, hlow⟩ := NormFloor.change_bounds x y hk heps (Real.sqrt_pos.2 (hR x)) (Real.sqrt_pos.2 (hR y))
+    (h2 x) (h2 y)
+  rw [meanSquare_eq, meanSquare_eq n (fun i => y i - x i)]
+  set Dx := Real.sqrt (k * ∑ j, x j ^ 2 + eps)
+  set Dy := Real.sqrt (k * ∑ j, y j ^ 2 + eps)
+  have hlhs : (∑ i, (y i / Dy * g - x i / Dx * g) ^ 2) = g ^ 2 * ∑ i, (y i / Dy - x i / Dx) ^ 2 := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  rw [hlhs]
+  refine ⟨?_, fun hx hy => ?_⟩
+  · calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n :=
+          div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hup (sq_nonneg g)) hnpos.le
+      _ = _ := by ring
+  · calc _ = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
+      _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (hlow hx hy) (sq_nonneg g)) hnpos.le
+
+/-- RMSNorm's change with a uniform gain (k = 1/n). -/
 private lemma rms_floor_change {n : ℕ} (eps g : ℝ) (x y : Fin n → ℝ) (hn : 0 < n) (heps : 0 < eps) :
     meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
         ≤ g ^ 2 * meanSquare n (fun i => y i - x i) / eps ∧
       (meanSquare n x ≤ eps → meanSquare n y ≤ eps →
         g ^ 2 * meanSquare n (fun i => y i - x i) / (8 * eps)
           ≤ meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)) := by
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   have hms : ∀ z : Fin n → ℝ, meanSquare n z = 1 / n * ∑ i, z i ^ 2 := fun z => by rw [meanSquare_eq]; ring
-  have hR : ∀ z : Fin n → ℝ, 0 < meanSquare n z + eps := fun z => by linarith [meanSquare_nonneg n z]
-  have h2 : ∀ z : Fin n → ℝ, Real.sqrt (meanSquare n z + eps) ^ 2 = 1 / n * ∑ i, z i ^ 2 + eps := fun z => by
-    rw [Real.sq_sqrt (hR z).le, hms]
-  obtain ⟨hup, hlow⟩ := NormFloor.change_bounds x y (one_div_pos.2 hnpos) heps (Real.sqrt_pos.2 (hR x))
-    (Real.sqrt_pos.2 (hR y)) (h2 x) (h2 y)
-  have hlhs : meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
-      = g ^ 2 * (∑ i, (y i / Real.sqrt (meanSquare n y + eps) - x i / Real.sqrt (meanSquare n x + eps)) ^ 2)
-        / n := by
-    rw [meanSquare_eq, Finset.mul_sum]
-    exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => by rw [rmsnormGain_apply, rmsnormGain_apply]; ring)
-  rw [hlhs, meanSquare_eq n (fun i => y i - x i)]
-  refine ⟨?_, fun hx hy => ?_⟩
-  · calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n :=
-          div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hup (sq_nonneg g)) hnpos.le
-      _ = _ := by ring
-  · rw [hms] at hx hy
-    calc _ = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
-      _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (hlow hx hy) (sq_nonneg g)) hnpos.le
+  have he : (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
+      = fun i => y i / Real.sqrt (1 / n * ∑ j, y j ^ 2 + eps) * g - x i / Real.sqrt (1 / n * ∑ j, x j ^ 2 + eps) * g :=
+    funext fun i => by rw [rmsnormGain_apply, rmsnormGain_apply, hms, hms]
+  rw [he, hms x, hms y]
+  exact floor_change_of_divisor eps g _ x y hn (one_div_pos.2 (Nat.cast_pos.mpr hn)) heps
 
 /-- ms(centre u) ≤ ms(u), and ≥ (1 - c) ms(u) where u's constant share (Σ u)² / n is at most c Σ u². -/
 private lemma meanSquare_centre_bounds (n : ℕ) (u : Fin n → ℝ) :
@@ -628,30 +645,13 @@ theorem norm_floor_change_scaling_holds : norm_floor_change_scaling := by
 
 theorem norm_floor_change_identity_holds : norm_floor_change_identity := by
   intro n eps g x y hn heps
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   refine ⟨rms_floor_change eps g x y hn heps, ?_, ?_⟩
-  · -- unit-L2: `NormFloor.change_bounds` with k = 1
-    have hR : ∀ z : Fin n → ℝ, 0 < ∑ i, z i ^ 2 + eps := fun z => by
-      linarith [Finset.sum_nonneg fun i (_ : i ∈ Finset.univ) => sq_nonneg (z i)]
-    have h2 : ∀ z : Fin n → ℝ, Real.sqrt (∑ i, z i ^ 2 + eps) ^ 2 = 1 * ∑ i, z i ^ 2 + eps := fun z => by
-      rw [Real.sq_sqrt (hR z).le, one_mul]
-    obtain ⟨hup, hlow⟩ := NormFloor.change_bounds x y one_pos heps (Real.sqrt_pos.2 (hR x))
-      (Real.sqrt_pos.2 (hR y)) (h2 x) (h2 y)
-    have hlhs : meanSquare n (fun i => l2normGain eps (fun _ => g) y i - l2normGain eps (fun _ => g) x i)
-        = g ^ 2 * (∑ i, (y i / Real.sqrt (∑ j, y j ^ 2 + eps) - x i / Real.sqrt (∑ j, x j ^ 2 + eps)) ^ 2)
-          / n := by
-      rw [meanSquare_eq, Finset.mul_sum]
-      exact congrArg (· / (n : ℝ))
-        (Finset.sum_congr rfl fun i _ => by rw [l2normGain_apply, l2normGain_apply]; ring)
-    rw [hlhs, meanSquare_eq n (fun i => y i - x i)]
-    refine ⟨?_, fun hx hy => ?_⟩
-    · calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n :=
-            div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hup (sq_nonneg g)) hnpos.le
-        _ = _ := by ring
-    · rw [sumSq_eq, ← one_mul (∑ j, x j ^ 2)] at hx
-      rw [sumSq_eq, ← one_mul (∑ j, y j ^ 2)] at hy
-      calc _ = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
-        _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (hlow hx hy) (sq_nonneg g)) hnpos.le
+  · -- unit-L2: k = 1
+    have he : (fun i => l2normGain eps (fun _ => g) y i - l2normGain eps (fun _ => g) x i)
+        = fun i => y i / Real.sqrt (∑ j, y j ^ 2 + eps) * g - x i / Real.sqrt (∑ j, x j ^ 2 + eps) * g :=
+      funext fun i => by rw [l2normGain_apply, l2normGain_apply]
+    rw [he]
+    simpa only [one_mul, sumSq_eq] using floor_change_of_divisor eps g 1 x y hn one_pos heps
   · -- centred: RMSNorm of the centred inputs, whose difference is the centred difference
     have h := rms_floor_change eps g (centre n x) (centre n y) hn heps
     rw [centre_sub] at h
@@ -662,29 +662,80 @@ theorem norm_floor_output_scaling_holds : norm_floor_output_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
-/-- RMSNorm's output with a uniform gain against g² ms / eps (`rms_norm_output_identity_holds`). -/
-private lemma rms_floor_output {n : ℕ} (eps g : ℝ) (x : Fin n → ℝ) (heps : 0 < eps) :
-    meanSquare n (rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * meanSquare n x / eps ∧
-      (meanSquare n x ≤ eps → g ^ 2 * meanSquare n x / (2 * eps) ≤ meanSquare n (rmsnormGain eps (fun _ => g) x)) := by
-  rw [(rms_norm_output_identity_holds n eps g x heps.le).1]
-  exact NormFloor.ratio_bounds (sq_nonneg g) (meanSquare_nonneg n x) heps
+/-- An executed norm's entries are its input (centred: `centre x`) times one scale s with 1/(2 eps) ≤ s² ≤ 1/eps on
+    the floor (`NormFloor.inv_sqrt_bounds`). -/
+private lemma rms_entries {n : ℕ} (eps : ℝ) (x : Fin n → ℝ) (heps : 0 < eps) :
+    ∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (meanSquare n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      rmsnorm eps x = fun i => s * x i := by
+  obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (meanSquare_nonneg n x) heps
+  exact ⟨_, h0, h1, h2, funext fun i => by rw [rmsnorm_apply]; ring⟩
+
+private lemma l2_entries {n : ℕ} (eps : ℝ) (x : Fin n → ℝ) (heps : 0 < eps) :
+    ∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (sumSq n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      l2norm eps x = fun i => s * x i := by
+  obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (sumSq_nonneg n x) heps
+  refine ⟨_, h0, h1, h2, funext fun i => ?_⟩
+  rw [l2norm_apply, ← sumSq_eq]
+  ring
+
+private lemma layer_entries {n : ℕ} (eps : ℝ) (x : Fin n → ℝ) (heps : 0 < eps) :
+    ∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (meanSquare n (centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      layernorm eps x = fun i => s * centre n x i := by
+  obtain ⟨s, h0, h1, h2, h⟩ := rms_entries eps (centre n x) heps
+  exact ⟨s, h0, h1, h2, h⟩
+
+/-- Entries s z_i times a gain with lo ≤ g_i² ≤ hi: hi ms(z) / eps above where s² ≤ 1/eps, lo ms(z) / (2 eps) below
+    where s² ≥ 1/(2 eps). -/
+private lemma gain_scaled_bounds {n : ℕ} (eps lo hi s : ℝ) (g z : Fin n → ℝ) (heps : 0 < eps)
+    (hlo : ∀ i, lo ≤ g i ^ 2) (hhi : ∀ i, g i ^ 2 ≤ hi) (hs : s ^ 2 ≤ 1 / eps) :
+    meanSquare n (fun i => s * z i * g i) ≤ hi * meanSquare n z / eps ∧
+      (1 / (2 * eps) ≤ s ^ 2 → lo * meanSquare n z / (2 * eps) ≤ meanSquare n (fun i => s * z i * g i)) := by
+  have hE : meanSquare n (fun i => s * z i * g i) = s ^ 2 * ((∑ i, g i ^ 2 * z i ^ 2) / n) := by
+    rw [meanSquare_eq, mul_div_assoc', Finset.mul_sum]
+    exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => by ring)
+  have hup : (∑ i, g i ^ 2 * z i ^ 2) / n ≤ hi * meanSquare n z := by
+    rw [meanSquare_eq, mul_div_assoc', Finset.mul_sum]
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right (hhi i) (sq_nonneg _))
+      (Nat.cast_nonneg n)
+  have hlow : lo * meanSquare n z ≤ (∑ i, g i ^ 2 * z i ^ 2) / n := by
+    rw [meanSquare_eq, mul_div_assoc', Finset.mul_sum]
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right (hlo i) (sq_nonneg _))
+      (Nat.cast_nonneg n)
+  have hG : 0 ≤ (∑ i, g i ^ 2 * z i ^ 2) / n :=
+    div_nonneg (Finset.sum_nonneg fun i _ => by positivity) (Nat.cast_nonneg n)
+  have hs0 := sq_nonneg s
+  rw [hE]
+  refine ⟨?_, fun hs2 => ?_⟩
+  · calc s ^ 2 * ((∑ i, g i ^ 2 * z i ^ 2) / n) ≤ 1 / eps * ((∑ i, g i ^ 2 * z i ^ 2) / n) :=
+          mul_le_mul_of_nonneg_right hs hG
+      _ ≤ 1 / eps * (hi * meanSquare n z) := mul_le_mul_of_nonneg_left hup (by positivity)
+      _ = _ := by ring
+  · rcases le_or_gt 0 (lo * meanSquare n z) with h | h
+    · calc lo * meanSquare n z / (2 * eps) = 1 / (2 * eps) * (lo * meanSquare n z) := by ring
+        _ ≤ s ^ 2 * (lo * meanSquare n z) := mul_le_mul_of_nonneg_right hs2 h
+        _ ≤ _ := mul_le_mul_of_nonneg_left hlow hs0
+    · have : lo * meanSquare n z / (2 * eps) < 0 := div_neg_of_neg_of_pos h (by positivity)
+      exact this.le.trans (mul_nonneg hs0 hG)
 
 theorem norm_floor_output_identity_holds : norm_floor_output_identity := by
-  intro n eps g x heps
-  refine ⟨rms_floor_output eps g x heps, ?_, ?_, fun g₁ g₂ => ?_⟩
-  · have hS := sumSq_nonneg n x
-    have hms : meanSquare n x = sumSq n x / n := by rw [meanSquare_eq, sumSq_eq]
-    obtain ⟨hup, hlow⟩ := NormFloor.ratio_bounds (div_nonneg (sq_nonneg g) (Nat.cast_nonneg n)) hS heps
-    rw [(l2_norm_output_identity_holds n eps g x heps.le).2.2, hms]
-    refine ⟨?_, fun h => ?_⟩
-    · calc _ = g ^ 2 / n * (sumSq n x / (sumSq n x + eps)) := by ring
-        _ ≤ g ^ 2 / n * sumSq n x / eps := hup
-        _ = _ := by ring
-    · calc _ = g ^ 2 / n * sumSq n x / (2 * eps) := by ring
-        _ ≤ g ^ 2 / n * (sumSq n x / (sumSq n x + eps)) := hlow h
-        _ = _ := by ring
-  · exact ⟨rms_floor_output eps g (centre n x) heps |>.1, rms_floor_output eps g (centre n x) heps |>.2,
-      (meanSquare_centre_bounds n x).1⟩
+  intro n eps lo hi g x heps hlo hhi
+  have hb := fun s z (hs : s ^ 2 ≤ 1 / eps) => gain_scaled_bounds (n := n) eps lo hi s g z heps hlo hhi hs
+  obtain ⟨s1, -, h11, h12, he1⟩ := rms_entries eps x heps
+  obtain ⟨s2, -, h21, h22, he2⟩ := l2_entries eps x heps
+  obtain ⟨s3, -, h31, h32, he3⟩ := layer_entries eps x heps
+  have e1 : rmsnormGain eps g x = fun i => s1 * x i * g i := funext fun i => by
+    simp only [rmsnormGain, he1]
+  have e2 : l2normGain eps g x = fun i => s2 * x i * g i := funext fun i => by
+    simp only [l2normGain, he2]
+  have e3 : layernormGain eps g x = fun i => s3 * centre n x i * g i := funext fun i => by
+    simp only [layernormGain, he3]
+  refine ⟨?_, ?_, ?_, fun g₁ g₂ => ?_⟩
+  · rw [e1]
+    exact ⟨(hb s1 x h11).1, fun h => (hb s1 x h11).2 (h12 h)⟩
+  · rw [e2]
+    exact ⟨(hb s2 x h21).1, fun h => (hb s2 x h21).2 (h22 h)⟩
+  · rw [e3]
+    exact ⟨(hb s3 _ h31).1, fun h => (hb s3 _ h31).2 (h32 h), (meanSquare_centre_bounds n x).1⟩
   · refine ⟨?_, ?_, ?_⟩ <;> funext i <;> simp only [rmsnormGain, l2normGain, layernormGain] <;> ring
 
 theorem norm_floor_backward_scaling_holds : norm_floor_backward_scaling := by
@@ -737,16 +788,13 @@ theorem norm_floor_entries_scaling_holds : norm_floor_entries_scaling := by
   simp only [rpow_sq_eq hN]
   congr 1; ring
 
-theorem norm_floor_entries_identity_holds : norm_floor_entries_identity := by
-  refine ⟨fun n eps x heps => ⟨?_, ?_, ?_⟩, fun K n eps s z dy j heps hs => ⟨?_, fun hlow hp => ?_⟩⟩
-  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (meanSquare_nonneg n x) heps
-    exact ⟨_, h0, h1, h2, funext fun i => by rw [rmsnorm_apply]; ring⟩
-  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (sumSq_nonneg n x) heps
-    refine ⟨_, h0, h1, h2, funext fun i => ?_⟩
-    rw [l2norm_apply, ← sumSq_eq]
-    ring
-  · obtain ⟨h0, h1, h2⟩ := NormFloor.inv_sqrt_bounds (meanSquare_nonneg n (centre n x)) heps
-    exact ⟨_, h0, h1, h2, funext fun i => by rw [layernorm, rmsnorm_apply]; ring⟩
+/-- The gain's gradient over copies whose entries are s_c z_c, one floor scale per copy (`rms_entries`). -/
+private lemma gain_gradient_floor {K n : ℕ} (eps : ℝ) (s : Fin K → ℝ) (z dy : Fin K → Fin n → ℝ) (j : Fin n)
+    (heps : 0 < eps) (hs : ∀ c, 0 < s c ∧ s c ^ 2 ≤ 1 / eps) :
+    gainVjpW dy (fun c i => s c * z c i) j ^ 2 ≤ (∑ c, |dy c j * z c j|) ^ 2 / eps ∧
+      ((∀ c, 1 / (2 * eps) ≤ s c ^ 2) → (∀ c, 0 ≤ dy c j * z c j) →
+        gainVjpW dy z j ^ 2 / (2 * eps) ≤ gainVjpW dy (fun c i => s c * z c i) j ^ 2) := by
+  refine ⟨?_, fun hlow hp => ?_⟩
   · -- |Σ s p| ≤ √(1/eps) Σ |p|
     rw [gainVjpW_eq]
     have hle : |∑ c, dy c j * (s c * z c j)| ≤ Real.sqrt (1 / eps) * ∑ c, |dy c j * z c j| := by
@@ -773,5 +821,26 @@ theorem norm_floor_entries_identity_holds : norm_floor_entries_identity := by
     calc _ = (Real.sqrt (1 / (2 * eps)) * ∑ c, dy c j * z c j) ^ 2 := by
           rw [mul_pow, Real.sq_sqrt (by positivity)]; ring
       _ ≤ _ := pow_le_pow_left₀ h0 hge 2
+
+/-- `gain_gradient_floor` for a norm whose copies' entries are `N (x c) = s_c z_c` with floor scales s_c. -/
+private lemma norm_gain_gradient {K n : ℕ} (eps : ℝ) (N : (Fin n → ℝ) → Fin n → ℝ) (m : (Fin n → ℝ) → ℝ)
+    (z : (Fin n → ℝ) → Fin n → ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n) (heps : 0 < eps)
+    (hN : ∀ v, ∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (m v ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧ N v = fun i => s * z v i) :
+    gainVjpW dy (fun c => N (x c)) j ^ 2 ≤ (∑ c, |dy c j * z (x c) j|) ^ 2 / eps ∧
+      ((∀ c, m (x c) ≤ eps) → (∀ c, 0 ≤ dy c j * z (x c) j) →
+        gainVjpW dy (fun c => z (x c)) j ^ 2 / (2 * eps) ≤ gainVjpW dy (fun c => N (x c)) j ^ 2) := by
+  choose s hs0 hs1 hs2 hse using fun c => hN (x c)
+  have he : (fun c => N (x c)) = fun c i => s c * z (x c) i := funext fun c => hse c
+  rw [he]
+  obtain ⟨h1, h2⟩ := gain_gradient_floor eps s (fun c => z (x c)) dy j heps fun c => ⟨hs0 c, hs1 c⟩
+  exact ⟨h1, fun hm hp => h2 (fun c => hs2 c (hm c)) hp⟩
+
+theorem norm_floor_entries_identity_holds : norm_floor_entries_identity := by
+  refine ⟨fun n eps x heps => ⟨rms_entries eps x heps, l2_entries eps x heps, layer_entries eps x heps⟩,
+    fun K n eps x dy j heps => ⟨?_, ?_, ?_⟩⟩
+  · exact norm_gain_gradient eps (rmsnorm eps) (meanSquare n) id x dy j heps fun v => rms_entries eps v heps
+  · exact norm_gain_gradient eps (l2norm eps) (sumSq n) id x dy j heps fun v => l2_entries eps v heps
+  · exact norm_gain_gradient eps (layernorm eps) (fun v => meanSquare n (centre n v)) (centre n) x dy j heps
+      fun v => layer_entries eps v heps
 
 end TensorEngine
