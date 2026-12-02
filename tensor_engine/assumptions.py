@@ -1950,9 +1950,10 @@ def pool_logits_scaled(name: str, premises: list) -> Stated:
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool logits at their premised scale",
                   f"{name}: at the base build the executed logits of {floors}, over the slots each output pools from "
-                  "its own block (complete blocks only), have RMS at least the floor its lower base value reads "
-                  "(claims.POOLED_BASE_LOWER, increasing in the logits' RMS and not linear in the logit map's "
-                  "constant). It places this crossover's location only, which reads the base build's base value: "
+                  "its own block (complete blocks only), have RMS at least the floor its lower base value reads, and "
+                  "its values at least the same share of their base value (claims.POOLED_BASE_LOWER: the bound "
+                  "grows with the logits' RMS, is not linear in the logit map's constant, and reads the values over "
+                  "those slots). It places this crossover's location only, which reads the base build's base value: "
                   "it is confirmed on the base build, whatever build the location is applied at.",
                   check=POOL_LOGITS_CHECK)
 

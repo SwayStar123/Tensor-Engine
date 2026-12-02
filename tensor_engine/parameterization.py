@@ -167,6 +167,25 @@ def _upstream_names(op) -> set[str]:
     return found
 
 
+def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
+    """Per floored divisor's forward crossover, the premises (`primitives.base.Premise`) its location rests on: its
+    own inputs' (`lower_premises`) where premised, and, located, every upstream divisor's along its axis: it is read
+    over the region their readings hold (`solve._inside`), so it may be clipped to their ends."""
+    from .primitives.base import lower_premises
+    ops = {op.output.name: op for op in d.graph.ops}
+    divisors = [c for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR and c.quantity == "forward"]
+
+    @functools.cache
+    def premises(c: Crossover) -> frozenset:
+        found = lower_premises(ops[c.tensor], d.graph) if c.premised else frozenset()
+        assert found or not c.premised, f"{c.tensor}: a premised location names no premised source"
+        if c.crossover is None:
+            return found
+        upstream = _upstream_names(ops[c.tensor])
+        return found.union(*(premises(u) for u in divisors if u.axis == c.axis and u.tensor in upstream))
+    return {c: premises(c) for c in divisors}
+
+
 def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
     found: dict[Crossover, tuple[str, ...]] = {}
@@ -175,7 +194,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
     from .primitives import of
-    from .primitives.base import lower_premises
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -183,18 +201,10 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
-    divisors = [c for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR and c.quantity == "forward"]
+    inherited = inherited_premises(d)
 
-    @functools.cache
     def premise(c: Crossover) -> tuple[str, ...]:
-        """Its own premised sources, and, located, those of the upstream divisors along its axis: it is read over the
-        region their readings hold (`solve._inside`), so it may be clipped to their ends."""
-        sources = {p.source for p in lower_premises(ops[c.tensor], d.graph)} if c.premised else set()
-        assert sources or not c.premised, f"{c.tensor}: a premised location names no premised source"
-        if c.crossover is not None:
-            upstream = _upstream_names(ops[c.tensor])
-            sources |= {s for u in divisors if u.axis == c.axis and u.tensor in upstream for s in premise(u)}
-        return tuple(sorted(sources))
+        return tuple(sorted({p.source for p in inherited[c]}))
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's

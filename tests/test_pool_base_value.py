@@ -65,32 +65,34 @@ def _pooled(logits, ratio, overlap):
 
 
 def _executed(rows_v, rows_z, ratio, overlap, scale, gen):
-    """(executed E out^2, the logits' mean square Z over `_pooled`) for one weight draw; s_z = scale^2 s_v."""
+    """(executed E out^2, the values' mean square V, the logits' Z, both over `_pooled`) for one weight draw;
+    s_z = scale^2 s_v."""
     width = CHANNELS * (2 if overlap else 1)
     w_v, w_z = (torch.randn(width, D_IN, generator=gen, dtype=torch.float64) / math.sqrt(D_IN) for _ in range(2))
     logits = rows_z @ (scale * w_z).T
-    out = pool(rows_v @ w_v.T, logits, ratio, overlap=overlap)
-    return out.pow(2).mean().item(), _pooled(logits, ratio, overlap).pow(2).mean().item()
+    values = rows_v @ w_v.T
+    out = pool(values, logits, ratio, overlap=overlap)
+    return (out.pow(2).mean().item(), _pooled(values, ratio, overlap).pow(2).mean().item(),
+            _pooled(logits, ratio, overlap).pow(2).mean().item())
 
 
 def _averaged(kind_v, kind_z, ratio, overlap, scale):
-    """(mean executed E out^2, mean Z) over `SEEDS` draws."""
+    """(mean executed E out^2, mean V, mean Z) over `SEEDS` draws."""
     gen = torch.Generator().manual_seed(7)
     runs = []
     for _ in range(SEEDS):
         rows_v = _rows(kind_v, ratio, gen)
         rows_z = rows_v if kind_z is None else _rows(kind_z, ratio, gen)
         runs.append(_executed(rows_v, rows_z, ratio, overlap, scale, gen))
-    return tuple(sum(r[i] for r in runs) / SEEDS for i in range(2))
+    return tuple(sum(r[i] for r in runs) / SEEDS for i in range(3))
 
 
-def _claim(z, ratio, overlap, scale):
-    """claims.POOLED_BASE_LOWER's (s_v / s_z) f(Z) / n, and its monotone form at Z_0 = (LOGIT_SHARE sqrt Z)^2 (the
-    premise as shipped): (s_v / s_z) Z f(Z_0) / (Z_0 n)."""
+def _claim(v, z, ratio, overlap, scale):
+    """claims.POOLED_BASE_LOWER's (s_v / s_z) f(Z) / n at the executed Z, and the engine's premised form V f(Z_0) /
+    (Z_0 n) at the executed V and Z_0 = (LOGIT_SHARE sqrt Z)^2."""
     n, c = ratio * (2 if overlap else 1), math.log(ratio * (2 if overlap else 1))
     z0 = (LOGIT_SHARE * math.sqrt(z)) ** 2
-    return (tail_mean(math.sqrt(z), c) ** 2 / (scale ** 2 * n),
-            z * tail_mean(math.sqrt(z0), c) ** 2 / (z0 * scale ** 2 * n))
+    return tail_mean(math.sqrt(z), c) ** 2 / (scale ** 2 * n), v * tail_mean(math.sqrt(z0), c) ** 2 / (z0 * n)
 
 
 def test_tail_mean_is_the_gaussian_tail_integral():
@@ -103,16 +105,18 @@ def test_tail_mean_is_the_gaussian_tail_integral():
 @pytest.mark.parametrize("ratio,overlap,bias,factors", [(2, False, True, (1, 1)), (4, True, True, (1, 1)),
                                                         (2, False, False, (1, 1)), (4, True, True, (2.0, 0.5))])
 def test_a_pools_lower_base_is_the_claims_bound_premised_on_its_logit_scale(ratio, overlap, bias, factors):
-    """A pool of fresh maps of one normed input (zero-init bias or none) gets the claim's bound at LOGIT_SHARE of its
-    logits' base value, AT_LEAST, premised on the executed logits keeping that RMS; no declared base."""
+    """A pool of fresh maps of one normed input (zero-init bias or none) gets the claim's (s_v / s_z) f(Z_0) / n with
+    s_v / s_z the maps' base values' ratio and Z_0 = (LOGIT_SHARE z_base)^2, AT_LEAST, premised on the executed logits
+    keeping that RMS; no declared base."""
     g, out, values, logits = _graph(ratio, overlap, bias)
     values.producer.attrs["base_factor"], logits.producer.attrs["base_factor"] = factors
     n = ratio * (2 if overlap else 1)
-    floor = LOGIT_SHARE * declared_base(logits, g).value
+    v_base, z_base = declared_base(values, g).value, declared_base(logits, g).value
+    floor = LOGIT_SHARE * z_base
     base = premised_base(out, g)
-    expected = abs(factors[0]) / abs(factors[1]) * tail_mean(floor, math.log(n)) / (LOGIT_SHARE * math.sqrt(n))
+    claimed = (v_base / z_base) ** 2 * tail_mean(floor, math.log(n)) ** 2 / n     # (s_v / s_z) f(Z_0) / n
     assert declared_base(out, g) is None and base.side == AT_LEAST
-    assert base.value == pytest.approx(expected, rel=1e-12)
+    assert base.value ** 2 == pytest.approx(claimed, rel=1e-12)
     assert base.premises == {Premise(POOL_LOGITS_CHECK, out.name, floor)}
 
 
@@ -120,17 +124,17 @@ def test_a_pools_lower_base_is_the_claims_bound_premised_on_its_logit_scale(rati
 @pytest.mark.parametrize("ratio,overlap", CASES)
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_executed_pool_meets_the_claim_and_its_premised_form(kind, ratio, overlap, scale):
-    """The shipped pool's output power on adversarial inputs is at least the claim's bound at the executed Z and its
-    monotone form at Z_0 = (LOGIT_SHARE sqrt Z)^2, the engine's premised value."""
-    power, z = _averaged(kind, None, ratio, overlap, scale)
-    assert power >= max(_claim(z, ratio, overlap, scale))
+    """The shipped pool's output power on adversarial inputs is at least the claim's bound at the executed Z and the
+    premised form V f(Z_0) / (Z_0 n) at the executed V and Z_0 = (LOGIT_SHARE sqrt Z)^2."""
+    power, v, z = _averaged(kind, None, ratio, overlap, scale)
+    assert all(power >= form for form in _claim(v, z, ratio, overlap, scale))
 
 
-@pytest.mark.parametrize("scale", (0.3, 0.1))
+@pytest.mark.parametrize("scale", (0.1, 0.3))
 def test_a_bound_without_the_log_n_shift_exceeds_the_executed_power_so_the_executed_check_has_power(scale):
     """Zero-sum rank-one rows at n = 2 pool to less than the shift-free bound (tail_mean(rho, 0)^2 / n at the logits'
     RMS): the executed comparison would fire on that planted fault."""
-    power, z = _averaged("rank_one_zero_sum", None, 2, False, scale)
+    power, _, z = _averaged("rank_one_zero_sum", None, 2, False, scale)
     inflated = tail_mean(math.sqrt(z), 0.0) ** 2 / (scale ** 2 * 2)
     assert inflated > power
 
@@ -138,8 +142,8 @@ def test_a_bound_without_the_log_n_shift_exceeds_the_executed_power_so_the_execu
 @pytest.mark.parametrize("ratio", (2, 16))
 def test_logits_of_another_input_break_the_bound_and_the_engine_declines(ratio):
     """Logits reading another input (constant over a block) pool alternating values to zero, below the formula; None."""
-    power, z = _averaged("alternating", "copies", ratio, False, 0.3)
-    assert power < _claim(z, ratio, False, 0.3)[0]
+    power, v, z = _averaged("alternating", "copies", ratio, False, 0.3)
+    assert power < _claim(v, z, ratio, False, 0.3)[0]
     g, out, _, _ = _graph(ratio, other_logit_input=True)
     assert premised_base(out, g) is None
 
@@ -165,7 +169,7 @@ def test_a_planted_shared_input_guard_makes_the_engine_claim_what_the_executed_p
     with mock.patch.object(pool_module, "_shared_fresh_maps", lax):
         claimed = premised_base(out, g)
     assert claimed is not None and claimed.side == AT_LEAST and claimed.premises
-    power, _ = _averaged("alternating", "copies", 2, False, 1.0)
+    power, _, _ = _averaged("alternating", "copies", 2, False, 1.0)
     assert math.sqrt(power) < claimed.value
 
 
@@ -175,9 +179,9 @@ def test_a_one_slot_pool_keeps_its_values_base():
     assert declared_base(out, g) == declared_base(values, g)
 
 
-def _checked(ratio=2, overlap=False, logit_factor=1.0):
+def _checked(ratio=2, overlap=False, logit_factor=1.0, value_factor=1.0):
     """`pool_logit_scale` of a pool whose output feeds a floored norm (so the location rests on the premise), the
-    executed logits scaled by ``logit_factor``."""
+    executed logits and values scaled by ``logit_factor`` and ``value_factor``."""
     g, out, _, _ = _graph(ratio, overlap)
     g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
            CROSS_ENTROPY)
@@ -185,27 +189,30 @@ def _checked(ratio=2, overlap=False, logit_factor=1.0):
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
 
     def executions(ops, seed):
-        return {op: [((xs[0], xs[1] * logit_factor), w, ctx) for xs, w, ctx in found]
+        return {op: [((xs[0] * value_factor, xs[1] * logit_factor), w, ctx) for xs, w, ctx in found]
                 for op, found in shipped.executions(ops, seed).items()}
     return pool_logit_scale(Replayed(d, executions), seeds=SEEDS)
 
 
 @pytest.mark.parametrize("ratio,overlap", ((2, False), (4, True)))
-def test_the_pool_logit_check_confirms_unit_logits_and_refutes_shrunk_ones(ratio, overlap):
-    """Executed at their unit constants the logits' RMS is about 1, twice the premised floor (LOGIT_SHARE of their
-    base value): confirmed. Executed at a quarter, the margins scale by the quarter and fall below 1: refuted."""
-    kept, shrunk = _checked(ratio, overlap), _checked(ratio, overlap, 0.25)
-    assert kept.confirmed and not shrunk.confirmed and not kept.unmeasured and not shrunk.unmeasured
-    (found,), (shrunk_found,) = kept.margins.values(), shrunk.margins.values()
+def test_the_pool_logit_check_confirms_unit_constants_and_refutes_shrunk_logits_or_values(ratio, overlap):
+    """Executed at their unit constants the values' and logits' RMS are about 1, twice the premised floors (LOGIT_SHARE
+    of their base values): confirmed. Shrinking both to a quarter scales the margin (the smaller ratio) by the quarter;
+    shrinking only the logits or only the values lowers it below 1 too: refuted."""
+    kept = _checked(ratio, overlap)
+    (found,) = kept.margins.values()
+    assert kept.confirmed and not kept.unmeasured
     assert found == pytest.approx((1 / LOGIT_SHARE,) * SEEDS, rel=0.25)
-    assert shrunk_found == pytest.approx(tuple(0.25 * m for m in found), rel=1e-9)
-    assert max(shrunk_found) < 1
+    both = _checked(ratio, overlap, 0.25, 0.25)
+    assert next(iter(both.margins.values())) == pytest.approx(tuple(0.25 * m for m in found), rel=1e-9)
+    for shrunk in (both, _checked(ratio, overlap, 0.25), _checked(ratio, overlap, value_factor=0.25)):
+        (shrunk_found,) = shrunk.margins.values()
+        assert not shrunk.confirmed and not shrunk.unmeasured and max(shrunk_found) < 1
 
 
-def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
-    """A norm reading a stream whose base ignores a branch holding a premised pool places its location over the region
-    the upstream floored norm's reading holds, so it is clipped to that norm's end: it names the pool's premise too, and
-    a build between the base and the location is refused until the pool's logit scale is confirmed."""
+def _clipped():
+    """A floored norm kv reading a stream whose base ignores its branch, a linear map of c_norm (floored) of a pool:
+    the derivation and the pool's output name."""
     g, out, _, _ = _graph(2)
     c_norm = g.norm(g.scale(out, Mono.of(width=-1), "s"), "c_norm", eps=1e-6)
     dm = g.dim("dm", base_size=CHANNELS, width=1)
@@ -214,9 +221,16 @@ def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
     kv = g.norm(g.scale(g.residual(stream, g.linear(c_norm, dm, "Wb"), "r"), Mono.of(width=-1), "s2"), "kv", eps=1e-6)
     g.loss(g.linear(kv, g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
+    return d, out.name
+
+
+def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
+    """A norm reading a stream whose base ignores a branch holding a premised pool places its location over the region
+    the upstream floored norm's reading holds, so it is clipped to that norm's end: it names the pool's premise too, and
+    a build between the base and the location is refused until the pool's logit scale is confirmed."""
+    d, pool_out = _clipped()
     rule = parameterize(d, ADAM)["Wo"]
     ends = {p.tensor: p for p in rule.past_crossover}
-    pool_out = out.name
     assert not {p.source for p in lower_premises(d.graph.tensors["kv"].producer, d.graph)}
     assert ends["c_norm"].premise == (pool_out,) and ends["kv"].at <= ends["c_norm"].at
     assert ends["kv"].premise == (pool_out,)

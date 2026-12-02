@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from functools import cache
+from unittest import mock
 
 import torch
 
@@ -13,7 +15,9 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
+from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inherited_premises, require_branch,
+                                            require_factor_branch)
+from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
@@ -120,6 +124,21 @@ def _scaled_mhc():
     return eps._premised_mhc(logit_scale=0.05)
 
 
+@cache
+def _pool_premised():
+    """A pool into a floored norm: the norm's location is premised on the pool's logit scale."""
+    g, out, _, _ = pools._graph(2)
+    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
+           CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _inherited(sourceless: bool):
+    """`inherited_premises` of `_pool_premised`, its premised locations naming no source when ``sourceless``."""
+    with mock.patch.object(base, "lower_premises", lambda *args: frozenset()) if sourceless else nullcontext():
+        return inherited_premises(_pool_premised())
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -153,6 +172,10 @@ PLANTS = {
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
+    "tensor_engine.parameterization:inherited_premises": Plant(lambda: _inherited(True), lambda: _inherited(False),
+                                                               raises=AssertionError),
+    "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
+        lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
