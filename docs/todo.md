@@ -172,11 +172,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups); the engine's own `adam_eps_placement`
     covers an ε whose exponent is at most every step's gradient exponent on the executed per-entry op (ε on g², the
-    factored / block estimators and every other transform have no placement theorem; `size_eps` reads no claim, so a
-    test, not the charge, keeps their eps claims uncredited). An explicit row-block estimator (`moment="rows"`) on a lookup-only matrix:
-    each row's mean square is diluted by read / fan_in (`SecondMoment.statistics`) while `Elementwise.eps` and `entry`
-    read the undiluted gradient, under `second-moment blocks are dense`, false there (refuse it, or read the
-    statistic). `adam_step_bound` needs b2 > 0; the engine accepts b2 = 0 (unbounded step for b1 > 0).
+    factored / block estimators and every other transform have no placement theorem; `size_eps` reads no claim:
+    `test_an_eps_claim_is_credited_only_where_the_placement_is_proved` keeps their eps claims uncredited). An explicit
+    row-block estimator (`moment="rows"`) on a lookup-only matrix: each row's mean square is diluted by read / fan_in
+    (`SecondMoment.statistics`) while `Elementwise.eps` and `entry` read the undiluted gradient, under `second-moment
+    blocks are dense`, false there (refuse it, or read the statistic). `adam_step_bound` needs b2 > 0; the engine
+    accepts b2 = 0 (unbounded step for b1 > 0).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.

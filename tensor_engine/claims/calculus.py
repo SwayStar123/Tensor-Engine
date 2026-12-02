@@ -672,7 +672,7 @@ ADAM_EPS_PLACEMENT = Claim(
     used_by=("read by no rule: justifies solve.size_eps' placement for the plain per-entry step (an eps at or below "
              "every gradient reading of its run leaves the step undamped up to a bounded factor; a row left unsized "
              "or flagged states assumptions.EPS_DAMPED_ONSET, outside this claim) and that step's degree 1 once its "
-             "eps damps it (calculus.Elementwise.below_damping_degree; the other estimators' is unproved)"),
+             "eps damps it (calculus.Elementwise.below_damping_degree; the estimators' is unproved)"),
     statement=("Per entry, eps outside the root (`Ops.adamUpdate`), at a fixed step count t (not the duration axis). "
                "(below) Gradients N^gamma_k a_k with every gamma_k >= delta, eps = N^delta eps0, N >= 1 and "
                "eps0 <= kappa sqrt(v_hat) at N = 1 (kappa per entry at the base scale; which entries carry a fixed "

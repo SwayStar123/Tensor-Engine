@@ -1020,7 +1020,7 @@ def test_an_eps_claim_is_credited_only_where_the_placement_is_proved():
     `adam_eps_placement` covers the plain per-entry step, the one transform reading `adam_damping`; every other
     transform's eps claim stays uncredited until its own placement is proved (todo O6)."""
     from tensor_engine import claim_readers, verification
-    eps_claims = {name for name, found in claim_readers.readers().items()
-                  if any(reader.split(".")[-1] == "eps" for reader in found)}
+    eps_claims = {name for name, found in claim_readers.readers().items()      # by reader method or claim name
+                  if name.endswith("_damping") or any("eps" in reader.split(".")[-1] for reader in found)}
     assert eps_claims > {"adam_damping"}
     assert {name for name in eps_claims if verification.credited(name)} == {"adam_damping"}
