@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — A causal softmax's rows read as their aggregate: K^2 = sum K_q / sum 1/K_q
+
+Row q of a causal mask sees K_q = min(q + 1, keys) keys. At constant scores the weights' energy is exactly sum_q 1/K_q,
+and under the row law (each row's visible cotangent energy at most K_q times the per-pair mean square) the score
+gradient's is at most e^{4M} rho^2 sum_q 1/K_q (claims.SOFTMAX_ROW_COUNT, proved on the executed rows for any row
+map). So the rules read the count K with K^2 = sum_q K_q / sum_q 1/K_q, which is min(queries, keys) up to a log
+(`softmax.row_count`; square: T / (2 H_T)^1/2). Executed (all four traced routes, zero queries, i.i.d. cotangent):
+ms(dq) matches the aggregate sum_q (K_q - 1) / K_q^2 within its seed band at T = 16-256 and rejects the full rows'
+(~ln T off). Consequences: the square causal exponent was right (the log is not an exponent); the rectangular one
+(top-left, keys outgrowing queries) was low by (keys / queries) per pair and now reads queries; a causal contraction
+over growing keys is whole again (`short_rows` removed), its softmax stating `row cotangent law`. A cotangent on one
+2-key row breaks the law in both branches (training: #539's control; init, random keys: rms(dq) ~ T^-1/2 against
+T^-1). The attend's whole reading needs no operator norm: Cauchy-Schwarz at the weights' exact energy.
+(`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
+
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
 
 The training reading of a contract / attend backward sum (`contract_backward_*_aligned`, `attend_backward_*_aligned`)
@@ -44,7 +59,7 @@ stated as `no local concentration`. Fourteen executed counterexamples (shipped o
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
   square causal case. `along` retakes `positions_match` and the consumers' marks on the mapped scales.
-The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
+The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (fixed: the next entry above).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and
 every consumer of the scores is such a normaliser). With K_eff one outside them, the rule reads the

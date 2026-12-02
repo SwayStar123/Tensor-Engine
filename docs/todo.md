@@ -176,10 +176,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
     Attention group: the four backward claims' aligned readings are credited (`*_aligned`, read only over whole tensors
     with fixed head slices and whole pairs: elsewhere the rule reads the two-term claim, as before, stated as `no local
-    concentration` where K_eff is one). Open: the softmax rule's weight exponent -keys is low under a causal mask whose
-    keys outgrow its queries by at least (keys / queries)^1/2 (a typical query sees ~queries keys); its backward's
-    1 / keys is low by up to keys^1/2 for a gradient on a causal mask's first rows; an attend over values of another
-    position count than its keys does not read the broadcast's sum over the keys. `contract_init_forward`
+    concentration` where K_eff is one); a causal softmax reads its rows' aggregate (`softmax.row_count`, under the
+    stated row cotangent law). Open: an attend over values of another position count than its keys does not read the
+    broadcast's sum over the keys; a causal ray flipping min(keys, queries) refuses (`softmax.check_rows`). `contract_init_forward`
     and `attend_mean_plus_noise` stay conditional (the moments premise, the values' beta): crediting a claim whose
     premises a use decides (`Derivation.decided`) needs credit per use, which `verification.credited` does not have.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is

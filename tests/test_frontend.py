@@ -4433,11 +4433,14 @@ class GrowingCausal(nn.Module):
 
 
 @pytest.mark.parametrize("route", ["is_causal", "bool", "float", "masked_fill"])
-def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_whole_tensor_reading(route):
-    """Every traced route to a triangular mask gives the causal softmax: over keys that grow its first rows are short,
-    so the contraction is not whole (`base.whole_pairs`; the executed counterexample:
-    `tests/test_claims_attention.py`), while its attend is. Over a fixed number of positions both are."""
+def test_a_traced_causal_attention_over_growing_keys_reads_its_rows_aggregate(route):
+    """Every traced route to a triangular mask gives the causal softmax, whose count is its rows' aggregate
+    (`softmax.row_count`: the sequence's) and which states the row law over growing keys (its executed conformance:
+    `tests/test_causal_rows.py`); the contraction and attend are whole. Over a fixed number of positions too, with no
+    row law."""
+    from tensor_engine.primitives import of
     from tensor_engine.primitives.base import whole_pairs
+    from tensor_engine.primitives.softmax import ROW_LAW
 
     def attention(traced):
         return [[op for op in traced.graph.ops if op.kind == kind] for kind in ("contract", "softmax", "attend")]
@@ -4445,10 +4448,10 @@ def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_
                     (8, 16), {"idx": "BT"})
     (contract,), (softmax,), (attend,) = attention(growing)
     assert softmax.attrs["mask"] == "causal" and softmax.attrs["keys"] == contract.attrs["keys"] != ONE
-    assert contract.attrs["short_rows"] and not whole_pairs(contract) and whole_pairs(attend)
+    assert whole_pairs(contract) and whole_pairs(attend) and ROW_LAW in of(softmax).own_stated(softmax)
     (contract,), (softmax,), (attend,) = attention(trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"}))
     assert softmax.attrs["mask"] == "causal" and contract.attrs["keys"] == ONE
-    assert whole_pairs(contract) and whole_pairs(attend)
+    assert whole_pairs(contract) and whole_pairs(attend) and ROW_LAW not in of(softmax).own_stated(softmax)
 
 
 @pytest.mark.parametrize("frontend", ["sdpa", "mha"])

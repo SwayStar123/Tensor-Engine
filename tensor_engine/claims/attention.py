@@ -408,7 +408,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
                "constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on "
                "its q+1 unmasked keys and 0 on the masked ones; for any scores every weight is in [0, 1] "
                "(and each row sums to 1: `Ops.causalSoftmaxRow_sum`). Exponent: -keys, reading K = q+1 = N^keys "
-               "for a typical row (q ~ T/2, so K = Theta(T)). The rule uses this exponent for every input "
+               "for its rows' aggregate (`softmax_row_count`). The rule uses this exponent for every input "
                "(only the input's boundedness is required); for non-uniform weights it is the weights' mean "
                "1/K, while their RMS lies between 1/K and 1/sqrt(K) (a weight concentrated on O(1) keys). "
                "Spread attention: scores whose range on the unmasked keys is at most 2M (s_j - s_k <= 2M for "
@@ -452,7 +452,8 @@ SOFTMAX_DERIVATIVE = Claim(
                "[e^{-2M}/K, e^{2M}/K] (`softmax_uniform_init`), so e^{-4M} sum_{k<=q} (v_k - mean v)^2 / K^2 "
                "<= sum_k dS_k^2 <= e^{4M} sum_{k<=q} v_k^2 / K^2: the exponent (RMS over the K keys) v - keys "
                "holds two-sided (v not concentrated on its mean) with constants e^{+-4M}, reading K = N^keys "
-               "for a typical row. Assumption of the rule (spread attention): M bounded independently of the "
+               "for its rows' aggregate (`softmax_row_count`, under its row law). Assumption of the rule (spread "
+               "attention): M bounded independently of the "
                "scaling axes. "
                "Any scores (round 3), with P the row's weights, D = sum_j v_j P_j and sums over the K unmasked "
                "keys: (i) exactly sum_k dS_k^2 = sum_k P_k^2 (v_k - D)^2; (ii) sum_k dS_k^2 <= (1/4) sum_k v_k^2 "
@@ -706,10 +707,51 @@ ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
 """,
 )
 
+SOFTMAX_ROW_COUNT = Claim(
+    name="softmax_row_count",
+    used_by="primitives.softmax.row_count (the keys a causal softmax or sink softmax's rules read)",
+    statement=("Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = "
+               "r i + 1 keys k <= r i; r = the identity for square causal rows, r i = min(i, Tk - 1) for Tq queries "
+               "over Tk keys, top-left as torch's is_causal). (i) At constant scores the weights' energy is exactly "
+               "sum_i 1/K_i. (ii) At any scores whose range on each row's visible keys is at most 2M the score "
+               "gradient's energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the "
+               "row law (each row's visible cotangent energy at most K_i rho^2) it is at most e^{4M} rho^2 sum_i "
+               "1/K_i. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible cotangent energy) for "
+               "any bound pmax_i on row i's visible weights. (v) Without the row law no aggregate holds: a unit "
+               "cotangent (1, -1) on a 2-key row at constant scores gives energy 1/2, a quarter of its own, whatever "
+               "the other rows. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and sum_q (q+1) = T(T+1)/2, so "
+               "the per-visible-pair mean squares (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log T)/(T(T+1)): the exponent "
+               "-2 keys up to a log. The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i: min(queries, keys) "
+               "up to a log, under the row law for the score gradient."),
+    terms=(),
+    lean_identity="""
+(∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),
+    ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
+  (∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M : ℝ),
+    (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
+    ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+      ≤ Real.exp (4 * M) * ∑ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) ∧
+  (∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M ρ : ℝ),
+    (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
+    (∀ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2) →
+    ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+      ≤ Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
+  (∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (b : ℝ) (pmax : Fin R → ℝ),
+    (∀ i k, k ≤ r i → Ops.causalSinkRow (r i) (s i) b k ≤ pmax i) →
+    ∑ i, ∑ k, Ops.causalSinkBackRow (r i) (s i) b (v i) k ^ 2
+      ≤ ∑ i, pmax i ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0)) ∧
+  (∀ (T : ℕ) (q : Fin T) (c : ℝ), (q : ℕ) = 1 →
+    ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c)
+        (fun k => if (k : ℕ) = 0 then 1 else if (k : ℕ) = 1 then -1 else 0) k ^ 2 = 1 / 2) ∧
+  ∀ T : ℕ, (∑ q : Fin T, 1 / (((q : ℕ) : ℝ) + 1)) ≤ 1 + Real.log T ∧
+    ∑ q : Fin T, (((q : ℕ) : ℝ) + 1) = (T : ℝ) * (T + 1) / 2
+""",
+)
+
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
           CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
           CONTRACT_BACKWARD_QUERIES_ALIGNED, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
-          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES_ALIGNED,
+          SOFTMAX_ROW_COUNT, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES_ALIGNED,
           ATTEND_BACKWARD_PROBS_ALIGNED)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps

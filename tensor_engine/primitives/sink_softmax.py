@@ -41,7 +41,7 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
                    visible_keys, weight_gradient, use_positions)
-from .softmax import (MASKS, Mask, RowLaw, causal_narrows, readable, row_visibility, softmax_forward, softmax_pairs,
+from .softmax import (MASKS, Mask, RowLaw, readable, row_stated, row_visibility, softmax_forward, softmax_pairs,
                       softmax_sums)
 from .attend import mean_cosine
 
@@ -89,13 +89,15 @@ class SinkSoftmax(Primitive):
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
-        shown = softmax_pairs(graph, x, mask, keys, queries)
-        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
-                         mask=mask, uses=uses)
+        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, mask=mask, uses=uses,
+                         **softmax_pairs(graph, x, mask, keys, queries))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def narrows(self, op, own):
-        return causal_narrows(op, own)
+        return False      # as softmax's
+
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + row_stated(op)
 
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
@@ -117,7 +119,7 @@ class SinkSoftmax(Primitive):
         param_activation=Sum(WEIGHT, broadcast_pick(
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("SOFTMAX_ROW_COUNT",)       # its rows (`softmax.row_count`)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""

@@ -12,13 +12,13 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Attention
-import TensorEngine.Proofs.AttentionBasic
+import TensorEngine.Proofs.AttnCalc.RowCount
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
+import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -272,6 +272,49 @@ theorem softmax_derivative_identity_holds : softmax_derivative_identity := by
     refine ⟨?_, ?_⟩
     · rw [e4]; exact causalSoftmaxBackRow_sq_le q s dP _ fun k hk => (hsp k hk).2
     · rw [e4']; exact causalSoftmaxBackRow_sq_ge q s dP _ (by positivity) fun k hk => (hsp k hk).1
+
+theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
+  have hrows : ∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M : ℝ),
+      (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
+      ∑ i, ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+        ≤ ∑ i, Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by
+    intro R T r s v M hM
+    refine Finset.sum_le_sum fun i _ => ?_
+    have h := (softmax_derivative_identity_holds.2.2.2.2.1 T (r i) (s i) (v i) M (hM i)).1
+    calc ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+        ≤ Real.exp (4 * M) / (((r i : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0) := h
+      _ = Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by ring
+  refine ⟨fun R T r c => ?_, fun R T r s v M hM => ?_, fun R T r s v M ρ hM hρ => ?_,
+    fun R T r s v b pmax hP => ?_, fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T,
+      AttnCalc.sum_fin_succ_real T⟩⟩
+  · refine Finset.sum_congr rfl fun i _ => ?_
+    simp only [softmax_uniform_init_identity_holds.1 T (r i) c]
+    exact AttnCalc.const_row_energy (r i)
+  · refine (hrows R T r s v M hM).trans (le_of_eq ?_)
+    rw [Finset.mul_sum]
+  · refine (hrows R T r s v M hM).trans ?_
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    have hK : 0 < ((r i : ℕ) : ℝ) + 1 := by positivity
+    have h1 : (∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2
+        ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2 / (((r i : ℕ) : ℝ) + 1) ^ 2 :=
+      div_le_div_of_nonneg_right (hρ i) (by positivity)
+    have h2 : (((r i : ℕ) : ℝ) + 1) * ρ ^ 2 / (((r i : ℕ) : ℝ) + 1) ^ 2
+        = ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := by
+      have hK' : ((r i : ℕ) : ℝ) + 1 ≠ 0 := hK.ne'
+      field_simp <;> ring
+    calc Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2)
+        ≤ Real.exp (4 * M) * (ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1))) :=
+          mul_le_mul_of_nonneg_left (h1.trans_eq h2) (Real.exp_pos _).le
+      _ = Real.exp (4 * M) * ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := by ring
+  · exact Finset.sum_le_sum fun i _ => AttnCalc.sink_back_sq_le (r i) (s i) b (v i) (pmax i) (hP i)
+  · refine (softmax_derivative_identity_holds.2.1 T q c _).2.1.trans ?_
+    obtain ⟨hQ, hS⟩ := AttnCalc.two_key_sums q hq
+    have hK : ((q : ℕ) : ℝ) + 1 = 2 := by
+      rw [hq]
+      norm_num
+    rw [hQ, hS, hK]
+    norm_num
 
 theorem attend_backward_values_scaling_holds : attend_backward_values_scaling := by
   intro N t w μ σ hN
