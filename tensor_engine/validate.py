@@ -4645,14 +4645,13 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     margins: dict[str, tuple[float, ...]] = {}
     for source, found in reads.items():
         def margin(op, xs, found=found) -> float:
-            least = math.inf
+            ratios = []
             for i, value, rank, axes in found[op]:
                 x = xs[i].double()
                 if x.ndim != rank:
                     return math.nan
-                for y in (x, *((x.mean(dim=axes),) if axes else ())):
-                    least = min(least, y.pow(2).mean().sqrt().item() / value)
-            return least
+                ratios += [y.pow(2).mean().sqrt().item() / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
+            return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it
         by_op = _on_base_build(model, list(found), margin, seeds, first_seed)
         if by_op.unmeasured:
             unmeasured.setdefault(source, "; ".join(f"{op}: {why}" for op, why in by_op.unmeasured.items()))
