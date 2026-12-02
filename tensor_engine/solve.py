@@ -3835,7 +3835,8 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
-    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer,
+                        pretrained_with=optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -4523,8 +4524,10 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                    init: dict[str, Mono | str] | None, optimizer) -> Derivation:
-    """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
+                    init: dict[str, Mono | str] | None, optimizer, pretrained_with=None) -> Derivation:
+    """`derive` on ``full`` given its `unstepped_graph` ``stepped``. ``pretrained_with``: the optimizer `derive_for`
+    derives for, which a weight frozen with ``pretrained=True`` was trained with (`_pretraining`); `derive` applies no
+    optimizer's update structure, so passes none."""
     from .provenance import memoized     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
@@ -4532,7 +4535,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
-            derivation = _derive(graph, assumptions, init_independent_of, init, optimizer=optimizer)
+            derivation = _derive(graph, assumptions, init_independent_of, init, optimizer=pretrained_with)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
@@ -4711,8 +4714,8 @@ class _ShareStep:
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None, start: Propagation | None = None, optimizer=None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
-    is solved with (`_derived_propagation`, from ``start``). ``optimizer``: the one derived for, which a pretrained
-    weight declared without its own was trained with (`_pretraining`)."""
+    is solved with (`_derived_propagation`, from ``start``). ``optimizer``: the one `derive_for` derives for, which a
+    pretrained weight declared without its own was trained with (`_pretraining`)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
@@ -5319,8 +5322,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with.
     ``upstream``: filled with each pretraining derivation (`Derivation.upstream`). Each is `derive_for`'s under the
-    optimizer it was trained with (its declared one, else ``optimizer``, the one derived for), so it states that
-    optimizer's premises; with none, `derive`'s."""
+    optimizer it was trained with (its declared one, else ``optimizer``, the one `derive_for` derives for), so it states
+    that optimizer's premises; with none, `derive`'s."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:

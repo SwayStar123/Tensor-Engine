@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import (ADAM, MUON, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, solve,
-                           validate, verification)
+from tensor_engine import (ADAM, HYPERP, MUON, SGD, SOAP, derive, derive_for, export_rules, lint, load_rules,
+                           parameterize, solve, validate, verification)
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER, Decided, Decision
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
@@ -19,7 +19,7 @@ from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
 from tests import known_misses
-from tests.models_pretrained import pretrained_deep
+from tests.models_pretrained import pretrained_deep, pretrained_mlp
 
 MATCHED = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))     # every stepped rule gets a schedule
 # distinct per field, so no shared shift cancels in a difference (UnitInit's sigma - alpha cancels any sigma shift)
@@ -190,6 +190,18 @@ PRETRAINED = {      # graph, the optimizer it was pretrained with (None: the one
 }
 
 
+def _scales(found):
+    """A derivation's solved scales: each parameter's sigma and mu, and the (sigma, mu, grown) it was evaluated at."""
+    return ({name: (r.sigma, r.mu) for name, r in found.params.items()}, dict(found.scales))
+
+
+def _derived_by_derive(monkeypatch, declared):
+    """Every pretraining run from here on derived as `derive` derives it (`_pretraining` before it called
+    `derive_for`): the declared optimizer's structures only, no optimizer pass."""
+    monkeypatch.setattr(solve, "derive_for", lambda g, optimizer, a, independent, init: solve.derive(
+        g, a if declared is None else solve._for(g, optimizer, a), independent, init))
+
+
 @pytest.mark.parametrize("case", PRETRAINED)
 def test_a_pretraining_run_states_its_optimizer_s_premises_at_unchanged_scales(case, monkeypatch):
     """The pretraining run is `derive_for`'s under its optimizer, so its optimizer's premises and decisions reach
@@ -200,13 +212,22 @@ def test_a_pretraining_run_states_its_optimizer_s_premises_at_unchanged_scales(c
         for v in rule.verification.values():
             assert premises <= set(v.exists.stated)
             assert all(any(i.startswith(prefix) for i in v.exists.issues) for prefix in issues)
-    monkeypatch.setattr(solve, "derive_for", lambda g, optimizer, a, independent, init: solve.derive(
-        g, a if declared is None else solve._for(g, optimizer, a), independent, init))
-    plain = derive_for(graph(), ADAM)       # the pretraining run as `derive` derives it
-    def scales(found):
-        return {name: (r.sigma, r.mu) for name, r in found.params.items()}
-    assert scales(plain) == scales(d) and list(map(scales, plain.upstream)) == list(map(scales, d.upstream))
+    _derived_by_derive(monkeypatch, declared)
+    plain = derive_for(graph(), ADAM)
+    assert _scales(plain) == _scales(d) and list(map(_scales, plain.upstream)) == list(map(_scales, d.upstream))
     assert {s.name for s in verification.charged(plain, {})} < {s.name for s in verification.charged(d, {})}
+
+
+@pytest.mark.parametrize("graph, optimizer", [(pretrained_mlp, MUON), (pretrained_mlp, SOAP), (pretrained_mlp, HYPERP),
+                                              (pretrained_deep, MUON)],
+                         ids=["mlp-muon", "mlp-soap", "mlp-hyperp", "deep-muon"])
+def test_plain_derive_pretrains_under_no_optimizer_s_structures(graph, optimizer, monkeypatch):
+    """`derive(..., optimizer=)` applies no optimizer's update structures, so neither does its pretraining run of a
+    weight frozen with ``pretrained=True``: its scales are the `derive` path's."""
+    d = derive(graph(), optimizer=optimizer)
+    _derived_by_derive(monkeypatch, None)
+    old = derive(graph(), optimizer=optimizer)
+    assert _scales(old) == _scales(d) and list(map(_scales, old.upstream)) == list(map(_scales, d.upstream))
 
 
 def test_a_decision_the_engine_did_not_derive_is_an_issue_of_every_coefficient(adam_mlp):
@@ -263,8 +284,10 @@ def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(mod
 def test_the_probe_runs_every_gauge_whose_declaration_is_honoured():
     """A declaration is honoured only for `PROBED_GAUGES`, the gauges the probe above iterates: every gauge class
     declaring one is among them."""
-    declaring = {k for k in Gauge.__subclasses__() if "reads_solve" in vars(k) and k.__module__.startswith("tensor_")}
-    assert declaring == set(PROBED_GAUGES) and len(PROBED_GAUGES) == len(declaring)
+    def subclasses(kind):
+        return {kind, *(k for sub in kind.__subclasses__() for k in subclasses(sub))}
+    declaring = {k for k in subclasses(Gauge) if "reads_solve" in vars(k) and k.__module__.startswith("tensor_")}
+    assert declaring == set(PROBED_GAUGES)
 
 
 def test_the_solve_probe_catches_a_wrong_solve_free_declaration(monkeypatch):
