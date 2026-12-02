@@ -1595,6 +1595,7 @@ formal/TensorEngine/Proofs/NormLimit/Tau0A.lean
 formal/TensorEngine/Proofs/NormLimit/Tau0B.lean
 formal/TensorEngine/Proofs/NormLimit/Tau0C.lean
 formal/TensorEngine/Proofs/NormLimit/Tau0D.lean
+formal/TensorEngine/Proofs/NormLip.lean
 formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/Pairing.lean
@@ -2375,7 +2376,6 @@ formal/TensorEngine/Proofs/RuleCheck/LowerConcat.lean
 formal/TensorEngine/Proofs/RuleCheck/LowerRule.lean
 formal/TensorEngine/Proofs/RuleCheck/ModelSpec.lean
 formal/TensorEngine/Proofs/RuleCheck/NoEmit.lean
-formal/TensorEngine/Proofs/RuleCheck/NormLip.lean
 formal/TensorEngine/Proofs/RuleCheck/Param.lean
 formal/TensorEngine/Proofs/RuleCheck/PerOp4.lean
 formal/TensorEngine/Proofs/RuleCheck/PerOp5.lean
@@ -3197,6 +3197,7 @@ formal/TensorEngine/Rules/Claims/MulDelta.lean
 formal/TensorEngine/Rules/Claims/MulForward.lean
 formal/TensorEngine/Rules/Claims/NormalizedResidualBackward.lean
 formal/TensorEngine/Rules/Claims/NormalizedResidualForward.lean
+formal/TensorEngine/Rules/Claims/NormalizedResidualStreamBackward.lean
 formal/TensorEngine/Rules/Claims/PropagationSplit.lean
 formal/TensorEngine/Rules/Claims/ReshapeBackwardScatter.lean
 formal/TensorEngine/Rules/Claims/ReshapeForward.lean
