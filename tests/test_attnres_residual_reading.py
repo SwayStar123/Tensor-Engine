@@ -256,7 +256,8 @@ def test_a_pseudo_query_not_read_by_one_normaliser_has_no_law(through):
     counted = finite_width.counted(d, {"depth": 2})
     (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2), damping=0.0)
                if r.tensor == final.output.name)
-    assert f"{final.output.name} is read by " in read.undetermined and "not by one normaliser alone" in read.undetermined
+    why = read.undetermined
+    assert f"{final.output.name} is read by " in why and "not by one normaliser alone" in why
 
 
 def test_a_reads_bound_is_its_builds_and_unknown_at_another():

@@ -742,7 +742,8 @@ def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
     declared_d = fw.declare(d, ADAM, counted, **SIGN)
     held = {c.held for cs in declared_d.crossovers.values() for c in cs if c.span is not None and c.axis == "width"}
     assert held == {(("batch", 2.0),)}
-    (law, *_), op = counted.values(), next(op for op in d.graph.ops if op.output.name in counted)
+    op = next(op for op in d.graph.ops if op.output.name in counted)
+    law = counted[op.output.name]
     hard = next(c for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name and c.axis == "width"
                 and fw._hard(c, fw.SignAction))
     along = replace(hard, axis="batch")      # the same reading along batch
