@@ -371,7 +371,12 @@ def test_innovation_laws_reach_the_exported_assumptions():
     assert not names["sign_symmetric"] & {"fixed-memory offset condition", "iid Gaussian innovations, frozen parameter"}
     assert {"iid Gaussian innovations, frozen parameter", "independent sign-symmetric innovations"} <= names["gaussian"]
     assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
-    assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
+    # the values agree; each scheduled coefficient's value part names its law's assumptions (`verification.Reads`)
+    values = {law: {c: {k: v for k, v in e.items() if k != "value"} for c, e in entry["entries"].items()}
+              for law, entry in exported.items()}
+    assert values["gaussian"] == values["sign_symmetric"] == values[None]
+    assert all(offset_law <= set(exported["sign_symmetric"]["entries"][c]["value"]["stated"])
+               for c in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
 
 
 def _exported_rests_on(optimizer, law):
@@ -423,6 +428,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
         "level": "undetermined",
+        "value": {k: list(getattr(rule.verification["lr"].value, k)) for k in ("uncredited", "stated", "issues")},
         "conformance": [],
     }
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -479,7 +485,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

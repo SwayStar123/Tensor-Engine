@@ -26,9 +26,9 @@ from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
+from .verification import Level, Outcome as Conformance, Part, Verification, charged, follows, verified, weakest
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -540,6 +540,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             if value is not None:
                 found = rule.verification[coefficient]
                 entries[coefficient]["level"] = found.level.value
+                entries[coefficient]["value"] = _part(found.value)
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
         # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
@@ -587,13 +588,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     rests_on = [_stated(item) for item in charged(derivation, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
-    # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
+    # a factor's value is the solve's (`verification.verified`), failed by the misses every rule carries (`failed`);
     # its conformance is its parameter's own (`verification.conformed`): not the factor's
-    shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()} or {
-        verified(derivation, charged(derivation, {}))}
+    shared = {v.misses for rule in rules.values() for v in rule.verification.values()} or {()}
     if len(shared) != 1:
-        raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
-    factors = dict.fromkeys(derivation.factors, shared.pop())
+        raise ValueError(f"the rules carry {len(shared)} lists of misses, not one to give the factors")
+    factor = verified(derivation)
+    if misses := shared.pop():
+        factor = replace(factor, misses=misses, level=Level.CONFORMANCE_FAILED)
+    factors = dict.fromkeys(derivation.factors, factor)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -605,19 +608,26 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _expression(factor),
                                "premises": [_stated(item) for item in qualified_by[name]],
-                               "level": factors[name].level.value, "verification": _links({name: factors[name]})}
+                               "level": factors[name].level.value, "value": _part(factors[name].value),
+                               "verification": _links({name: factors[name]})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
-LINKS = ("uncredited", "stated", "issues", "misses")     # an owner's `Verification`s share these, not their levels
+PART = ("uncredited", "stated", "issues")       # a `verification.Part`'s links
+LINKS = ("exists", "misses")     # an owner's `Verification`s share these, not their levels or value parts
+
+
+def _part(part: Part) -> dict:
+    return {k: list(getattr(part, k)) for k in PART}
 
 
 def _links(found: Mapping[str, Verification]) -> dict:
-    """The links ``found``'s coefficients share (`verification.statuses` charges every one alike)."""
-    links = {tuple(getattr(v, k) for k in LINKS) for v in found.values()}
+    """The links ``found``'s coefficients share (`verification.statuses`, `failed`)."""
+    links = {(v.exists, v.misses) for v in found.values()}
     if len(links) != 1:
         raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
-    return dict(zip(LINKS, map(list, links.pop())))
+    exists, misses = links.pop()
+    return {"exists": _part(exists), "misses": list(misses)}
 
 
 def _load_conformance(notes, where: str) -> tuple:
@@ -690,25 +700,35 @@ def _load_contract(value, name: str) -> Contract | None:
     return Contract(value["optimizer"], tuple(value["update"]))
 
 
-def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
-    if not isinstance(links, Mapping) or set(links) != set(LINKS) or not all(
-            isinstance(found, list) and all(isinstance(item, str) for item in found) for found in links.values()):
-        raise ValueError(f"{where}.verification: expected lists of strings {', '.join(LINKS)}")
+def _strings(found) -> bool:
+    return isinstance(found, list) and all(isinstance(item, str) for item in found)
+
+
+def _parts(*found) -> bool:
+    return all(isinstance(part, Mapping) and set(part) == set(PART) and all(map(_strings, part.values()))
+               for part in found)
+
+
+def _load_verification(level, links, value, where: str, *, undetermined: bool = False) -> Verification:
+    """A coefficient's `Verification` from its level, its owner's shared ``links`` and its ``value`` part."""
+    if (not isinstance(links, Mapping) or set(links) != set(LINKS) or not _strings(links["misses"])
+            or not _parts(links["exists"], value)):
+        raise ValueError(f"{where}.verification: expected {{exists: {{{', '.join(PART)}}}, misses}} and a value part "
+                         "of the same lists of strings")
     try:
         level = Level(level)
     except ValueError:
         raise ValueError(f"{where}.verification: unknown level {level!r}") from None
+    exists, value = (Part(**{k: tuple(part[k]) for k in PART}) for part in (links["exists"], value))
     if undetermined:
         expected = Level.UNDETERMINED
     elif links["misses"]:
         expected = Level.CONFORMANCE_FAILED
-    elif links["stated"] or links["issues"]:
-        expected = Level.STATED
     else:
-        expected = Level.DERIVED if links["uncredited"] else Level.PROVED
+        expected = weakest(exists.level, value.level)
     if level is not expected:
         raise ValueError(f"{where}.verification: expected level {expected.value!r}, got {level.value!r}")
-    return Verification(level, **{k: tuple(links[k]) for k in LINKS})
+    return Verification(level, value, exists, tuple(links["misses"]))
 
 
 def _capture(c: Capture) -> dict:
@@ -817,7 +837,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
             if values[coefficient] is not None:
                 verification[coefficient] = replace(_load_verification(
-                    entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
+                    entry["level"], parameter.get("verification"), entry.get("value"), f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
@@ -926,8 +946,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
-    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}")
-                           for name, entry in data["factors"].items()}
+    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), entry.get("value"),
+                                                    f"factors.{name}") for name, entry in data["factors"].items()}
     gains = data.get("base_gains")
     if (not isinstance(gains, Mapping) or bool(gains) != unit_rules(result)
             or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf

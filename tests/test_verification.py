@@ -1,16 +1,23 @@
 """Each emitted coefficient's verification status (`tensor_engine.verification`): its weakest link, never stronger than
 what its derivation read."""
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 
 from tensor_engine import ADAM, SGD, derive_for, export_rules, lint, load_rules, parameterize, validate, verification
+from tensor_engine.assumptions import DECAY_STEP_STATIONARITY
+from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.sde import Undetermined
+from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, UnitInit, _rendered
+from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.verification import Level
 from tests import known_misses
+
+MATCHED = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))     # every stepped rule gets a schedule
+# distinct per field, so no shared shift cancels in a difference (UnitInit's sigma - alpha cancels any sigma shift)
+SIGMA, MU, GRAD = Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(1, 5)), Mono.of(width=Fraction(-1, 7))
 
 
 @pytest.fixture(scope="module")
@@ -19,31 +26,108 @@ def mlp():
     return d, parameterize(d, SGD)
 
 
-def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(mlp):
-    d, rules = mlp
-    uncredited = {c for c in d.claims_read if not verification.credited(c)}
-    stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
-                               *(s for r in rules.values() for s in r.assumes))}
-    assert uncredited and stated
-    assert any(stated - {s.name for s in rule.assumes} for rule in rules.values())     # the union reaches beyond each
+@pytest.fixture(scope="module")
+def adam_mlp():
+    d = derive_for(M.mlp(2), ADAM)
+    return d, parameterize(d, ADAM)
+
+
+def _reads(d, optimizer=SGD, gauge=MultiplierFree(), training=None):
+    return _rendered(d, optimizer, gauge, training, "update", None)[1]
+
+
+def test_every_coefficient_shares_the_derivation_existing_on_every_link_of_the_solve(adam_mlp):
+    """No LP narrowing: every coefficient's `exists` part is the derivation's every LP link."""
+    d, rules = adam_mlp
+    lp = verification.exists(d)
+    assert set(lp.stated) == {s.name for s in verification.charged(d, {})} == {s.name for s in d.stated}
+    assert {c for c in d.claims_read if not verification.credited(c)} <= set(lp.uncredited)
+    assert lp.issues == tuple(map(str, d.unresolved)) and lp.stated and lp.uncredited
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
-        for v in rule.verification.values():
-            assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
+        assert all(v.exists == lp for v in rule.verification.values())
+
+
+def test_a_coefficient_reading_the_solve_carries_every_lp_link_and_its_rendering_only_its_own(adam_mlp):
+    d, rules = adam_mlp
+    lp, reads = verification.exists(d), _reads(d, ADAM)
+    readers = [(rule.verification[c], reads[n][c]) for n, rule in rules.items() for c in rule.verification]
+    assert any(r.solve for _, r in readers) and any(not r.solve for _, r in readers)
+    for v, r in readers:
+        for link in ("uncredited", "stated", "issues"):
+            assert (set(getattr(lp, link)) <= set(getattr(v.value, link))) is r.solve or not getattr(lp, link)
+        assert {s.name for s in r.stated} <= set(v.value.stated)
+    w_h1 = rules["W_h1"].verification
+    assert DECAY_STEP_STATIONARITY.name in w_h1["weight_decay"].value.stated
+    assert DECAY_STEP_STATIONARITY.name not in {*w_h1["init_std"].value.stated, *lp.stated}
+    for rule in rules.values():     # nothing a rule rests on is dropped
+        assert {s.name for s in rule.assumes} <= {s for v in rule.verification.values() for s in v.stated}
+
+
+def test_a_level_is_never_stronger_than_either_part(adam_mlp):
+    _, rules = adam_mlp
+    order = list(Level).index
+    found = [v for rule in rules.values() for v in rule.verification.values()]
+    assert {v.value.level for v in found} - {v.exists.level for v in found}     # some value part is stronger
+    assert all(order(v.level) <= min(order(v.value.level), order(v.exists.level)) for v in found)
+
+
+def _shifted(d):
+    """``d`` with every solve-decided scale a renderer reads moved off the solution."""
+    def move(m, by):
+        return None if m is None else m + by
+    return replace(d, params={name: replace(
+        r, sigma=move(r.sigma, SIGMA), mu=move(r.mu, MU), grad=move(r.grad, GRAD), grad_peak=move(r.grad_peak, GRAD),
+        eps_gradient=move(r.eps_gradient, GRAD), proven_grad=move(r.proven_grad, GRAD),
+        layer_grads=tuple(move(g, GRAD) for g in r.layer_grads)) for name, r in d.params.items()})
+
+
+def _solve_probe(d, gauge, training=MATCHED) -> tuple[set, set, set]:
+    """(the coefficients declared not to read the solve, those of them a moved solve changes, the declared readers it
+    changes), each as (rule, coefficient)."""
+    rules, reads = _rendered(d, ADAM, gauge, training, "update", None)
+    moved = _rendered(_shifted(d), ADAM, gauge, training, "update", None)[0]
+    free = {(n, c) for n, by in reads.items() for c, r in by.items()
+            if not r.solve and getattr(rules[n], c) is not None}
+    changed = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) != getattr(moved[n], c)}
+    return free, changed & free, changed - free
+
+
+@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
+@pytest.mark.parametrize("model", ["mlp", "transformer"])
+def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, gauge):
+    """The gauge's (`Gauge.reads_solve`) and the 1 - beta clocks' declarations, executed: moving every solved scale
+    leaves each declared solve-free coefficient as rendered and moves some declared reader (the probe has power)."""
+    d = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM)
+    free, wrong, readers = _solve_probe(d, gauge)
+    unread = {c for c in ("multiplier", "init_std") if c not in gauge.reads_solve}
+    assert {c for _, c in free} == unread | {"one_minus_beta1", "one_minus_beta2"}
+    assert not wrong and readers
+
+
+def test_the_solve_probe_catches_a_gauge_wrongly_declaring_a_reader_solve_free():
+    class Unread(MultiplierFree):
+        reads_solve = ()
+    free, wrong, _ = _solve_probe(derive_for(M.mlp(2), ADAM), Unread())
+    assert {c for _, c in wrong} == {"init_std"} and wrong <= free
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):
-    """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient."""
+    """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient reading the solve or a
+    rendering computation, and no other."""
     from tensor_engine import parameterization
     from tensor_engine.claims.core import claims_computed
     d, seen, statuses = derive_for(M.mlp(2), ADAM), [], verification.statuses
-    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read: seen.append(set(read)) or
-                        statuses(d, rules, read))
+    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read, reads: seen.append((set(read), reads)) or
+                        statuses(d, rules, read, reads))
     with claims_computed() as read:
         rules = parameterize(d, ADAM)
-    assert seen == [read] and read - set(d.claims_read)
-    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
-               for rule in rules.values() for v in rule.verification.values())
+    ((found, reads),) = seen
+    rendering = {c for c in read - set(d.claims_read) if not verification.credited(c)}
+    assert found == read and rendering
+    charged = {(rendering <= set(v.value.uncredited), reads[n][c].solve or reads[n][c].rendering)
+               for n, rule in rules.items() for c, v in rule.verification.items()}
+    assert charged == {(True, True), (False, False)}
 
 
 def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
@@ -72,7 +156,7 @@ def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
 
 def _bare(graph, claims, stated=(), issues=()):
     return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           unresolved=list(issues))
+                           param_stated={}, unresolved=list(issues))
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):
@@ -97,7 +181,7 @@ def test_an_op_kind_declaring_no_claim_is_an_uncredited_link(monkeypatch):
 def test_an_undetermined_coefficient_is_undetermined_whatever_it_reads(mlp):
     d, rules = mlp
     rule = replace(rules["W_h1"], lr=Undetermined("a test"))
-    found = verification.statuses(d, {"W_h1": rule}, ())["W_h1"]
+    found = verification.statuses(d, {"W_h1": rule}, (), _reads(d))["W_h1"]
     assert found["lr"].level is Level.UNDETERMINED and found["init_std"].level is Level.STATED
 
 
@@ -163,6 +247,16 @@ def test_the_summary_names_the_parameters_at_each_level(mlp):
     undetermined = {**rules, "W_h1": replace(rules["W_h1"], verification={
         **rules["W_h1"].verification, "lr": replace(rules["W_h1"].verification["lr"], level=Level.UNDETERMINED)})}
     lines = verification.summary(undetermined).splitlines()
-    assert lines[0] == verification.counts(undetermined)
+    assert lines[:2] == [verification.counts(undetermined), verification.parts(undetermined)]
     w_h1 = "W_h1 [" + " ".join(c for c in rules["W_h1"].verification if c != "lr") + "]"
-    assert lines[1:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]
+    assert lines[2:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]
+
+
+def test_the_summary_counts_each_value_part_once_and_the_shared_existence(adam_mlp):
+    d, rules = adam_mlp
+    value, shared = verification.parts(rules).removeprefix("value given success: ").split("; derivation exists: ")
+    found = dict(reversed(part.split(" ", 1)) for part in value.split(", "))
+    assert list(found) == ["proved", "derived", "stated"] and int(found["proved"]) and int(found["stated"])
+    assert sum(map(int, found.values())) == sum(len(r.verification) for r in rules.values())
+    lp = verification.exists(d)
+    assert shared == f"stated ({len(lp.stated)} assumptions, {len(lp.uncredited)} uncredited claims, 0 issues)"

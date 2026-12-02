@@ -1,4 +1,9 @@
 # Done
+- **A coefficient's status in two parts (O32, 2026-12-02).** `Verification.exists` (shared: the solve's claims,
+  assumptions and issues; LP rows carry no provenance, so none is narrowed) and `Verification.value` (what the rendered
+  value reads: the solve where it does, `Gauge.reads_solve`; render-only assumptions only where they act, e.g. decay on
+  weight decay). Dense Llama: value given success 39 proved (the MultiplierFree multipliers), 234 stated; overall still
+  273 stated.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

@@ -1,9 +1,12 @@
-"""How each emitted coefficient is verified: its weakest link, from what its derivation and rendering read.
+"""How each emitted coefficient is verified: its weakest link, in two parts.
 
-No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
-so every coefficient of a derivation is charged with every claim it and the rendering computed from
-(`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
-assumption the derivation and its rendering state (`charged`) and its unresolved issues.
+`Verification.exists`, shared by every coefficient of a derivation: that the derivation exists and evaluates. It rests
+on every claim the solve read (`Derivation.claims_read`), the rules of every op kind declaring no claim
+(`Primitive.claims`), every assumption the derivation states and its unresolved issues: LP rows carry no assumption
+provenance and the LP couples them, so no narrowing to the rows a coefficient enters is proved.
+`Verification.value`, per coefficient: what its rendered value reads given that. A coefficient reading the solve
+(`Reads.solve`) takes every LP link; every coefficient takes the claims the rendering read (`parameterize`) where it
+reads the solve or a rendering computation (`Reads.rendering`), and the assumptions only its rendering states.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -14,6 +17,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .assumptions import Stated
 from .checks import Passed
 from .claims.credit import BRIDGES
 
@@ -44,13 +48,51 @@ class Outcome(Enum):
 
 
 @dataclass(frozen=True)
-class Verification:
-    level: Level
+class Part:
+    """What one part of a coefficient's status rests on (`Verification.value`, `Verification.exists`)."""
     uncredited: tuple[str, ...] = ()    # the claims read without Lean credit; "<kind> rules": a kind declaring none
     stated: tuple[str, ...] = ()        # the `Stated` assumptions it rests on, by name
     issues: tuple[str, ...] = ()        # the derivation's unresolved issues (`Derivation.unresolved`)
+
+    @property
+    def level(self) -> Level:
+        return Level.STATED if self.stated or self.issues else Level.DERIVED if self.uncredited else Level.PROVED
+
+
+@dataclass(frozen=True)
+class Verification:
+    level: Level                        # the weaker part's, unless a miss fails it or the theory leaves it open
+    value: Part = Part()                # what its value reads given the derivation
+    exists: Part = Part()               # that the derivation exists and evaluates: shared by every coefficient
     misses: tuple[str, ...] = ()        # the executed conformance misses it fails (`failed`)
     conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
+
+    @property
+    def uncredited(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.exists.uncredited, *self.value.uncredited)))
+
+    @property
+    def stated(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.exists.stated, *self.value.stated)))
+
+    @property
+    def issues(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.exists.issues, *self.value.issues)))
+
+
+@dataclass(frozen=True)
+class Reads:
+    """What one rendered coefficient's value reads beyond the derivation's existence (`parameterization._rendered`)."""
+    solve: bool = True                  # the LP's solution (a `ParamResult`'s scales; `Gauge.reads_solve`)
+    rendering: bool = True              # a rendering computation (the optimizer calculus, the schedule)
+    stated: tuple[Stated, ...] = ()     # the assumptions only its rendering states
+
+
+PART_LEVELS = (Level.STATED, Level.DERIVED, Level.PROVED)     # a `Part`'s, weakest first
+
+
+def weakest(*levels: Level) -> Level:
+    return min(levels, key=list(Level).index)
 
 
 def credited(claim: str) -> bool:
@@ -58,33 +100,55 @@ def credited(claim: str) -> bool:
 
 
 def charged(d, rules: Mapping) -> tuple:
-    """The assumptions every coefficient of ``d`` rests on: the derivation's, every parameter's
-    (`Derivation.param_stated`) and every rendered rule's (`Rule.assumes`)."""
+    """Every assumption ``d`` and its rendering state: the derivation's, every parameter's (`Derivation.param_stated`)
+    and every rendered rule's (`Rule.assumes`)."""
     return tuple(dict.fromkeys((*d.stated, *(s for found in d.param_stated.values() for s in found),
                                 *(s for rule in rules.values() for s in rule.assumes))))
 
 
-def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
-    """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
+def _uncredited(claims) -> tuple[str, ...]:
+    return tuple(sorted(c for c in claims if not credited(c)))
+
+
+def exists(d) -> Part:
+    """The part every coefficient of ``d`` shares: every link of the solve."""
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
-    claims = d.claims_read | set(rendered)
-    uncredited = (*sorted(c for c in claims if not credited(c)),
-                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
-    stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
-    issues = tuple(str(issue) for issue in d.unresolved)
-    level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
-    return Verification(level, uncredited, stated, issues)
+    return Part((*_uncredited(d.claims_read), *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims})),
+                tuple(dict.fromkeys(s.name for s in charged(d, {}))), tuple(str(issue) for issue in d.unresolved))
 
 
-def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, Verification]]:
+def verified(d) -> Verification:
+    """A coefficient of derivation ``d`` whose value is the solve's alone (a derived factor, `Derivation.factors`)."""
+    shared = exists(d)
+    return Verification(shared.level, shared, shared)
+
+
+def _value(shared: Part, reads: Reads, rendering: tuple[str, ...]) -> Part:
+    """A coefficient's value part: ``shared``'s links where it reads the solve, the ``rendering``'s uncredited claims
+    where it reads the solve or a rendering computation, and its rendering's own assumptions."""
+    solve = shared if reads.solve else Part()
+    claims = rendering if reads.solve or reads.rendering else ()
+    return Part(tuple(dict.fromkeys((*solve.uncredited, *claims))),
+                tuple(dict.fromkeys((*solve.stated, *(s.name for s in reads.stated)))), solve.issues)
+
+
+def statuses(d, rules: Mapping, rendered: Iterable[str],
+             reads: Mapping[str, Mapping[str, Reads]]) -> dict[str, dict[str, Verification]]:
     """By rule (a parameter's) and coefficient with a value, its `Verification`; ``rendered``: the claims
-    `parameterize` read."""
+    `parameterize` read; ``reads``: by rule and coefficient, what its value reads."""
     from .parameterization import COEFFICIENTS     # cycle: parameterization imports this module
     from .sde import Undetermined
-    base = verified(d, charged(d, rules), rendered)
-    return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
-                   for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
+    shared, rendering = exists(d), _uncredited(rendered)
+    found = {}
+    for name, rule in rules.items():
+        found[name] = {}
+        for c in COEFFICIENTS:
+            if (v := getattr(rule, c)) is not None:
+                value = _value(shared, reads[name][c], rendering)
+                level = Level.UNDETERMINED if isinstance(v, Undetermined) else weakest(shared.level, value.level)
+                found[name][c] = Verification(level, value, shared)
+    return found
 
 
 def failed(rules: Mapping, misses: Iterable[str]) -> dict:
@@ -136,9 +200,19 @@ def counts(rules: Mapping) -> str:
     return ", ".join(f"{found[level]} {level.value}" for level in reversed(Level))
 
 
+def parts(rules: Mapping) -> str:
+    """The coefficients' value parts per level, strongest first, then the shared existence part's level and size."""
+    found = Counter(v.value.level for rule in rules.values() for v in rule.verification.values())
+    shared = dict.fromkeys(v.exists for rule in rules.values() for v in rule.verification.values())
+    return (f"value given success: {', '.join(f'{found[level]} {level.value}' for level in reversed(PART_LEVELS))}; "
+            "derivation exists: " + "; ".join(f"{p.level.value} ({len(p.stated)} assumptions, {len(p.uncredited)} "
+                                              f"uncredited claims, {len(p.issues)} issues)" for p in shared))
+
+
 def summary(rules: Mapping) -> str:
-    """`counts`, then the parameters at each level (with the coefficients there, where not all of theirs), then the
-    coefficients executed conformance did not pass, or passed only in part, on the model measured (`conformed`)."""
+    """`counts`, then `parts`, then the parameters at each level (with the coefficients there, where not all of
+    theirs), then the coefficients executed conformance did not pass, or passed only in part, on the model measured
+    (`conformed`)."""
     at: dict[Level, list[str]] = {level: [] for level in Level}
     for name, rule in rules.items():
         for level in Level:
@@ -151,6 +225,6 @@ def summary(rules: Mapping) -> str:
                 if outcome is not Outcome.PASSED or why:        # a passed cell's why: what no check measured
                     key = outcome.value + (f": {why}" if why else "")
                     unverified.setdefault(key, []).append(f"{name} {c} ({axis})")
-    return "\n".join([counts(rules), *(f"{level.value}: {', '.join(at[level])}" for level in reversed(Level)
-                                        if at[level]),
+    return "\n".join([counts(rules), parts(rules),
+                      *(f"{level.value}: {', '.join(at[level])}" for level in reversed(Level) if at[level]),
                       *(f"conformance {outcome}: {', '.join(cells)}" for outcome, cells in unverified.items())])

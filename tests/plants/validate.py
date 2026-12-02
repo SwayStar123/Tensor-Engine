@@ -20,6 +20,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.fused_reference import sdpa
 from tensor_engine.model_zoo import models as M
+from tensor_engine.parameterization import MultiplierFree, _rendered
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
@@ -29,7 +30,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
-from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
+from tensor_engine.verification import Level, Part, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
@@ -203,6 +204,12 @@ def _credited():
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
 
 
+def _reads(stated: bool = True):
+    """What `_sgd_mlp`'s coefficients read (`parameterization._rendered`), with their rendering's assumptions or not."""
+    reads = _rendered(_sgd_mlp()[0], SGD, MultiplierFree(), None, "update", None)[1]
+    return reads if stated else {n: {c: replace(r, stated=()) for c, r in by.items()} for n, by in reads.items()}
+
+
 class Silent(ShippedModel):
     """A model whose executions return nothing."""
     def executions(self, ops, seed):
@@ -270,7 +277,7 @@ def _zeros(runs) -> str | None:
     return _zero_inputs({op: runs}, {op: [0]})
 
 
-NOTED = Verification(Level.STATED, stated=("an assumption",))
+NOTED = Verification(Level.STATED, Part(stated=("an assumption",)))
 MISSED = replace(NOTED, level=Level.CONFORMANCE_FAILED, misses=("param W: off",))
 
 
@@ -425,13 +432,14 @@ PLANTS = {
               raises=ValueError)),
     "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
                                                  fired=lambda v: v.level is not Level.PROVED),
-    "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), ()), lambda: statuses(*_credited(), ()),
+    "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), (), _reads()),
+                                                 lambda: statuses(*_credited(), (), _reads(stated=False)),
                                                  fired=_unproved),
     "tensor_engine.verification:follows": Plant(lambda: _follows(True), lambda: _follows(False)),
     "tensor_engine.verification:_follows_one": (
         Plant(lambda: _follows_one(replace(NOTED, level=Level.PROVED), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(NOTED, misses=MISSED.misses), NOTED), lambda: _follows_one(MISSED, NOTED)),
-        Plant(lambda: _follows_one(replace(NOTED, stated=()), NOTED), lambda: _follows_one(NOTED, NOTED)),
+        Plant(lambda: _follows_one(replace(NOTED, value=Part()), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
               lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
 }
