@@ -62,18 +62,23 @@ def test_an_unread_other_scale_states_every_damped_step(monkeypatch, failure):
     assert stated(d) == damped(d) != set()
 
 
-def test_an_exactly_zero_other_scale_gradient_states_its_step(monkeypatch):
-    """A parameter whose gradient at the other scale is exactly zero (None) has no order to size its eps at: it alone
-    is stated."""
+def _zero_init_gradient(monkeypatch, name: str) -> None:
+    """Plant an exactly zero init-scale gradient (None) on ``name``."""
     real = solve.evaluate_resolved
 
     def other(graph, scales, assumptions, factors, unsettled=False):
         result = real(graph, scales, assumptions, factors, unsettled)
         if assumptions.gradient_scale is GradientScale.INIT:
-            result.params["W_v"].grad = None
+            result.params[name].grad = None
         return result
 
     monkeypatch.setattr(solve, "evaluate_resolved", other)
+
+
+def test_an_exactly_zero_other_scale_gradient_states_its_step(monkeypatch):
+    """A parameter whose gradient at the other scale is exactly zero (None) has no order to size its eps at: it alone
+    is stated."""
+    _zero_init_gradient(monkeypatch, "W_v")
     d = derive_for(mixer(False), ADAM)
     assert "W_v" in damped(d) and stated(d) == {"W_v"}
 
@@ -85,15 +90,7 @@ def test_a_step_its_eps_may_damp_is_stated_on_every_coefficient(monkeypatch):
     monkeypatch.setattr(verification, "BRIDGES", dict.fromkeys(CLAIMS, "rule"))
     clean = parameterize(derive_for(mixer(False), ADAM), ADAM)
     assert not any(EPS_DAMPED_ONSET.name in v.stated for rule in clean.values() for v in rule.verification.values())
-    real = solve.evaluate_resolved
-
-    def other(graph, scales, assumptions, factors, unsettled=False):
-        result = real(graph, scales, assumptions, factors, unsettled)
-        if assumptions.gradient_scale is GradientScale.INIT:
-            result.params["W_v"].grad = None
-        return result
-
-    monkeypatch.setattr(solve, "evaluate_resolved", other)
+    _zero_init_gradient(monkeypatch, "W_v")
     for d in (derive_for(mixer(False), ADAM), derive(mixer(False))):
         found = [v for rule in parameterize(d, ADAM).values() for v in rule.verification.values()]
         assert found and all(v.level is Level.STATED and EPS_DAMPED_ONSET.name in v.stated for v in found)
