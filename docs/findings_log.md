@@ -5,14 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-01 — A sharp softmax's change factor under its logits' own step is derived
 
-The miss of 2026-11-28 (`joint_router`'s `delta p` along the width, Adam -0.49, Muon -0.47 against 0) has its law.
-Under the own step of the matrix use producing the logits, ds is not independent of p: the logits' gradient is the
-softmax's backward a = p (g - <p, g>), the weight gradient G = A X^T, and the optimizer's executed first step carries a
-into ds (Adam: each member row normalised across positions; Muon: the member rows whitened). The factor the rules read
-at 1, F = N rms(dp) / rms(ds), is evaluated by fixed-seed quadrature over Gaussian logits at their predicted RMS,
-uniform ids, Gaussian inputs and an i.i.d. weights' gradient, the transform executed on the drawn G
-(`feature_softmax.change_factor`, `OWN_CHANGE_LAW`; 400 draws, common across sizes). Its slope is the change row's
-derived offset (`sharpness_deviation`), gated two-sided in `test_feature_softmax` (24 seeds):
+The miss of 2026-11-28 (`joint_router`'s `delta p` along the width, Adam -0.49, Muon -0.47 against 0) has its own-step
+law. Under the own step of the matrix use producing the logits, ds is not independent of p: the logits' gradient is the
+softmax's backward a = p (g - <p, g>), the weight gradient G = Sum over positions a x^T, and the optimizer's executed
+first step carries a into ds (Adam: the elementwise sign of G; Muon: G whitened). The factor the rules read at 1,
+F = N rms(dp) / rms(ds), is evaluated by fixed-seed quadrature over Gaussian logits at their predicted RMS, uniform ids,
+Gaussian inputs and an i.i.d. weights' gradient, the transform executed on the drawn G (`feature_softmax.change_factor`,
+`OWN_CHANGE_LAW`; 400 draws, common across sizes). Its slope is the change row's derived offset (`sharpness_deviation`),
+refused where its quadrature SE exceeds 0.01, and gated two-sided in `test_feature_softmax` (24 seeds):
 
 | run | derived F slope (quadrature SE) | measured F, own step alone | measured `delta p` (engine 0 + offset) |
 | --- | --- | --- | --- |
@@ -24,22 +24,27 @@ derived offset (`sharpness_deviation`), gated two-sided in `test_feature_softmax
 
 - Planted wrong law, the logits' gradient independent of p: about -0.16, rejected by the own-step audit
   (`tests/softmax_change_audit.py`, its plants), as is a step not following its gradient.
-- Interventions the derivation agent pre-registered and measured: logit init x 0.1 removes the factor's slope, seq 64
-  and base width 512 move it as predicted, ratios (16, 32, 64) near 0.
-- Only Muon's row meets its offset on its merits (width -0.003, ray -0.015). Adam's passes inside the allowance with
-  a residual the factor does not carry: -0.16 on the width, where the logits' own change (the sign step's positions
-  crossover, the `delta W_logits` row's -0.14) accounts for it, and -0.11 on the ray, not explained.
+- Interventions: logit init x 0.1 removes the factor's slope, seq 64 and base width 512 move it as predicted, ratios
+  (16, 32, 64) near 0.
+- Neither optimizer's `delta p` meets its offset on the law alone. Adam's own-step factor matches (-0.324 for -0.336),
+  but its `delta p` passes inside the allowance with a residual the factor does not carry: -0.16 on the width, where the
+  logits' own change (the sign step's positions crossover, the `delta W_logits` row's -0.14) accounts for it, and -0.12
+  on the ray (-0.82 against -0.70), not explained. Muon's own-step factor alone is -0.424 ± 0.023 against the derived
+  -0.467 (SE 0.003): 0.043 apart, about 1.9 SE. Its total `delta p` (-0.47, width; -0.57 against -0.56, ray) lands on
+  the offset only together with the propagated part, which is not derived.
 - On the mixed ray N grows at a fixed sharp sigma, and the factor rises: Muon's listed miss (-0.57 for -1 here, 24
   seeds; listed -0.61) meets -1 + 0.44, so it is removed. `JOINT_RAY_READING` stays stated, not derived (O29).
-- Refused, each a measured or structural counterexample: a weight another use reads too (review: tied logits measure
-  -0.15 / -0.17 for the untied law's -0.34 / -0.47), and weights a route selects on (their gradient depends on them:
-  the MoE case's `delta scores` rows stay listed, O1).
+- Refused, each a measured or structural counterexample, each with a test: logits another op reads (their gradient is
+  no longer the softmax's backward), a weight another use reads (tied logits measure -0.15 / -0.17 for the untied
+  law's -0.34 / -0.47), weights a route selects on (their gradient depends on them: the MoE case's `delta scores`
+  rows stay listed, O1), a weight not stored as members x one fan-in dim, uses per step growing with the axis, a step
+  not the transform's raw one, a slope above the SE bound.
 
-Scope: this is the feature softmax's own-step change factor only. Not covered: the propagated part (the input's
-change through the fixed weight: share and law not derived, todo O30), logits from a use outside the token-collision
-scope (refused). The DeepSeek-V4.1 replica's router rows are other mechanisms and are not claimed here: its router is
-sqrt(softplus) + top-k with no softmax on the width change row, an own-vs-propagated crossover (separate PR); its
-experts-axis gradient / eps rows (#519) are under separate derivation. The shared-cause hypothesis is refuted.
+Scope: the feature softmax's own-step change factor only. Not covered: the propagated part of the change (the input's
+change through the fixed weight: share and law not derived, todo O30), and logits from a use outside the token-collision
+scope (refused). The DeepSeek-V4.1 replica's router width slope does not share this cause: its router scores are
+sqrt(softplus) with a top-k, no softmax on its change row (an own-vs-propagated crossover, separate PR), and its
+experts-axis gradient / eps rows (#519) are under separate derivation.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

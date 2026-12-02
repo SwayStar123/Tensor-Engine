@@ -2292,5 +2292,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **O30 a sharp softmax's own-step change factor (2026-12-01).** `feature_softmax.change_factor`: the change factor's
   slope under the logits' own step, by quadrature with the transform executed on the drawn gradient; the change row's
-  derived offset in `sharpness_deviation`, gated two-sided; own-step audit with plants (`tests/softmax_change_audit.py`);
-  `sharpness_bracket` / `sharpness_factors` deleted; the Muon joint-ray miss removed.
+  derived offset in `sharpness_deviation`, refused above its quadrature SE bound, gated two-sided; own-step audit with
+  plants (`tests/softmax_change_audit.py`); `sharpness_bracket` / `sharpness_factors` deleted; the Muon joint-ray miss
+  removed.

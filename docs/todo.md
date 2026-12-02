@@ -314,9 +314,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's propagated change (2026-12-01).** The own-step change factor is derived
     (`feature_softmax.OWN_CHANGE_LAW`); the propagated part (the logits' input changing through the fixed weight) has
-    no derived share or law against p; logits whose use reads no token lookup, a weight another use reads, and
-    weights a route selects on are refused, so the MoE case's `delta scores` rows (`WEIGHTS_CHANGE`, O1) stay
-    listed. Adam's ray residual (-0.11) is not explained.
+    no derived share or law against p; logits whose use reads no token lookup, logits or a weight another op or
+    use reads, and weights a route selects on are refused, so the MoE case's `delta scores` rows (`WEIGHTS_CHANGE`,
+    O1) stay listed. Muon's own-step factor sits 1.9 SE off its derived slope and Adam's ray residual (-0.12) is
+    not explained.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
