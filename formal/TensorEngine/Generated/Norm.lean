@@ -199,9 +199,11 @@ def normalized_residual_backward_scaling : Prop :=
     Used by: rules.forward / rules.delta (norm, floor-bound branch: the output; the gain's own update).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def norm_floor_output_identity : Prop :=
-  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps → (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps →
+    (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
     (Ops.meanSquare n (Ops.rmsnormGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
-      (Ops.meanSquare n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+      (Ops.meanSquare n x ≤ eps →
+        lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
     (Ops.meanSquare n (Ops.l2normGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
       (Ops.sumSq n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.l2normGain eps g x))) ∧
     (Ops.meanSquare n (Ops.layernormGain eps g x) ≤ hi * Ops.meanSquare n (Ops.centre n x) / eps ∧
@@ -221,27 +223,27 @@ def norm_floor_output_scaling : Prop :=
   ∀ (N γ ξ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * ξ)) ^ 2
 
-/-- The executed norms with a uniform gain g and eps > 0, for every x and y: ms(N y - N x) <= g^2 ms(y - x) / eps (centred norm: g^2 ms(centre (y - x)) / eps, and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the map is strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps)) at g = 1), so g^2 ms(y - x) / (8 eps) <= ms(N y - N x) (centred: of the centred change; a constant change moves nothing). Exponent gain + dx: an upper bound for every change, which the rule reads under its saturation; two-sided only where both endpoints' moments are at most eps (not for a change much larger than sqrt(eps)) and, centred, in the centred change. Deterministic.
+/-- The executed norms with a gain g, lo <= g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, for every x and y: ms(N y - N x) <= hi ms(y - x) / eps (centred norm: hi ms(centre (y - x)) / eps, and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the gain-free map is strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps))), so lo ms(y - x) / (8 eps) <= ms(N y - N x) (centred: of the centred change; a constant change moves nothing). Exponent gain + dx: an upper bound for every change, which the rule reads under its saturation; two-sided only where both endpoints' moments are at most eps (not for a change much larger than sqrt(eps)), the gain's entries are bounded away from 0 relative to its scale (lo of the order hi) and, centred, in the centred change. Deterministic.
     Used by: rules.delta (norm, floor-bound branch: the output's change under an input change).
     Read by (generated): primitives.norm.Norm.rule_set.delta. -/
 def norm_floor_change_identity : Prop :=
-  ∀ (n : ℕ) (eps g : ℝ) (x y : Fin n → ℝ), 0 < n → 0 < eps →
-    (Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)
-        ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+  ∀ (n : ℕ) (eps lo hi : ℝ) (g x y : Fin n → ℝ), 0 < n → 0 < eps →
+    (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+    (Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)
+        ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
       (Ops.meanSquare n x ≤ eps → Ops.meanSquare n y ≤ eps →
-        g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
-          ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i))) ∧
-    (Ops.meanSquare n (fun i => Ops.l2normGain eps (fun _ => g) y i - Ops.l2normGain eps (fun _ => g) x i)
-        ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+        lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+          ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i))) ∧
+    (Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i)
+        ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
       (Ops.sumSq n x ≤ eps → Ops.sumSq n y ≤ eps →
-        g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
-          ≤ Ops.meanSquare n (fun i => Ops.l2normGain eps (fun _ => g) y i - Ops.l2normGain eps (fun _ => g) x i))) ∧
-    (Ops.meanSquare n (fun i => Ops.layernormGain eps (fun _ => g) y i - Ops.layernormGain eps (fun _ => g) x i)
-        ≤ g ^ 2 * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / eps ∧
+        lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+          ≤ Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i))) ∧
+    (Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)
+        ≤ hi * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / eps ∧
       (Ops.meanSquare n (Ops.centre n x) ≤ eps → Ops.meanSquare n (Ops.centre n y) ≤ eps →
-        g ^ 2 * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / (8 * eps)
-          ≤ Ops.meanSquare n
-              (fun i => Ops.layernormGain eps (fun _ => g) y i - Ops.layernormGain eps (fun _ => g) x i)) ∧
+        lo * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / (8 * eps)
+          ≤ Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)) ∧
       Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) ≤ Ops.meanSquare n (fun i => y i - x i))
 
 /-- Exponent reading of `norm_floor_change_identity` (coefficients generated from the engine). -/
@@ -278,7 +280,8 @@ def centred_norm_floor_backward_identity : Prop :=
       (Ops.meanSquare n (Ops.centre n x) ≤ eps →
         Ops.meanSquare n (Ops.centre n u) / (8 * eps) ≤ Ops.meanSquare n (Ops.layernormVjp eps u x)) ∧
       Ops.meanSquare n (Ops.centre n u) ≤ Ops.meanSquare n u ∧
-      ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 → (1 - c) * Ops.meanSquare n u ≤ Ops.meanSquare n (Ops.centre n u)
+      ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 →
+        (1 - c) * Ops.meanSquare n u ≤ Ops.meanSquare n (Ops.centre n u)
 
 /-- Exponent reading of `centred_norm_floor_backward_identity` (coefficients generated from the engine). -/
 def centred_norm_floor_backward_scaling : Prop :=
@@ -294,7 +297,8 @@ def norm_floor_entries_identity : Prop :=
         Ops.rmsnorm eps x = fun i => s * x i) ∧
       (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.sumSq n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
         Ops.l2norm eps x = fun i => s * x i) ∧
-      (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧
+        (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
         Ops.layernorm eps x = fun i => s * Ops.centre n x i)) ∧
     ∀ (K n : ℕ) (eps : ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
       (Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧

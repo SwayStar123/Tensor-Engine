@@ -643,19 +643,61 @@ theorem norm_floor_change_scaling_holds : norm_floor_change_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
+/-- A change Δ (with M / (8 eps) ≤ ms Δ ≤ M / eps) times a gain with lo ≤ g_i² ≤ hi: hi M / eps above, lo M / (8 eps)
+    below. -/
+private lemma gain_change_bounds {n : ℕ} (eps lo hi M : ℝ) (P Q : Prop) (g Δ : Fin n → ℝ) (hn : 0 < n)
+    (heps : 0 < eps) (hlo : ∀ i, lo ≤ g i ^ 2) (hhi : ∀ i, g i ^ 2 ≤ hi) (hM : 0 ≤ M)
+    (hup : meanSquare n Δ ≤ M / eps) (hlow : P → Q → M / (8 * eps) ≤ meanSquare n Δ) :
+    meanSquare n (fun i => Δ i * g i) ≤ hi * M / eps ∧
+      (P → Q → lo * M / (8 * eps) ≤ meanSquare n (fun i => Δ i * g i)) := by
+  have hE : meanSquare n (fun i => Δ i * g i) = (∑ i, g i ^ 2 * Δ i ^ 2) / n := by
+    rw [meanSquare_eq]
+    exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => by ring)
+  have hup' : (∑ i, g i ^ 2 * Δ i ^ 2) / n ≤ hi * meanSquare n Δ := by
+    rw [meanSquare_eq, mul_div_assoc', Finset.mul_sum]
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right (hhi i) (sq_nonneg _))
+      (Nat.cast_nonneg n)
+  have hlow' : lo * meanSquare n Δ ≤ (∑ i, g i ^ 2 * Δ i ^ 2) / n := by
+    rw [meanSquare_eq, mul_div_assoc', Finset.mul_sum]
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right (hlo i) (sq_nonneg _))
+      (Nat.cast_nonneg n)
+  have hhi0 : 0 ≤ hi := (sq_nonneg _).trans (hhi ⟨0, hn⟩)
+  rw [hE]
+  refine ⟨?_, fun hp hq => ?_⟩
+  · calc _ ≤ hi * meanSquare n Δ := hup'
+      _ ≤ hi * (M / eps) := mul_le_mul_of_nonneg_left hup hhi0
+      _ = _ := by ring
+  · rcases le_or_gt 0 lo with h | h
+    · calc lo * M / (8 * eps) = lo * (M / (8 * eps)) := by ring
+        _ ≤ lo * meanSquare n Δ := mul_le_mul_of_nonneg_left (hlow hp hq) h
+        _ ≤ _ := hlow'
+    · have : lo * M / (8 * eps) ≤ 0 := div_nonpos_of_nonpos_of_nonneg (mul_nonpos_of_nonpos_of_nonneg h.le hM)
+        (by positivity)
+      exact this.trans (div_nonneg (Finset.sum_nonneg fun i _ => by positivity) (Nat.cast_nonneg n))
+
 theorem norm_floor_change_identity_holds : norm_floor_change_identity := by
-  intro n eps g x y hn heps
-  refine ⟨rms_floor_change eps g x y hn heps, ?_, ?_⟩
-  · -- unit-L2: k = 1
-    have he : (fun i => l2normGain eps (fun _ => g) y i - l2normGain eps (fun _ => g) x i)
-        = fun i => y i / Real.sqrt (∑ j, y j ^ 2 + eps) * g - x i / Real.sqrt (∑ j, x j ^ 2 + eps) * g :=
-      funext fun i => by rw [l2normGain_apply, l2normGain_apply]
-    rw [he]
-    simpa only [one_mul, sumSq_eq] using floor_change_of_divisor eps g 1 x y hn one_pos heps
-  · -- centred: RMSNorm of the centred inputs, whose difference is the centred difference
-    have h := rms_floor_change eps g (centre n x) (centre n y) hn heps
-    rw [centre_sub] at h
-    exact ⟨h.1, h.2, (meanSquare_centre_bounds n _).1⟩
+  intro n eps lo hi g x y hn heps hlo hhi
+  have hb := fun M P Q Δ => gain_change_bounds (n := n) eps lo hi M P Q g Δ hn heps hlo hhi
+  have hd := meanSquare_nonneg n (fun i => y i - x i)
+  -- each kind's change with gain 1 (`rms_floor_change`, `floor_change_of_divisor`), then times the gain
+  have h1 := rms_floor_change eps 1 x y hn heps
+  have h3 := rms_floor_change eps 1 (centre n x) (centre n y) hn heps
+  rw [centre_sub] at h3
+  simp only [one_pow, one_mul] at h1 h3
+  have h2 := floor_change_of_divisor eps 1 1 x y hn one_pos heps
+  simp only [one_pow, one_mul, mul_one, ← sumSq_eq] at h2
+  have e1 : (fun i => rmsnormGain eps g y i - rmsnormGain eps g x i)
+      = fun i => (rmsnormGain eps (fun _ => 1) y i - rmsnormGain eps (fun _ => 1) x i) * g i :=
+    funext fun i => by simp only [rmsnormGain, mul_one]; ring
+  have e2 : (fun i => l2normGain eps g y i - l2normGain eps g x i)
+      = fun i => (y i / Real.sqrt (sumSq n y + eps) - x i / Real.sqrt (sumSq n x + eps)) * g i :=
+    funext fun i => by rw [l2normGain_apply, l2normGain_apply, sumSq_eq, sumSq_eq]; ring
+  have e3 : (fun i => layernormGain eps g y i - layernormGain eps g x i)
+      = fun i => (rmsnormGain eps (fun _ => 1) (centre n y) i - rmsnormGain eps (fun _ => 1) (centre n x) i) * g i :=
+    funext fun i => by simp only [layernormGain, layernorm, rmsnormGain, mul_one]; ring
+  rw [e1, e2, e3]
+  have hc := hb _ _ _ _ (meanSquare_nonneg _ _) h3.1 h3.2
+  exact ⟨hb _ _ _ _ hd h1.1 h1.2, hb _ _ _ _ hd h2.1 h2.2, hc.1, hc.2, (meanSquare_centre_bounds n _).1⟩
 
 theorem norm_floor_output_scaling_holds : norm_floor_output_scaling := by
   intro N γ ξ hN

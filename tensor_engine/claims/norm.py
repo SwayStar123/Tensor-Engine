@@ -368,9 +368,13 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 # ----- the floor-bound branch (`primitives.norm.FLOOR_BOUND`): the normalising moment m (rms: ms x; l2: S = sum x^2;
 # centred: ms(centre x)) at most eps, so the divisor sqrt(m + eps) lies in [sqrt eps, sqrt(2 eps)] -----
 
+# the floor-bound output's lower side: lo <= g_i^2 with lo of the order of the gain's scale
+GAIN_AWAY_FROM_ZERO = ("a gain's squared entries at least a constant share of its scale (lo of the order hi): true at "
+                       "a constant init, can fail where an entry crosses 0 in training")
 NORM_FLOOR_OUTPUT = Claim(
     name="norm_floor_output",
     bounds=Bounds.EXACT,
+    conditional_on=(GAIN_AWAY_FROM_ZERO,),
     used_by="rules.forward / rules.delta (norm, floor-bound branch: the output; the gain's own update)",
     statement=("The executed norms (`Ops.rmsnormGain`, `Ops.l2normGain`, `Ops.layernormGain`) with a gain g, lo <= "
                "g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, for every input x: ms(out) <= hi m' / "
@@ -383,9 +387,11 @@ NORM_FLOOR_OUTPUT = Claim(
                "op (`assumptions.floor_attained`)."),
     terms=((("gain", F(1)), ("x", F(1))),),
     lean_identity="""
-∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps → (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
   (Ops.meanSquare n (Ops.rmsnormGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
-    (Ops.meanSquare n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+    (Ops.meanSquare n x ≤ eps →
+      lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
   (Ops.meanSquare n (Ops.l2normGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
     (Ops.sumSq n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.l2normGain eps g x))) ∧
   (Ops.meanSquare n (Ops.layernormGain eps g x) ≤ hi * Ops.meanSquare n (Ops.centre n x) / eps ∧
@@ -410,32 +416,34 @@ NORM_FLOOR_CHANGE = Claim(
     name="norm_floor_change",
     bounds=Bounds.UPPER,
     used_by="rules.delta (norm, floor-bound branch: the output's change under an input change)",
-    statement=("The executed norms with a uniform gain g and eps > 0, for every x and y: ms(N y - N x) <= g^2 "
-               "ms(y - x) / eps (centred norm: g^2 ms(centre (y - x)) / eps, and ms(centre (y - x)) <= ms(y - x)). "
-               "Where both moments are at most eps the map is strongly monotone (<N y - N x, y - x> >= |y - x|^2 / "
-               "(2 sqrt(2 eps)) at g = 1), so g^2 ms(y - x) / (8 eps) <= ms(N y - N x) (centred: of the centred "
-               "change; a constant change moves nothing). Exponent gain + dx: an upper bound for every change, which "
-               "the rule reads under its saturation; two-sided only where both endpoints' moments are at most eps "
-               "(not for a change much larger than sqrt(eps)) and, centred, in the centred change. Deterministic."),
+    statement=("The executed norms with a gain g, lo <= g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, "
+               "for every x and y: ms(N y - N x) <= hi ms(y - x) / eps (centred norm: hi ms(centre (y - x)) / eps, "
+               "and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the gain-free map is "
+               "strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps))), so lo ms(y - x) / (8 eps) <= "
+               "ms(N y - N x) (centred: of the centred change; a constant change moves nothing). Exponent gain + "
+               "dx: an upper bound for every change, which the rule reads under its saturation; two-sided only "
+               "where both endpoints' moments are at most eps (not for a change much larger than sqrt(eps)), the "
+               "gain's entries are bounded away from 0 relative to its scale (lo of the order hi) and, centred, in "
+               "the centred change. Deterministic."),
     terms=((("gain", F(1)), ("dx", F(1))),),
     lean_identity="""
-∀ (n : ℕ) (eps g : ℝ) (x y : Fin n → ℝ), 0 < n → 0 < eps →
-  (Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)
-      ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+∀ (n : ℕ) (eps lo hi : ℝ) (g x y : Fin n → ℝ), 0 < n → 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  (Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)
+      ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
     (Ops.meanSquare n x ≤ eps → Ops.meanSquare n y ≤ eps →
-      g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
-        ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i))) ∧
-  (Ops.meanSquare n (fun i => Ops.l2normGain eps (fun _ => g) y i - Ops.l2normGain eps (fun _ => g) x i)
-      ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+      lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i))) ∧
+  (Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i)
+      ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
     (Ops.sumSq n x ≤ eps → Ops.sumSq n y ≤ eps →
-      g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
-        ≤ Ops.meanSquare n (fun i => Ops.l2normGain eps (fun _ => g) y i - Ops.l2normGain eps (fun _ => g) x i))) ∧
-  (Ops.meanSquare n (fun i => Ops.layernormGain eps (fun _ => g) y i - Ops.layernormGain eps (fun _ => g) x i)
-      ≤ g ^ 2 * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / eps ∧
+      lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i))) ∧
+  (Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)
+      ≤ hi * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / eps ∧
     (Ops.meanSquare n (Ops.centre n x) ≤ eps → Ops.meanSquare n (Ops.centre n y) ≤ eps →
-      g ^ 2 * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / (8 * eps)
-        ≤ Ops.meanSquare n
-            (fun i => Ops.layernormGain eps (fun _ => g) y i - Ops.layernormGain eps (fun _ => g) x i)) ∧
+      lo * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)) ∧
     Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) ≤ Ops.meanSquare n (fun i => y i - x i))
 """,
     lean_scaling="""
@@ -492,7 +500,8 @@ CENTRED_NORM_FLOOR_BACKWARD = Claim(
     (Ops.meanSquare n (Ops.centre n x) ≤ eps →
       Ops.meanSquare n (Ops.centre n u) / (8 * eps) ≤ Ops.meanSquare n (Ops.layernormVjp eps u x)) ∧
     Ops.meanSquare n (Ops.centre n u) ≤ Ops.meanSquare n u ∧
-    ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 → (1 - c) * Ops.meanSquare n u ≤ Ops.meanSquare n (Ops.centre n u)
+    ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 →
+      (1 - c) * Ops.meanSquare n u ≤ Ops.meanSquare n (Ops.centre n u)
 """,
     lean_scaling="""
 ∀ (N β γ : ℝ), 0 < N →
@@ -522,7 +531,8 @@ NORM_FLOOR_ENTRIES = Claim(
       Ops.rmsnorm eps x = fun i => s * x i) ∧
     (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.sumSq n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
       Ops.l2norm eps x = fun i => s * x i) ∧
-    (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+    (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧
+      (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
       Ops.layernorm eps x = fun i => s * Ops.centre n x i)) ∧
   ∀ (K n : ℕ) (eps : ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
     (Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧

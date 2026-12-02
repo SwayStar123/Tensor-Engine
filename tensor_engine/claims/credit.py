@@ -120,7 +120,7 @@ BRIDGES = {
     'norm_floor_backward': 'rule',
     'norm_floor_change': 'one-sided',
     'norm_floor_entries': 'rule',
-    'norm_floor_output': 'rule',
+    'norm_floor_output': 'conditional',
     'normalized_residual_backward': 'one-sided',
     'normalized_residual_forward': 'rule',
     'normalized_update_operator': 'rule',
