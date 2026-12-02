@@ -4389,7 +4389,8 @@ class TailBound(NamedTuple):
         return self.bound / self.largest if self.largest else math.inf
 
     def __str__(self) -> str:
-        return f"delta {self.delta:.3g}: the logits' bound {self.largest:.6g} against H*(delta) {self.bound}"
+        bound = "none" if self.bound is None else f"{self.bound:.6g}"
+        return f"delta {self.delta:.3g}: the logits' bound {self.largest:.6g} against H*(delta) {bound}"
 
 
 DELTA_STEPS = 100       # `_tail`'s grid: delta = (1 - KEPT_SHARE) 2^(-k / 2), k = 1..DELTA_STEPS
