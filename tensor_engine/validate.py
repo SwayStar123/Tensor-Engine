@@ -26,8 +26,10 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import inspect
 import itertools
 import math
+import numbers
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -41,6 +43,7 @@ from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
+from torch.nn.utils import parametrize
 import torch.nn.functional as F
 from scipy import stats
 
@@ -70,7 +73,7 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
 from .index_maps import position_map
-from .primitives import of
+from .primitives import PRIMITIVES, of
 from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
                               weights_logits)
 from .primitives.softmax import plain_rows
@@ -87,7 +90,7 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .forward_check import entries
+from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, node_block,
                        original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
@@ -1996,10 +1999,11 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
 
 
 def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
-    """``c`` with its location unknown where a count it is located from (`Crossover.base`) moves along an axis the
-    builds held off its base (``held``, `Executed.held`): its base value is not the held build's."""
+    """``c`` with its location unknown where a count it is located from (`Crossover.located_by`, moving along the
+    swept axis or fixed there) moves along an axis the builds held off its base (``held``, `Executed.held`): its base
+    value is not the held build's."""
     moved = {axis for axis, ratio in held.items() if ratio != 1}
-    return c.unlocated() if any(b.size.axes & moved for b in c.base) else c
+    return c.unlocated() if any(b.size.axes & moved for b in c.located_by) else c
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -3340,19 +3344,107 @@ def _rng_kept() -> Iterator[None]:
         _set_rng_state(state)
 
 
-def _checked_mode(executed, checked) -> None:
-    """Raise unless ``executed`` (the forward traced in eval mode, where rows run) holds ``checked``'s operations and
-    numbers (traced in the mode `Traced.init_` compared with the trace): a forward reading ``self.training`` may change
-    either, an epsilon included."""
-    ran, held = (entries(gm, lambda node: None) for gm in (executed, checked))
-    if len(ran) != len(held):
-        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(ran)} operations, not the {len(held)} "
-                                          "the frontend checked (`Traced.init_`)")
-    if differ := next(((a, b) for a, b in zip(ran, held) if (a.op, a.target, a.numbers) != (b.op, b.target, b.numbers)),
-                      None):
-        a, b = differ
-        raise UnsupportedMeasurementError(f"in eval mode {a.described()} reads numbers {a.numbers}, where the frontend "
-                                          f"checked {b.described()} reading {b.numbers} (`Traced.init_`)")
+class _Entries:
+    """A copy of a tensor (dtype, shape and bits), equal only to one with the same."""
+
+    def __init__(self, t: torch.Tensor):
+        self.dtype, self.shape = t.dtype, tuple(t.shape)
+        self.bits = t.detach().cpu().clone().contiguous().reshape(-1).view(torch.uint8)
+
+    def __eq__(self, other) -> Passed:
+        return (isinstance(other, _Entries) and (self.dtype, self.shape) == (other.dtype, other.shape)
+                and torch.equal(self.bits, other.bits))
+
+    def __repr__(self) -> str:
+        return f"a {self.dtype} tensor of shape {self.shape}"
+
+
+class _Same:
+    """A parameter or buffer held as itself, equal only to the same object."""
+
+    def __init__(self, t: torch.Tensor):
+        self.t = t
+
+    def __eq__(self, other) -> Passed:
+        return isinstance(other, _Same) and self.t is other.t
+
+    def __repr__(self) -> str:
+        return f"tensor object {id(self.t):#x}"
+
+
+TRAINING = "training"   # a training flag's first key in `_configuration`: it may only switch off
+
+
+def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
+    """Per FX node of ``gm``, copied when read: its op, target, bound arguments, a get_attr node's value, and for a
+    called module and each of its submodules (an opaque leaf runs them inside its call) its class (before
+    parametrizations), public attributes, parameters and buffers by value (`_Entries` for tensors; any other object
+    raises) and identity (`_Same`). A dropout's ``training`` argument (default applied) and a module's flag are keyed
+    under `TRAINING`, which `_checked_mode` lets switch off only."""
+    index = {node: k for k, node in enumerate(gm.graph.nodes)}
+    dropout = PRIMITIVES["dropout"].traced()
+
+    def plain(value, where: str) -> object:
+        if isinstance(value, torch.fx.Node):
+            return "node", index[value]
+        if isinstance(value, torch.Tensor):
+            return _Entries(value)
+        if isinstance(value, (tuple, list)):
+            return type(value).__name__, tuple(plain(item, where) for item in value)
+        if isinstance(value, dict):
+            return "dict", tuple((key, plain(item, where)) for key, item in value.items())
+        if isinstance(value, slice):
+            return "slice", plain(value.start, where), plain(value.stop, where), plain(value.step, where)
+        if isinstance(value, (torch.dtype, torch.device, torch.layout, torch.memory_format)):
+            return repr(value)
+        if value is None or value is Ellipsis or isinstance(value, (bool, numbers.Number, str)):
+            return value
+        raise UnsupportedMeasurementError(f"{where}: a {type(value).__qualname__} is not compared between modes")
+
+    found = []
+    for node in gm.graph.nodes:
+        entry = {("op",): node.op, ("target",): node.target if isinstance(node.target, str) else qualified(node.target)}
+        try:
+            bound = inspect.signature(node.target).bind(*node.args, **node.kwargs)
+        except (TypeError, ValueError):     # a string target (module, method, attribute) or no Python signature
+            arguments = {"*args": node.args, **node.kwargs}
+        else:
+            arguments = dict(bound.arguments)
+            if node.op == "call_function" and node.target in dropout:
+                bound.apply_defaults()
+                arguments.pop("training", None)
+                entry[(TRAINING,)] = plain(bound.arguments["training"], f"{node.name} argument training")
+        entry |= {("argument", key): plain(v, f"{node.name} argument {key}") for key, v in arguments.items()}
+        if node.op == "get_attr":
+            entry[("value",)] = plain(reduce(getattr, node.target.split("."), gm), f"{node.name} value")
+        for path, module in gm.get_submodule(node.target).named_modules() if node.op == "call_module" else ():
+            at, tensors = (path,) if path else (), {**module._parameters, **module._buffers}
+            # a supported leaf reading its flag only masks (dropout, attention's dropout) or is held (`hold_modes`)
+            entry |= {("class", *at): qualified(parametrize.type_before_parametrizations(module)),
+                      (TRAINING, *at): module.training}
+            entry |= {("attribute", *at, key): plain(v, f"{node.target}.{key}")
+                      for key, v in {**vars(module), **tensors}.items() if not key.startswith("_") and key != "training"}
+            entry |= {("identity", *at, key): _Same(v) for key, v in tensors.items() if v is not None}
+        found.append(entry)
+    return found
+
+
+def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
+    """Raise unless ``executed`` (the `_configuration` of the forward in eval mode, where rows run) is ``checked``'s
+    (read in the mode `Traced.init_` compared with the trace), but for a ``training`` flag switched off (a dropout
+    mask dropped): a forward reading ``self.training`` may change it."""
+    if len(executed) != len(checked):
+        raise UnsupportedMeasurementError(f"in eval mode the forward runs {len(executed)} operations, not the "
+                                          f"{len(checked)} the frontend checked (`Traced.init_`)")
+    def shown(entry: dict, key: tuple) -> str:
+        return repr(entry[key]) if key in entry else "absent"
+
+    for k, (ran, held) in enumerate(zip(executed, checked)):
+        if differ := [f"{' '.join(key)} {shown(ran, key)}, checked {shown(held, key)}" for key in {**ran, **held}
+                      if key not in ran or key not in held or (ran[key] != held[key] and not (
+                          key[0] == TRAINING and held[key] is True and ran[key] is False))]:
+            raise UnsupportedMeasurementError(f"in eval mode operation {k} ({held[('target',)]}) runs "
+                                              f"{'; '.join(differ)} (`Traced.init_`)")
 
 
 def _rng_state() -> tuple:
@@ -4452,27 +4544,33 @@ class UserModule:
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
         """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
         marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`)."""
+        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not,
+        where the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked
+        (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
         with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
             d, rules = self._run
-            model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d, rules,
-                                         self._at, self.device, self.init_law)
-            if dtype is not None:
-                model = model.to(dtype)
-                inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
-                               for x in inputs)
-            multipliers = dict(_MULTIPLIERS)
-            checked = _symbolic_trace(model, inputs, use_export=self.traced.use_export)  # as `Traced.init_` checked it
-            self.traced.hold_modes(model.eval())
-            graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
-            _checked_mode(graph, checked)
-            _canonical(graph, model, inputs)
-            if self.ratios:
-                _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
+            try:
+                model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
+                                             rules, self._at, self.device, self.init_law)
+                if dtype is not None:
+                    model = model.to(dtype)
+                    inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
+                                   for x in inputs)
+                multipliers = dict(_MULTIPLIERS)
+                self.traced.hold_modes(model)       # both snapshots in the held (effective) modes
+                checked = _configuration(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
+                self.traced.hold_modes(model.eval())
+                graph = _symbolic_trace(model, inputs, use_export=self.traced.use_export)
+                _checked_mode(_configuration(graph), checked)
+                _canonical(graph, model, inputs)
+                if self.ratios:
+                    _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
+            except (FrontendError, UnsupportedMeasurementError) as error:
+                return f"the build at seed {seed} is refused: {error}"
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
@@ -4520,13 +4618,13 @@ class UserModule:
         return ENCODINGS[t.encoding].build(recorder.ids[node].long(), self._sizes[t.dims[0].name])
 
     def executions(self, ops, seed: int) -> dict:
-        """As `ShippedModel.executions`, on the seed's own instance: one the frontend refuses as not the traced function
-        (`Traced.init_` compares it, every epsilon included) leaves every op unread, saying why."""
+        """As `ShippedModel.executions`, on the seed's own instance: one `_recorded` refuses leaves every op unread,
+        saying why."""
         located = {op: self._located(op.inputs) for op in ops}
-        try:
-            _, recorder, _ = self._recorded(seed, backward=False)
-        except FrontendError as error:
-            return {op: f"the build at seed {seed} is refused: {error}" for op in ops}
+        recorded = self._recorded(seed, backward=False)
+        if isinstance(recorded, str):
+            return {op: recorded for op in ops}
+        _, recorder, _ = recorded
         out = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, op.inputs, found)
