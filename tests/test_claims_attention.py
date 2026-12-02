@@ -861,7 +861,10 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_one_term_reading_of_
     holds, attained, at the executed score gradient, which the softmax rule's 1 / T reads low by the same factor. The
     engine marks the contraction ``short_rows`` behind a causal softmax or sink softmax over growing keys: it is not
     whole, reads the two-term claims and states `no local concentration`; its attend stays whole. Unmasked, or causal
-    over a fixed count, the contraction is whole."""
+    over a fixed count, the contraction is whole. The attend's kept reading is executed too: the causal weights at
+    zero logits (row q uniform over its q keys) have operator norm below 2 (Hardy's inequality), so rms(dv) is within
+    twice the reading T * (1 / T) * rms(g) for any gradient. The mark follows the graph's own scales: keys that shrink
+    and grow only along a `Graph.along` ray are marked there."""
     import torch
     from tensor_engine import torch_ops
     from tensor_engine.primitives.softmax import softmax
@@ -885,6 +888,12 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_one_term_reading_of_
         assert _rms(dscores) / (_rms(dprobs) / T) == pytest.approx((T / 2) ** 0.5, rel=1e-12)
         assert _rms(dq) ** 2 == pytest.approx(T ** 2 * _rms(dscores) ** 2 * _rms(keys) ** 2, rel=1e-12)
     assert _slope(sizes, ratios) == pytest.approx(0.5, rel=1e-12)
+    for T in sizes:
+        probs = softmax(torch.zeros(1, T, T, dtype=torch.float64), "causal")
+        values = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
+        out = attend(probs, values)
+        (dv,) = torch.autograd.grad(out, values, torch.ones_like(out))
+        assert 1 < _rms(dv) < float(torch.linalg.matrix_norm(probs[0], 2)) < 2
     a, contract_claims = rules.Assumptions(), {CONTRACT_BACKWARD_KEYS_ALIGNED.name,
                                                CONTRACT_BACKWARD_QUERIES_ALIGNED.name}
     for sink in (False, True):
@@ -898,6 +907,10 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_one_term_reading_of_
         fixed = _op(_sequence_attention(mask="causal", sink=sink, seq=ONE), "contract")
         assert "short_rows" not in fixed.attrs and whole_pairs(fixed)
         _assert_credit_given(_sequence_attention(sink=sink))
+        shrinking = _sequence_attention(mask="causal", sink=sink, seq=Mono.of(seq=-1))
+        assert whole_pairs(_op(shrinking, "contract"))
+        grown = _op(shrinking.along({"seq": F(-1)}), "contract")
+        assert grown.attrs["keys"] == Mono.of(t=1) and grown.attrs["short_rows"] and not whole_pairs(grown)
 
 
 def test_values_broadcast_over_the_keys_break_the_one_term_reading_of_the_values_gradient():

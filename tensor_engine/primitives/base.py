@@ -1054,9 +1054,10 @@ class Primitive:
 
     def narrows(self, op: Op, own: "PairCounts") -> str | None:
         """How ``op``'s own mask narrows the pairs of the contraction behind its logits, ``own`` counts: `HIDES_PAIRS`
-        where it shows its readers fewer of them, `SHORT_ROWS` where some rows normalise over fewer keys than the
-        ``own.keys`` its backward rule divides the cotangent by, else None (`softmax.causal_narrows`)."""
-        return None
+        where it shows its readers fewer of them (the default: a normaliser says where it does not), `SHORT_ROWS` where
+        some rows normalise over fewer keys than the ``own.keys`` its backward rule divides the cotangent by, else None
+        (`softmax.causal_narrows`)."""
+        return HIDES_PAIRS
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2622,6 +2623,16 @@ def consume(t, reader=None, index: int | None = None) -> None:
     how = primitive.narrows(reader, own) if normalised else HIDES_PAIRS
     if how is not None:
         c.attrs["narrowed" if how == HIDES_PAIRS else "short_rows"] = True
+
+
+def reconsume(graph: Graph) -> None:
+    """Every consumer's marks (`consume`) taken again on ``graph``'s own scales (after `Graph.along`: a mask's count
+    comparisons may differ); marks are only added."""
+    for op in graph.ops:
+        for i, x in enumerate(op.inputs):
+            consume(x, op, i)
+    for logits in graph.loss_inputs:
+        consume(logits)
 
 
 def read_pairs(t) -> None:

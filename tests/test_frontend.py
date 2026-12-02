@@ -4411,30 +4411,37 @@ def test_sdpa_softmax_mask_follows_is_causal_and_fixed_mask():
 
 
 class GrowingCausal(nn.Module):
-    """Causal attention over ``width`` positions: `is_causal`, or (``explicit``) a fixed triangular mask."""
+    """Causal attention over ``width`` positions by ``route``: `is_causal`, a fixed triangular mask given as a "bool"
+    or an additive "float" `attn_mask`, or a "masked_fill" of the scores before a softmax."""
 
-    def __init__(self, width: int, explicit: bool):
+    def __init__(self, width: int, route: str):
         super().__init__()
-        self.width, self.explicit = width, explicit
+        self.width, self.route = width, route
         self.emb, self.qkv, self.head = nn.Embedding(64, 32), nn.Linear(32, 96), nn.Linear(32, 64)
-        self.register_buffer("mask", torch.ones(width, width, dtype=torch.bool).tril())
+        visible = torch.ones(width, width, dtype=torch.bool).tril()
+        self.register_buffer("mask", visible)
+        self.register_buffer("additive", torch.zeros(width, width).masked_fill(~visible, float("-inf")))
 
     def forward(self, idx):
         q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
-        given = dict(attn_mask=self.mask) if self.explicit else dict(is_causal=True)
+        if self.route == "masked_fill":
+            scores = (q @ k.transpose(-2, -1)) / q.shape[-1] ** 0.5
+            return self.head(scores.masked_fill(~self.mask, float("-inf")).softmax(-1) @ v)
+        given = {"is_causal": dict(is_causal=True), "bool": dict(attn_mask=self.mask),
+                 "float": dict(attn_mask=self.additive)}[self.route]
         return self.head(F.scaled_dot_product_attention(q, k, v, **given))
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_whole_tensor_reading(explicit):
-    """`is_causal` and a fixed triangular mask trace to the causal softmax: over keys that grow its first rows are
-    short, so the contraction is not whole (`base.whole_pairs`; the executed counterexample:
+@pytest.mark.parametrize("route", ["is_causal", "bool", "float", "masked_fill"])
+def test_a_traced_causal_attention_over_growing_keys_withholds_the_contractions_whole_tensor_reading(route):
+    """Every traced route to a triangular mask gives the causal softmax: over keys that grow its first rows are short,
+    so the contraction is not whole (`base.whole_pairs`; the executed counterexample:
     `tests/test_claims_attention.py`), while its attend is. Over a fixed number of positions both are."""
     from tensor_engine.primitives.base import whole_pairs
 
     def attention(traced):
         return [[op for op in traced.graph.ops if op.kind == kind] for kind in ("contract", "softmax", "attend")]
-    growing = trace(lambda width: GrowingCausal(width, explicit), lambda m: (torch.randint(0, 64, (2, m.width)),),
+    growing = trace(lambda width: GrowingCausal(width, route), lambda m: (torch.randint(0, 64, (2, m.width)),),
                     (8, 16), {"idx": "BT"})
     (contract,), (softmax,), (attend,) = attention(growing)
     assert softmax.attrs["mask"] == "causal" and softmax.attrs["keys"] == contract.attrs["keys"] != ONE
