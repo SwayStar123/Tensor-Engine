@@ -3942,19 +3942,20 @@ class CheckReading:
     """A check's reading of one assumption on one model: per site it covers (an op by its output, or a parameter by
     name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
     least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
-    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says. Every
-    site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
-    built."""
+    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
+    ``notes``: how a site's margins were read, when the check says (a p-value's method). Every site the check covers is
+    in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
     margins: Mapping[str, tuple[float, ...]]
     unmeasured: Mapping[str, str]
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    notes: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
         frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
                   "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
-                  "failures": dict(self.failures)}
+                  "failures": dict(self.failures), "notes": dict(self.notes)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
 
@@ -3962,7 +3963,8 @@ class CheckReading:
         return self      # read-only once built
 
     def __reduce__(self) -> tuple:
-        return CheckReading, (*(dict(getattr(self, f)) for f in ("margins", "unmeasured", "partial", "failures")),)
+        return CheckReading, (*(dict(getattr(self, f))
+                                for f in ("margins", "unmeasured", "partial", "failures", "notes")),)
 
     @property
     def observations(self) -> int:
@@ -4767,14 +4769,14 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
-NULL_DRAWS = 20000          # fixed-seed draws of the null beyond an exact tail's budget (`_p_values`)
-EXACT_NULL_WORK = 10 ** 6   # counting steps of an exact collision tail, beyond which it is drawn
-EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-flip tail, likewise
+COLLISION_WORK = 10 ** 9    # word products of an exact collision tail (about 5 s), beyond which its Cantelli bound
+SIGN_BLOCKS = 16            # sign-flip blocks per example at most: 2**15 sign vectors enumerated each
+SIGN_BINS = (2 ** 8, 2 ** 15)   # bins over the pooled range of the sign-flip null: the first, the finest
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
 class PValue(float):
-    """A p-value and the ``method`` that gave it: "exact tail", or "seed-0 draw of N"."""
+    """A p-value and the ``method`` that gave it."""
     method: str
 
     def __new__(cls, p: float, method: str) -> "PValue":
@@ -4786,83 +4788,91 @@ class PValue(float):
         return float(self), self.method
 
 
-def _exact_p_value(p: Fraction) -> PValue:
-    """The exact rational tail ``p`` rounded up to a float, at least the smallest normal (a p-value of 0 would not
-    bound its tail)."""
-    x = float(p)
-    return PValue(max(x if x >= p else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny)), "exact tail")
+def _p_value(tail: Fraction, method: str) -> PValue:
+    """``tail`` rounded up to a float, at least the smallest normal (a p-value of 0 would not bound its tail)."""
+    x = float(tail)
+    return PValue(max(x if x >= tail else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny)), method)
 
 
-class _TooLarge(Exception):
-    """An exact null's support is past its budget."""
+def _longest(below: int) -> int:
+    """The most ids one id can hold with fewer than ``below`` colliding pairs (``below`` >= 1)."""
+    return (1 + math.isqrt(8 * below - 7)) // 2
 
 
-def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
-    """Inclusive uniform-occupancy tail, counted as integers via A F' = size A' F, F = A**size,
-    A(z, w) = sum_m z**m w**choose(m, 2) / m!; coefficients above the observed count are unnecessary. Refuses past
-    `EXACT_NULL_WORK` counting steps, each charged per 64 bits of the integers it adds."""
-    n = ids.size
-    _, occupancy = np.unique(ids, return_counts=True)
-    observed = sum(math.comb(int(count), 2) for count in occupancy)
-    if observed == 0:
-        return Fraction(1)
-    if n * size.bit_length() > 2 ** 20:       # the integers alone would be megabytes
-        raise _TooLarge
-    if observed == math.comb(n, 2):
-        return Fraction(1, size ** (n - 1))
-    counts, work = {0: {0: 1}}, 0
-    longest = min(n, (1 + math.isqrt(1 + 8 * (observed - 1))) // 2)       # the largest m with choose(m, 2) < observed
+def _occupancy(n: int, size: int, below: int) -> Iterator[dict[int, int]]:
+    """For m = 0, ..., n in turn, {c: the vectors of m ids over ``size`` ids with c < ``below`` colliding pairs}, by
+    A F' = size A' F for F = A**size, A(z, w) = sum_m z**m w**choose(m, 2) / m! (products only raise the degree in w,
+    so terms of w**below and above are dropped)."""
+    longest = min(n, _longest(below))
+    rows = {0: {0: 1}}
+    yield rows[0]
     for balls in range(1, n + 1):
         row = {}
-        for m in range(1, balls + 1):
-            pairs = math.comb(m, 2)
-            if pairs >= observed:
-                break
-            factor = size * math.comb(balls - 1, m - 1) - math.comb(balls - 1, m)
-            work += len(counts[balls - m]) * (1 + balls * size.bit_length() // 64)
-            if work > EXACT_NULL_WORK:
-                raise _TooLarge
-            for collisions, ways in counts[balls - m].items():
-                if collisions + pairs < observed:
-                    at = collisions + pairs
-                    row[at] = row.get(at, 0) + factor * ways
-        counts[balls] = {c: ways for c, ways in row.items() if ways}
-        counts.pop(balls - longest, None)   # rows older than the longest term are never read again
-    total = size ** n
-    return Fraction(total - sum(counts[n].values()), total)
+        for m in range(1, min(balls, longest) + 1):
+            pairs, factor = math.comb(m, 2), size * math.comb(balls - 1, m - 1) - math.comb(balls - 1, m)
+            for collisions, ways in rows[balls - m].items():
+                if collisions + pairs < below:
+                    row[collisions + pairs] = row.get(collisions + pairs, 0) + factor * ways
+        rows[balls] = {c: ways for c, ways in row.items() if ways}
+        rows.pop(balls - longest, None)         # rows older than the longest term are never read again
+        yield rows[balls]
 
 
-def _collisions(ids: np.ndarray) -> np.ndarray:
-    """Per row of ``ids``, the pairs of its entries holding one id, sum_i n_i (n_i - 1) / 2."""
-    ids = np.sort(ids, axis=-1)
-    index = np.broadcast_to(np.arange(ids.shape[-1]), ids.shape)
-    starts = np.ones(ids.shape, dtype=bool)
-    starts[..., 1:] = ids[..., 1:] != ids[..., :-1]
-    return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
+def _collision_work(n: int, below: int, groups: list[tuple[int, Fraction]]) -> int:
+    """An upper bound on the 64-bit word products `_collision_tail` takes, counted until past `COLLISION_WORK`."""
+    longest = min(n, _longest(below))
+    entries = [min(below, math.comb(m, 2) + 1) for m in range(n + 1)]      # a row's size, at most
+    denominator = math.lcm(*(q.denominator for _, q in groups)).bit_length()
+    work = 0
+    for j, (ids, _) in enumerate(groups):
+        bits = ids.bit_length()
+        for balls in range(1, n + 1):
+            work += (sum(entries[balls - longest if balls > longest else 0:balls])
+                     * (1 + (bits + balls) // 64) * (1 + balls * bits // 64))
+            if work > COLLISION_WORK:
+                return work
+        states = 1 if j == 0 else (n + 1) * below
+        work += (states * (below if j == len(groups) - 1 else sum(entries))
+                 * (1 + n * (denominator + bits + 1) // 64) ** 2)
+    return work
 
 
-def _p_values(observed: float, draw: Callable, units: int, draws: int, slack: float = 0.0,
-              seed: int = 0) -> tuple[PValue, PValue]:
-    """The upper and lower one-sided p-values, (1 + #{null statistic >= observed}) / (1 + draws) and its mirror, over
-    ``draws`` null statistics, ``draw(rng, n)`` giving n of them over ``units`` entries each, in chunks (``slack``:
-    float rounding allowed past ``observed``; ``seed``: the shipped callers' is 0). Under the null the observed
-    statistic and the draws are exchangeable, so over a uniformly random seed P(p <= k / (1 + draws)) <= k / (1 + draws)
-    for any draw count. A fixed seed gives a deterministic p-value of the data with no such guarantee conditional on
-    the seed."""
-    rng, above, below = np.random.default_rng(seed), 0, 0
-    chunk = max(1, 2 ** 22 // max(units, 1))
-    for start in range(0, draws, chunk):
-        found = draw(rng, min(chunk, draws - start))
-        above += int((found >= observed - slack).sum())
-        below += int((found <= observed + slack).sum())
-    method = f"seed-{seed} draw of {draws}"
-    return PValue((1 + above) / (1 + draws), method), PValue((1 + below) / (1 + draws), method)
+def _collision_tail(n: int, observed: int, groups: list[tuple[int, Fraction]]) -> Fraction:
+    """P(C >= ``observed``) exactly, C the colliding pairs of n ids i.i.d. over ``groups`` (pairs of a count of ids
+    and the probability of each): the multinomial product over groups of their `_occupancy` counts, by a DP over
+    (ids placed, pairs) in integers."""
+    denominator = math.lcm(*(q.denominator for _, q in groups))
+    states = {(0, 0): 1}
+    for j, (ids, q) in enumerate(groups):
+        last, weight, following = j == len(groups) - 1, q.numerator * (denominator // q.denominator), {}
+        for m, row in enumerate(_occupancy(n, ids, observed)):
+            for (placed, pairs), ways in states.items():
+                if placed + m > n or last and placed + m < n:
+                    continue
+                scale = math.comb(placed + m, m) * weight ** m * ways
+                for more, count in row.items():
+                    if pairs + more < observed:
+                        key = (placed + m, pairs + more)
+                        following[key] = following.get(key, 0) + scale * count
+        states = following
+    total = denominator ** n
+    return Fraction(total - sum(states.values()), total)
 
 
-def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> PValue:
+def _cantelli(n: int, observed: int, groups: list[tuple[int, Fraction]]) -> Fraction:
+    """Cantelli's bound var / (var + (observed - mean)**2) on `_collision_tail` (1 at or below the mean): each pair
+    collides with chance s2 = sum p_i**2, two pairs sharing one id covary by s3 - s2**2 (s3 = sum p_i**3), disjoint
+    ones not at all."""
+    s2, s3 = (sum(ids * q ** k for ids, q in groups) for k in (2, 3))
+    mean = math.comb(n, 2) * s2
+    variance = math.comb(n, 2) * (s2 - s2 ** 2) + 6 * math.comb(n, 3) * (s3 - s2 ** 2)
+    return Fraction(1) if observed <= mean else variance / (variance + (observed - mean) ** 2)
+
+
+def collision_p_value(ids, size: int, law=None) -> PValue:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (or by ``law``, a probability per id): exact for the uniform law where the count is
-    affordable (`_exact_collision_tail`), else drawn (`_p_values`' upper)."""
+    uniform over ``size`` (or by ``law``, a probability per id, read as the rationals its floats are, normalised): the
+    exact tail (`_collision_tail`) within `COLLISION_WORK`, else Cantelli's bound (`_cantelli`)."""
     ids = np.asarray(ids).ravel()
     try:
         whole = size >= 1 and int(size) == size
@@ -4871,12 +4881,19 @@ def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> PVal
     if not whole or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     if law is None:
-        try:
-            return _exact_p_value(_exact_collision_tail(ids, int(size)))
-        except _TooLarge:
-            pass
-    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(int(size), (n, ids.size), p=law)),
-                     ids.size, draws)[0]
+        groups = [(int(size), Fraction(1, int(size)))]
+    else:
+        counts = Counter(float(p) for p in np.asarray(law, dtype=np.float64) if p > 0)
+        total = sum(Fraction(p) * count for p, count in counts.items())
+        groups = [(count, Fraction(p) / total) for p, count in counts.items()]
+    n, observed = ids.size, sum(math.comb(int(count), 2) for count in np.unique(ids, return_counts=True)[1])
+    if observed == 0:
+        return PValue(1.0, "exact tail")
+    if observed == math.comb(n, 2):           # all one id
+        return _p_value(sum(count * q ** n for count, q in groups), "exact tail")
+    if _collision_work(n, observed, groups) <= COLLISION_WORK:
+        return _p_value(_collision_tail(n, observed, groups), "exact tail")
+    return _p_value(_cantelli(n, observed, groups), "Cantelli bound")
 
 
 def _lookup_reads(d) -> dict:
@@ -4890,8 +4907,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
     pooled over batches and positions, against as many ids i.i.d. by its law (`collision_p_value`: uniform over its
-    rows, or computed ids' map's law, `torch_ops.id_law`); margin p / level, `ERROR_RATE` split over the inputs tested.
-    An id the map never reaches fails outright. Where even one id throughout would not reach p below the level, the
+    rows, or computed ids' map's law, `torch_ops.id_law`); margin p / level, `ERROR_RATE` split over the inputs tested,
+    each p and its method noted. An id the map never reaches fails outright. Where even one id throughout would not reach p below the level, the
     sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data.
     Power grows with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids
     (batch 1, 4 positions, 3 seeds)."""
@@ -4936,7 +4953,7 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     for t in inputs:
         (size, law, batches), ids = pooled[t], np.concatenate(pooled[t][2])
         if law is not None and not law[ids].all():
-            p[t] = 0.0                                  # an id the map never reaches: refuted, whatever the power
+            p[t] = PValue(0.0, "an id its map never reaches")          # refuted, whatever the power
             continue
         p[t] = collision_p_value(ids, size, law)
         one = np.full_like(ids, 0 if law is None else int(law.argmax()))
@@ -4944,8 +4961,10 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
             unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g} "
                               f"({least.method}), not below the level {level:.3g}")
     unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
-    return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
-                         if name not in unmeasured}, unmeasured)
+    read = [name for name in tested if name not in unmeasured]
+    return CheckReading({name: (min(p[t] for t in tested[name]) / level,) for name in read}, unmeasured,
+                        notes={name: "; ".join(f"{t}: p {p[t]:.3g} ({p[t].method})" for t in sorted(tested[name]))
+                               for name in read})
 
 
 uniform_ids.checks = CHECKS[uniform_ids.__name__]
@@ -5120,67 +5139,124 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
     return grams or "its gradient is zero at every unit read"
 
 
-def _exact_coherence_tails(grams: list[np.ndarray]) -> tuple[Fraction, Fraction]:
-    """Inclusive upper and lower sign-flip tails of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
-    Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
-    Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
-    terms in total, an example of over `EXACT_NULL_STATES.bit_length() + 1` units (each state holds one integer per
-    later unit), or more than `EXACT_NULL_STATES` Gram entries in all (the edges are built first).
-    """
-    if (any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams)
-            or sum(len(g) ** 2 for g in grams) > EXACT_NULL_STATES):
-        raise _TooLarge
-    edges = [[[Fraction(float(g[i, j])) + Fraction(float(g[j, i])) for j in range(i + 1, len(g))]
-              for i in range(len(g))] for g in grams]
-    denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
-    edges = [[[x.numerator * (denominator // x.denominator) for x in row] for row in g] for g in edges]
-    observed = sum(x for g in edges for row in g for x in row)
-    pooled, terms, states_seen = {0: 1}, 0, 0
-    for g in edges:
-        if not g:
-            continue
-        states = {(0, *g[0]): 1}
-        for row in g[1:]:
-            following = {}
-            for (energy, interaction, *pending), ways in states.items():
-                for sign in (-1, 1):
-                    state = (energy + sign * interaction, *(a + sign * b for a, b in zip(pending, row)))
-                    following[state] = following.get(state, 0) + ways
-                    if len(following) > EXACT_NULL_STATES:
-                        raise _TooLarge
-            states = following
-            states_seen += len(states)
-            if states_seen > EXACT_NULL_STATES * len(grams):
-                raise _TooLarge
-        energies = {state[0]: ways for state, ways in states.items()}
-        terms += len(pooled) * len(energies)
-        if terms > EXACT_NULL_STATES:
-            raise _TooLarge
-        following = {}
-        for a, count_a in pooled.items():
-            for b, count_b in energies.items():
-                following[a + b] = following.get(a + b, 0) + count_a * count_b
-        pooled = following
-    total = sum(pooled.values())
-    return (Fraction(sum(ways for value, ways in pooled.items() if value >= observed), total),
-            Fraction(sum(ways for value, ways in pooled.items() if value <= observed), total))
+@cache
+def _signs(n: int) -> np.ndarray:
+    """The 2**(n - 1) sign vectors of length n whose first sign is +1, the identity first, one per row: the sign group
+    modulo the global flip, which leaves a quadratic form unchanged."""
+    k = np.arange(2 ** (n - 1))[:, None]
+    signs = np.hstack([np.ones((len(k), 1)), 1.0 - 2.0 * ((k >> np.arange(n - 1)) & 1)])
+    signs.flags.writeable = False
+    return signs
 
 
-def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[PValue, PValue]:
-    """The (aligned, cancelling) one-sided p-values of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of
-    per-example Gram matrices ``grams`` under independent sign flips of every unit, the randomisation null of
-    independent sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower
-    it. Exact where the support is affordable (`_exact_coherence_tails`), else drawn (`_p_values`)."""
+def _quadratic_values(q: np.ndarray, first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """s' q s for s = (a, b) over the rows a of ``first`` and b of ``second`` and their negations, ``q`` strictly upper
+    triangular with integer entries: exact while sum |q| < 2**53. The halves' values and cross terms add."""
+    half, second = len(first.T), np.vstack([second, -second])
+    return ((first @ q[:half, :half] * first).sum(1)[:, None] + (second @ q[half:, half:] * second).sum(1)
+            + first @ q[:half, half:] @ second.T).ravel()
+
+
+def _block_interactions(grams: list[np.ndarray]) -> list[np.ndarray]:
+    """Per example, W_IJ = sum of G_ij + G_ji over unit i in block I < J of contiguous blocks of
+    ceil(units / `SIGN_BLOCKS`) units, strictly upper triangular, as exact integers in one unit 2**scale for all
+    (floats are dyadic rationals)."""
+    split = [np.frexp(g) for g in grams]
+    scale = min((int(e[m != 0].min()) for m, e in split if m.any()), default=0) - 53
+    found = []
+    for m, e in split:
+        exact = np.array([int(a * 2.0 ** 53) << (int(b) - 53 - scale) if a else 0 for a, b in zip(m.flat, e.flat)],
+                         dtype=object).reshape(m.shape)
+        starts = np.arange(0, len(m), math.ceil(len(m) / SIGN_BLOCKS))
+        blocks = np.add.reduceat(np.add.reduceat(exact, starts, 0), starts, 1)
+        found.append(np.triu(blocks + blocks.T, 1))
+    return found
+
+
+def _binned(values: np.ndarray, rest: int, shift: int) -> tuple[np.ndarray, Fraction]:
+    """``values`` / 2**shift rounded to the nearest integer, and a bound on |x - those| for x the exact values in that
+    unit, given |x - values| <= ``rest`` in the unit of ``values``."""
+    rounded = (values + (1 << (shift - 1))) >> shift
+    exact = not rest and not (values & ((1 << shift) - 1)).any()
+    return rounded, Fraction(0) if exact else Fraction(1, 2) + Fraction(rest, 2 ** shift)
+
+
+def _pooled_law(values: list[np.ndarray]) -> tuple[np.ndarray, int, int]:
+    """The law of the sum of one entry drawn uniformly from each of ``values`` (integer arrays): per sum from the
+    least, its count as little-endian bytes in a row; the least sum; the draws. Exact: Kronecker substitution packs
+    each histogram into one integer, in slots too wide for any count to carry."""
+    draws = math.prod(len(v) for v in values)
+    width = (draws.bit_length() + 7) // 8
+    packed, rows = [], 1
+    for v in values:
+        counts = np.bincount(v - v.min()).astype("<u8").view(np.uint8).reshape(-1, 8)
+        slots = np.zeros((len(counts), width), np.uint8)
+        slots[:, :min(8, width)] = counts[:, :min(8, width)]
+        packed.append(int.from_bytes(slots.tobytes(), "little"))
+        rows += len(counts) - 1
+    while len(packed) > 1:          # balanced: equal factors multiply fastest
+        packed = [math.prod(packed[i:i + 2]) for i in range(0, len(packed), 2)]
+    law = np.frombuffer(packed[0].to_bytes(rows * width, "little"), np.uint8).reshape(rows, width)
+    return law, sum(int(v.min()) for v in values), draws
+
+
+def _at_least(law: tuple[np.ndarray, int, int], t: int) -> Fraction:
+    """The probability that `_pooled_law`'s sum is at least ``t``."""
+    counts, least, draws = law
+    found = counts[max(t - least, 0):].sum(0, dtype=np.int64)
+    return Fraction(sum(int(c) << 8 * i for i, c in enumerate(found)), draws)
+
+
+def _sign_flip_brackets(grams: Sequence, level: float | None) -> tuple[tuple[Fraction, Fraction], ...]:
+    """Exact rational brackets (lo, hi) of the upper and lower sign-flip tails of pooled sum_b 1' G_b 1 over
+    per-example Gram matrices ``grams``, under the flips of contiguous blocks of each example's units, up to
+    `SIGN_BLOCKS` per example (every unit its own block if that many). Under independent sign-symmetric units the
+    signs' law is invariant under every flip, hence under this subgroup, chosen from the unit counts alone (invariant
+    under flips): its p-value, the share of its orbit at or beyond the data (ties counted), satisfies P(p <= a) <= a.
+    Each example's values over its subgroup are exact (`_quadratic_values`), rounded to bins of a power of two with a
+    bounded error (`_binned`); their pooled law is an exact convolution (`_pooled_law`). The bins double while a
+    bracket straddles ``level``, up to `SIGN_BINS`."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
-    try:
-        return tuple(_exact_p_value(tail) for tail in _exact_coherence_tails(grams))
-    except _TooLarge:
-        def draw(rng, n) -> np.ndarray:
-            return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
-        return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws,
-                         1e-12 * sum(np.abs(g).sum() for g in grams))
+    interactions = _block_interactions([g for g in grams if len(g) > 1])
+    total = sum(int(abs(w).sum()) for w in interactions)
+    if not total:                   # every value ties the observed one
+        return (Fraction(1), Fraction(1)), (Fraction(1), Fraction(1))
+    observed = sum(int(w.sum()) for w in interactions)
+    fine = total.bit_length() - SIGN_BINS[-1].bit_length() - max(len(w) ** 2 for w in interactions).bit_length()
+    values = []
+    for w in interactions:
+        q = np.vectorize(lambda x: x >> fine if fine >= 0 else x << -fine, otypes=[object])(w)
+        rest = int(np.count_nonzero(w != q * 2 ** fine)) if fine > 0 else 0
+        halves = _signs((len(w) + 1) // 2), _signs(len(w) // 2)
+        for s in halves:
+            codes = (s < 0) @ (1 << np.arange(len(s.T)))
+            assert ((abs(s) == 1).all() and (s[:, 0] == 1).all() and not codes[0]
+                    and len(set(codes.tolist())) == len(s) == 2 ** (len(s.T) - 1)), "a half's sign group, identity first"
+        values.append((_quadratic_values(q.astype(np.float64), *halves).astype(np.int64), rest))
+    bins = SIGN_BINS[0]
+    while True:
+        coarse = total.bit_length() - bins.bit_length()
+        binned = [_binned(z, rest, coarse - fine) for z, rest in values]
+        error, at = sum(e for _, e in binned), Fraction(observed) / Fraction(2) ** coarse
+        assert abs(sum(int(y[0]) for y, _ in binned) - at) <= error, "the identity's binned value is the observed one"
+        law = _pooled_law([y for y, _ in binned])
+        upper = _at_least(law, math.ceil(at + error)), _at_least(law, math.ceil(at - error))
+        lower = 1 - _at_least(law, math.floor(at - error) + 1), 1 - _at_least(law, math.floor(at + error) + 1)
+        if bins >= SIGN_BINS[1] or level is None or not any(lo <= level <= hi and lo < hi for lo, hi in (upper, lower)):
+            return upper, lower
+        bins *= 2
+
+
+def coherence_p_values(grams: Sequence, level: float | None = None) -> tuple[PValue, PValue]:
+    """The (aligned, cancelling) one-sided p-values of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of
+    per-example Gram matrices ``grams`` under sign flips of their units, the randomisation null of independent
+    sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower it. Each is
+    the upper end of its exact bracket (`_sign_flip_brackets`, refined at ``level``), rounded up: valid either way."""
+    group = "a block subgroup" if any(len(g) > SIGN_BLOCKS for g in grams) else "every unit sign"
+    return tuple(_p_value(hi, f"{'exact' if lo == hi else 'bound on the'} sign-flip tail over {group}")
+                 for lo, hi in _sign_flip_brackets(grams, level))
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
@@ -5192,7 +5268,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     tail rejects it the alignment is not shown at these seeds (partial): a coherent part below the test's power reads
     the same. The contributions' law is the data's and the loss's (random targets cancel): read only where inputs and
     targets are declared data and the loss is the user's (`model.surrogate`). A parameter with one unit per example
-    sums nothing at the base build: unmeasured."""
+    sums nothing at the base build: unmeasured. Both p-values and their methods are noted."""
     if seeds < 1:
         raise ValueError(f"use_sum_noncancellation reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
@@ -5221,11 +5297,11 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
             unmeasured[name] = "one use per example: the base build sums none"
     read = [name for name in params if name not in unmeasured]
     level = ERROR_RATE / max(len(read), 1)
-    draws = max(NULL_DRAWS, math.ceil(20 / level))      # its smallest p well below the level
-    margins, partial, failures = {}, {}, {}
+    margins, partial, failures, notes = {}, {}, {}, {}
     for name in read:
         sample = f"{len(grams[name])} examples of {len(pooled)} seeds with distinct data"
-        p, low = coherence_p_values(grams[name], draws)
+        p, low = coherence_p_values(grams[name], level)
+        notes[name] = f"aligned p {p:.3g} ({p.method}), cancelling p {low:.3g} ({low.method})"
         if low < level:
             margins[name] = (low / level,)
             failures[name] = f"the uses cancel on {sample}: p = {low:.3g} ({low.method}) below the level {level:.3g}"
@@ -5233,7 +5309,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
         margins[name] = (max(level / p, 1.0),)
         if p > level:
             partial[name] = f"alignment not shown on {sample}: p = {p:.3g} ({p.method}) above the level {level:.3g}"
-    return CheckReading(margins, unmeasured, partial, failures)
+    return CheckReading(margins, unmeasured, partial, failures, notes)
 
 
 use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
