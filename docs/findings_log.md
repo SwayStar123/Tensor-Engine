@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Validation nulls are exact or bounded, never drawn
+
+`uniform_ids`'s collision tail is exact (an integer recursion over occupancy, grouped by equal probability for a
+declared law) within a measured work budget, at most 2.7 s on the grid; past it, Cantelli's bound.
+`use_sum_noncancellation` is a randomisation test over a data-independent sign subgroup (contiguous blocks, at most 16
+per example): exact per-example enumeration, exact integer convolution, an exact rational bracket of each tail, refined
+at the level; it reports the bracket's upper end, so its level holds without a seed. On the grid's ADAM models with
+inputs declared data (the shipped default reads neither check): 144 parameters on 14 models, 58 confirmed and 86 not
+shown (seed-0 draws: 60 and 84); the two lost are 32-unit examples in blocks of 2 (`deep_normalized_logit`,
+`deep_normalized_alpha_half` `W_down`: drawn 0.0027, subgroup bound 0.0085, level 0.0056 / 0.0063; 20 blocks recover
+neither at 4x the cost), 3.6 s in all. 23 id inputs: all exact, all confirmed.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
@@ -2273,10 +2285,6 @@ The memory: one desiderata case split (4659 LPs of ~5400 rows on a coupled ray o
 node's memo key and certificate with private copies of rows, names and pins (~1 MB, plus 2 MB per certificate copy),
 and every completed leaf's certificate, which its caller then discards. Shared, read-only row data bounds it: peak
 over 12 GB (killed at 11.7 GB after 30 min) -> 4.5 GB in 60 min, no rule changed.
-## 2026-11-17 — Exact validation nulls cannot cover realistic samples
-
-The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model: a cap that reports unmeasured there leaves 117 of 117 parameters unmeasured. `coherence_p_values` and `collision_p_value` are therefore exact within `EXACT_NULL_STATES` / `EXACT_NULL_WORK` and otherwise the drawn p-value (1 + K) / (1 + N), exact in level only averaged over a uniformly random seed (the shipped seed 0 is deterministic: no conditional level guarantee). A Chernoff bound proved in real arithmetic, float roundoff not enclosed, in its place lost power (112 of 117 not shown, dense ReLU MLP's `W_in` unconfirmed); the drawn p-value reads 70 not shown, 47 confirmed, 0 unmeasured.
-
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's

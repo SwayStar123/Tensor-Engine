@@ -4770,7 +4770,7 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
 COLLISION_WORK = 10 ** 9    # word products of an exact collision tail (about 5 s), beyond which its Cantelli bound
-SIGN_BLOCKS = 16            # sign-flip blocks per example at most: 2**15 sign vectors enumerated each
+SIGN_BLOCKS = 16            # sign-flip blocks per example at most, by cost: 2**15 sign vectors enumerated each
 SIGN_BINS = 2 ** 8            # first bins over the pooled range of the sign-flip null, doubled while undecided
 SIGN_LAW_BITS = 2 ** 24       # the pooled law's packed bits up to which bins double (about 4 s at the finest)
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)

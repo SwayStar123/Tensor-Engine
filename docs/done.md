@@ -2266,7 +2266,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
-- **O17(e) validation nulls (2026-12-02).** `collision_p_value`, `coherence_p_values`: exact rational tails within a work budget (`EXACT_NULL_WORK`, `EXACT_NULL_STATES`), else the fixed-seed drawn p-value (1 + K) / (1 + N), exact in level only averaged over a uniformly random seed (the shipped seed 0 gives a deterministic p-value with no conditional level guarantee). The exact sign-flip support exceeds its budget on every shipped model (12 examples x 16 units), so use-sum reads draws there: of 117 read parameters on the grid's ADAM models, 0 unmeasured, 70 not shown, 47 confirmed (a refusing cap: 117 unmeasured; a Chernoff bound proved in real arithmetic, float roundoff not enclosed: 112 not shown).
+- **O17(e) validation nulls (2026-12-02).** No draw left: the collision tail is exact (Cantelli's bound past its work
+  budget), the sign-flip test an exact block-subgroup bracket; grid: 58 of 144 confirmed (60 drawn; findings).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

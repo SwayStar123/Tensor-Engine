@@ -252,7 +252,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
-    cell. (e) Gate laws (Imhof, Fieller) with the #241 demo lead.
+    cell. (e) Gate laws (Imhof, Fieller) with the #241 demo lead. `validate.py`'s nulls are exact or bounded; open:
+    a declared id law past the work budget reads Cantelli's bound (an exact tail costs groups x n² x count²), and
+    the sign-flip bracket loosens with many examples (exact counts grow 15 bits per example; outward-rounded counts
+    would bound that).
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
