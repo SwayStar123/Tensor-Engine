@@ -27,7 +27,7 @@ from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.softmax_change_audit import SETTINGS, joint_router
+from tests.softmax_change_audit import SETTINGS, joint_router, tied_router
 
 from .slope_checks import slope_check
 
@@ -654,7 +654,9 @@ def fed_router(logits_input: bool, members) -> Graph:
 def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an_input_fed_softmax():
     """One member fixed along the width: its weight is 1 at every size, so no offset; logits a graph input or of a
     frozen weight: no own step, so the forward's offset only, and the members growing with their logits fixed give
-    one; logits of a dense input's matrix use: outside the change law's positions scope, refused."""
+    one; logits of a dense input's matrix use (outside the change law's positions scope) or of a weight another
+    use reads too (its gradient is not this use's alone), or weights a route selects on (their gradient depends on
+    them), are refused."""
     settings = {"ratios": (1, 2, 4), "batch": 2, "seq": 4}
     assert sharpness_deviation(fed_router(False, {}), ADAM, "p", "width",
                                base={"members": 1, "source": 8, "vocab": 16}, **settings) == ()
@@ -668,6 +670,11 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     with pytest.raises(DerivationError, match="own step is not derived: its input is not a function of a one-hot"):
         sharpness_deviation(fed_router(False, {}), ADAM, "p", "width", base={"members": 8, "source": 8, "vocab": 16},
                             **settings)
+    with pytest.raises(DerivationError, match="own step is not derived: its weight W_logits is read by 2 uses"):
+        sharpness_deviation(tied_router(), ADAM, "p", "width", ratios=(1, 2, 4), **SETTINGS)
+    with pytest.raises(DerivationError, match="own step is not derived: its weights are read by route routed"):
+        sharpness_deviation(moe_block("softmax", normalize=False), ADAM, "scores", "experts", base=MOE_BASE,
+                            ratios=(1, 2, 4), batch=2, seq=16)
     with pytest.raises(DerivationError, match="rounds the counts of"):     # 2 members at 1.25: still 2
         sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
                             base={"members": 2, "vocab": 16}, **{**settings, "ratios": (1, 1.25, 2)})

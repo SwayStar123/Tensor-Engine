@@ -503,15 +503,16 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
     use producing the logits, and its quadrature SE (`change_factor_slope`, `OWN_CHANGE_LAW`), at each model's sizes
     and the logits' ``predicted`` RMS. None where nothing stepped produces the logits (a graph input, a frozen
     weight) or the one member's weight is 1. Refused where the law does not apply: the logits are not one matrix use
-    W x of W stored (members, one fan-in dim) and stepped raw (a manifold's step is not its transform's), its input
-    not in the token-collision scope (`effective_positions.read_scope`: a coordinate-carrying odd map of a fresh
-    one-hot lookup, positions sharing an id sharing their input and logits) or its uses per step growing along
-    ``axis``; or one member at some sizes only."""
+    W x of W stored (members, one fan-in dim), read by no other use (its gradient is this use's alone) and stepped raw
+    in one group (a manifold's step is not its transform's), the weights read by an op other than a matrix use (a
+    route selecting on them: its gradient depends on them), its input not in the token-collision scope
+    (`effective_positions.read_scope`: a coordinate-carrying odd map of a fresh one-hot lookup, positions sharing an
+    id sharing their input and logits) or its uses per step growing along ``axis``; or one member at some sizes only."""
     from . import of
     from ..effective_positions import read_scope
     from ..torch_model import _measuring_param_groups
     from ..torch_optim import DEFAULT_BETAS
-    from ..validate import BASE_EPS
+    from ..validate import BASE_EPS, param_uses
     producer, over = op.inputs[0].producer, op.attrs["over"]
     members = [model.ctx.size(over) for model in models]
     param = None if producer is None else producer.param
@@ -520,10 +521,15 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
                                                                         or param.name in d.unstepped):
         return None
     name, scope, groups = producer.output.name, None, []
+    other = [o for o in d.graph.ops if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
     why = (f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
            if min(members) == 1 else
            f"{producer.kind} {name} is not one matrix use W x" if param is None or len(producer.inputs) != 1
            or not of(producer).applies_matrix(producer) else
+           f"its weight {param.name} is read by {len(param_uses(d.graph, param.name))} uses, whose gradients add"
+           if len(param_uses(d.graph, param.name)) != 1 else
+           f"its weights are read by {', '.join(o.kind + ' ' + o.output.name for o in other)}, no matrix use W p: their "
+           "gradient is not derived independent of them" if other else
            f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
            if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1
            or producer.attrs.get("transpose") else None)
@@ -535,6 +541,7 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
                                                      base_betas=DEFAULT_BETAS)
                   if g["name"].rsplit("__", 1)[0] == param.name]
         why = (f"its uses per step ({positions.size}) grow along {axis}" if positions.size.get(axis) else
+               f"its weight {param.name} steps in {len(groups)} groups" if len(groups) != 1 else
                f"its step is {groups[0]['step']}{', on a sphere' if groups[0]['sphere'] else ''}, not its "
                "transform's raw step" if groups[0]["step"] != "raw" or groups[0]["sphere"] else None)
     if why is not None:

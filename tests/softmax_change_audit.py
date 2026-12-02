@@ -30,6 +30,17 @@ def joint_router() -> Graph:
     return g
 
 
+def tied_router() -> Graph:
+    """`joint_router` with its logits' weight read by a second head too: the weight's gradient sums both uses'."""
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
+    read = g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed")
+    other = g.linear(g.linear(x, members, "W_other", shared="W_logits"), vocab, "unembed_other")
+    g.loss(g.add(read, other, "sum"), CROSS_ENTROPY)
+    return g
+
+
 def _own_step(groups, name: str) -> None:
     """One step of parameter ``name``'s groups alone (the others held)."""
     EngineOptimizer([g for g in groups if g["name"].rsplit("__", 1)[0] == name]).step()

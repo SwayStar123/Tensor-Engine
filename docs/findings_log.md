@@ -20,16 +20,20 @@ derived offset (`sharpness_deviation`), gated two-sided in `test_feature_softmax
 | Muon, width (1, 2, 4) | -0.467 (0.003) | -0.424 ± 0.023 | -0.47 (-0.47) |
 | Adam, width (16, 32, 64) | -0.062 (0.0004) | | -0.05 (-0.06) |
 | Muon, width (16, 32, 64) | -0.061 (0.0005) | | -0.07 (-0.06) |
-| Adam / Muon, ray (1, 2, 4) | +0.30 / +0.44 | | -0.95 / -0.61 (-0.70 / -0.56) |
+| Adam / Muon, ray (1, 2, 4) | +0.30 / +0.44 | | -0.82 / -0.57 (-0.70 / -0.56) |
 
 - Planted wrong law, the logits' gradient independent of p: about -0.16, rejected by the own-step audit
   (`tests/softmax_change_audit.py`, its plants), as is a step not following its gradient.
 - Interventions the derivation agent pre-registered and measured: logit init x 0.1 removes the factor's slope, seq 64
   and base width 512 move it as predicted, ratios (16, 32, 64) near 0.
-- Adam's remaining -0.15 on `delta p` is the logits' own change (the sign step's positions crossover, the `delta
-  W_logits` row's -0.14), inside the allowance; not added to the offset.
-- On the mixed ray N grows at a fixed sharp sigma, and the factor rises: Muon's listed miss (-0.61 for -1) meets
-  -1 + 0.44, so it is removed. `JOINT_RAY_READING` stays stated, not derived (O29).
+- Only Muon's row meets its offset on its merits (width -0.003, ray -0.015). Adam's passes inside the allowance with
+  a residual the factor does not carry: -0.16 on the width, where the logits' own change (the sign step's positions
+  crossover, the `delta W_logits` row's -0.14) accounts for it, and -0.11 on the ray, not explained.
+- On the mixed ray N grows at a fixed sharp sigma, and the factor rises: Muon's listed miss (-0.57 for -1 here, 24
+  seeds; listed -0.61) meets -1 + 0.44, so it is removed. `JOINT_RAY_READING` stays stated, not derived (O29).
+- Refused, each a measured or structural counterexample: a weight another use reads too (review: tied logits measure
+  -0.15 / -0.17 for the untied law's -0.34 / -0.47), and weights a route selects on (their gradient depends on them:
+  the MoE case's `delta scores` rows stay listed, O1).
 
 Scope: this is the feature softmax's own-step change factor only. Not covered: the propagated part (the input's
 change through the fixed weight: share and law not derived, todo O30), logits from a use outside the token-collision
