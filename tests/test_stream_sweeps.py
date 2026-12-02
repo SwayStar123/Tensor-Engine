@@ -187,7 +187,9 @@ def test_the_extraction_refuses_a_branch_on_a_read_of_the_state(grows):
     if why is None:
         assert state == _streams(limit)
     else:
-        assert why.startswith(("are refused: the sweep's map is not extractable", "are refused: no exact least fixed "))
+        assert why.kind == solve.REFUSED
+        assert why.why.startswith(("are refused: the sweep's map is not extractable",
+                                   "are refused: no exact least fixed "))
 
 
 def test_the_solve_sees_a_cap_and_derives_a_free_growth():
@@ -200,7 +202,8 @@ def test_the_solve_sees_a_cap_and_derives_a_free_growth():
     free = _step_sweep(lambda x: x + GROWTH)
     with pytest.raises(fixpoint.Diverges):
         solve._least_fixed_point(free, _streams(ONE), PATH)
-    assert solve.least_swept(free, _streams(ONE))[2].startswith("diverge (derived): s[s c] = s[s c] n has no finite")
+    why, kind = solve.least_swept(free, _streams(ONE))[2]
+    assert kind == solve.DIVERGES and why.startswith("diverge (derived): s[s c] = s[s c] n has no finite")
 
 
 def test_within_an_enclosing_proof_a_refused_solve_refuses_it_and_a_solvable_one_returns():

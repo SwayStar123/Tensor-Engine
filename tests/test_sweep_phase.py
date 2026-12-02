@@ -48,7 +48,7 @@ def _compare(monkeypatch, step, start):
     if handed is None:
         assert why is None and step(state) == state
     else:
-        assert handed == state and why.endswith(f"last iterate: {state}")
+        assert handed == state and why.why.endswith(f"last iterate: {state}")
     return handed
 
 
