@@ -23,8 +23,9 @@ Otherwise the integral is the trapezoid rule in x on a uniform lattice. What is 
   right: L(s) <= prod (2 a_k s)^(-count_k / 2)); for E sqrt(Q) the right tail's exact part e^(-x/2) is summed in closed
   form. The range is the one making these bounds <= 1e-13 of a proved lower bound of the integral (Jensen under the
   z_k^2-tilted law, E sqrt(Q) >= sqrt(2 max a / pi)).
-* Not covered: floating-point rounding (all summands are positive, log-domain, so ~1e-15 relative); the certificate is
-  the sum of the proved bounds above, returned as `Certified.error` (absolute). A result whose bound exceeds
+* Not covered: floating-point rounding (all summands are positive, in the log domain, so ~1e-15 relative). The error
+  bound is proved for the trapezoid rule and the truncations only, exclusive of rounding; it is the sum of the bounds
+  above, returned as `Bounded.error` (absolute). A result whose bound exceeds
   `RELATIVE_TOLERANCE` of its value, or that needs more than `NODE_CAP` nodes (a tail exponent near 0), raises
   `QuadratureError`.
 """
@@ -45,12 +46,12 @@ _CLOSED_FORM_ERROR = 1e-14
 
 
 class QuadratureError(ArithmeticError):
-    """The certified error bound exceeds the tolerance, or the integral needs too many nodes."""
+    """The error bound exceeds the tolerance, or the integral needs too many nodes."""
 
 
 @dataclass(frozen=True)
-class Certified:
-    """A value with an absolute error bound (arrays of one shape for the per-coordinate forms)."""
+class Bounded:
+    """A value with an absolute error bound (trapezoid and truncation bounds, exclusive of floating-point rounding) (arrays of one shape for the per-coordinate forms)."""
 
     value: object
     error: object
@@ -186,28 +187,22 @@ def _evaluate(kind, values, counts, queries):
 def root_mean(values, counts):
     """E sqrt(Q)."""
     value, error = _evaluate(_ROOT, values, counts, np.zeros(1))
-    return Certified(float(value[0]), float(error[0]))
+    return Bounded(float(value[0]), float(error[0]))
 
 
 def inverse_root_weights(values, counts):
     """E[z_k^2 / sqrt(Q)] for one coordinate of each weight in `values` (E[1 / sqrt(Q)] at a zero weight)."""
     value, error = _evaluate(_INVERSE_ROOT, values, counts, np.asarray(values, dtype=float))
-    return Certified(value, error)
+    return Bounded(value, error)
 
 
 def inverse_weights(values, counts):
     """E[z_k^2 / Q] for one coordinate of each weight in `values` (E[1 / Q] at a zero weight)."""
     value, error = _evaluate(_INVERSE, values, counts, np.asarray(values, dtype=float))
-    return Certified(value, error)
-
-
-def inverse_root_mean(values, counts):
-    """E[1 / sqrt(Q)]."""
-    value, error = _evaluate(_INVERSE_ROOT, values, counts, np.zeros(1))
-    return Certified(float(value[0]), float(error[0]))
+    return Bounded(value, error)
 
 
 def inverse_mean(values, counts):
     """E[1 / Q]."""
     value, error = _evaluate(_INVERSE, values, counts, np.zeros(1))
-    return Certified(float(value[0]), float(error[0]))
+    return Bounded(float(value[0]), float(error[0]))

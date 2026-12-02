@@ -22,6 +22,7 @@ COHERENT = ((1, ((1.0,),), ((1.0,),)),)  # one use
 UNIT = (np.ones(16), np.ones(16))
 # the moments m1..m4 of a measure of mass 1 with atoms 1 and 3 of mass 1/2 each
 MOMENTS = [2.0, 5.0, 14.0, 41.0]
+MASS_ONE_RADAU = [ONE, 2 * ONE, 5 * ONE]  # m_0..m_2 of the same measure
 
 
 def _flat(size: float) -> SL.Spectrum:
@@ -33,20 +34,17 @@ def _cleared_pairing_counts(k: int):
     return GM.pairing_counts(k)
 
 
-def _rule(alphas, betas, size: int, radau: bool):
-    with mpmath.workdps(GM._DPS):
-        return GM._quadrature(alphas, betas, size, ONE, radau)
+def _rule(alphas, betas, size: int, radau: bool, moments, weight=None):
+    """The enclosed rule of the measure with these exact moments, with `GM._weight` optionally replaced."""
+    with GM._interval_precision(), mock.patch.object(GM, "_weight", weight or GM._weight):
+        return GM._rule(alphas, betas, size, radau, moments)
 
 
-def _radau_with_shifted_nodes():
-    """The Radau rule of a measure with an atom at 0 whose eigensolver returns its nodes moved off 0."""
-    real = mpmath.eigsy
+_WEIGHT = GM._weight
 
-    def shifted(matrix):
-        nodes, vectors = real(matrix)
-        return mpmath.matrix([node + 1 for node in nodes]), vectors
-    with mock.patch.object(mpmath, "eigsy", shifted):
-        return _rule([ONE], [ONE, ONE], 1, True)
+
+def _tilted_weight(node, derivative, below, mass):
+    return 1.01 * _WEIGHT(node, derivative, below, mass)
 
 
 def _law(base: SL.Spectrum, factors, **patched):
@@ -84,9 +82,16 @@ PLANTS = {
         GM._power_sums, ([1.0, 2.0], 2), [([-1.0, 2.0], 2), (([1.0, 2.0], [1.0]), 2)]),
     "tensor_engine.gaussian_moments:_recurrence": guards(
         GM._recurrence, ([ONE, ONE, 2 * ONE],), [([ONE, 0 * ONE, -ONE],)]),
-    "tensor_engine.gaussian_moments:_quadrature": (
-        Plant(_radau_with_shifted_nodes, lambda: _rule([ONE], [ONE, ONE], 1, True), raises=ValueError),
-        Plant(lambda: _rule([-ONE], [ONE], 1, False), lambda: _rule([ONE], [ONE], 1, False), raises=ValueError)),
+    "tensor_engine.gaussian_moments:_ends": guards(
+        GM._ends, (mpmath.iv.mpf(1) / 3,), [(mpmath.iv.mpf([1, mpmath.inf]),)]),
+    "tensor_engine.gaussian_moments:_isolate": guards(
+        GM._isolate, ([Fraction(3), Fraction(-4), ONE], [1.0, 3.0]),
+        [([Fraction(3), Fraction(-4), ONE], [1.0, 1.0]), ([Fraction(-1), Fraction(0), ONE], [5.0, 6.0])]),
+    "tensor_engine.gaussian_moments:_rule": (
+        Plant(lambda: _rule([2 * ONE], [ONE, ONE], 1, True, MASS_ONE_RADAU, _tilted_weight),
+              lambda: _rule([2 * ONE], [ONE, ONE], 1, True, MASS_ONE_RADAU), raises=ValueError),
+        Plant(lambda: _rule([0 * ONE], [ONE, ONE], 1, True, MASS_ONE_RADAU),
+              lambda: _rule([2 * ONE], [ONE, ONE], 1, True, MASS_ONE_RADAU), raises=ValueError)),
     "tensor_engine.gaussian_moments:power_bounds": guards(
         GM.power_bounds, (0.5, 1.0, MOMENTS), [(0.0, 1.0, MOMENTS), (0.5, 0.0, [1.0, 2.0]),
                                                    (5.0, 1.0, [1.0, 2.0]), (0.5, 1.0, [1.0])]),

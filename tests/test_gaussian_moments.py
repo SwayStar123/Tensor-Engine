@@ -1,4 +1,5 @@
-"""Exact Gaussian trace moments and certified power bounds, checked by hand tables, brute force and Monte Carlo."""
+"""Exact Gaussian trace moments and enclosed power bounds, checked by hand tables, brute force and Monte Carlo."""
+import math
 from fractions import Fraction
 from itertools import product
 from math import comb
@@ -210,14 +211,50 @@ def marchenko_pastur_power(ratio, a):
     return float(mpmath.quad(lambda x: x ** a * density(x), [lo, hi]))
 
 
-def test_gauss_rule_exact_on_three_atoms():
-    atoms, weights = [0.5, 1.0, 4.0], [2, 1, 3]
-    moments = [sum(w * x ** k for x, w in zip(atoms, weights)) for k in range(1, 7)]
+THREE_ATOMS = ([0.5, 1.0, 4.0], [2, 1, 3])
+
+
+def three_atom_moments():
+    atoms, weights = THREE_ATOMS
+    return [sum(w * x ** k for x, w in zip(atoms, weights)) for k in range(1, 7)]
+
+
+def mp_atom_sum(a):
+    """sum w x^a over the atoms, in 60-digit mpmath."""
+    return mpmath.fsum(w * mpmath.mpf(x) ** mpmath.mpf(a) for x, w in zip(*THREE_ATOMS))
+
+
+def test_gauss_rule_encloses_three_atoms_and_collapses():
     for a in (0.25, 0.5, 1.5, 2.7):
-        exact = sum(w * x ** a for x, w in zip(atoms, weights))
-        lower, upper = gm.power_bounds(a, 6, moments)
-        assert lower <= exact * (1 + 1e-10) and upper >= exact * (1 - 1e-10)
-        assert upper - lower <= 1e-10 * exact
+        with mpmath.workdps(60):
+            exact = mp_atom_sum(a)
+            lower, upper = gm.power_bounds(a, 6, three_atom_moments())
+            assert mpmath.mpf(lower) <= exact <= mpmath.mpf(upper)
+        assert upper - lower <= 1e-15 * upper
+
+
+def test_integer_exponent_encloses_a_rational_moment_that_is_no_float():
+    thirds = [Fraction(1, 3), Fraction(1, 9), Fraction(4, 27), Fraction(1, 3)]
+    for a in (1, 2, 3):
+        lower, upper = gm.power_bounds(a, Fraction(2, 3), thirds)
+        exact = ([Fraction(2, 3)] + thirds)[a]
+        assert Fraction(lower) < exact < Fraction(upper)
+        assert upper == math.nextafter(lower, math.inf)
+
+
+def test_floats_and_their_fractions_give_identical_bounds():
+    moments = three_atom_moments()
+    exact = [Fraction(m) for m in moments]
+    assert gm.power_bounds(0.5, 6, moments) == gm.power_bounds(Fraction(1, 2), Fraction(6), exact)
+
+
+def test_planted_weight_fault_fails_the_moment_certificate(monkeypatch):
+    moments = three_atom_moments()
+    assert gm.power_bounds(0.5, 6, moments)
+    genuine = gm._weight
+    monkeypatch.setattr(gm, "_weight", lambda *args: 1.001 * genuine(*args))
+    with pytest.raises(ValueError, match="not enclosed"):
+        gm.power_bounds(0.5, 6, moments)
 
 
 def test_single_atom_and_trivial_cases():

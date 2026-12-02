@@ -16,14 +16,16 @@ Newton-Schulz polynomial need not be one even with an increasing singular-value 
 Correlation map: E<O(A), O(B)> / E|O(A)|^2 for jointly Gaussian A, B of entry correlation rho splits by Wiener chaos
 into f(rho) = sum_k a_k rho^k, a_k >= 0, sum a_k = 1. Both orthogonalisers are odd, O(-A) = -O(A) (`orthogonalise`
 normalises by |G|_F + eps and applies an odd polynomial; `polar` is U V^T over a rank cut set by the singular values,
-which -A shares, with U negated), so only odd k occur. The linear fraction a_1 = c1 =
-(E<O(A), A>)^2 / (D E|O(A)|^2) is derived (`orthogonal_linear_fraction`): Newton-Schulz acts on the singular values s
-of A / |A|_F as a fixed scalar polynomial p, so c1 = m (E p(s) s)^2 / E p(s)^2 over the Marchenko-Pastur law of a
-Gaussian (m x n) matrix (m <= n), by quadrature. It carries the dependence on aspect ratio (c1 -> 1 for thin
-matrices) and on size. The rest is not derived: on [0, 1], c1 rho <= f(rho) <= c1 rho + (1 - c1) rho^3, and
-`correlation_map` returns the upper bound (the third-chaos closure, exact when the non-linear part is all third
-order); `step_correlation.shape_map` measures the correction at each matrix's shape.
-Marchenko-Pastur is the large-matrix singular-value law.
+which -A shares, with U negated), so only odd k occur. With the map's OWN finite-size linear fraction
+c1 = (E<O(A), A>)^2 / (D E|O(A)|^2), c1 rho <= f(rho) <= c1 rho + (1 - c1) rho^3 on [0, 1] (tested in the simulation).
+The engine has no finite-size c1: `orthogonal_linear_fraction` is its Marchenko-Pastur limit. Newton-Schulz acts on the
+singular values s of A / |A|_F as a fixed scalar polynomial p, so c1 = m (E p(s) s)^2 / E p(s)^2 over the
+Marchenko-Pastur law of a Gaussian (m x n) matrix (m <= n), by quadrature; it carries the aspect ratio (c1 -> 1 for thin
+matrices) and the quintic's dependence on size. `correlation_map` is the third-chaos closure at that limit c1: an
+approximation, not a bound (at 2 x 2 the exact polar map's own c1 is 0.657, measured, below the limit's 0.7209, so the
+closure exceeds the map at small rho; on one row or column c1 is exact and the closure is the bracket's upper end);
+`step_correlation.shape_map` measures the correction at each matrix's shape. Marchenko-Pastur is the large-matrix
+singular-value law.
 
 torch is imported only when executing tensor operations.
 """
@@ -39,6 +41,7 @@ import numpy as np
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .damped import consumed
+from .errors import FirstStepRefused
 from .grades import Expression, Formed, Polynomial
 from .working_precision import working_dtype
 
@@ -304,11 +307,20 @@ def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
 
 def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
                                points: int = 4001) -> float:
-    """c1, the linear (first-chaos) fraction of orthogonalisation's correlation map for a Gaussian
-    (rows x cols) matrix, by quadrature over the Marchenko-Pastur law (see module docstring)."""
+    """The Marchenko-Pastur limit of the linear (first-chaos) fraction c1 of orthogonalisation's correlation map for a
+    Gaussian (rows x cols) matrix, by quadrature. Finite-size c1 differs (exact polar, measured: 0.644 vs 0.721 at 1 x 1,
+    0.657 at 2 x 2, 0.696 at 8 x 8). The law is normalised at E |A|_F^2: refused where it holds singular values above
+    |A|_F for a map that reads them over each matrix's own norm (the quintic on 2 or 3 rows or columns). One row or
+    column is exact instead: its one singular value is |A|_F, O(A) = p(1) A / |A|_F, so c1 = (E |A|_F)^2 / n."""
     m, n = min(rows, cols), max(rows, cols)
+    if m == 1:
+        return 2.0 * math.exp(2.0 * (math.lgamma((n + 1) / 2) - math.lgamma(n / 2))) / n
     q = m / n
     lo, hi = (1 - math.sqrt(q)) ** 2, (1 + math.sqrt(q)) ** 2
+    if hi > m and not orthogonaliser.rules.eps_inert:
+        raise FirstStepRefused(f"the linear fraction of {orthogonaliser.value} on a {rows} x {cols} matrix: its "
+                               "Marchenko-Pastur law, normalised at E |A|_F^2, holds singular values above |A|_F, "
+                               "and the map reads them over each matrix's own norm")
     t = np.linspace(0.0, math.pi, points)
     lam = lo + (hi - lo) * (1 - np.cos(t)) / 2          # removes the edge singularities of the density
     density = np.sqrt(np.clip((hi - lam) * (lam - lo), 0.0, None)) / (2 * math.pi * q * np.maximum(lam, 1e-300))
@@ -321,7 +333,7 @@ def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonali
 
 def correlation_map(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
                     ) -> Callable[[np.ndarray], np.ndarray]:
-    """f(rho) = c1 rho + (1 - c1) rho^3 for a (rows x cols) matrix: the third-chaos closure, the upper bound on [0, 1]
-    of the odd map with first-chaos fraction c1 (see module docstring)."""
+    """f(rho) = c1 rho + (1 - c1) rho^3 at the limit c1: the third-chaos closure, an approximation to the executed map,
+    not a bound (see module docstring)."""
     c1 = orthogonal_linear_fraction(rows, cols, orthogonaliser)
     return lambda rho: c1 * np.asarray(rho, dtype=float) + (1 - c1) * np.asarray(rho, dtype=float) ** 3

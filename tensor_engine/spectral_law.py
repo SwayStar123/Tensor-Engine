@@ -11,8 +11,9 @@ With psi_X(b) = Sum_i pi_i b x_i / (1 - b x_i) the equation of mu's Stieltjes tr
     w = psi_C(a),    psi_Xi(b_i) = r_i w,    a prod_i b_i = prod_i (r_i w) / u,    g(u) = -(1 + w) / u
 
 (flat X: Marchenko-Pastur, b = r w / (1 + r w); one flat factor: Silverstein's equation at m~ = -a). It is solved by
-Newton continuation from |u| = inf to the real axis on a grid refined until its quadrature settles, then certified
-against mu's mass and first two moments in closed form (`SpectralLaw.certify`: a refusal, never a looser answer).
+Newton continuation from |u| = inf to the real axis on a grid refined until its quadrature settles, then checked
+against mu's mass and first two moments in closed form (`CHECKED`: a refusal, never a looser answer; a floating-point
+check of three moments, not a proof of the solve).
 
 The resolvent of P along a population eigenvector of eigenvalue c is G_c(u) = 1 / (u (a c - 1)) (the isotropic
 equivalent: nested Silverstein), so each population eigenvalue carries its own density of singular values
@@ -22,9 +23,10 @@ A Q (T Q - u)^-1 = theta(u) (1 + u (T Q - u)^-1) with theta = mean_i (1 - b r_i)
 rows' b, so its kernel is Im[theta a c / (a c - 1)] / pi per unit log u (`SpectralLaw.response`; theta = 1 / r for
 flat rows, where it is the carried density again).
 
-Exact as rows, cols and uses grow in proportion, and as rows, cols grow at fixed uses (mu -> mu_C). At finite sizes the
-error is O(1 / size) relative (random matrix theory; not bounded here): `bounds` certifies the power statistics from
-the ensemble's exact moments instead.
+The limit as rows, cols and uses grow in proportion, and as rows, cols grow at fixed uses (mu -> mu_C). At finite
+sizes the error is O(1 / size) relative (random matrix theory; not bounded here), and tau is normalised at
+E ||G||_F^2, not each realisation's ||G||_F^2 (whose relative variance is of order 1 / rank at small sizes): the power
+statistics are enclosed from the ensemble's exact moments instead (`gaussian_moments.power_bounds`).
 """
 from __future__ import annotations
 
@@ -35,14 +37,13 @@ from dataclasses import dataclass
 import numpy as np
 from .errors import FirstStepRefused
 
-RANK_TOLERANCE = 1e-12      # a population eigenvalue below this share of the largest is a rounded zero (as `eigh` leaves)
 SPAN = 1e-30                # the grid's lower end over its upper: a hard edge's mass below it is at most SPAN^(1/3)
 REAL_AXIS = 1e-13           # Im u / Re u at the end of the continuation: the density's relative Cauchy smoothing
 PREDICTOR, CORRECTOR = 2, 40       # Newton iterations per continuation step, and at the real axis
 ROUNDING = 1e-11            # a Newton step this small against its unknown is the sums' rounding
 PASSES = 40                 # refinement passes (each halves the unsettled cells)
-SETTLED = 1e-9              # a cell is settled when its midpoint moves each certified moment by less than this
-CERTIFIED = 1e-5            # the solved law's mass, mean and second moment against their closed forms (1e4 cells)
+SETTLED = 1e-9              # a cell is settled when its midpoint moves each checked moment by less than this
+CHECKED = 1e-5              # the solved law's mass, mean and second moment against their closed forms (1e4 cells)
 INSIDE = 1e-4               # singular values per unit log tau above which a grid point lies in the law's support
 SINGLE = 1e-3               # a support component holds one singular value when its mass is within this of 1
 NORM_NODES = 24             # Gauss-Legendre nodes per factor of a single value's norm fluctuation
@@ -57,12 +58,13 @@ class Spectrum:
 
     @classmethod
     def of(cls, eigenvalues, counts=None) -> "Spectrum":
-        """Of eigenvalues (each ``counts`` times; None: once), rounded zeros (`RANK_TOLERANCE`) dropped."""
+        """Of eigenvalues (each ``counts`` times; None: once): every positive one is a mode, however small (an
+        eigensolver's rounded zeros are its caller's to drop, `resolved`)."""
         x = np.asarray(eigenvalues, dtype=float).ravel()
         c = np.ones(len(x)) if counts is None else np.asarray(counts, dtype=float).ravel()
         if len(x) != len(c) or not (np.all(np.isfinite(x)) and np.all(c >= 0)):
             raise ValueError("a spectrum needs finite eigenvalues with nonnegative counts")
-        keep = (x > RANK_TOLERANCE * max(float(x.max(initial=0.0)), 0.0)) & (c > 0)
+        keep = (x > 0) & (c > 0)
         values, inverse = np.unique(x[keep], return_inverse=True)
         return cls(tuple(values.tolist()), tuple(np.bincount(inverse, weights=c[keep], minlength=len(values)).tolist()))
 
@@ -73,6 +75,14 @@ class Spectrum:
     def moment(self, k: int) -> float:
         """Its normalised k-th moment, tr(X^k) / size."""
         return float(np.dot(self.counts, np.power(self.values, k))) / self.size
+
+
+def resolved(eigenvalues) -> np.ndarray:
+    """A symmetric eigensolver's eigenvalues with those it cannot tell from zero set to zero: at most size * eps of
+    the largest, its backward error (`numpy.linalg.matrix_rank`'s rule), so the matrix is rank deficient to the
+    precision it is given at."""
+    w = np.asarray(eigenvalues, dtype=float)
+    return np.where(w > len(w) * np.finfo(float).eps * w.max(initial=0.0), w, 0.0)
 
 
 def _mean(values: np.ndarray, pi: np.ndarray) -> np.ndarray:
@@ -95,16 +105,21 @@ class SpectralLaw:
     # None: the nonzero singular values are bounded away from 0
     edge: float | None
     single: np.ndarray          # the grid points that are one singular value alone in its support component
-    norms: tuple[float, ...]    # per Gaussian factor, the Gamma shape of a unit direction's squared norm over its mean
+    # the Gamma shapes of the independent Gaussian quadratic forms whose product a single value's square moves as
+    norms: tuple[float, ...]
+    # whether a single value's motion is an approximation (`values`): anything but a rank-one gradient of flat forms
+    matched: bool
 
     def values(self, f, power: float = 0.0) -> np.ndarray:
-        """E[(||G||_F^2 / E ||G||_F^2)^power f(tau_j)] per grid point. The law's tau is the sizes' limit; at the
-        sizes a single value (``single``) still moves: with the factors' Gaussian vectors a_i along its direction,
-        its square is its mean times xi = prod_i |a_i|_Xi^2 / E |a_i|_Xi^2 (its exact law for a rank-one gradient,
-        its leading order for an isolated value), and ||G||_F^2 moves with it, by D = 1 + tau (xi - 1), so every tau
-        moves to tau / D. Each |a_i|^2 is read Gamma at its mean and variance (exact, chi^2, for a flat factor
-        only), integrated
-        on `NORM_NODES` nodes (`_norm_rule`); several single values add at first order."""
+        """E[(||G||_F^2 / E ||G||_F^2)^power f(tau_j)] per grid point, tau each realisation's where the law holds
+        single values (``single``); elsewhere the sizes' limit, normalised at E ||G||_F^2. A rank-one gradient's
+        one value is ||G||_F itself (tau = 1), and ||G||_F^2 over its mean is exactly xi = prod_i q_i / E q_i, the
+        q_i independent Gaussian quadratic forms (`spectral_law`); each is read Gamma at its mean and variance:
+        its own law (a chi^2) where it is flat, a moment match otherwise. A value isolated from a bulk is read to
+        leading order: its square moves as xi over the factors' forms along its direction and ||G||_F^2 with it, by
+        D = 1 + tau (xi - 1), so every tau moves to tau / D; the bulk's coupling to it is dropped and several
+        single values add at first order (``matched`` names every reading but the exact one). Integrated on
+        `NORM_NODES` nodes per form (`_norm_rule`)."""
         base = f(self.tau)
         out = np.array(base, dtype=float)
         if not self.single.any():
@@ -309,27 +324,39 @@ def spectral_law(base: Spectrum, factors: tuple[Spectrum, ...]) -> SpectralLaw:
         # E[A Q] = C prod_i m1(X_i) over the other factors: the kernel's first moment, in closed form
         mean = np.asarray(base.values) * math.prod(other.moment(1) for other in factors[1:])
         worst = float(np.max(np.abs(x @ response / mean - 1.0)))
-        if not worst <= CERTIFIED:
+        if not worst <= CHECKED:
             raise FirstStepRefused(f"the mean response of a {base.size:g}-use ensemble misses its closed-form first "
-                                   f"moment by {worst:.2g} (limit {CERTIFIED:g})")
+                                   f"moment by {worst:.2g} (limit {CHECKED:g})")
     found = [float(np.sum(weights.sum(axis=1) * x ** k)) / base.size for k in range(3)]
     expected = [rank / base.size, m1, m2]
     worst = max(abs(f / e - 1.0) for f, e in zip(found, expected))
-    if not worst <= CERTIFIED:
+    if not worst <= CHECKED:
         raise FirstStepRefused(f"the spectral law of a {base.size:g}-use ensemble misses its closed-form mass, mean "
-                               f"or second moment by {worst:.2g} (limit {CERTIFIED:g})")
+                               f"or second moment by {worst:.2g} (limit {CHECKED:g})")
     filled = sum(size == rank for size in (base.size, *(x.size for x in factors)))
-    tau, weights, response, single = _single_values(x / (base.size * m1), weights, response, inside)
-    norms = tuple(x.size * x.moment(1) ** 2 / (2 * x.moment(2)) for x in factors)
-    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, single, norms)
+    if rank == 1:
+        # one singular value, ||G||_F itself: with v the Gaussian vector of the part of size 1 (the base: its one
+        # direction), ||G||_F^2 is the product of the other parts' quadratic forms, independent given v
+        parts = (base, *factors)
+        spent = next(i for i, part in enumerate(parts) if part.size == 1)
+        forms = parts[:spent] + parts[spent + 1:]
+        tau, single = np.ones(1), np.ones(1, dtype=bool)
+        weights, response = weights.sum(axis=0)[None, :], response.sum(axis=0)[None, :]
+    else:
+        forms = factors
+        tau, weights, response, single = _single_values(x / (base.size * m1), weights, response, inside)
+    norms = tuple(form.size * form.moment(1) ** 2 / (2 * form.moment(2)) for form in forms)
+    matched = bool(single.any()) and not (rank == 1 and all(len(form.values) == 1 for form in forms))
+    return SpectralLaw(tau, weights, response, base, rank, 1.0 / filled if filled > 1 else None, single, norms,
+                       matched)
 
 
 def _single_values(tau: np.ndarray, weights: np.ndarray, response: np.ndarray, inside: np.ndarray):
-    """The law with each support component that holds one singular value read at its mean. The component's width is
-    that one value's fluctuation, of the order of the true one (which ||G||_F shares where the value dominates it,
-    so tau fluctuates less than the law's width says); a single value is at one place, and as the sizes grow that
-    place is the component's (the outlier of a finite-rank population: Baik-Ben Arous-Peche). A component of several
-    values keeps its shape: they fill it. Also returns which grid points are such single values."""
+    """The law with each support component of unit mass read as one singular value at the component's mean (as the
+    sizes grow, the outlier of a finite-rank population above its transition: Baik-Ben Arous-Peche). The unit mass
+    is the law's evidence of one value, not a proof, and the component's width is not that value's law at the
+    sizes (`SpectralLaw.values` reads its motion to leading order: ``matched``). A component of several values
+    keeps its shape: they fill it. Also returns which grid points are such single values."""
     edges = np.flatnonzero(np.diff(np.concatenate([[False], inside, [False]]).astype(int)))
     keep = weights.sum(axis=1) > 0
     points, rows, responses = [], [], []

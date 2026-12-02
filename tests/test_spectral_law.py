@@ -18,9 +18,9 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.spectral_law import Spectrum, spectral_law
 from tensor_engine.step_constants import chi_mean
 
-# The law is certified on its mass, mean and second moment to CERTIFIED (relative); the closed-form references below
-# are exact to 1e-12, so a smooth statistic of the law is compared to it at CERTIFIED relative.
-RELATIVE = SL.CERTIFIED
+# The law is certified on its mass, mean and second moment to CHECKED (relative); the closed-form references below
+# are exact to 1e-12, so a smooth statistic of the law is compared to it at CHECKED relative.
+RELATIVE = SL.CHECKED
 # Monte Carlo gaps are judged at three standard errors (a normal quantile of 0.9987, one sided)
 SIGMAS = 3.0
 SIZES = (1, 2, 4)
@@ -225,7 +225,7 @@ def fixed_uses_gap(size: float, f: Callable, slope: Callable, law: SL.SpectralLa
     A population eigenvalue c_k separated from the others moves by the relative shift (1/rows + 1/cols) Sum_j!=k c_j /
     (c_k - c_j) (a spiked-covariance eigenvalue of a Gaussian factor of that dimension); tau_k carries that shift less
     the mean shift. The first-order prediction is exact to a relative O(2 kappa / size), kappa the largest sum of
-    c_j / |c_k - c_j| (the next order), plus the law's own relative CERTIFIED."""
+    c_j / |c_k - c_j| (the next order), plus the law's own relative CHECKED."""
     law = law or fixed_uses_law(size)
     c = np.array(FIXED_COUNTS)
     tau = c / c.sum()
@@ -388,7 +388,7 @@ def test_a_rank_one_gradient_is_exact_under_the_norm_motion(sizes):
     norm rule's accuracy once per factor (errors add at first order)."""
     law = rank_one(*sizes)
     assert law.single.sum() == 1 and abs(law.weights[law.single].sum() - 1.0) < SL.SINGLE
-    assert law.tau[law.single][0] == pytest.approx(1.0, rel=SL.CERTIFIED, abs=0.0)
+    assert law.tau[law.single][0] == pytest.approx(1.0, rel=SL.CHECKED, abs=0.0)
     assert max(rank_one_gaps(law, sizes)) <= len(sizes) * NORM_RULE_ACCURACY
 
 
@@ -418,8 +418,9 @@ def test_a_rank_deficient_ensemble_carries_less_than_one_per_direction():
     assert np.all(carried < 1.0) and np.all(carried > 0.0)
 
 
-def test_spectrum_drops_rounded_zeros_and_merges_equal_eigenvalues():
-    assert Spectrum.of([1.0, 1e-13, 2.0, 1.0]) == Spectrum((1.0, 2.0), (2.0, 1.0))
+def test_spectrum_keeps_every_positive_mode_and_merges_equal_eigenvalues():
+    assert Spectrum.of([1.0, 1e-13, 2.0, 1.0]) == Spectrum((1e-13, 1.0, 2.0), (1.0, 2.0, 1.0))
+    assert Spectrum.of([1.0, 0.0, -1e-17, 1.0]) == Spectrum((1.0,), (2.0,))
     assert Spectrum.of([3.0, 1.0, 3.0], [2.0, 5.0, 4.0]) == Spectrum((1.0, 3.0), (5.0, 6.0))
     assert Spectrum.of([1.0, 2.0], [0.0, 3.0]) == Spectrum((2.0,), (3.0,))
     assert Spectrum.of([]) == Spectrum((), ())

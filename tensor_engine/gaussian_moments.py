@@ -1,16 +1,19 @@
-"""Exact trace moments of Gaussian random matrices and certified power-statistic bounds."""
+"""Exact trace moments of Gaussian random matrices and enclosed bounds on their power statistics."""
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from fractions import Fraction
 from functools import lru_cache
 
 import mpmath
 import numpy as np
+from mpmath import libmp
 
 MAX_K = 8
 _CHUNK = 100_000
-_DPS = 60
+_PRECISION = 256  # bits of the interval arithmetic
+_NODE_WIDTH = Fraction(1, 2 ** 180)  # relative width the rational isolation intervals shrink to
 
 
 def _partitions(k: int, largest: int | None = None) -> list[tuple[int, ...]]:
@@ -173,29 +176,132 @@ def _recurrence(m: list[Fraction]) -> tuple[list[Fraction], list[Fraction], int 
     return alphas, betas, None
 
 
-def _quadrature(alphas, betas, size: int, mass: Fraction, radau: bool) -> list[tuple]:
-    """Nodes and weights of the Gauss rule (size nodes) or the Radau rule with a node at 0 (size free nodes)."""
-    diag = [mpmath.mpf(a.numerator) / a.denominator for a in alphas[:size]]
+@contextmanager
+def _interval_precision():
+    previous = mpmath.iv.prec
+    mpmath.iv.prec = _PRECISION
+    try:
+        yield mpmath.iv
+    finally:
+        mpmath.iv.prec = previous
+
+
+def _lift(value: Fraction):
+    """An interval enclosing the rational."""
+    iv = mpmath.iv
+    return iv.mpf(value.numerator) if value.denominator == 1 else iv.mpf(value.numerator) / iv.mpf(value.denominator)
+
+
+def _ends(interval) -> tuple[Fraction, Fraction]:
+    """The exact rational endpoints of an interval."""
+    ends = []
+    for end in interval._mpi_:
+        if end in (libmp.finf, libmp.fninf, libmp.fnan):
+            raise ValueError("interval arithmetic returned an unbounded enclosure")
+        man, exp = libmp.to_man_exp(end)
+        ends.append(Fraction(int(man)) * Fraction(2) ** exp)
+    return ends[0], ends[1]
+
+
+def _directed_float(value: Fraction, up: bool) -> float:
+    """The float nearest to `value` on the chosen side (value itself if it is a float)."""
+    result = float(value)
+    toward = math.inf if up else -math.inf
+    while (Fraction(result) < value) if up else (Fraction(result) > value):
+        result = math.nextafter(result, toward)
+    return result
+
+
+def _evaluate(poly: list[Fraction], x):
+    """Horner evaluation of a coefficient list (low to high) at a rational or an interval."""
+    result = 0
+    for coefficient in reversed(poly):
+        result = result * x + (coefficient if isinstance(x, Fraction) else _lift(coefficient))
+    return result
+
+
+def _derivative(poly: list[Fraction]) -> list[Fraction]:
+    return [k * c for k, c in enumerate(poly)][1:]
+
+
+def _orthogonal(alphas, betas, q: int) -> list[list[Fraction]]:
+    """Exact monic orthogonal polynomials pi_0..pi_q, coefficients low to high."""
+    polys = [[Fraction(1)]]
+    for k in range(q):
+        shifted = [Fraction(0)] + polys[k]
+        step = [s - alphas[k] * (polys[k][i] if i < len(polys[k]) else 0) for i, s in enumerate(shifted)]
+        if k:
+            step = [c - betas[k] * (polys[k - 1][i] if i < len(polys[k - 1]) else 0) for i, c in enumerate(step)]
+        polys.append(step)
+    return polys
+
+
+def _isolate(poly: list[Fraction], guesses: list[float]) -> list[tuple[Fraction, Fraction]]:
+    """Disjoint rational intervals [l, u] in (0, inf), one per root of the monic `poly`, each with exact opposite
+    signs at its ends (so exactly one simple root), shrunk to relative width `_NODE_WIDTH`. The float `guesses` only
+    choose where to look."""
+    degree = len(poly) - 1
+    bound = 1 + max(abs(c) for c in poly[:-1])
+    separators = [Fraction(0)]
+    separators += [(Fraction(x) + Fraction(y)) / 2 for x, y in zip(guesses, guesses[1:])] + [bound]
+    signs = [(_evaluate(poly, s) > 0) - (_evaluate(poly, s) < 0) for s in separators]
+    if signs != [(-1) ** (degree - i) for i in range(degree + 1)]:
+        raise ValueError("cannot isolate the nodes: moments not positive definite or ill-conditioned")
+    roots = []
+    for (low, sign_low), high in zip(zip(separators, signs), separators[1:]):
+        while high - low > _NODE_WIDTH * low:
+            middle = (low + high) / 2
+            value = _evaluate(poly, middle)
+            if value == 0:
+                low = high = middle
+            elif (value > 0) == (sign_low > 0):
+                low = middle
+            else:
+                high = middle
+        roots.append((low, high))
+    return roots
+
+
+def _weight(node, derivative: list[Fraction], below: list[Fraction], mass: Fraction):
+    """Christoffel weight h / (poly'(x) below(x)) of a node of poly, h the squared norm of `below`."""
+    return _lift(mass) / (_evaluate(derivative, node) * _evaluate(below, node))
+
+
+def _contains(interval, value: Fraction) -> bool:
+    low, high = _ends(interval)
+    return low <= value <= high
+
+
+def _rule(alphas, betas, size: int, radau: bool, moments: list[Fraction]):
+    """Nodes and weights (intervals) of the Gauss rule with `size` nodes or the Radau rule with a node at 0 and `size`
+    free nodes, for the measure with exact moments `moments`, checked against those moments."""
+    polys = _orthogonal(alphas, betas, size)
+    mass = math.prod(betas[:size + radau])
     if radau:
-        low, high = Fraction(0), Fraction(1)
-        for k in range(size):
-            low, high = high, (0 - alphas[k]) * high - (betas[k] if k else 0) * low
-        diag.append(mpmath.mpf((-betas[size] * low / high).numerator) / (-betas[size] * low / high).denominator)
-    off = [mpmath.sqrt(mpmath.mpf(b.numerator) / b.denominator) for b in betas[1:len(diag)]]
-    matrix = mpmath.zeros(len(diag))
-    for i, value in enumerate(diag):
-        matrix[i, i] = value
-    for i, value in enumerate(off):
-        matrix[i, i + 1] = matrix[i + 1, i] = value
-    nodes, vectors = mpmath.eigsy(matrix)
-    mass = mpmath.mpf(mass.numerator) / mass.denominator
-    rule = sorted((nodes[i], mass * vectors[0, i] ** 2) for i in range(len(diag)))
-    if radau:
-        if abs(rule[0][0]) > mpmath.mpf(10) ** (-_DPS // 2):
+        below = polys[size]
+        if below[0] == 0:
             raise ValueError("Radau rule lost its fixed node at 0 (ill-conditioned moments)")
-        rule = rule[1:]
-    if any(node <= 0 for node, _ in rule):
-        raise ValueError("quadrature node not positive: moments not numerically positive definite")
+        shift = -betas[size] * polys[size - 1][0] / below[0]
+        padded = lambda poly: poly + [Fraction(0)] * (size + 2 - len(poly))
+        node_poly = [x - shift * c - betas[size] * d for x, c, d in zip(
+            padded([Fraction(0)] + below), padded(below), padded(polys[size - 1]))]
+        free = node_poly[1:]
+        zero_weight = mass / (_evaluate(_derivative(node_poly), Fraction(0)) * below[0])
+    else:
+        node_poly, below, free, zero_weight = polys[size], polys[size - 1], polys[size], Fraction(0)
+    jacobi = np.diag([float(a) for a in alphas[:size]] + ([float(shift)] if radau else []))
+    off = np.sqrt([float(b) for b in betas[1:size + radau]])
+    jacobi += np.diag(off, 1) + np.diag(off, -1)
+    guesses = sorted(np.linalg.eigvalsh(jacobi))[radau:]
+    derivative = _derivative(node_poly)
+    rule = []
+    for low, high in _isolate(free, guesses):
+        node = _lift(low) if low == high else mpmath.iv.mpf([_lift(low).a, _lift(high).b])
+        rule.append((node, _weight(node, derivative, below, mass)))
+    for k in range(2 * size + radau):
+        total = sum((w * x ** k for x, w in rule), mpmath.iv.mpf(0)) + (_lift(zero_weight) if k == 0 else 0)
+        if not _contains(total, moments[k]):
+            raise ValueError(f"quadrature weights fail the exact moment m_{k}: rule not enclosed")
     return rule
 
 
@@ -203,56 +309,66 @@ def _derivative_sign(a: Fraction, order: int) -> int:
     return -1 if sum(1 for j in range(order) if a - j < 0) % 2 else 1
 
 
-def _outward(value, up: bool) -> float:
-    result = float(value)
-    return math.nextafter(result, math.inf if up else -math.inf)
+def _power(x, exponent: Fraction):
+    return mpmath.iv.exp(_lift(exponent) * mpmath.iv.log(x))
 
 
 def power_bounds(a: float, rank: float, moments) -> tuple[float, float]:
-    """Certified (lower, upper) for E sum over nonzero eigenvalues lambda^a of G G^T, from moments m_1..m_K.
+    """(lower, upper) floats enclosing E sum over nonzero eigenvalues lambda^a of G G^T, from moments m_1..m_K.
 
     The measure sigma is the expected counting measure of the nonzero eigenvalues, with mass `rank`. For a > 0
     every derivative of x^a has constant sign on (0, inf). The q-node Gauss rule (m_0..m_{2q-1}) has error
     f^(2q)(xi)/(2q)! int pi_q^2 dsigma and the Gauss-Radau rule with a node at 0 and q free nodes (m_0..m_{2q})
-    has error f^(2q+1)(xi)/(2q+1)! int x pi_q^2 dsigma, so each rule bounds the exact expectation on the side
-    given by that derivative sign; the tightest lower and upper rule are returned (Gauss quadrature remainder,
-    Chebyshev-Markov-Stieltjes). Integer a <= K returns the moment as both bounds.
+    has error f^(2q+1)(xi)/(2q+1)! int x pi_q^2 dsigma (for fractional a the remainder of (x + eps)^a at eps -> 0;
+    the node at 0 then adds nothing), so each rule bounds the exact expectation on the side given by that
+    derivative sign; the tightest lower and upper rule are returned. Integer a <= K returns the floats enclosing
+    the exact moment.
 
-    The moments are taken as the exact rationals the floats denote, and the Jacobi matrices are built in exact
-    arithmetic; only the eigenproblem runs at 60 digits, with outward rounding to floats. Raises ValueError for
-    non-positive-definite or inconsistent moments, or when one side cannot be certified from the moments. A
-    Hankel pivot that is exactly zero means a discrete measure with that many atoms, and the Gauss rule with
-    that many nodes is then exact.
+    Enclosed by: the moments (the exact rationals of the floats, so equal floats and Fractions agree) and the
+    three-term recurrence in exact rationals; nodes as rational intervals with exact opposite signs of the
+    orthogonal polynomial at their ends; weights, x^a and the scale as `mpmath.iv` intervals; and the interval
+    weights are checked to contain the exact moments the rule integrates (`ValueError` otherwise); the end floats
+    are rounded outward. Rests on the remainder's derivative sign and on the correctness of mpmath's interval
+    arithmetic. Raises ValueError for non-positive-definite or inconsistent moments, or when one side cannot be
+    bounded from the moments. A Hankel pivot that is exactly zero means a discrete measure with that many atoms,
+    and the Gauss rule with that many nodes is then exact.
     """
-    if not a > 0:
+    exponent = Fraction(a)
+    if not exponent > 0:
         raise ValueError("a must be positive")
     exact = [Fraction(rank)] + [Fraction(m) for m in moments]
     if all(value == 0 for value in exact):
         return 0.0, 0.0
     if exact[0] <= 0 or len(exact) < 2 or exact[1] <= 0:
         raise ValueError("rank and first moment must be positive")
-    if a == int(a):
-        if int(a) >= len(exact):
+    if exponent.denominator == 1:
+        if exponent >= len(exact):
             raise ValueError("integer exponent beyond the supplied moments")
-        return float(exact[int(a)]), float(exact[int(a)])
+        moment = exact[int(exponent)]
+        return _directed_float(moment, False), _directed_float(moment, True)
     scale = exact[1] / exact[0]
-    mp_scale = mpmath.mpf(scale.numerator) / scale.denominator
     scaled = [value / scale ** j for j, value in enumerate(exact)]
     alphas, betas, atoms = _recurrence(scaled)
-    exponent = Fraction(a)
     top = len(exact) - 1
-    with mpmath.workdps(_DPS):
-        def total(rule):
-            return mp_scale ** mpmath.mpf(a) * mpmath.fsum(w * node ** mpmath.mpf(a) for node, w in rule)
+    with _interval_precision():
+        factor = _power(_lift(scale), exponent)
+
+        def total(size, radau):
+            rule = _rule(alphas, betas, size, radau, scaled)
+            return factor * sum((w * _power(x, exponent) for x, w in rule), mpmath.iv.mpf(0))
+
         if atoms is not None:
-            value = total(_quadrature(alphas, betas, atoms, scaled[0], False))
-            return _outward(value, False), _outward(value, True)
+            low, high = _ends(total(atoms, False))
+            return _directed_float(low, False), _directed_float(high, True)
         lowers, uppers = [], []
         for q in range(1, (top + 1) // 2 + 1):
             rules = [(2 * q, False)] + ([(2 * q + 1, True)] if 2 * q <= top else [])
             for order, radau in rules:
-                value = total(_quadrature(alphas, betas, q, scaled[0], radau))
-                (lowers if _derivative_sign(exponent, order) > 0 else uppers).append(value)
-        if not lowers or not uppers:
-            raise ValueError("moments cannot certify both sides for this exponent")
-        return _outward(max(lowers), False), _outward(min(uppers), True)
+                low, high = _ends(total(q, radau))
+                if _derivative_sign(exponent, order) > 0:
+                    lowers.append(low)
+                else:
+                    uppers.append(high)
+    if not lowers or not uppers:
+        raise ValueError("moments cannot bound both sides for this exponent")
+    return _directed_float(max(lowers), False), _directed_float(min(uppers), True)

@@ -47,8 +47,8 @@ Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, look
 64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
 probe's); these observations are not the regression acceptance bands. Tests allow model error of 15% for Adam/Muon MLP
 gains and 30% for SGD, plus three measured standard errors (other fixtures declare their own bands). The vector class
-(norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is a lower bound
-except where the rules over- or under-state the cross-use structure: Adam hidden 0.59-0.87 of the measurement, vector 0.45-0.69,
+(norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is an estimate, low where the rules
+under-state the cross-use structure and not a bound (`StepConstants.function_space`): Adam hidden 0.59-0.87 of the measurement, vector 0.45-0.69,
 Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .gaussian_moments import power_bounds, trace_moments
-from .spectral_law import RANK_TOLERANCE, SpectralLaw, Spectrum, spectral_law
+from .spectral_law import SpectralLaw, Spectrum, resolved, spectral_law
 from .use_kernels import (Block, Coherence, Template, Uses, coherence, cross_shared, equicorrelated, indicator_uses,
                           mean_offdiagonal)
 from .graph import DENSE, POSITION_INDEX, Tensor
@@ -820,7 +820,7 @@ class StepResponse:
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
     template: Template | None = field(default=None, compare=False, repr=False)     # its S_D M for both blocks
-    # certified bounds of the exact expected gain at the law's finite sizes (`gain_bounds`; None: none derived)
+    # an enclosure of the ensemble's exact expected gain at the law's finite sizes (`gain_bounds`; None: none derived)
     bounds: tuple[float, float] | None = field(default=None, compare=False)
 
 
@@ -989,7 +989,7 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     s = None if stat is None else stat.spectrum
     if s is None or len(s) != n:
         return np.ones(n)
-    s = np.clip(np.asarray(s, dtype=float), 0.0, None)
+    s = resolved(s)
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
@@ -1001,15 +1001,28 @@ GRADIENT_ENSEMBLE = Stated(
     "Gaussian ensemble (`spectral_law`, `use_limit`): a row or column normalisation's step exactly at every size; the "
     "rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them; a post-step moment over "
     "one at fixed uses, refused past min(rows, cols) of them), off by O(1 / size) at the shape's sizes (random matrix "
-    "theory, not bounded) except the power statistics, held inside the certified bounds of the ensemble's exact "
+    "theory, not bounded) except the power statistics, held inside the enclosure of the ensemble's exact "
     "moments (`gain_bounds`), and a post-step moment over Muon's quintic, which oscillates on its singular values' "
     "finite-size spread: a gap of a few percent at practical sizes, measured, not derived (tests/test_use_limit.py). "
-    "A spectral step's coherence ratio reads the mean response alone, a lower bound (its fluctuation, of relative "
-    "order uses / min(rows, cols) and the larger part past it, is not derived). The ensemble's Gaussian entries miss non-Gaussian signals and inputs and a "
+    "The equivalent is normalised at E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused "
+    "where the equivalent holds singular values above it. A spectral step's coherence ratio reads the mean "
+    "response alone: an estimate, not a bound (the response's fluctuation, of relative order uses / min(rows, "
+    "cols) and the larger part past it, is not derived, and two parameters' overlap drops a covariance of either "
+    "sign), so the function-space energy, curvature and lr readings it enters are estimates too. The ensemble's "
+    "Gaussian entries miss non-Gaussian signals and inputs and a "
     "scale a row or column shares across uses: on K << rows, cols uses a factored gain goes as rho = E||a|| / "
     "sqrt(E||a||^2) of a row's (column's) K-use vector, read as a Gaussian's (docs/findings_log.md, 2026-11-04)")
 
-EXACT_MOMENTS = 6       # the ensemble's exact trace moments the certified bounds read (`gaussian_moments`)
+ISOLATED_VALUE = Stated(
+    "isolated singular value fluctuation",
+    "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
+    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm over non-flat rows, columns or "
+    "uses is a Gamma at its mean and variance (its own law, a chi^2, only where they are flat: then nothing is "
+    "stated); a value above a bulk moves as the product of the norms along its direction, to leading order, the "
+    "bulk's coupling to it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
+    "not a proof (near the transition where it joins the bulk neither holds); no error bound")
+
+EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
@@ -1034,7 +1047,8 @@ class UseSpace:
     """An invariant subspace of the K x K use covariances I_B (x) E + 1 1^T (x) F (`use_kernels.Block`): they act on
     it, ``count`` times, as the T x T matrices ``signals`` and ``inputs``. ``root`` and ``inverse_root`` take the
     signals' range to and from its whitened coordinates, in which the population C_d^1/2 C_x C_d^1/2 has
-    eigenvalues ``population`` and eigenvectors ``basis``."""
+    eigenvalues ``population`` and eigenvectors ``basis``; an eigenvalue the eigensolver cannot tell from zero is
+    zero (`spectral_law.resolved`), every other positive one a mode."""
     count: float
     signals: np.ndarray
     inputs: np.ndarray
@@ -1059,10 +1073,10 @@ def use_spaces(law: GradientLaw) -> list[UseSpace]:
     for count, signals, inputs in blocks:
         if count > 0:
             w, v = np.linalg.eigh(signals)
-            kept = w > RANK_TOLERANCE * max(float(w.max()), 0.0)
+            kept = resolved(w) > 0
             root, inverse_root = v[:, kept] * np.sqrt(w[kept]), v[:, kept] / np.sqrt(w[kept])
             population, basis = np.linalg.eigh(root.T @ inputs @ root)
-            out.append(UseSpace(count, signals, inputs, root, inverse_root, np.clip(population, 0.0, None), basis))
+            out.append(UseSpace(count, signals, inputs, root, inverse_root, resolved(population), basis))
     return out
 
 
@@ -1088,7 +1102,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     """The law of the summed gradient's singular values (`spectral_law.SpectralLaw`: squared, over ||G||_F^2) and
     sqrt(E ||G||_F^2): the deterministic equivalent of its Gaussian ensemble (`gradient_ensemble`); None for a zero
     gradient. A spectral transform's first step is a function of it. States `GRADIENT_ENSEMBLE` in the law's step
-    context (one singular value too: its tau is 1, its size the ensemble's norms'). A population mean
+    context, and `ISOLATED_VALUE` where a single value's motion is approximate (`SpectralLaw.matched`). A population mean
     (`GradientLaw.mean`) is a rank-one part the ensemble does not carry: refused."""
     if law.mean or law.mean_sd:
         raise FirstStepRefused("a spectral first step of a gradient with a population mean: its rank-one part is "
@@ -1100,11 +1114,26 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     spectrum = spectral_law(*ensemble)
     if law.context is not None:
         law.context.state(GRADIENT_ENSEMBLE)
+        if spectrum.matched:
+            law.context.state(ISOLATED_VALUE)
     return spectrum, frob
 
 
+def _own_norm(law: GradientLaw, spectrum: SpectralLaw, step: str) -> None:
+    """Refuses ``step``, which divides the gradient by each realisation's ||G||_F, where the equivalent holds
+    singular values above ||G||_F: it is normalised at E ||G||_F^2, which the realisations' norms do not
+    concentrate at there (few singular values at small sizes), and the step's map is its executed one on
+    s / ||G||_F <= 1 only. A single value is read at its own realisation's norm (`SpectralLaw.values`)."""
+    above = float(spectrum.weights[spectrum.tau > 1.0].sum())
+    if above > 0:
+        raise FirstStepRefused(
+            f"{step} on a {law.rows:g} x {law.cols:g} gradient of {law.uses:g} uses: its deterministic equivalent, "
+            f"normalised at E ||G||_F^2, holds {above:.2g} of its {spectrum.rank:g} singular values above ||G||_F, "
+            "and the step divides by each realisation's own norm (the law normalised per realisation is not derived)")
+
+
 def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None:
-    """Certified bounds of E Sum_j s_j^(2 exponent) over the gradient's Gaussian ensemble at its finite sizes: the
+    """An enclosure of E Sum_j s_j^(2 exponent) over the gradient's Gaussian ensemble at its finite sizes: the
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
     the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). None for a
     zero gradient or an exponent <= 0."""
@@ -1147,8 +1176,9 @@ def mean_response(law: GradientLaw, spectrum: SpectralLaw, chi: Callable,
     singular values each population eigenvector carries, weighted as the rows' response (`SpectralLaw.carried`), so
     S = C_d^-1/2 chi^(C_d^1/2 C_x C_d^1/2) C_d^-1/2: an orthogonalising map responds little along a direction all
     uses share. S is this mean, never a mean of per-draw X^T D X (infinite for f(0) != 0 where the singular values
-    reach 0). ``chi``: of tau, at any scale, times (||G||_F^2 / E ||G||_F^2)^``power``. The mean response alone: R is a lower bound (`GRADIENT_ENSEMBLE`), read at least 1 as `Coherence.shared`.
-    None where the law carries no correlations of its uses (its own R applies)."""
+    reach 0). ``chi``: of tau, at any scale, times (||G||_F^2 / E ||G||_F^2)^``power``.
+    The mean response alone, so R is an estimate, not a bound (`GRADIENT_ENSEMBLE`), read at least 1 as
+    `Coherence.shared`. None where the law carries no correlations of its uses (its own R applies)."""
     coh = law.coherence
     if law.x is None or coh is None or coh.inputs is None or coh.batch * coh.inputs.seq != int(round(law.uses)):
         return None, None
@@ -1179,6 +1209,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     spectrum, frob = gradient_spectrum(law)
     if spectrum is None:
         return StepResponse(0.0, 0.0)
+    _own_norm(law, spectrum, "Muon's quintic")
 
     def gain(tau):
         return np.sqrt(tau) * ns_iterate(steps, np.sqrt(tau))
@@ -1191,14 +1222,16 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
                         eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
     """The bracket lo sqrt(E #{d_j >= delta^2}) <= sqrt(E ||NS(G)||_F^2) <= hi sqrt(rank G) of claim `muon_rank_cap`
     (any gradient; the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and
-    ``eps`` by default `newton_schulz.orthogonalise`'s, with the count read on `gradient_spectrum`'s law: the
-    claim's bracket of that law's step, not of one realisation's. Its ||G||_F is
-    sqrt(`law.grad_f2()`), the executed gradient's norm: the backward is seeded with the mean loss's gradient
-    (loss_ms = raw / (loss_rows D)^2, as `torch_model.loss_fn`), so eps is added in its units."""
+    ``eps`` by default `newton_schulz.orthogonalise`'s. The upper end is the claim's; the lower end is an estimate
+    of the claim's, its count read on `gradient_spectrum`'s law (off by O(1 / size), not bounded) with the damping
+    ||G||_F / (||G||_F + eps) at the gradient's rms norm sqrt(`law.grad_f2()`): the backward is seeded with the
+    mean loss's gradient (loss_ms = raw / (loss_rows D)^2, as `torch_model.loss_fn`), so eps is added in its
+    units."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     spectrum, frob = gradient_spectrum(law)
     if spectrum is None:
         return 0.0, 0.0
+    _own_norm(law, spectrum, "Muon's rank cap")
     damped = (frob / (frob + eps)) ** 2
     band = spectrum.sum(lambda tau: tau * damped >= delta ** 2) if steps >= MUON_RANK_CAP.value("steps") else 0.0
     return lo * math.sqrt(band), hi * math.sqrt(spectrum.rank)
@@ -1208,7 +1241,7 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the law of `gradient_spectrum`;
     the singular directions the gradient does not have stay zero. The gain, and the size of a positive power, are
-    held inside their certified bounds (`gain_bounds`). A negative power reads the smallest singular values, whose
+    held inside their enclosures (`gain_bounds`). A negative power reads the smallest singular values, whose
     law at the sizes the equivalent does not carry (its error there is O(1 / gap), gap the next size less the rank):
     power -1 is exact instead (gain the rank, size `inverse_square_sum`), any other refused."""
     spectrum, frob = gradient_spectrum(law)
@@ -1395,7 +1428,8 @@ class ParamStep:
     def cross_factor(self, other: "ParamStep", uses: float) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
         overlap of their templates (`use_kernels.cross_shared`) and s, s' their Jacobians' sharing across uses; for the parameter
-        itself, `shared_factor`."""
+        itself, `shared_factor`. The templates are mean responses: the covariance of the two steps' responses, of
+        either sign, is dropped, so the overlap is an estimate."""
         if other is self:
             return self.shared_factor
         a, b = self.template, other.template
@@ -1512,15 +1546,17 @@ class StepConstants:
         logits of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the
         change of the logits along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of
         the whole change over uses and logits, from the aligned part and the incoherent parts of the parameters
-        (`ParamStep.incoherent`: independent uses; a LOWER bound where the uses are correlated, which they are across
-        positions and for repeated inputs: measured up to 3x low for matrices that feed attention or are fed by repeated
-        tokens, 0.9 for the readout and the vector parameters). ``curvature``: the Gauss-Newton second-order term of the
+        (`ParamStep.incoherent`: independent uses). An estimate, not a bound: the coherence ratios it reads are
+        estimates (`mean_response`, `GRADIENT_ENSEMBLE`), two parameters' overlap (`ParamStep.cross_factor`) drops a
+        covariance of either sign, and a parameter's own term subtracts one proportional to its ratio; measured up to
+        3x low where the uses are correlated (matrices that feed attention or are fed by repeated tokens), 0.9 for
+        the readout and the vector parameters. ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
         is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and independent
         of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
-        squared error's is 2 s / K, so 2 V s rms^2; a lower bound on that term, as rms is. ``greedy``: gain / curvature,
-        the lr that minimises this quadratic model: the best one-step lr of the group alone, an upper bound by the same
-        lower bound (the dropped term dL/df . d2f[u, u] has either sign)."""
+        squared error's is 2 s / K, so 2 V s rms^2; an estimate as rms is. ``greedy``: gain / curvature, the lr that
+        minimises this quadratic model: an estimate of the best one-step lr of the group alone (rms's error, and the
+        dropped term dL/df . d2f[u, u], have either sign)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)

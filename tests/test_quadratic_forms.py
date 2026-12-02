@@ -101,24 +101,24 @@ def test_identities(values, counts):
 def test_two_weights_against_elliptic_integral(a1, a2):
     # polar coordinates: E sqrt(Q) = E[r] (2 / pi) sqrt(a1) E(m), m = 1 - a2 / a1, E[r] = sqrt(pi / 2)
     expected = float(mp.sqrt(2 * mp.mpf(a1) / mp.pi) * mp.ellipe(1 - mp.mpf(a2) / a1))
-    certified = qf.root_mean([a1, a2], [1, 1])
-    assert certified.value == pytest.approx(expected, rel=1e-12)
-    assert abs(certified.value - expected) <= certified.error
+    bounded = qf.root_mean([a1, a2], [1, 1])
+    assert bounded.value == pytest.approx(expected, rel=1e-12)
+    assert abs(bounded.value - expected) <= bounded.error
 
 
 @pytest.mark.parametrize("kind", ["root", "inverse_root", "inverse"])
 def test_stress_weights_against_mpmath(kind):
     values, counts = STRESS_WEIGHTS + [0.0], STRESS_COUNTS + [2.0]
     if kind == "root":
-        certified = qf.root_mean(values, counts)
+        bounded = qf.root_mean(values, counts)
         expected = [reference(kind, values, counts)]
-        got = [certified.value]
-        errors = [certified.error]
+        got = [bounded.value]
+        errors = [bounded.error]
     else:
         function = qf.inverse_root_weights if kind == "inverse_root" else qf.inverse_weights
-        certified = function(values, counts)
+        bounded = function(values, counts)
         expected = [reference(kind, values, counts, query) for query in values]
-        got, errors = list(certified.value), list(certified.error)
+        got, errors = list(bounded.value), list(bounded.error)
     for value, error, truth in zip(got, errors, expected):
         assert value == pytest.approx(truth, rel=1e-11)
         assert abs(value - truth) <= error
@@ -128,7 +128,7 @@ def test_stress_weights_against_mpmath(kind):
 def test_non_integer_effective_counts_against_mpmath():
     values, counts = [0.0, 0.3, 2.0], [1.0, 1.7, 2.9]
     assert qf.inverse_mean(values, counts).value == pytest.approx(reference("inverse", values, counts), rel=1e-11)
-    assert qf.inverse_root_mean(values, counts).value == pytest.approx(
+    assert qf.inverse_root_weights(values, counts).value[0] == pytest.approx(
         reference("inverse_root", values, counts), rel=1e-11
     )
 
@@ -156,13 +156,13 @@ def test_monte_carlo_agrees_within_measured_standard_error():
 
 
 def test_zero_weight_expectations_diverge_by_the_tail_exponent():
-    assert qf.inverse_root_mean([0.0, 1.0], [3, 1]).value == math.inf
-    assert qf.inverse_root_mean([0.0, 1.0, 2.0], [3, 0.4, 0.6]).value == math.inf
+    assert qf.inverse_root_weights([0.0, 1.0], [3, 1]).value[0] == math.inf
+    assert qf.inverse_root_weights([0.0, 1.0, 2.0], [3, 0.4, 0.6]).value[0] == math.inf
     assert qf.inverse_mean([0.0, 1.0, 2.0], [3, 1, 1]).value == math.inf
     assert qf.inverse_mean([0.0, 1.0], [3, 2]).value == math.inf
     assert qf.inverse_root_weights([0.0, 1.0], [2, 1]).value[0] == math.inf
     assert math.isfinite(qf.inverse_root_weights([0.0, 1.0], [2, 1]).value[1])
-    assert math.isfinite(qf.inverse_root_mean([0.0, 1.0, 2.0], [3, 1, 1]).value)
+    assert math.isfinite(qf.inverse_root_weights([0.0, 1.0, 2.0], [3, 1, 1]).value[0])
     assert math.isfinite(qf.inverse_mean([0.0, 1.0, 2.0], [3, 1, 1.5]).value)
     assert qf.inverse_mean([0.0], [3]).value == math.inf
     assert qf.root_mean([0.0], [3]).value == 0.0
@@ -170,7 +170,7 @@ def test_zero_weight_expectations_diverge_by_the_tail_exponent():
 
 def test_just_above_divergence_needs_too_many_nodes_and_raises():
     with pytest.raises(qf.QuadratureError, match="nodes"):
-        qf.inverse_root_mean([1.0, 2.0], [0.5, 0.50003])
+        qf.inverse_root_weights([0.0, 1.0, 2.0], [3, 0.5, 0.50003])
 
 
 def test_error_above_tolerance_raises(monkeypatch):
@@ -179,10 +179,10 @@ def test_error_above_tolerance_raises(monkeypatch):
         qf.root_mean([1.0, 2.0], [3, 4])
 
 
-def test_certified_error_is_tight_and_equal_values_merge():
-    certified = qf.root_mean([1.0, 2.0, 1.0], [3, 4, 2])
-    assert 0 < certified.error < 1e-11 * certified.value
-    assert certified.value == qf.root_mean([1.0, 2.0], [5, 4]).value
+def test_error_bound_is_tight_and_equal_values_merge():
+    bounded = qf.root_mean([1.0, 2.0, 1.0], [3, 4, 2])
+    assert 0 < bounded.error < 1e-11 * bounded.value
+    assert bounded.value == qf.root_mean([1.0, 2.0], [5, 4]).value
 
 
 @pytest.mark.parametrize(
