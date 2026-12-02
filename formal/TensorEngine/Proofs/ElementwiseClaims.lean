@@ -156,7 +156,7 @@ theorem concat_backward_slice_identity_holds : concat_backward_slice_identity :=
     exact hσ ((Finset.mem_filter.mp ha).2.trans (Finset.mem_filter.mp hb).2.symm)
   have henergy := reshape_selection_identity_holds.1 m n 1 σ g hrep
   simp only [Nat.cast_one, one_mul] at henergy
-  refine (mul_le_mul_left hm).mp ?_
+  refine le_of_mul_le_mul_left ?_ hm
   calc
     (m : ℝ) * meanSquare m (reindex σ g) ≤ n * meanSquare n g := henergy
     _ ≤ (C * m) * meanSquare n g := mul_le_mul_of_nonneg_right hcount (Ops.meanSquare_nonneg n g)

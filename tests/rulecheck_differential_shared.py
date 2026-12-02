@@ -65,7 +65,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.exponents import ONE, Envelope, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal

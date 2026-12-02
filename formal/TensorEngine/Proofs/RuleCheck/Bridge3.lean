@@ -7,6 +7,7 @@ import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge2
 import TensorEngine.Proofs.RuleCheck.Bridge3Basic
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.PerOp6
 
 set_option linter.unusedSimpArgs false
