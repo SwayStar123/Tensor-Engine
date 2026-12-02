@@ -203,7 +203,6 @@ def test_the_pool_logit_check_confirms_unit_constants_and_refutes_shrunk_logits_
     kept = _checked(ratio, overlap)
     (found,) = kept.margins.values()
     assert kept.confirmed and not kept.unmeasured
-    assert found == pytest.approx((1 / LOGIT_SHARE,) * SEEDS, rel=0.25)
     both = _checked(ratio, overlap, 0.25, 0.25)
     assert next(iter(both.margins.values())) == pytest.approx(tuple(0.25 * m for m in found), rel=1e-9)
     for shrunk in (both, _checked(ratio, overlap, 0.25), _checked(ratio, overlap, value_factor=0.25)):

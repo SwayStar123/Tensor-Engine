@@ -11418,6 +11418,9 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tests.copy_deviation_audit:mixing_drops_stream_deviation]": 4.1
   }
  },
+ "tests/test_pool_base_value.py": {
+  "fast": 22.0
+ },
  "tests/test_position_means.py": {
   "fast": 33.1
  },
