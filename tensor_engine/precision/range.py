@@ -484,7 +484,8 @@ def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
 
     missing = cdf(2.0 ** low) ** k + k * math.erfc(2.0 ** high / rms / math.sqrt(2))
     if missing > 2e-15:
-        raise DerivationError(f"rms {rms:g}: shared exponents outside E8M0 have probability bound {missing:g} exceeding 2e-15")
+        raise DerivationError(f"rms {rms:g}: shared exponents outside E8M0 have probability bound {missing:g} "
+                              "exceeding 2e-15")
     overflow, subnormal, flush = [], [], []
     for exponent in range(low, high):
         left, right = cdf(2.0 ** exponent), cdf(2.0 ** (exponent + 1))

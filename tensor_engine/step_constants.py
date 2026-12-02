@@ -474,8 +474,8 @@ class Column:
 
 MOMENT_MATCHED_NORM = Stated(
     "moment-matched norm",
-    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm) is read "
-    "from the Gamma law with their mean and variance (`norm_root`; fractional k by continuation). Moments do not "
+    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm) is "
+    "read from the Gamma law with their mean and variance (`norm_root`; fractional k by continuation). Moments do not "
     "determine it (tests/test_o17_constants.py); for integer k >= 2 every law with them lies in "
     "[sqrt(E S / (1 + nu / k)), sqrt(E S)], nu the unit-mean energy's variance: relative error below nu / (2k)")
 SCALE_MIXTURE_SIGNAL = Stated(
@@ -601,8 +601,9 @@ def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) ->
 
 
 def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
-    """E ||v|| of ``count`` entries of law ``stat`` (independent, row i's scaled by its ``profile``): E|v| for one, 0 for
-    a zero tensor, else `norm_root` of the energy Sum_i profile_i z_i^2, of variance count (kurt - 1) mean(profile^2)."""
+    """E ||v|| of ``count`` entries of law ``stat`` (independent, row i's scaled by its ``profile``): E|v| for one,
+    0 for a zero tensor, else `norm_root` of the energy Sum_i profile_i z_i^2 (variance count (kurt - 1)
+    mean(profile^2))."""
     if count == 1 or stat.rms == 0:
         return stat.abs
     nu = (stat.kurt - 1.0) * profile_square(stat)
@@ -799,12 +800,12 @@ def folded_mean(mean: float, sd: float) -> float:
 
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
-    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: given the energies a
-    Gaussian signal makes the entries Gaussian, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u = x_u^2
-    / ms_x of variance kurt_x - 1 (`norm_root`: exact for a Gaussian or constant-magnitude input); a non-Gaussian signal
-    is read as a Gaussian scale mixture delta = s g (variance kurt_delta kurt_x / 3 - 1), or the law's own root over a
-    latent (`GradientLaw.root`); a lookup's inputs are the given counts and the roots carry the signals' law (`sum_root`;
-    claim `step_gain_gaussian`)."""
+    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: given the
+    energies a Gaussian signal makes the entries Gaussian, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u)
+    with w_u = x_u^2 / ms_x of variance kurt_x - 1 (`norm_root`: exact for a Gaussian or constant-magnitude input); a
+    non-Gaussian signal is read as a Gaussian scale mixture delta = s g (variance kurt_delta kurt_x / 3 - 1), or the
+    law's own root over a latent (`GradientLaw.root`); a lookup's inputs are the given counts and the roots carry the
+    signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0

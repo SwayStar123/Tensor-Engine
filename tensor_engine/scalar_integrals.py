@@ -1,4 +1,5 @@
-"""E sqrt(X) of a Gaussian quadratic form by its Laplace transform: adaptive Simpson with analytic remainder bounds."""
+"""E sqrt(X) of a Gaussian quadratic form by its Laplace transform: adaptive Simpson with analytic remainder bounds,
+proved in real arithmetic (float roundoff not enclosed: not certified)."""
 from __future__ import annotations
 
 import heapq
@@ -8,10 +9,10 @@ import numpy as np
 
 
 def laplace_root(laplace_log, mean: float, third: float, tolerance: float = 2e-13):
-    """Enclose E sqrt(X) from log E exp(-tX), E X and E X³ for nonnegative X.
+    """(E sqrt(X), a bound on its error), both floats, from log E exp(-tX), E X and E X³ for nonnegative X.
 
     Simpson's remainder uses |g''''(v)| <= min(13 E X³, 696/v⁶); the tail lies in
-    [1/V - L(V²)/V, 1/V]. Bounds concern real arithmetic, excluding floating point roundoff.
+    [1/V - L(V²)/V, 1/V]. The bound holds in real arithmetic; float roundoff is not enclosed.
     """
     if mean == 0:
         return 0.0, 0.0
@@ -55,7 +56,8 @@ def laplace_root(laplace_log, mean: float, third: float, tolerance: float = 2e-1
 
 
 def gaussian_root(covariance, mean=None, *, offset: float = 0.0, error: bool = False):
-    """Mean norm of a possibly singular, noncentral Gaussian, with a real-arithmetic error enclosure."""
+    """Mean norm of a possibly singular, noncentral Gaussian (``error``: with `laplace_root`'s real-arithmetic error
+    bound; float roundoff, the eigendecomposition's included, not enclosed)."""
     covariance = np.asarray(covariance, dtype=float)
     if offset < 0:
         raise ValueError("energy offset must be nonnegative")

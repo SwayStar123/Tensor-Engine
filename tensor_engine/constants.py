@@ -159,7 +159,7 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 KERNEL_ESTIMATE = Stated(
     "Gaussian kernel quadrature estimate",
     "an activation's correlation map (or its executable derivative's) without a declared closed form "
-    "(`Activation.gaussian_form`), or whose certified Mehler enclosure does not close within its term budget, is read "
+    "(`Activation.gaussian_form`), or whose arb-enclosed Mehler sum does not close within its term budget, is read "
     "by quadrature of its two-dimensional Gaussian integral (`constants._act_corr_value`): an estimate (composite "
     "Gauss-Legendre, or SciPy's error estimates), not certified")
 
@@ -171,9 +171,9 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
 
 
 def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> tuple[float, bool]:
-    """(C(rho), certified) of fn or (``derivative``) its executable derivative: closed forms (exp, a x + b |x|, zero
-    input RMS) and certified Mehler enclosures of a declared form (`gaussian_forms.certified_corr`) are certified;
-    else a quadrature estimate (`KERNEL_ESTIMATE`)."""
+    """(C(rho), exact) of fn or (``derivative``) its executable derivative: closed forms (exp, a x + b |x|, zero input
+    RMS; evaluated in floats) and arb-enclosed Mehler sums of a declared form (`gaussian_forms.certified_corr`) are
+    exact; else a quadrature estimate (`KERNEL_ESTIMATE`)."""
     if not -1 <= rho <= 1:
         raise ValueError(f"rho must be in [-1, 1], got {rho}")
     declared, r = _gaussian(fn), abs(input_rms)
@@ -346,8 +346,8 @@ class CorrelationMap:
     def scalar(self, rho: float) -> float:
         if rho not in self._cache:
             self._cache[rho] = _correlation(self.fn, self.input_rms, rho, self.derivative)
-        value, certified = self._cache[rho]
-        self.estimated |= not certified
+        value, exact = self._cache[rho]
+        self.estimated |= not exact
         return value
 
     def __call__(self, rho):
@@ -416,8 +416,8 @@ def _derivative_moment(fn: str, input_rms: float, power: int, absolute: bool = F
 
 
 def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
-    """sqrt E fn'(x)^2 of the executed derivative: closed forms (exp, a x + b |x|), else SciPy quadrature between the kinks
-    (an error estimate, not a bound)."""
+    """sqrt E fn'(x)^2 of the executed derivative: closed forms (exp, a x + b |x|), else SciPy quadrature between the
+    kinks (an error estimate, not a bound)."""
     rate = _gaussian(fn).exponential_rate
     if rate is not None:
         return abs(rate) * math.exp((rate * input_rms) ** 2)

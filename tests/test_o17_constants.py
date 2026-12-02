@@ -71,7 +71,8 @@ def test_declared_linear_halves_and_autograd_kinks(name):
     assert actual[0] != slopes[0] + 0.25
     checked(constants.act_derivative_rms(name, 2.3), math.sqrt(sum(v * v for v in slopes) / 2), 2e-15)
     checked(constants.act_derivative_abs(name, 2.3), sum(abs(v) for v in slopes) / 2, 2e-15)
-    checked(constants.act_derivative_kurtosis(name, 2.3), 2 * sum(v ** 4 for v in slopes) / sum(v * v for v in slopes) ** 2)
+    checked(constants.act_derivative_kurtosis(name, 2.3),
+            2 * sum(v ** 4 for v in slopes) / sum(v * v for v in slopes) ** 2)
 
 
 @pytest.mark.parametrize("scale", [0.0, 1.3, 9.0])
@@ -102,10 +103,11 @@ def test_declared_halfline_kernels_against_arccosine_and_arcsine(rho):
         checked(constants.act_corr_map("abs", 2, True)(rho), 2 * mp.asin(rho) / mp.pi, 2e-15)
         slope = mp.mpf("0.2")
         name = key("leaky_relu", {"negative_slope": float(slope)})
-        checked(constants.act_corr(name, 0.1, rho), (2 * slope * rho + (1 - slope) ** 2 * kernel) / (1 + slope ** 2), 2e-15)
+        checked(constants.act_corr(name, 0.1, rho), (2 * slope * rho + (1 - slope) ** 2 * kernel) / (1 + slope ** 2),
+                2e-15)
 
 
-def test_laplace_simpson_enclosure_for_a_discrete_energy_law():
+def test_laplace_simpson_bound_holds_for_a_discrete_energy_law():
     value, error = laplace_root(lambda t: np.logaddexp(math.log(0.3) - t, math.log(0.7) - 4 * t), 3.1, 45.1)
     assert abs(value - 1.7) <= error + 2e-15
     assert error <= 2e-12 * math.sqrt(3.1)
@@ -135,7 +137,8 @@ def test_gaussian_norm_against_high_precision_laplace_integral(covariance, mean)
         reference = mp.quad(integrand, [0, 1, mp.inf]) / mp.sqrt(mp.pi)
         value, error = gaussian_root(covariance, mean, error=True)
         assert abs(mp.mpf(value) - reference) <= error + mp.mpf("3e-15") * reference
-        assert error <= 2e-12 * math.sqrt(float(sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0]))
+        energy = sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0]
+        assert error <= 2e-12 * math.sqrt(float(energy))
         checked(value, reference, 3e-12)
 
 
@@ -210,7 +213,8 @@ def test_identical_supplied_moments_do_not_determine_the_norm_mean():
         base = [mp.mpf(1) / 5] * 5
         other = [p + mp.mpf(v) / 240 for p, v in zip(base, [5, -18, 24, -14, 3])]
         for power in (0, 1, 2, 4):
-            checked(sum(p * j ** power for j, p in enumerate(base)), sum(p * j ** power for j, p in enumerate(other)), 1e-15)
+            checked(sum(p * j ** power for j, p in enumerate(base)), sum(p * j ** power for j, p in enumerate(other)),
+                    1e-15)
         norm = lambda ps: sum(p * q * mp.sqrt(i * i + j * j) for i, p in enumerate(ps) for j, q in enumerate(ps))
         assert abs(norm(base) - norm(other)) > mp.mpf("1e-6")
 
@@ -280,7 +284,7 @@ def test_block_binades_against_independent_high_precision_order_statistics(eleme
             checked(value, reference, 3e-14)
 
 
-# ----- declared closed forms (`gaussian_forms`) ------------------------------------------------------------------------
+# ----- declared closed forms (`gaussian_forms`) -----------------------------------------------------------------------
 
 FORMED = [name for name in ACTIVATIONS if ACTIVATIONS[name].gaussian_form is not None] + \
     [key("leaky_relu", {"negative_slope": 0.2})]

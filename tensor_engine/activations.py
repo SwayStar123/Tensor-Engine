@@ -268,7 +268,8 @@ class Activation:
     taylor: tuple[F, ...] | None = None     # exact Taylor coefficients at 0, degree 0 up (`jets`); None: not stated
     second_moment_claim: str | None = None
     abs_mean_claim: str | None = None      # E|phi(Z)| = E|Z|/2 under a symmetric law
-    gaussian_form: Exponential | Piecewise | ErfForm | None = None  # its closed form (`gaussian_forms`): exact Gaussian moments and kernels
+    # its closed form (`gaussian_forms`): exact Gaussian moments and kernels
+    gaussian_form: Exponential | Piecewise | ErfForm | None = None
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD

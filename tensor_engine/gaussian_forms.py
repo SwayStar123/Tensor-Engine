@@ -5,13 +5,14 @@ P(x) + Q(x) Phi(s x) + R(x) phi(s x) on the whole line (Phi, phi the standard no
 closed under differentiation, and the Hermite coefficients I_n = E[f(rZ) He_n(Z)] and E f(rZ)^2 have closed forms in
 Phi, phi, exp, sqrt and asin, evaluated in arb ball arithmetic (python-flint), so every enclosure is rigorous:
 
-* piecewise: integrating by parts with He_n phi = -(He_{n-1} phi)', I_n = Sum_edges phi(z) Sum_j r^j [P^(j)] He_{n-1-j}(z)
-  for n above the degree ([P^(j)]: the jump across the edge, z = edge / r); truncated Gaussian moments below it;
+* piecewise: integrating by parts with He_n phi = -(He_{n-1} phi)',
+  I_n = Sum_edges phi(z) Sum_j r^j [P^(j)] He_{n-1-j}(z) for n above the degree ([P^(j)]: the jump across the
+  edge, z = edge / r); truncated Gaussian moments below it;
 * Phi/phi form: Stein's identity I_n = r^n E[f^(n)(X)], X ~ N(0, r^2), whose terms are polynomial moments against
   He_m(sX) phi(sX) (a Gaussian generating function), Phi(sX), Phi(sX)^2 and phi(sX)^2.
 
-Mehler: C(rho) = Sum_n c_n^2 rho^n / E f^2 with c_n^2 = I_n^2 / n!; Parseval bounds the omitted terms by |rho|^N (E f^2 -
-Sum_{n<N} c_n^2).
+Mehler: C(rho) = Sum_n c_n^2 rho^n / E f^2 with c_n^2 = I_n^2 / n!; Parseval bounds the omitted terms by
+|rho|^N (E f^2 - Sum_{n<N} c_n^2).
 """
 from __future__ import annotations
 

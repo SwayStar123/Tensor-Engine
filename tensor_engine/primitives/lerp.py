@@ -200,8 +200,8 @@ class Lerp(Primitive):
                                mean_sd=spread)
 
         def through(g, mean):
-            """g times the Gaussian factor N(mean, s^2) independent of it (the gradient to one end, claim LERP_BACKWARD):
-            the folded absolute moment and Isserlis' second and fourth moments."""
+            """g times the Gaussian factor N(mean, s^2) independent of it (the gradient to one end, claim
+            LERP_BACKWARD): the folded absolute moment and Isserlis' second and fourth moments."""
             m2 = mean * mean + s * s
             m4 = mean ** 4 + 6 * mean * mean * s * s + 3 * s ** 4
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * folded_mean(mean, s),
