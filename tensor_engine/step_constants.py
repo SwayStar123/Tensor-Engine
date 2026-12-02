@@ -36,7 +36,7 @@ beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS 
 closed form over its law's entries (Muon's singular values, a row, column or factored normalisation, a post-step moment,
 a Sinkhorn balance) reads the deterministic equivalent of the law's Gaussian ensemble, whose inputs and signals have flat
 covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; `spectral_law`, `use_limit`; random matrix
-theory, not proved here; exact in law for one use of flat spectra; its Gaussian entries miss non-Gaussian signals such as the readout's:
+theory, not proved here; exact for one use of flat spectra; its Gaussian entries miss non-Gaussian signals such as the readout's:
 `GRADIENT_ENSEMBLE`); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
 by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
@@ -1023,11 +1023,12 @@ GAUSSIAN_USES = Stated(
     "needs their law: a row step the inputs' (its gradient rows are then Gaussian given the signals) and the "
     "signals' quadratic form d^T C_x d, a column step the transpose, an entry step either, a factored or Sinkhorn "
     "limit each side's forms. Assumed, not derived, and no sum over the other axis averages a violation away "
-    "(two-point signals at 8 uses read 2.1x). The law's statistics can only contradict it: a side whose kurtosis "
-    "is not 3, or with a declared entry atom, is refused, except entries of constant magnitude (kurtosis 1) on "
-    "independent uses, whose forms are their constants (nothing assumed of that side); a law with kurtosis 3 and "
-    "no declared atom passes while violating it (an input 0 w.p. 2/3, +-sqrt(3) otherwise: a column is "
-    "identically zero w.p. (2/3)^K, read as live)")
+    "(two-point signals at 8 uses read 2.1x). The law's statistics can only contradict it (`use_laws`): a side "
+    "whose kurtosis is not 3, whose mean absolute value is not a Gaussian's, or with a declared atom is refused, "
+    "except entries of one magnitude (kurtosis 1) where both sides' uses are uncorrelated, whose forms are their "
+    "constants; a law with a Gaussian's statistics and no declared atom passes while violating it (an input 0 "
+    "w.p. 2/3, +-sqrt(3) otherwise: a column is identically zero w.p. (2/3)^K, read as live). The action ratios "
+    "read both sides Gaussian whatever their statistics, a constant side too")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1320,25 +1321,32 @@ def _use_ensemble(law: GradientLaw):
     return None, rows, cols, math.sqrt(law.grad_f2() / (rows.sum() * cols.sum()))
 
 
+def _mean_abs(stat: Stat, ratio: float) -> bool:
+    """``stat``'s declared E|x| is ``ratio`` times its RMS (none declared: no evidence against it)."""
+    return stat.abs_mean is None or math.isclose(stat.abs_mean, ratio * stat.rms)
+
+
 def use_laws(law: GradientLaw) -> tuple[str, str]:
     """The signals' and the inputs' use-vector laws as `use_limit` takes them, from the dense law's statistics:
-    `use_limit.CONSTANT` for entries of one magnitude (kurtosis 1: E x^4 = (E x^2)^2 only then), `use_limit.GAUSSIAN`
-    where nothing contradicts it (`GAUSSIAN_USES`: assumed); refused where the kurtosis or a declared entry atom
-    does, the vectors' law not being carried."""
+    `use_limit.CONSTANT` for entries of one magnitude (kurtosis 1: E x^4 = (E x^2)^2 only then) in their own
+    coordinates (no probe spectrum, whose eigenbasis mixes them), `use_limit.GAUSSIAN` where nothing contradicts it
+    (`GAUSSIAN_USES`: assumed); refused where the kurtosis, the mean absolute value or a declared atom does, the
+    vectors' law not being carried."""
     from .use_limit import CONSTANT, GAUSSIAN, SIDES
     laws = []
     for side, stat in zip(SIDES, (law.delta, law.x)):
-        if math.isclose(stat.kurt, 1.0):
+        atom = stat.atom or stat.row_atom
+        if math.isclose(stat.kurt, 1.0) and _mean_abs(stat, 1.0) and atom is None and stat.spectrum is None:
             laws.append(CONSTANT)
-        elif math.isclose(stat.kurt, 3.0) and stat.atom is None:
+        elif math.isclose(stat.kurt, 3.0) and _mean_abs(stat, sign_mean()) and atom is None:
             laws.append(GAUSSIAN)
         else:
-            evidence = f"kurtosis {stat.kurt:.3g}, not a Gaussian's 3" if stat.atom is None else (
-                f"an entry atom of mass {stat.atom.mass:.3g}")
             raise FirstStepRefused(
-                f"a first step read on the use vectors of {law.uses:g} uses whose {side} have {evidence}: the "
-                "reading is a function of each row's and column's use vector, whose law is not derived (Gaussian "
-                "premise contradicted)")
+                f"a first step read on the use vectors of {law.uses:g} uses whose {side} have kurtosis "
+                f"{stat.kurt:.3g}" + ("" if stat.abs_mean is None else f", E|x| / rms {stat.abs_mean / stat.rms:.3g}")
+                + ("" if atom is None else f", an atom of mass {atom.mass:.3g}") + ": neither a Gaussian's (3, "
+                f"{sign_mean():.3g}, no atom) nor one magnitude's in its own coordinates; the reading is a function "
+                "of each row's and column's use vector, whose law is not derived (Gaussian premise contradicted)")
     return tuple(laws)
 
 

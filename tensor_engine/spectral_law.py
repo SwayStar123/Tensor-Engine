@@ -116,17 +116,19 @@ class SpectralLaw:
         single values (``single``); elsewhere the sizes' limit, normalised at E ||G||_F^2. A rank-one gradient's
         one value is ||G||_F itself (tau = 1), and ||G||_F^2 over its mean is exactly xi = prod_i q_i / E q_i, the
         q_i independent Gaussian quadratic forms (`spectral_law`); each is read Gamma at its mean and variance:
-        its own law (a chi^2) where it is flat, a moment match otherwise. A value isolated from a bulk is read to
+        its own law (a chi^2) where it is flat, a moment match otherwise, and E xi^power is the Gammas' moments in
+        closed form (`_gamma_moment`). A value isolated from a bulk is read to
         leading order: its square moves as xi over the factors' forms along its direction and ||G||_F^2 with it, by
         D = 1 + tau (xi - 1), so every tau moves to tau / D; the bulk's coupling to it is dropped and several
         single values add at first order (``matched``: a single value is read this way; False for the exact rank-one
-        reading and for a law without single values). Integrated on
-        `NORM_NODES` nodes per form (`_norm_rule`: a finite-range rule, renormalised, not enclosed, so the rank-one
-        identity is exact in law and its expectation numerical)."""
+        reading and for a law without single values), integrated on `NORM_NODES` nodes per form (`_norm_rule`: a
+        numerical rule, not enclosed)."""
         base = f(self.tau)
         out = np.array(base, dtype=float)
         if not self.single.any():
             return out
+        if self.rank == 1:
+            return out * math.prod(_gamma_moment(shape, power) for shape in self.norms)
         rules = [_norm_rule(shape) for shape in self.norms]
         xi = functools.reduce(np.multiply.outer, [x for x, _ in rules]).ravel()
         weight = functools.reduce(np.multiply.outer, [w for _, w in rules]).ravel()
@@ -147,6 +149,11 @@ class SpectralLaw:
         weighted as the rows' mean response: the diagonal entry of E[A Q h(T Q)] at f(lambda) = lambda h(lambda),
         E f(P) itself for flat rows (up to their scale)."""
         return self.values(f, power) @ self.response
+
+
+def _gamma_moment(shape: float, power: float) -> float:
+    """E x^power of x ~ Gamma(shape) / shape (mean 1): Gamma(shape + power) / (Gamma(shape) shape^power)."""
+    return math.exp(math.lgamma(shape + power) - math.lgamma(shape) - power * math.log(shape))
 
 
 def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:

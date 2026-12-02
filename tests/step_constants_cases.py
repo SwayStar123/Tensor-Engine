@@ -2320,6 +2320,22 @@ def test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms
         Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
 
 
+def test_constant_magnitude_signals_on_inputs_sharing_a_part_are_refused():
+    """The law of `tests/test_use_limit.py::test_a_constant_side_on_uses_sharing_a_part_is_not_its_constant_form`
+    through the transform: 8 sequences of one position whose inputs correlate 0.5 across sequences, signals of
+    kurtosis 1. The uses' invariant subspaces are all 1 x 1, and the row step is still refused."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    from tensor_engine.use_kernels import Uses, coherence
+    inputs, signals = Uses(np.ones((1, 1)), 0.5), Uses(np.ones((1, 1)), 0.0)
+    x = Stat(1.0, rho_across=0.5, uses=inputs)
+    law = GradientLaw(64, dense_columns(64, 8, x), 1.0, Stat(0.1, kurt=1.0), 8.0, True, x,
+                      coherence=coherence(inputs, signals, 8))
+    with pytest.raises(FirstStepRefused, match="on correlated uses"):
+        Elementwise(moment="rows").first_step(law, DEFAULT_BETAS)
+    Elementwise(moment="rows").first_step(dataclasses.replace(law, delta=Stat(0.1)), DEFAULT_BETAS)
+
+
 def test_adamuon_refuses_several_uses():
     """AdaMuon's entry moment over Newton-Schulz of Sign(G): on several uses Sign(G) has no fixed-uses width limit, so its
     first step is refused with the reason (one use is a closed form,

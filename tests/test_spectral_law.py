@@ -385,12 +385,12 @@ def rank_one_gaps(law: SL.SpectralLaw, sizes: tuple[int, ...]) -> list[float]:
 
 @pytest.mark.parametrize("sizes", [(4, 4), (12, 20), (1, 7), (200, 300), (9,), (1,)])
 def test_a_rank_one_gradient_is_exact_under_the_norm_motion(sizes):
-    """One eigenvalue and flat factors: a single value at tau = 1; the factors' Gaussian norms enter exactly, to the
-    norm rule's accuracy once per factor (errors add at first order)."""
+    """One eigenvalue and flat factors: a single value at tau = 1; the factors' Gaussian norms enter in closed form
+    (the chi^2 moments), to rounding."""
     law = rank_one(*sizes)
     assert law.single.sum() == 1 and abs(law.weights[law.single].sum() - 1.0) < SL.SINGLE
     assert law.tau[law.single][0] == pytest.approx(1.0, rel=SL.CHECKED, abs=0.0)
-    assert max(rank_one_gaps(law, sizes)) <= len(sizes) * NORM_RULE_ACCURACY
+    assert max(rank_one_gaps(law, sizes)) <= 1e-12
 
 
 def test_the_rank_one_check_fails_without_the_norm_motion():

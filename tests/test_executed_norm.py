@@ -20,7 +20,7 @@ import torch
 from tensor_engine import step_constants as SC
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.newton_schulz import NEWTON_SCHULZ_EPS, orthogonalise
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.step_constants import ISOLATED_VALUE, GradientLaw, Stat, StepContext, dense_columns
 from tests import bands
 from tests.patching import patch_claim, with_constants
@@ -135,6 +135,17 @@ def test_muons_gain_and_size_match_the_executed_quintic_on_held_out_shapes(case)
         assert abs(error) <= band, (case, error, band)
 
 
+@pytest.mark.parametrize("case", [(6, 12, 12), (5, 32, 32), (3, 40, 40)])
+def test_the_calibrated_band_rejects_the_law_at_one_iteration_fewer(case):
+    """Planted: the equivalent read through one quintic iteration fewer than the executed step lies outside the
+    calibrated gain band on held-out shapes of few uses. (The equivalent's own normalisation with values capped at 1
+    does not on a bulk: its mean gain is inside the band of the reading on six of the seven held-out shapes, measured;
+    the band tells the two normalisations apart on rank one and by the uncapped quintic's divergence only.)"""
+    response = SC.muon_spectrum_response(gradient_law(*case), steps=NEWTON_SCHULZ_STEPS - 1)
+    error, band = gain_error(case, response.gain, draws(case, held_out=True).gain)
+    assert abs(error) > band, (case, error, band)
+
+
 @pytest.mark.parametrize("case", RANK_ONE)
 def test_muons_gain_and_size_are_exact_on_a_rank_one_gradient_of_flat_parts(case):
     """The same comparison with no model term: only the standard errors and float32's rounding."""
@@ -219,8 +230,8 @@ def count_budget(delta: float | None) -> float:
 def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch):
     """The law's count against E #{(s_j / (||G||_F + eps))^2 >= delta^2} over the draws (held out), each over its own
     norm, inside the calibrated budget; and the executed size inside [lower, upper]: the upper end (the claim's) up to
-    the standard errors, the lower end (the equivalent's estimate of it) up to the standard errors and the budget,
-    one-sided (the executed size is held above the lower end only)."""
+    the standard errors, the lower end (the equivalent's estimate of it, a root of its count) up to the standard errors
+    and the budget, one-sided (the executed size is held above the lower end only)."""
     budget = count_budget(delta)
     delta = cap_delta(monkeypatch, delta)
     hi = float(MUON_RANK_CAP.value("hi"))
@@ -231,9 +242,20 @@ def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch
     assert abs(law_count(case) - counts.mean()) <= (budget + Z * error) * counts.mean(), (case, law_count(case), counts.mean())
     size = math.sqrt(d.square.mean())
     size_error = 0.5 * d.square.std(ddof=1) / math.sqrt(DRAWS) / size
-    assert size >= lower * (1 - budget) - Z * size_error
+    assert size >= lower / math.sqrt(1 + budget) - Z * size_error
     assert size <= upper + Z * size_error
     assert upper == pytest.approx(hi * math.sqrt(min(case)), rel=1e-6)
+
+
+@pytest.mark.parametrize("case", [(12, 12, 12), (24, 24, 24)])
+def test_the_calibrated_count_band_rejects_a_cut_a_tenth_off(case, monkeypatch):
+    """Planted: the executed count at a cut a tenth above the law's lies outside the calibrated count band."""
+    budget = count_budget(0.15)
+    delta = cap_delta(monkeypatch, 0.15)
+    d = draws(case, held_out=True)
+    counts = executed_count(d, 1.1 * delta, d.norm)
+    error = counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
+    assert abs(law_count(case) - counts.mean()) > (budget + Z * error) * counts.mean()
 
 
 @pytest.mark.parametrize("case", [(8, 8, 8), (8, 4, 16), (16, 8, 8)])
@@ -266,20 +288,19 @@ def norm_root_draws(profile, cols: int) -> tuple[float, float]:
 
 
 def rank_one_reading(profile, cols: int):
-    """The rank-one law's E xi^(1/2) (`SpectralLaw.sum` at power 1/2 of 1), whether it is matched, whether the law's
-    step context states `ISOLATED_VALUE`, and E xi^2 = prod (1 + 1 / shape) over the forms' Gamma shapes."""
+    """The rank-one law's E xi^(1/2) (`SpectralLaw.sum` at power 1/2 of 1), whether it is matched, and whether the
+    law's step context states `ISOLATED_VALUE`."""
     context = StepContext(None, 1, 1, tracked=frozenset())
     law = gradient_law(1, len(profile), cols, np.asarray(profile) / np.mean(profile), context)
     spectrum, _ = SC.gradient_spectrum(law)
     assert spectrum.rank == 1.0 and spectrum.single.sum() == 1 and spectrum.tau[spectrum.single][0] == pytest.approx(1.0)
-    second_moment = math.prod(1.0 + 1.0 / shape for shape in spectrum.norms)
-    return spectrum.sum(lambda tau: np.ones_like(tau), 0.5), spectrum.matched, ISOLATED_VALUE in context.stated, second_moment
+    return spectrum.sum(lambda tau: np.ones_like(tau), 0.5), spectrum.matched, ISOLATED_VALUE in context.stated
 
 
 def test_a_rank_one_gradient_of_flat_parts_is_exact_and_unstated():
     """Flat rows and columns: ||G||_F^2 is a product of chi^2 forms, which the norm rule integrates: the law's E xi^(1/2)
     equals the draws' to their standard errors; `matched` is False and `ISOLATED_VALUE` is not stated."""
-    law, matched, stated, _ = rank_one_reading([1.0] * 8, 16)
+    law, matched, stated = rank_one_reading([1.0] * 8, 16)
     draw, error = norm_root_draws([1.0] * 8, 16)
     assert abs(law - draw) <= Z * error and not matched and not stated
 
@@ -288,19 +309,22 @@ def test_a_rank_one_gradient_of_flat_parts_is_exact_and_unstated():
 def test_a_rank_one_gradient_over_nonflat_rows_is_a_gamma_match_and_stated(name):
     """A weighted chi^2 over the rows is read as a Gamma at its mean and variance: `matched`, `ISOLATED_VALUE` stated. The
     reading is not equal to the simulated E xi^(1/2) (the gap is resolved) but inside the derived moment bracket: for any
-    xi >= 0 with E xi = 1, 1 / sqrt(E xi^2) <= E xi^(1/2) <= 1 (Jensen; Hoelder), and the Gamma match has the true E xi^2,
-    so both lie in it and |law / draw - 1| <= sqrt(E xi^2) - 1. The bound is loose; the measured gaps (moderate rows -0.4%,
-    strong -2.8%) are measurements, not thresholds."""
-    law, matched, stated, second_moment = rank_one_reading(PROFILES[name], 16)
+    xi >= 0 with E xi = 1, 1 / sqrt(E xi^2) <= E xi^(1/2) <= 1 (Jensen; Hoelder), and the Gamma match has the true E xi^2
+    (the profile's (1 + 2 Sum r^2 / (Sum r)^2) (1 + 2 / cols)), so both lie in it and |law / draw - 1| <= sqrt(E xi^2) - 1.
+    That bound is 25% and 66% here against measured gaps of -0.4% and -2.8% (measurements, not thresholds): it rules
+    out little; the match has no tighter derived error."""
+    law, matched, stated = rank_one_reading(PROFILES[name], 16)
     draw, error = norm_root_draws(PROFILES[name], 16)
     assert matched and stated
+    r = np.asarray(PROFILES[name])
+    second_moment = (1.0 + 2.0 * np.sum(r ** 2) / r.sum() ** 2) * (1.0 + 2.0 / 16)
     gap = abs(law / draw - 1.0)
     assert Z * error < gap <= math.sqrt(second_moment) - 1.0 + Z * error
 
 
 def test_the_gamma_reading_check_fails_for_the_flat_reading_of_nonflat_rows():
     """Planted: a flat-rows law (a chi^2, exact) against the strongly non-flat draws is farther than the Gamma match."""
-    flat, _, _, _ = rank_one_reading([1.0] * 4, 16)
-    law, _, _, _ = rank_one_reading(PROFILES["strong"], 16)
+    flat, _, _ = rank_one_reading([1.0] * 4, 16)
+    law, _, _ = rank_one_reading(PROFILES["strong"], 16)
     draw, error = norm_root_draws(PROFILES["strong"], 16)
     assert abs(flat / draw - 1.0) > abs(law / draw - 1.0) + Z * error

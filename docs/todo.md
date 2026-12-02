@@ -250,19 +250,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reached master). Open, each a refusal or a stated approximation today:
     - Use vectors off the Gaussian law. A row / column / entry / factored / Sinkhorn / post-moment gain and size rest
       on `GAUSSIAN_USES`, an assumption tied to each formula (a row step: Gaussian inputs, and the signals' form as a
-      Gaussian's or, at kurtosis 1 on independent uses, its constant), refused where a side's kurtosis or a declared
-      entry atom contradicts it: most nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn at K > 1; their action
-      ratios still read Gaussian inputs, as the sign step's). On a 64-class cross-entropy readout at 8 uses the
-      Gaussian reading is 2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry the use
-      vectors' law (two-point signals, shared means, atoms; an undeclared atom at kurtosis 3 passes unseen). A row
-      step's Gaussian inputs could be a width limit in the columns instead of a refusal. Until then no shipped-path
-      conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear squared-error MLP
-      `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included: resolve that scale,
-      then add the fixture).
+      Gaussian's or, at kurtosis 1 where both sides' uses are uncorrelated, its constant), refused where a side's
+      kurtosis, declared E|x| or atom contradicts it: most nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn
+      at K > 1; their action ratios still read both sides Gaussian, as the sign step's, and a lookup's entries are
+      read Gaussian). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and
+      a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals, shared means,
+      atoms; an undeclared atom at kurtosis 3 passes unseen). A row step's Gaussian inputs could be a width limit in
+      the columns instead of a refusal. Until then no shipped-path conformance of these gains at K > 1 runs (every
+      cross-entropy fixture refuses; on a linear squared-error MLP `measure_first_step` and `predict` sit 10x = out
+      apart for every optimizer, Adam included: resolve that scale, then add the fixture).
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at
       E ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
       rms, curvature and the greedy lr; an isolated singular value moves at leading order (`ISOLATED_VALUE`).
+    - Not enclosed: the Gaussian forms' quadrature (`quadratic_forms`: its bound excludes rounding) and an isolated
+      value's norm rule above a bulk (`spectral_law._norm_rule`).
     - Enclosures cover power statistics from 6 moments (half-width 3-8%), not the quintic, whose finite-size error is
       O(1 / size), unbounded; the orthogonalisers' correlation map is the cubic closure at the Marchenko-Pastur c1, an
       approximation (the finite-size c1 is not derived; the quintic on 2-3 rows refuses).

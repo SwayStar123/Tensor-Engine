@@ -16,13 +16,14 @@ quadratic form's.
 A width limit replaces a second moment summed over rows (columns), as a column's C_j = s_j Sum_i p_i (d_i . x_j)^2,
 by its mean: given x_j its relative variance is 2 / m_eff, m_eff = (Sum p)^2 / Sum p^2 (n_eff with s for the rows'),
 so the limit's error is O(1 / m_eff + 1 / n_eff), not bounded; a limit is refused where that variance is at least 1
-(an effective count at most 2, `_concentrates`) unless one row or column is live, a rank-one G read exactly.
+(an effective count at most 2, `_concentrates`) unless one row or column is live, a rank-one G read by an exact
+formula.
 
 What each formula takes of a side's use vectors (``laws``: the signals', the inputs'; `GAUSSIAN` or `CONSTANT`):
 * a row step conditions on a row's d: its gradient row is Gaussian given d only for Gaussian inputs, and its norm
-  then reads the law of d^T C_x d, a Gaussian's quadratic form or, for signals of constant magnitude on independent
-  uses (d_u^2 fixed, as Rademacher signs), its constant value; a column step is the transpose, an entry step
-  either;
+  then reads the law of d^T C_x d, a Gaussian's quadratic form or, for signals of constant magnitude where both sides'
+  uses are uncorrelated (d_u^2 fixed, as Rademacher signs), its constant value; a column step is the transpose, an
+  entry step either;
 * a factored or Sinkhorn limit reads each side through E[u_k^2 f(Q)] alone (its row and column sums are laws of
   large numbers over the other axis, whatever that axis's law): Gaussian forms, or 1 * f(tr) for a constant side.
 A row's (column's) statistic is a function of its own K-use vector, which no sum over the other axis averages, so
@@ -68,17 +69,19 @@ def coordinates(spaces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _independent(spaces) -> bool:
-    """Every use subspace's D and S diagonal: independent uses, the whitened coordinates the uses themselves."""
-    return all(np.count_nonzero(m - np.diag(np.diagonal(m))) == 0
-               for _, d, s in spaces for m in (np.atleast_2d(np.asarray(d, dtype=float)),
-                                               np.atleast_2d(np.asarray(s, dtype=float))))
+    """Both sides' K x K use covariances diagonal, so the whitened coordinates are the uses themselves: every
+    subspace's D the same diagonal matrix, and every S (a part shared across sequences, F != 0, makes the mean
+    subspace's differ from the rest; equal to rounding)."""
+    blocks = [[np.atleast_2d(np.asarray(m, dtype=float)) for m in (d, s)] for _, d, s in spaces]
+    return all(m.shape == first.shape and np.allclose(m, np.diag(np.diagonal(first)), rtol=1e-12, atol=0.0)
+               for pair in blocks for m, first in zip(pair, blocks[0]))
 
 
 def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = ()) -> None:
     """Refuses ``reading`` on ``laws`` its formula does not cover: a side in ``gaussian`` (the one whose Gaussian use
     vectors make the gradient's rows or columns Gaussian given the other side) that is not Gaussian, or a constant
-    side on correlated uses (a whitened coordinate mixes uses, so its square is not fixed). Independent entries
-    (``spaces`` None) carry no use vectors."""
+    side where either side's uses are correlated (`_independent`: a form over them is then not fixed). Independent
+    entries (``spaces`` None) carry no use vectors."""
     if any(law not in (GAUSSIAN, CONSTANT) for law in laws):
         raise ValueError(f"laws {laws!r}: each of {GAUSSIAN!r}, {CONSTANT!r}")
     if spaces is None:
@@ -88,8 +91,8 @@ def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = ()) -> None
             raise FirstStepRefused(f"{reading}: its gradient is Gaussian along the {SIDES[side]}' axis given the "
                                    f"{SIDES[1 - side]} only for Gaussian {SIDES[side]}, not ones of constant magnitude")
     if CONSTANT in laws and not _independent(spaces):
-        raise FirstStepRefused(f"{reading}: a side of constant magnitude on correlated uses, whose whitened "
-                               "coordinates mix uses (their squares are not fixed)")
+        raise FirstStepRefused(f"{reading}: a side of constant magnitude on correlated uses, over which its forms "
+                               "are not fixed")
 
 
 def _root_mean(form: np.ndarray, counts: np.ndarray, law: str) -> float:
@@ -186,7 +189,8 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None, *, laws=B
     G's row its regression on it plus independent noise; u over the signals' law, the inputs Gaussian); columns:
     transposed; entry: sqrt(2/pi) Sum p^(1/2) Sum s^(1/2) Phi, one side Gaussian and u over the other's (``laws``,
     `_premise`). Y = G: an exact formula at every size, its non-flat forms evaluated by `quadratic_forms`' rule (a
-    discretisation bound of 1e-9 relative, rounding excluded). A spectral map: a limit m, n -> inf at fixed K, refused for K > min(m, n) or
+    discretisation bound of 1e-9 relative, rounding excluded). A spectral map: a limit m, n -> inf at fixed K,
+    refused for K > min(m, n) or
     m_eff, n_eff <= 2; its error is O(K / min(m, n)) once the map is smooth on the singular values' finite-size spread
     O((K / min)^(1/2)), as the polar factor; Muon's quintic oscillates on that spread, so its gap does not shrink at
     that order over practical sizes (measured at 8 uses, 256 rows: gain 1.7%, action 3.5%; tests/test_use_limit.py).
@@ -323,7 +327,8 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float, *, laws=BOTH_
     deterministic diagonal form, rows by sqrt(Sum a_k u_k^2), columns by sqrt(Sum b_k v_k^2): a = sigma^2 first, then
     b = sigma^2 E[u_k^2 / Sum a u^2] and a = sigma^2 E[v_k^2 / Sum b v^2] in turn, so gain = (n / n')^(1/2) Sum p^(1/2)
     Sum s^(1/2) Sum_k sigma_k^2 E[u_k^2 / sqrt(Sum a u^2)] E[v_k^2 / sqrt(Sum b v^2)] and size = sqrt(m' n) (m', n' the
-    nonzero rows and columns; u over the signals' law, v over the inputs': ``laws``). A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff
+    nonzero rows and columns; u over the signals' law, v over the inputs': ``laws``). A limit m, n -> inf at any K,
+    error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff
     <= 2; one iteration is the exact rows step. From three normalisations a rank-one G (one live row or column) balances
     to sign(G) (n / n')^(1/2), exactly at tau = 0. Rows under ``tau`` times the mean row RMS are zeroed, moving gain and size by
     O(their share): refused where the Gaussian ensemble's bound on that share (`_dropped_rows`) exceeds 1 / min(m, n)."""

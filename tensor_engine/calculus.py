@@ -1594,9 +1594,9 @@ class Elementwise(Transform):
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
         Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
         gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS) they
-        are read on the law's Gaussian ensemble, exactly (`use_limit.normalised_step`), and factored steps on several
-        uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2) in its width limit
-        (`use_limit.factored_step`)."""
+        are read by an exact formula on the law's Gaussian ensemble (`use_limit.normalised_step`, under
+        `step_constants.GAUSSIAN_USES`), and factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and
+        C the row and column sums of g^2) in its width limit (`use_limit.factored_step`)."""
         from . import use_limit
         from .step_constants import StepResponse, block_rank_one_step, use_step
         if self.moment.whole_vector(law):

@@ -1006,9 +1006,9 @@ ASSUMPTION_DISPOSITIONS = {
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "gradient ensemble equivalent": ("approximation, no error bound — the deterministic equivalent of the gradient "
                                      "law's Gaussian ensemble (`spectral_law`, `use_limit`): row and column "
-                                     "normalisations exact on that ensemble, the rest width limits; random matrix "
-                                     "theory, not proved; a reading of a row's or column's use vector is refused "
-                                     "where a side's kurtosis is not a Gaussian's"),
+                                     "normalisations by exact formulas on that ensemble (forms by quadrature), the "
+                                     "rest width limits; random matrix theory, not proved; a reading of a row's or "
+                                     "column's use vector rests on 'Gaussian use vectors'"),
     "Gaussian use vectors": ("conditional modelling assumption — a first step read on each row's and column's own "
                              "use vector (`use_limit`) takes them Gaussian where its formula needs their law; "
                              "kurtosis and declared atoms can only contradict it (refused), a constant-magnitude "

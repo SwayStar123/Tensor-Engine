@@ -27,7 +27,10 @@ POST_BETA = 0.95
 SINGLE = Uses(np.ones((1, 1)), 0.0)
 # batch 2 of 4 positions: within / across correlations 0.3 / 0.1 for the signals, 0.4 / 0.2 for the inputs
 USES = {"correlated": (Uses(equicorrelated(4, 0.3), 0.1), Uses(equicorrelated(4, 0.4), 0.2), 2),
-        "flat": (SINGLE, SINGLE, 8)}
+        "flat": (SINGLE, SINGLE, 8),
+        # independent uses of unequal strengths (2 sequences of 4 positions), and inputs sharing a part across 8
+        "unequal": (Uses(np.diag([0.4, 0.8, 1.2, 1.6]), 0.0), Uses(np.diag([1.5, 0.5, 1.3, 0.7]), 0.0), 2),
+        "shared": (SINGLE, Uses(np.ones((1, 1)), 0.5), 8)}
 INNERS = {"polar": Orthogonal(orthogonaliser="exact_polar"), "newton_schulz": Orthogonal()}
 NEWTON_SCHULZ = INNERS["newton_schulz"].orthogonaliser.rules.singular_value_map
 TRANSFORMS = {"rows": Elementwise(moment="rows"), "columns": Elementwise(moment="columns"), "entry": Elementwise(),
@@ -85,8 +88,8 @@ def draw(uses: Uses, batch: int, rows: int, rng, variances, law: str = use_limit
     them)."""
     covariance = use_matrix(uses, batch)
     w, v = np.linalg.eigh(covariance)
-    assert law == use_limit.GAUSSIAN or np.array_equal(covariance, np.eye(len(covariance)))
-    colour = v * np.sqrt(np.clip(w, 0.0, None)) if law == use_limit.GAUSSIAN else covariance
+    assert law == use_limit.GAUSSIAN or np.array_equal(covariance, np.diag(np.diagonal(covariance)))
+    colour = v * np.sqrt(np.clip(w, 0.0, None)) if law == use_limit.GAUSSIAN else np.sqrt(covariance)
     return np.sqrt(variances)[:, None] * (ENTRIES[law](rng, (rows, colour.shape[0])) @ colour.T)
 
 
@@ -297,11 +300,15 @@ BOTH_CONSTANT = (use_limit.CONSTANT, use_limit.CONSTANT)
 def test_a_constant_magnitude_side_is_read_exactly_where_the_other_is_gaussian(block, laws):
     """Rademacher signals with Gaussian inputs on 8 independent uses: a gradient row is exactly Gaussian given its
     signals, of variance 8 per entry, so the row step is E chi_n sqrt(8) per row (columns transposed; an entry step
-    either way), against the executed step. Planted: the Gaussian reading of that side, E chi_8 / sqrt(8) lower."""
+    either way), against the executed step; also on uses of unequal strengths with shaped rows and columns. Planted:
+    the Gaussian reading of that side, E chi_8 / sqrt(8) lower on the flat uses."""
     mc = executed(block, 16, 16, "flat", 4000, laws=laws)
     gain, size = use_limit.normalised_step(spaces("flat"), *ones(16, 16), block, laws=laws)
     assert within(mc["gain"], gain) and within(mc["size2"], size ** 2)
     assert not within(mc["gain"], use_limit.normalised_step(spaces("flat"), *ones(16, 16), block)[0])
+    shaped = executed(block, 24, 40, "unequal", 2000, True, laws)
+    gain, size = use_limit.normalised_step(spaces("unequal"), profile(24, True), profile(40, True), block, laws=laws)
+    assert within(shaped["gain"], gain) and within(shaped["size2"], size ** 2)
 
 
 @pytest.mark.parametrize("laws", [CONSTANT_SIGNALS, CONSTANT_INPUTS, BOTH_CONSTANT])
@@ -332,10 +339,24 @@ def test_formulas_refuse_the_laws_they_do_not_cover():
     use_limit.balanced_step(flat, *ones(64, 64), 11, Balanced().tau, laws=CONSTANT_SIGNALS)
     for read in (lambda s, laws: use_limit.normalised_step(s, *ones(16, 16), "rows", laws=laws),
                  lambda s, laws: use_limit.factored_step(s, *ones(16, 16), laws=laws)):
-        with pytest.raises(FirstStepRefused, match="on correlated uses"):
-            read(correlated, CONSTANT_SIGNALS)
+        for uses in ("correlated", "shared"):
+            with pytest.raises(FirstStepRefused, match="on correlated uses"):
+                read(spaces(uses), CONSTANT_SIGNALS)
+            read(spaces(uses), use_limit.BOTH_GAUSSIAN)
         read(flat, CONSTANT_SIGNALS)
-        read(correlated, use_limit.BOTH_GAUSSIAN)
+        read(spaces("unequal"), CONSTANT_SIGNALS)
+
+
+def test_a_constant_side_on_uses_sharing_a_part_is_not_its_constant_form():
+    """Why `use_limit._independent` reads both sides' whole use covariances: Rademacher signals with Gaussian inputs
+    whose 8 uses (one position each) share a part across sequences. Every invariant subspace is 1 x 1, yet a row's
+    d^T C_x d = (8 + (Sum d)^2) / 2 is not fixed: the executed row step lies below the fixed-form reading (the same
+    trace on independent uses) and the reading is refused."""
+    mc = executed("rows", 64, 64, "shared", 2000, laws=CONSTANT_SIGNALS)
+    fixed, _ = use_limit.normalised_step(spaces("flat"), *ones(64, 64), "rows", laws=CONSTANT_SIGNALS)
+    assert not within(mc["gain"], fixed) and mc["gain"].mean < fixed
+    with pytest.raises(FirstStepRefused, match="on correlated uses"):
+        use_limit.normalised_step(spaces("shared"), *ones(64, 64), "rows", laws=CONSTANT_SIGNALS)
 
 
 def test_an_input_with_a_gaussians_kurtosis_can_break_the_premise():
