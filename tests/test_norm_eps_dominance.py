@@ -687,13 +687,14 @@ WIDTHS = (1, 2, 4, 8)       # width ratios to the base build
 P402_EPS = 1e-6
 
 
-def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = False, eps: float = P402_EPS) -> Graph:
-    """x -> W_in -> a fixed multiplier ``factor`` (``base_factor`` at the base) -> norm (``eps``) -> W_out, its base
-    sizes declared (the engine reads the base moment)."""
+def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = False, eps: float = P402_EPS,
+                branch: str | None = None) -> Graph:
+    """x -> W_in -> a fixed multiplier ``factor`` (``base_factor`` at the base) -> norm (``eps``, ``branch``) -> W_out,
+    its base sizes declared (the engine reads the base moment)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled", base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "norm", kind=kind, eps=eps, clamp=clamp), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, eps=eps, clamp=clamp, branch=branch), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
