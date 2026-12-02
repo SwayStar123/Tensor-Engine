@@ -1396,7 +1396,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     uses = _class_uses(d, rules)
     blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
     # per measured step, the floored divisors' evidence (`_evidence`: off, below, unread) and its class probes'
-    evidence = {s: (set(), set(), set(), set()) for s in steps}
+    evidence = {s: Evidence.empty() for s in steps}
     class_off: dict[int, dict[tuple[str, str], set[str]]] = {s: {} for s in steps}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
@@ -1474,7 +1474,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                 value, count = _pooled(("param", name), by_layer, flag, residue, name in chosen)
                                 acc.setdefault(("param", name), []).append(value)
                                 pool.setdefault(("param", name), set()).add((ratio, count))
-                            _gather(graph, rec, *evidence[update])
+                            evidence[update].gather(graph, rec)
                             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                             if first[update] is not None:
                                 drawn = _rng_states()      # as the backward leaves it: the class probes rewind it
@@ -1527,7 +1527,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             held.rewind()
                             with torch.no_grad():   # it may change state (a norm ball renormalises in place)
                                 _, rec2 = model(None, record=True, inputs=inputs)
-                            _gather(graph, rec2, *evidence[update])     # the update's other end
+                            evidence[update].gather(graph, rec2)     # the update's other end
                         if update < live[-1]:
                             _set_rng_states(stepped[0])
                             model.load_state_dict(stepped[1])
@@ -1589,8 +1589,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
             probed=stepped, probed_first=first[s], earliest=earliest[s],
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
-            on_branch=_floored(graph) - evidence[s][0] - evidence[s][2] - evidence[s][3],
-            above_eps=_floored(graph) - evidence[s][1] - evidence[s][2], off_branch=frozenset(evidence[s][0]),
+            on_branch=evidence[s].on_branch(graph), above_eps=evidence[s].above_eps(graph),
+            off_branch=frozenset(evidence[s].off),
             class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}))
     if failed is not None:
         raise failed
@@ -1940,13 +1940,36 @@ def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:
     return found
 
 
-def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str], set[str], set[str]]:
-    """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (those whose rows are off the
-    side of eps their rule reads, `floor_bound`, the mean moment against the executed eps as `floor_branch` compares
-    it; those with a row at or below its executed or its traced eps, the larger, which a premised location was
-    placed against; those whose rows it cannot read, `_moments`: no evidence either way, so a derived location
-    stands for them while an underived or premised one stays unknown; those with a row off that side, against the
-    same eps, so not shown on their branch row by row)."""
+class Evidence(NamedTuple):
+    """The floored divisors' evidence gathered over passes (`_evidence`)."""
+    off: set
+    below: set
+    unread: set
+    strays: set
+
+    @classmethod
+    def empty(cls) -> Evidence:
+        return cls(set(), set(), set(), set())
+
+    def gather(self, graph, recorded: Mapping[str, list]) -> None:
+        """Add one pass's `_evidence`."""
+        for gathered, found in zip(self, _evidence(graph, recorded)):
+            gathered |= found
+
+    def on_branch(self, graph) -> frozenset[str]:
+        """Read, with every row on its branch at every pass."""
+        return _floored(graph) - self.off - self.unread - self.strays
+
+    def above_eps(self, graph) -> frozenset[str]:
+        """Read, with every row above eps at every pass."""
+        return _floored(graph) - self.below - self.unread
+
+
+def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
+    """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (off: its mean moment off the
+    side of eps its rule reads, `floor_bound`, as `floor_branch` compares it; below: a row at or below the larger of
+    its executed and traced eps, which a premised location was placed against; unread: rows `_moments` cannot read,
+    no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
     off, below, unread, strays = set(), set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -1960,15 +1983,10 @@ def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str], 
             off.add(op.output.name)
         if any(bool((m <= max(eps, traced)).any()) for m, eps, traced in found):
             below.add(op.output.name)
-        if any(bool(((m > eps) if floor_bound(op) else (m <= max(eps, traced))).any()) for m, eps, traced in found):
+        if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | m.isnan()).any())
+               for m, eps, traced in found):
             strays.add(op.output.name)
-    return off, below, unread, strays
-
-
-def _gather(graph, recorded: Mapping[str, list], off: set, below: set, unread: set, strays: set) -> None:
-    """Add one pass's `_evidence` to ``off``, ``below``, ``unread`` and ``strays``."""
-    for gathered, found in zip((off, below, unread, strays), _evidence(graph, recorded)):
-        gathered |= found
+    return Evidence(off, below, unread, strays)
 
 
 def _floored(graph) -> frozenset[str]:
@@ -1996,7 +2014,9 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
             return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
         return _held_located(c, executed.held)
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
-    return _held_over(replace(d, crossovers=crossovers), executed.on_branch - {c.tensor for c in refuted})
+    held = _held_over(replace(d, crossovers=crossovers), executed.on_branch)
+    return replace(held, crossovers={key: tuple(r if c in refuted else h for c, r, h in zip(
+        d.crossovers[key], crossovers[key], held.crossovers[key])) for key in d.crossovers})    # a refutation stands
 
 
 def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
@@ -2008,9 +2028,8 @@ def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
-    """``d`` with each underived crossover location of a divisor ``on_branch`` (every row on its branch at every
-    measured size, `Executed.on_branch`; none whose location a refuted premise cleared) read as outside the measured
-    sizes: there its derived exponent holds."""
+    """``d`` with each underived location of a divisor ``on_branch`` (`Executed.on_branch`) read as outside the
+    measured sizes, where its derived exponent holds."""
     if not on_branch:
         return d
     return replace(d, crossovers={key: tuple(
@@ -3039,7 +3058,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     slices_read = set()         # the slices a pass has left null blocks out on (every later pass must read them too)
     earliest = earliest_on(gradient_reading(d, gradient_scale, True)[0], axis, ratios)       # measured at init
     zero = _structural_zeros(d.graph)
-    off, below, unread_divisors, strays = set(), set(), set(), set()      # the floored divisors' evidence
+    evidence = Evidence.empty()      # the floored divisors'
     class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     run, rules = _past_crossovers(d, rules)
@@ -3092,7 +3111,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                    else _rms([x.grad for x in xs], xs))
                             acc.setdefault(("grad", name), []).append(batch * T * rms)
                             pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
-                    _gather(d.graph, recorded, off, below, unread_divisors, strays)
+                    evidence.gather(d.graph, recorded)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     del recorder, recorded      # every node's value and gradient, read: not held through the steps
                     traced.hold_modes(model.train())        # set up in the mode it steps in
@@ -3235,7 +3254,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                         after.run(*inputs)
                     recorded = {name: _recorded_values(after, name, position, role)
                                 for name, (position, role) in positions.items()}
-                    _gather(d.graph, recorded, off, below, unread_divisors, strays)       # the update's other end
+                    evidence.gather(d.graph, recorded)       # the update's other end
                     for name, xs in recorded.items():
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
@@ -3311,8 +3330,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
                           unmeasured=_unmeasured(units_unread), stepped=optimizer if steps == 1 else None,
                           probed=optimizer, probed_first=probed_first, earliest=earliest,
-                          on_branch=_floored(d.graph) - off - unread_divisors - strays,
-                          above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
+                          on_branch=evidence.on_branch(d.graph), above_eps=evidence.above_eps(d.graph),
+                          off_branch=frozenset(evidence.off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           branches=MappingProxyType(branched), premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),

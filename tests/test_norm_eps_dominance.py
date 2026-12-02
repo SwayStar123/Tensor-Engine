@@ -3030,8 +3030,8 @@ def _clipped_to_a_floor_premise():
 
 
 def test_a_refuted_inherited_floor_premise_is_not_held_over():
-    """kv's location rests on h's rows only through c_norm's end (Codex on #568): runs refuting h's rows leave it
-    unknown even with kv's own rows on its branch at every run; never held outside the measured sizes."""
+    """kv's location rests on h's rows only through c_norm's end: runs refuting h's rows leave it unknown even with
+    kv's own rows on its branch at every run, never held outside the measured sizes; runs confirming them keep it."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.parameterization import inherited_premises
     from tensor_engine.validate import Executed, _evidenced
@@ -3042,21 +3042,32 @@ def test_a_refuted_inherited_floor_premise_is_not_held_over():
                 if c.claim == FLOORED_DIVISOR and c.quantity == "forward" and c.tensor == "kv"]
     assert kv(d) and all(c.crossover is not None for c in kv(d))
     assert all({p.source for p in inherited_premises(d)[c]} == {"h"} for c in kv(d))
-    runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=frozenset())
-    assert all(c.crossover is None for c in kv(_evidenced(d, runs)))
+    for above, located in ((frozenset(), False), (frozenset({"h"}), True)):     # h refuted; h's rows confirmed
+        runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=above)
+        assert all((c.crossover is not None) is located for c in kv(_evidenced(d, runs)))
 
 
-def test_a_divisor_is_on_its_branch_only_where_every_row_is():
-    """One row far above eps lifts the mean moment over it while every other row sits below (Codex on #568): the
-    mean reads the eps-free branch, but the rows do not show it, so the divisor is a stray, never held over."""
+@pytest.mark.parametrize("eps,rest,first,clean", [(1e-2, 1e-3, 10.0, 1.0), (1.0, 1e-3, 1.5, 1e-3)])
+def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, clean):
+    """A norm on its eps-free branch (eps 1e-2) or floor-bound one (eps 1), rows of RMS ``rest`` but the first's
+    ``first``: the mean moment reads on the branch, some row is off it, so the divisor is a stray; a NaN row is a stray
+    too; every row at ``clean``, on its side, none is."""
+    from tensor_engine.primitives.base import floor_bound
     from tensor_engine.validate import _evidence
     g = Graph()
     x = g.input("x", g.dim("hidden", base_size=16, width=1))
-    g.loss(g.linear(g.norm(x, "n", eps=1e-2, gain=False), g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
-    rows = torch.full((1, 8, 16), 1e-3, dtype=torch.float64)
-    rows[0, 0] = 10.0       # rows of (batch, position): one at moment 100, seven at 1e-6, all against eps 1e-2
-    off, below, unread, strays = _evidence(g, {"x": [rows]})
-    assert not off and "n" in below and "n" in strays and not unread
+    g.loss(g.linear(g.norm(x, "n", eps=eps, gain=False), g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    assert floor_bound(g.tensors["n"].producer) is (eps == 1.0)
+
+    def read(rest, first):
+        rows = torch.full((1, 8, 16), rest, dtype=torch.float64)
+        rows[0, 0] = first
+        return _evidence(g, {"x": [rows]})
+    off, _, unread, strays = read(rest, first)
+    assert not off and strays == {"n"} and not unread
+    assert read(clean, math.nan)[3] == {"n"}
+    off, _, _, strays = read(clean, clean)
+    assert not off and not strays
 
 
 def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):
