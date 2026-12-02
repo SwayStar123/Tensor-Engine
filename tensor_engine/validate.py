@@ -4619,10 +4619,10 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 def _base_blocks(graph, op) -> int | None:
-    """``op``'s executions at the base build: its stream updates' base block counts summed (None: one undeclared)."""
-    found = [graph.base_depths.get(graph.stream_of(o.output).name) for o in graph.ops
-             if op.output in o.inputs and of(o).stream_role == "update"]
-    return None if None in found else sum(found)
+    """``op``'s executions at the base build: once outside every stream block, else its block's base count (the one
+    `torch_model` walks it in; None: undeclared)."""
+    streams = roles.containing(graph).get(id(op))
+    return 1 if streams is None else graph.base_depths.get(streams[-1])
 
 
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
