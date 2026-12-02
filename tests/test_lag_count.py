@@ -1,4 +1,4 @@
-"""The lag lift of a counted rank (`calculus.LAG_LIFT`, `Transform.lag_lift`) against the shipped executors (`execute`, float64):
+"""The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_lift`) against the shipped executors (`execute`, float64):
 on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
 after t steps is the lag count L(t) of this test's per-lag response, at t = 1, 3 and past the horizon (the first step
 whose L(t) is within 1% of the engine's stationary L, `Orthogonal.lag_lift`). Muon at its own momentum: an engine check
