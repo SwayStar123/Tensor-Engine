@@ -21,6 +21,7 @@ from tests.plants import Plant, guards
 ONE = Fraction(1)
 FLAT = ((4, ((1.0,),), ((1.0,),)),)      # four uncorrelated uses
 COHERENT = ((1, ((1.0,),), ((1.0,),)),)  # one use
+CORRELATED = ((3, ((1.0,),), ((0.7,),)), (1, ((1.0,),), ((2.2,),)))  # four uses, inputs sharing a mean
 UNIT = (np.ones(16), np.ones(16))
 # the moments m1..m4 of a measure of mass 1 with atoms 1 and 3 of mass 1/2 each
 MOMENTS = [2.0, 5.0, 14.0, 41.0]
@@ -116,13 +117,19 @@ PLANTS = {
     "tensor_engine.use_limit:_vector": guards(
         UL._vector, (np.ones(3), "rows"), [(np.ones((3, 3)), "rows"), (np.zeros(0), "rows"), (-np.ones(3), "rows")]),
     "tensor_engine.use_limit:_rank_limit": guards(UL._rank_limit, (4.0, 16, 16), [(17.0, 16, 32)], FirstStepRefused),
+    "tensor_engine.use_limit:_dof": guards(UL._dof, (1.8,), [(1.0,)], FirstStepRefused),
+    "tensor_engine.use_limit:_forms": guards(
+        UL._forms, (FLAT, (6.0, 1.8)), [(CORRELATED, (3.0, 6.0)), (CORRELATED, (6.0, 3.0))], FirstStepRefused),
+    "tensor_engine.use_limit:_concentrates": guards(
+        UL._concentrates, (np.array([1.0, 1.0, 1.0, 0.0]), "rows"), [(np.array([1.0, 1.0, 0.0, 0.0]), "rows")],
+        FirstStepRefused),
     "tensor_engine.use_limit:normalised_step": guards(
         lambda block: UL.normalised_step(FLAT, *UNIT, block), ("rows",), [("diagonal",)]),
     "tensor_engine.use_limit:normalised_action": guards(
         lambda spaces, block: UL.normalised_action(spaces, *UNIT, block), (FLAT, "rows"),
         {(FLAT, "diagonal"): ValueError, (None, "rows"): FirstStepRefused}),
     "tensor_engine.use_limit:factored_action": guards(
-        lambda spaces: UL.factored_action(spaces, np.ones(16)), (FLAT,), [(None,)], FirstStepRefused),
+        lambda spaces: UL.factored_action(spaces, *UNIT), (FLAT,), [(None,)], FirstStepRefused),
     "tensor_engine.use_limit:balanced_step": guards(
         lambda spaces, iterations, size: UL.balanced_step(spaces, np.ones(size), np.ones(size), iterations, 1e-3),
         (FLAT, 11, 64), {(FLAT, 10, 64): ValueError, (COHERENT, 11, 4096): FirstStepRefused}),

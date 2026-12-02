@@ -1760,7 +1760,7 @@ def test_ensemble_readings_are_use_limits_at_the_laws_scale():
     gain, size = use_limit.factored_step(spaces, rows, cols)
     assert (factored.first_step(law, DEFAULT_BETAS).gain, factored.first_step(law, DEFAULT_BETAS).fro) == (
         pytest.approx(scale * gain, rel=1e-12), pytest.approx(size, rel=1e-12))
-    assert factored.action_ratio(law, DEFAULT_BETAS) == pytest.approx(use_limit.factored_action(spaces, cols))
+    assert factored.action_ratio(law, DEFAULT_BETAS) == pytest.approx(use_limit.factored_action(spaces, rows, cols))
     quintic = Orthogonal().singular_map()
     post = 1 / math.sqrt(0.05)
     for block in ("rows", "columns"):
@@ -2234,6 +2234,12 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
+# Adafactor on the gelu MLP's 8 uses: its hidden and readout weights' uses share their inputs' mean (correlated) and
+# its signals and inputs are not Gaussian, so the Gamma-matched reading (`use_limit`) is not their law; the Gaussian
+# ensemble's reading it replaces sat 1.20x the executed gain (findings 2026-11-04)
+MLP_REFUSALS = {("adafactor", 8): "on correlated uses"}
+
+
 @pytest.mark.parametrize("optimizer, batch", [
     pytest.param(optimizer, batch, id=f"{batch}-{optimizer.name}")
     for optimizer in (ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON, ADAMUON, ADEMAMIX,
@@ -2242,13 +2248,17 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
 def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
     """The first steps read on the gradient's Gaussian ensemble (Adam-mini's blocks, Adafactor on several uses,
     NorMuon's rows moment: `use_limit`), AdaMuon's one-use closed form and the closed forms (LAMB, LARS, AdEMAMix, MARS)
-    against the executed step, in one band; the listed gaps beyond it (`tests/known_misses.py`)."""
+    against the executed step, in one band; a refused one (`MLP_REFUSALS`) by its reason."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
+    refusal = MLP_REFUSALS.get((optimizer.name, batch))
+    if refusal is not None:
+        with pytest.raises(FirstStepRefused, match=refusal):
+            predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
+        return
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
-    gaps = {key for name, b, key in listed("factored mlp gain gaps") if (name, b) == (optimizer.name, batch)}
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
-          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps)
+          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
 
 
 def test_adamuon_refuses_several_uses():

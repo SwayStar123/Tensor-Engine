@@ -32,6 +32,7 @@ INNERS = {"polar": Orthogonal(orthogonaliser="exact_polar"), "newton_schulz": Or
 NEWTON_SCHULZ = INNERS["newton_schulz"].orthogonaliser.rules.singular_value_map
 TRANSFORMS = {"rows": Elementwise(moment="rows"), "columns": Elementwise(moment="columns"), "entry": Elementwise(),
               "factored": Elementwise(power=2, moment="factored"), "balanced": Balanced(),
+              "balanced_3": Balanced(tau=0.0, iterations=3),
               **{f"{name}_{b}": PostSecondMoment(inner, SecondMoment(b), beta=POST_BETA)
                  for name, inner in INNERS.items() for b in ("entry", "rows", "columns")}}
 BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
@@ -72,27 +73,44 @@ def use_matrix(u: Uses, batch: int) -> np.ndarray:
     return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
 
 
-def draw(uses: Uses, batch: int, rows: int, rng, variances) -> np.ndarray:
-    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_matrix` (sequence-major), row i scaled
-    by variances_i^(1/2)."""
+def gamma_entries(rng, shape, kurt: float) -> np.ndarray:
+    """Entries of unit variance and kurtosis ``kurt``, `use_limit`'s model of a non-Gaussian coordinate: a symmetric
+    sign times (chi^2_dof / dof)^(1/2), dof = 2 / (kurt - 1); standard Gaussian at kurtosis 3."""
+    if kurt == 3.0:
+        return rng.standard_normal(shape)
+    dof = 2 / (kurt - 1)
+    return rng.choice([-1.0, 1.0], size=shape) * np.sqrt(rng.chisquare(dof, size=shape) / dof)
+
+
+def draw(uses: Uses, batch: int, rows: int, rng, variances, kurt: float = 3.0) -> np.ndarray:
+    """A (rows x K) matrix of `gamma_entries` (Gaussian at ``kurt`` 3) whose K uses have the covariance `use_matrix`
+    (sequence-major), row i scaled by variances_i^(1/2)."""
     w, v = np.linalg.eigh(use_matrix(uses, batch))
     colour = v * np.sqrt(np.clip(w, 0.0, None))
-    return np.sqrt(variances)[:, None] * (rng.standard_normal((rows, colour.shape[0])) @ colour.T)
+    return np.sqrt(variances)[:, None] * (gamma_entries(rng, (rows, colour.shape[0]), kurt) @ colour.T)
 
 
 @functools.cache
-def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False) -> dict[str, Estimate]:
-    """Monte Carlo of the executed first step (eps = 0, t = 1; a 0 / 0 entry in a zero row or column read as its eps > 0
-    limit, 0): gain <G, U>,
-    ||U||_F^2 and the action ratio's numerator mean_u ||U x_u||^2 over its denominator ||U||_F^2 mean(x^2) (a ratio of
-    means; delta-method standard error)."""
+def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False,
+             kurt: tuple[float, float] = use_limit.GAUSSIAN) -> dict[str, Estimate]:
+    """`executed_on` the flat or shaped `profile`s."""
+    return executed_on(transform, tuple(profile(m, shaped)), tuple(profile(n, shaped)), uses, seeds, kurt)
+
+
+@functools.cache
+def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int,
+                kurt: tuple[float, float] = use_limit.GAUSSIAN) -> dict[str, Estimate]:
+    """Monte Carlo of the executed first step on rows' and columns' variances ``rows``, ``cols`` (eps = 0, t = 1; a 0 / 0
+    entry in a zero row or column read as its eps > 0 limit, 0), the signals' and inputs' entries of kurtoses ``kurt``:
+    gain <G, U>, ||U||_F^2 and the action ratio's numerator mean_u ||U x_u||^2 over its denominator ||U||_F^2 mean(x^2)
+    (a ratio of means; delta-method standard error)."""
     torch.set_num_threads(2)
     signals, inputs, batch = USES[uses]
-    rows, cols = profile(m, shaped), profile(n, shaped)
     samples = []
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
-        delta, x = draw(signals, batch, m, rng, rows), draw(inputs, batch, n, rng, cols)
+        delta = draw(signals, batch, len(rows), rng, np.array(rows), kurt[0])
+        x = draw(inputs, batch, len(cols), rng, np.array(cols), kurt[1])
         g = delta @ x.T
         u = TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
         u = np.where(np.isfinite(u), u, 0.0)        # 0 / 0 in a zero row or column: its eps > 0 limit
@@ -103,7 +121,7 @@ def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool
     ratio = mean[2] / mean[3]
     grad = np.array([1 / mean[3], -ratio / mean[3]])
     return {"gain": Estimate(mean[0], math.sqrt(cov[0, 0])), "size2": Estimate(mean[1], math.sqrt(cov[1, 1])),
-            "action": Estimate(ratio, math.sqrt(grad @ cov[2:, 2:] @ grad))}
+            "action": Estimate(ratio, math.sqrt(max(grad @ cov[2:, 2:] @ grad, 0.0)))}     # max: rounding
 
 
 def ones(m, n):
@@ -174,7 +192,7 @@ def _shrinks(gaps):
 def _factored(m, n, uses="correlated", identity=False):
     gain, size = use_limit.factored_step(spaces(uses, identity), *ones(m, n))
     return {"gain": gain, "size2": size ** 2,
-            "action": use_limit.factored_action(spaces(uses, identity), np.ones(n))}
+            "action": use_limit.factored_action(spaces(uses, identity), *ones(m, n))}
 
 
 DOUBLINGS = ((16, 16), (32, 32), (64, 64))
@@ -260,6 +278,109 @@ def test_post_moment_limit_over_the_quintic(block):
         assert not closer(mc[quantity], dropped[quantity], mapped[quantity]), quantity
 
 
+GAMMA_KURT = (6.0, 1.8)      # the signals' (heavy-tailed) and the inputs' (light-tailed) kurtoses
+
+
+def test_gamma_matched_limit():
+    """Independent uses whose coordinates follow `use_limit`'s Gamma model (`gamma_entries`, kurtoses `GAMMA_KURT`):
+    Adafactor's gain, size and action and the Sinkhorn's gain converge to the Gamma-matched readings as O(1/m + 1/n).
+    Planted: the Gaussian gains, farther from the draws at the largest size than the Gamma-matched by more than the
+    band (their gap falls too, from finite-size terms of the opposite sign, so it need not fail the convergence check
+    here), and the action with the sides' kurtoses swapped (the gain is symmetric in them; the Gaussian action's gap
+    changes sign over these sizes, 4.9% -> 1.3% -> -0.8%)."""
+    flat = spaces("flat")
+
+    def factored(m, n, kurt=GAMMA_KURT):
+        gain, size = use_limit.factored_step(flat, *ones(m, n), kurt)
+        return {"gain": gain, "size2": size ** 2, "action": use_limit.factored_action(flat, *ones(m, n), kurt)}
+
+    def balanced(m, n, kurt=GAMMA_KURT):
+        return {"gain": use_limit.balanced_step(flat, *ones(m, n), 11, Balanced().tau, kurt)[0]}
+    for transform, formula, quantities, seeds in (("factored", factored, ("gain", "size2", "action"), 4000),
+                                                  ("balanced", balanced, ("gain",), 2000)):
+        def mc(m, n, transform=transform, seeds=seeds):
+            return executed(transform, m, n, "flat", seeds, kurt=GAMMA_KURT)
+        series = {q: ([formula(m, n)[q] for m, n in DOUBLINGS], [(mc(m, n)[q].mean, mc(m, n)[q].se)
+                                                                  for m, n in DOUBLINGS]) for q in quantities}
+        for quantity, (laws, estimates) in series.items():
+            assert _converges(laws, estimates), (transform, quantity)
+        largest = Estimate(*series["gain"][1][-1])
+        gaussian = formula(*DOUBLINGS[-1], use_limit.GAUSSIAN)["gain"]
+        assert largest.gap(gaussian) - largest.gap(series["gain"][0][-1]) > BAND * largest.se, transform
+        if transform == "factored":
+            swapped = [factored(m, n, GAMMA_KURT[::-1])["action"] for m, n in DOUBLINGS]
+            assert not _converges(swapped, series["action"][1])
+
+
+def test_gamma_matching_is_refused_on_correlated_uses():
+    """A non-Gaussian side on correlated uses: a whitened coordinate mixes uses, so the Gamma model is not the uses'
+    law; refused by name, while Gaussian kurtoses read as before and independent uses read the model."""
+    correlated, flat = spaces("correlated"), spaces("flat")
+    for kurt in ((6.0, 3.0), (3.0, 1.8)):
+        with pytest.raises(FirstStepRefused, match="on correlated uses"):
+            use_limit.factored_step(correlated, *ones(16, 16), kurt)
+        use_limit.factored_step(flat, *ones(16, 16), kurt)
+    assert use_limit.factored_step(correlated, *ones(16, 16), (3.0 + 1e-12, 3.0)) == use_limit.factored_step(
+        correlated, *ones(16, 16))
+
+
+# ----- one live row or column, and unconcentrated rows or columns -------------------------------------------------------
+
+def _one_live(n: int) -> tuple[float, ...]:
+    v = np.zeros(n)
+    v[3] = 2.0
+    return tuple(v)
+
+
+def test_one_live_row_is_the_sign_step():
+    """The reviewer's counterexample: 8 flat uses, one live row, flat columns. Adafactor's U_1j = g_1j sqrt(R_1) /
+    sqrt(R_1 g_1j^2) = sign(g_1j), and a Sinkhorn of three or more normalisations balances one live row (or column)
+    to sign(G) (n / n')^(1/2) (here at the default tau, which keeps a lone row, and at tau = 0 with three): exact, so
+    gain, size and Adafactor's action sit within the draws' band. Planted: the width limit as if every row were live,
+    E chi_8 / (sqrt(8) sqrt(2/pi)) = 1.21 times the sign step's gain."""
+    m, n, flat = 16, 24, spaces("flat")
+    one_row, one_col, all_rows, all_cols = _one_live(m), _one_live(n), tuple(np.ones(m)), tuple(np.ones(n))
+    limit = math.sqrt(2.0) * n * chi_mean(8) ** 2 / math.sqrt(8)
+    cases = {"factored": (one_row, all_cols, use_limit.factored_step(flat, one_row, all_cols)),
+             "balanced": (one_row, all_cols, use_limit.balanced_step(flat, one_row, all_cols, 11, Balanced().tau)),
+             "balanced_3": (all_rows, one_col, use_limit.balanced_step(flat, all_rows, one_col, 3, 0.0))}
+    for transform, (rows, cols, (gain, size)) in cases.items():
+        mc = executed_on(transform, rows, cols, "flat", 3000)
+        assert within(mc["gain"], gain), transform
+        assert within(mc["size2"], size ** 2), transform
+    mc = executed_on("factored", one_row, all_cols, "flat", 3000)
+    assert within(mc["action"], use_limit.factored_action(flat, one_row, all_cols))
+    assert not within(mc["gain"], limit)
+    assert limit / use_limit.factored_step(flat, one_row, all_cols)[0] == pytest.approx(
+        chi_mean(8) / (math.sqrt(8) * math.sqrt(2 / math.pi)))
+
+
+def test_unconcentrated_limits_are_refused():
+    """A second moment summed over rows, which a width limit reads as deterministic, has relative variance 2 / m_eff
+    given the other side (m_eff = (Sum p)^2 / Sum p^2): every limit over the rows is refused at m_eff <= 2, as on two
+    equal live rows (the spectral steps refuse those by rank first) or one dominant row among sixteen (m_eff 1.32),
+    and reads on sixteen equal rows. The columns alike for the limits over them (the columns step's action and a
+    lookup's spectral rows read the rows' only)."""
+    flat, two, dominant = spaces("flat"), np.r_[1.0, 1.0, np.zeros(14)], np.r_[100.0, np.ones(15)]
+    spectral = (lambda p, s: use_limit.normalised_step(flat, p, s, "rows", NEWTON_SCHULZ),
+                lambda p, s: use_limit.normalised_action(flat, p, s, "entry", NEWTON_SCHULZ))
+    over_both = (lambda p, s: use_limit.factored_step(flat, p, s),
+                 lambda p, s: use_limit.factored_action(flat, p, s),
+                 lambda p, s: use_limit.balanced_step(flat, p, s, 11, 0.0)) + spectral
+    lookup = (lambda p, s: use_limit.normalised_step(None, p, s, "rows", NEWTON_SCHULZ),)
+    over_rows = (lambda p, s: use_limit.normalised_action(flat, p, s, "columns"),) + lookup
+    for reads, transposes in ((over_both, (False, True)), (over_rows, (False,))):
+        for read in reads:
+            for transpose in transposes:
+                def call(p, read=read, transpose=transpose):
+                    return read(np.ones(16), p) if transpose else read(p, np.ones(16))
+                with pytest.raises(FirstStepRefused, match="effective count 1.32 <= 2"):
+                    call(dominant)
+                with pytest.raises(FirstStepRefused, match="exceeds min" if read in spectral + lookup else "effective count 2 <="):
+                    call(two)
+                call(np.ones(16))
+
+
 # ----- closed forms ----------------------------------------------------------------------------------------------------
 
 def _one_use_law(m, n):
@@ -280,7 +401,7 @@ def test_one_use_matches_the_rank_one_closed_forms():
     assert use_limit.normalised_step(one, *ones(m, n), "entry") == pytest.approx(sign)
     assert use_limit.factored_step(one, *ones(m, n)) == pytest.approx(sign)
     assert use_limit.balanced_step(one, *ones(m, n), 11, 0.0) == pytest.approx(sign)
-    assert use_limit.factored_action(one, np.ones(n)) == pytest.approx(1 + (n - 1) * 2 / math.pi)
+    assert use_limit.factored_action(one, *ones(m, n)) == pytest.approx(1 + (n - 1) * 2 / math.pi)
     scale = 1 / math.sqrt(1 - POST_BETA)
     for block, ratio in (("entry", 1.0), ("rows", chi_mean(n) / math.sqrt(n))):
         expected = PostSecondMoment(Orthogonal(), SecondMoment(block), beta=POST_BETA).first_step(law, BETAS)
@@ -390,7 +511,7 @@ def test_refusals():
     with pytest.raises(FirstStepRefused, match="exceeds min"):
         use_limit.normalised_step(None, *ones(4, 8), "rows", NEWTON_SCHULZ)     # 8 live columns on 4 rows
     with pytest.raises(FirstStepRefused, match="no per-use inputs"):
-        use_limit.factored_action(None, np.ones(8))
+        use_limit.factored_action(None, *ones(8, 8))
     with pytest.raises(ValueError, match="block"):
         use_limit.normalised_step(None, *ones(8, 8), "diagonal")
 
