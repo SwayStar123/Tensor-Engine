@@ -7,10 +7,15 @@ claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets i
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono, rules
-from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
-                                  RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
+from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD,
+                                  L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD, NORM_FLOOR_CHANGE,
+                                  NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
+                                  RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.model_zoo.models import hdit_graph, transformer
+from tensor_engine.primitives.base import floor_bound
 from tests.patching import patch_claim
+from tests.rulecheck_differential_shared import floor_bound_graph
+from tests.test_claims_elementwise import broadcast_mean
 from tests.rule_quantities import l2_shift as _l2_shift
 
 F = Fraction
@@ -174,8 +179,8 @@ def test_norm_backward_radial_share_form():
 
 
 def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
-    """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (the
-    rules read them through the floor, `norm.through_floor`), and a regime still renders where one is given."""
+    """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (below
+    eps the rules read the `norm_floor_*` claims instead), and a regime still renders where one is given."""
     from dataclasses import replace
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims import (GAIN_PARAM_GRADIENT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_BACKWARD,
@@ -185,3 +190,93 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
         assert claim.regime is None and "Conditional:" not in claim.lean()
         assert "Conditional: changed condition" in replace(claim, regime=Stated("test", "changed condition")).lean()
     assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own
+
+
+# ----- the floor-bound branch (the normalising moment at or below eps) ----------------------------------------------
+
+MU, DX = Mono.of(width=-1), Mono.of(width=F(-1, 2))     # DX: the change stays below the saturating output scale
+
+
+def _floor_ops():
+    """`floor_bound_graph`'s norms (rms and layer with a gain, l2 without), all reading the floor-bound branch."""
+    ops = [op for op in floor_bound_graph().ops if op.kind == "norm"]
+    assert {op.attrs["norm_kind"] for op in ops} == {"rms", "l2", "layer"} and all(map(floor_bound, ops))
+    return ops
+
+
+def _gain_of(op):
+    return SIGMA if op.param is not None else Mono()
+
+
+def _step(op):
+    return rules.ParamScales(SIGMA, MU) if op.param is not None else None
+
+
+def _gain_gradient(op, x):
+    """The rule's reading of a gain's gradient entries, given the normalised input's entry scale x."""
+    return GAIN_PARAM_GRADIENT.exponent(copies=op.output.size - op.param.fan_out, x=x, mean=Mono(), noise=Mono())[0]
+
+
+def test_claim_exponent_equals_rule_floor_forward():
+    for op in _floor_ops():
+        assert rules.forward(op, [X], _gain(op), _Ctx()) == NORM_FLOOR_OUTPUT.exponent(gain=_gain_of(op), x=X)
+
+
+def test_claim_exponent_equals_rule_floor_change():
+    """The input change's term reads norm_floor_change; the gain's own step reads norm_floor_output (rms, layer)."""
+    for op in _floor_ops():
+        (change,) = NORM_FLOOR_CHANGE.exponent(gain=_gain_of(op), dx=DX)
+        own = NORM_FLOOR_OUTPUT.exponent(gain=MU, x=X) if op.param is not None else []
+        assert rules.delta(op, [X], [DX], _step(op), _Ctx()) == [change, *own]
+
+
+def test_claim_exponent_equals_rule_floor_backward():
+    for op in _floor_ops():
+        claim = CENTRED_NORM_FLOOR_BACKWARD if op.attrs["norm_kind"] == "layer" else NORM_FLOOR_BACKWARD
+        assert rules.backward(op, [X], G, _gain(op), None, A) == claim.exponent(g=G, gain=_gain_of(op))
+
+
+def test_claim_exponent_equals_rule_floor_entries():
+    for op in (op for op in _floor_ops() if op.param is not None):
+        (entries,) = NORM_FLOOR_ENTRIES.exponent(x=X)
+        assert rules.param_activation(op, [X], broadcast_mean(A, op)) == _gain_gradient(op, entries)
+
+
+def _floor_op(kind):
+    return next(op for op in _floor_ops() if op.attrs["norm_kind"] == kind)
+
+
+def test_norm_floor_output_claim_drives_the_rule(monkeypatch):
+    op = _floor_op("rms")
+    patch_claim(monkeypatch, rules, "NORM_FLOOR_OUTPUT",
+                _with_terms(NORM_FLOOR_OUTPUT, ((("gain", F(1)), ("x", F(2))),)))
+    assert rules.forward(op, [X], _gain(op), _Ctx()) == [SIGMA + X * 2]
+    assert rules.delta(op, [X], [DX], _step(op), _Ctx()) == [SIGMA + DX, MU + X * 2]
+
+
+def test_norm_floor_change_claim_drives_the_rule(monkeypatch):
+    op = _floor_op("rms")
+    patch_claim(monkeypatch, rules, "NORM_FLOOR_CHANGE",
+                _with_terms(NORM_FLOOR_CHANGE, ((("gain", F(1)), ("dx", F(2))),)))
+    assert rules.delta(op, [X], [DX], _step(op), _Ctx()) == [SIGMA + DX * 2, MU + X]
+
+
+def test_norm_floor_backward_claim_drives_the_rule(monkeypatch):
+    patch_claim(monkeypatch, rules, "NORM_FLOOR_BACKWARD",
+                _with_terms(NORM_FLOOR_BACKWARD, ((("g", F(2)), ("gain", F(1))),)))
+    assert rules.backward(_floor_op("rms"), [X], G, _gain(_floor_op("rms")), None, A) == [G * 2 + SIGMA]
+    assert rules.backward(_floor_op("l2"), [X], G, None, None, A) == [G * 2]
+
+
+def test_centred_norm_floor_backward_claim_drives_the_rule(monkeypatch):
+    op = _floor_op("layer")
+    patch_claim(monkeypatch, rules, "CENTRED_NORM_FLOOR_BACKWARD",
+                _with_terms(CENTRED_NORM_FLOOR_BACKWARD, ((("g", F(2)), ("gain", F(1))),)))
+    assert rules.backward(op, [X], G, _gain(op), None, A) == [G * 2 + SIGMA]
+
+
+def test_norm_floor_entries_claim_drives_the_rule(monkeypatch):
+    op = _floor_op("rms")
+    patch_claim(monkeypatch, rules, "NORM_FLOOR_ENTRIES", _with_terms(NORM_FLOOR_ENTRIES, ((("x", F(2)),),)))
+    assert rules.param_activation(op, [X], broadcast_mean(A, op)) == _gain_gradient(op, X * 2) != \
+        _gain_gradient(op, X)
