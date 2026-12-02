@@ -181,6 +181,12 @@ def _correlation(fn, rms, rho=0.5, constant=False):
         return constants._correlation(fn, rms, rho, True)
 
 
+def _exponential_correlation(rate):
+    """`constants._correlation` of exp(``rate`` x)'s derivative (exp(0 x): no such activation is registered)."""
+    with mock.patch.object(constants, "_gaussian", return_value=SimpleNamespace(exponential_rate=rate)):
+        return constants._correlation("exp", 1.0, 0.5, True)
+
+
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
 EXPONENTS = GroupExponents(Mono.of(width=-1), Mono(), Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1),
                            STATISTIC)
@@ -237,7 +243,8 @@ def _gram(inputs, layer, derivatives=None):
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_correlation, ("tanh", 1.0), [("tanh", 1.0, 1.5)]),
-        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError)),
+        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError),
+        *guards(_exponential_correlation, (1.0,), [(0.0,)], DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(

@@ -862,9 +862,8 @@ def _stack_trace(build):
 
 
 REST = {
-    "tensor_engine.precision.range:block_fractions": Plant(lambda: block_fractions(MXFP8_E4M3, 1e60),
-                                                           lambda: block_fractions(MXFP8_E4M3, 1.0),
-                                                           raises=DerivationError),
+    "tensor_engine.precision.range:block_fractions": guards(
+        lambda rms: block_fractions(MXFP8_E4M3, rms), (1.0,), {(1e60,): DerivationError, (0.0,): ValueError}),
     "tensor_engine.precision.range:loss_scale": tuple(
         Plant(lambda t=t: _loss_scale(t), lambda: _loss_scale([GRADIENT]), raises=ValueError)
         for t in ([], [replace(GRADIENT, power=2)])),
