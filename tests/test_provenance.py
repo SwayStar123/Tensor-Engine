@@ -11,7 +11,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
-from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence, GradientScale, Propagation, name_fields
+from tensor_engine.assumptions import (ACT_ENERGY_PREMISES, LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence,
+                                       GradientScale, Propagation, name_fields)
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
@@ -843,8 +844,8 @@ def test_muon_hidden_updates_are_finite_rank():
 
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
-    """The recurrence reports transient/alignment premises and the gradient regimes at both scales."""
-    expected = {TRANSIENT_PROPAGATION}
+    """The recurrence reports transient/alignment and activation premises and both gradient regimes."""
+    expected = {TRANSIENT_PROPAGATION, *(s for s in derivation.stated if s in ACT_ENERGY_PREMISES)}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
     for scale in (GradientScale.INIT, GradientScale.TRAINING):
@@ -917,16 +918,17 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None, earliest=None):
+    def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None, earliest=None,
+                        **kwargs):
         nonlocal calls
         calls += 1
-        change, tensor_grad, grads, read = real_state(derived, scales, assumptions, forward, layers, forward_at,
-                                                      earliest)
+        result = real_state(derived, scales, assumptions, forward, layers, forward_at, earliest, **kwargs)
         if calls > 1:       # past the start's training state
+            grads = result[2]
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
                 grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
-        return change, tensor_grad, grads, read
+        return result
 
     monkeypatch.setattr(module, "state", deficient_state)
     derivation.orders_memo.clear()      # derive read the real recurrence
@@ -1190,20 +1192,20 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     calls = 0
 
     def increasing_state(derivation, scales, assumptions, forward=None, layers=True, forward_at=None,
-                         earliest=None):
+                         earliest=None, **kwargs):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
-        change, tensor_grad, grads, read = real_state(derivation, scales, assumptions, forward, layers, forward_at,
-                                                      earliest)
+        result = real_state(derivation, scales, assumptions, forward, layers, forward_at, earliest, **kwargs)
         if calls == 1:       # the start's training state
-            return change, tensor_grad, grads, read
+            return result
+        grads = result[2]
         for p in training:
             grown = scales[p].grown
             steady = d.scales[p].mu
             target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
             grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
-        return change, tensor_grad, grads, read
+        return result
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
     d.orders_memo.clear()       # derive read the real recurrence

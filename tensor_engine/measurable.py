@@ -266,11 +266,6 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
 
 
-def symmetric_input(facts: Facts, op: Op) -> bool:
-    """The op's input is symmetric entry by entry (`Facts.symmetric`)."""
-    return facts.symmetric(op.inputs[0])
-
-
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------
 EVERY, SOME = "every row", "a share of rows"
 

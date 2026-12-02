@@ -600,13 +600,15 @@ def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
     """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
     the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
-    retained, bounded = Mono.of(width=-1), Estimate(Mono.of(depth=-1), "upper_bound")
+    retained, bounded = Estimate(Mono.of(width=-1)), Estimate(Mono.of(depth=-1), "upper_bound")
     g, leads = _gradient(retained, bounded)
-    assert g == Estimate(retained.max(bounded.value), "upper_bound") and leads
-    assert g.value not in (retained, bounded.value)
-    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
-    assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert g == Estimate(retained.value.max(bounded.value), "upper_bound") and leads
+    assert g.value not in (retained.value, bounded.value)
+    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (retained, False)
+    assert _gradient(retained, replace(retained, status="upper_bound")) == (retained, False)
     assert _gradient(None, bounded) == (bounded, True)
+    assert _gradient(bounded, None) == (bounded, False)
+    assert _gradient(bounded, retained) == (g, True)
 
 
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
@@ -615,6 +617,7 @@ def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
     assert _peak(bounded, Estimate(ONE, "exact")) == bounded
     assert _peak(bounded, Estimate(Mono.of(width=1), "exact")) == Estimate(Mono.of(width=1), "exact")
     assert _peak(None, Estimate(ONE, "exact")) == Estimate(ONE, "exact")
+    assert _peak(Estimate(bounded.value), bounded) == Estimate(bounded.value)
 
 
 def test_undamped_steps_reproduce_the_derivation():

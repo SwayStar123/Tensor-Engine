@@ -149,15 +149,14 @@ ACT_SIGMOID_FORWARD = Claim(
     name="act_sigmoid_forward",
     bounds=Bounds.EXACT,
     used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
-    statement=("The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
+    statement=("The real sigmoid (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
                "entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and "
                "n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. From the mean square alone (what the rule reads: "
                "an input of exponent <= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > "
                "2M + 1 (Markov), so ms(sigmoid x) >= (1 / (1 + exp sqrt(2M + 1)))^2 / 2. The output's scale is "
                "therefore Theta(1) (exponent 0) for every O(1) input: sigmoid(0) = 1/2, it does NOT shrink with a small "
                "input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta "
-               "rule's [dx] is right). "
-               "Deterministic."),
+               "rule's [dx] is right). A sufficiently negative input can give zero in the executed dtype."),
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
@@ -175,9 +174,7 @@ ACT_SIGMOID_FORWARD = Claim(
 ACT_HARDSIGMOID_FORWARD = Claim(
     name="act_hardsigmoid_forward",
     bounds=Bounds.EXACT,
-    used_by=("rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero); the symmetric-law lower "
-             "bound is the per-entry step of the 'symmetric activation input' reading, discharged where "
-             "`measurable.symmetric_input` certifies the input"),
+    used_by="rules.forward (act, hardsigmoid: a bounded output has exponent at most zero)",
     statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= "
                "hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward "
                "rule's exponent 0 as an upper bound, deterministic), and its value at zero is 1/2. Under any "
@@ -222,13 +219,13 @@ ACT_LEAKY_RELU_FORWARD = Claim(
     bounds=Bounds.EXACT,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
              "(activations.Parameter)"),
-    statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
+    statement=("Real leaky ReLU at negative slope s (`Ops.leakyRelu s`: x for x > 0, x s else). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
                "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
                "(1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly "
                "(s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
                "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
-               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
+               "s > 0. The executed negative branch can underflow at init or in training."),
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧

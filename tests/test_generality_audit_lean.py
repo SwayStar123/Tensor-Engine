@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import RELU6_FORWARD_ENERGY
+from tensor_engine.assumptions import ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY
 from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tests.lean_runner import FORMAL, executed_activations
@@ -232,15 +232,14 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
             assert status == "upper_only" and all(b.startswith("act_lipschitz#0: ") for b in basis), (row.why, basis)
 
 
-@pytest.mark.parametrize("key, claim", [
-    (("act", "forward", "passthrough", 0, "gelu_tanh: x0"), "act_gelu_tanh_lower"),
-    (("act", "forward", "act_bounded_forward", 0, "hardswish: x0"), "act_hardswish_lower"),
-    (("act", "forward", "passthrough", 0, "sin: x0"), "act_sin_lower"),
+@pytest.mark.parametrize("key", [
+    ("act", "forward", "passthrough", 0, "gelu_tanh: x0"),
+    ("act", "forward", "act_bounded_forward", 0, "hardswish: x0"),
+    ("act", "forward", "passthrough", 0, "sin: x0"),
 ])
-def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
-    """The AbsInt init witnesses' lower moments (gelu_tanh / hardswish: phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2
-    >= E Z^2 / 4 for symmetric Z; sin: a quadratic minorant) are the claims ATTAINS cites."""
-    assert attainment.attains_table()[key] == ("lower", claim)
+def test_forward_attainment_requires_realized_energy(key):
+    assert attainment.attains_table()[key] == ("conditional", f"{key[2]} given {ATTAINED_ACT_FORWARD.name}")
+    assert attainment.READINGS[key] is ATTAINED_ACT_FORWARD
 
 
 @pytest.mark.slow

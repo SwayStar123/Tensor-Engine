@@ -35,7 +35,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import ATTAINED_ACT_VJP, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -702,19 +702,9 @@ def test_an_aliased_input_keeps_its_slots_symbol():
     assert dict(attainment.symbols(term, shared)) == {"x_q": 2, "x_v": 1, "x_beta": 1}
 
 
-@pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
-def test_symmetric_input_lower_bounds_state_their_reading(fn):
-    """The symmetric-law forward bounds state their premise on shifted inputs and discharge it on fresh draws."""
-    from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
-    paired = {key[4].split(":")[0] for key in readings}
-    assert paired == {"gelu", "gelu_tanh", "silu", "hardswish", "hardsigmoid"}
-    assert all(key[:2] == ("act", "forward") for key in readings)
-    assert positivity.SYMMETRIC_READS == set(readings)
-    assert all(SYMMETRIC_ACT_INPUT not in _activation_statements(_act_name(fn, before)) for before in _act_inputs(fn))
-    if fn in paired:
-        shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))
-        assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
+@pytest.mark.parametrize("fn", ["gelu", "gelu_tanh", "silu", "hardswish", "hardsigmoid", "tanh", "sin"])
+def test_forward_energy_premise_is_stated_even_for_fresh_draws(fn):
+    assert ATTAINED_ACT_FORWARD in _activation_statements(_act_name(fn, None))
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
@@ -894,6 +884,9 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         assert (how == "conditional") == bool(given), detail
         premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
         assert set(filter(None, given.split("; "))) <= premises, given
+        if (source, detail) == ("passthrough", "passthrough"):
+            assert how == "conditional" and key in positivity.READINGS
+            return
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -923,13 +916,12 @@ def test_known_cancellation_cases_are_upper_only():
         assert attains(*key)[0] == "upper_only", key
     tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
     assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
-    assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
-    assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
-    for fn in ("relu", "tanh", "sigmoid", "silu", "gelu"):
+    for fn in ("gelu", "silu", "tanh"):
+        assert attains("act", "forward", "act_bounded_forward", 0, f"{fn}: x0") == (
+            "conditional", f"act_bounded_forward given {ATTAINED_ACT_FORWARD.name}")
+    for fn in ("relu", "leaky_relu", "tanh", "sigmoid", "silu", "gelu"):
         assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == (
             "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
-    # Exact GELU forward has a symmetric-law bound.
-    assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (

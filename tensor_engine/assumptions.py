@@ -1277,10 +1277,9 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"bounded input range at {op}",
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
         "its input's entries at init (`primitives.base.entry_tail`), with M = O(1) on every axis, taken to persist "
-        "through training and at both endpoints of every full or partial change the solver reads. M is the Lipschitz "
-        "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
-        "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
-        "read no constant, still hold M = O(1).",
+        "through training and at both endpoints of every full or partial change the solver reads. For an executed "
+        "reading the range must also stay strictly below the activation's overflow threshold in the execution dtype "
+        "(exp: about 88.72 in float32 and 11.09 in float16). M is the Lipschitz certificate's max-norm bound.",
         consequence=claims)
 
 
@@ -2019,32 +2018,17 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
-SYMMETRIC_ACT_INPUT = Stated(
-    "symmetric activation input",
-    "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
-    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
-    "put the output below the bound. Discharged where each input entry's sign flips alone under a "
-    "law-preserving slice flip, the slices growing along "
-    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
-    consequence=("act_silu_lower", "act_gelu_lower", "act_gelu_tanh_lower", "act_hardswish_lower",
-                 "act_hardsigmoid_forward"))
-
-TANH_INPUT_MOMENTS = Stated(
-    "tanh input moments",
-    "at init, each entry has finite fourth moment, m = E[x^2] <= M and E[x^4] <= k m^2 with fixed M and k "
-    "along the ray. The tanh output second moment is at least m / (1 + k M).",
-    consequence=("act_tanh_lower",))
+ATTAINED_ACT_FORWARD = Stated(
+    "attained activation forward",
+    "at init, the executed activation output's whole-tensor mean square is at least a fixed positive fraction "
+    "of the realized input's whole-tensor mean square for an input-scale term, or of 1 for a constant term. "
+    "The fraction is uniform along the scaling axes.",
+    consequence=("act_hardsigmoid_forward", "act_leaky_relu_forward", "act_sigmoid_forward"))
 
 RELU6_FORWARD_ENERGY = Stated(
     "ReLU6 forward energy",
     "at init, entries of the realized input in (0, 6] carry a fixed positive fraction of its squared energy, "
     "uniformly along the scaling axes. ReLU6 preserves those entries exactly.")
-
-GAUSSIAN_ACT_INPUT = Stated(
-    "Gaussian activation input",
-    "at init, sin's input is a centred Gaussian N(0, v) per entry with v uniformly bounded along the ray. "
-    "The output second moment is (1 - exp(-2v)) / 2 and is at least v/4 for v <= 1.",
-    consequence=("act_sin_lower",))
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2077,7 +2061,10 @@ ATTAINED_ACT_VJP = Stated(
     "including each partial or aggregate cotangent, keeps a fixed positive fraction of that cotangent's squared "
     "energy, uniformly along the scaling axes.",
     special_cases=("act_backward_lower", "act_gelu_backward_lower", "act_bounded_decay_backward_lower",
+                   "act_leaky_relu_backward_lower",
                    "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"))
+
+ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
 
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",

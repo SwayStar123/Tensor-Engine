@@ -9,6 +9,7 @@ open TensorEngine.Coefficients
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
     gradient_independence: the backward use of a weight W (iid Gaussian init law) is independent of the gradient it multiplies and of every quantity whose dependence on W is not recorded in `Reading.occurrences`; for a fresh weight this is the product space of `fresh_weight_conditioning` (W independent of the other contributions, the multiplier and the downstream map). The backward W is the forward W, so in a real network this is the Tensor Programs gradient-independence assumption, not exact: it can fail at Theta(1) for a gradient built from W's own forward output (a loss on W y: the Z-dot term, a norm's radial share; P39, `transpose_sandwich`, `radial_share_bound`)
+    activation_cotangent_independence: at init each incoming cotangent entry g_i is independent of its matched pre-activation x_i in the coefficient law, so E[g_i^2 phi'(x_i)^2] = E[g_i^2] E[phi'(x_i)^2]; a cotangent built from x_i can violate this
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
@@ -34,12 +35,12 @@ def certificate : Certificate where
       (.mul (.theta 0) (.theta 0)),
       ⟨(1/4), 4⟩⟩,
     -- mu[W_in]: Theta(1) from step 1; witness rows 2: term of Dshared[W_in], 3: W_in changes by O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
+    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, activation_cotangent_independence, one_sample_one_position
     ⟨"mu[W_in]: ms(change of W_in = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.atom (.gauss .siluD) (.mul (.theta 0) (.theta 0)) ⟨(1/8), (9/4)⟩)) (.mul (.theta 3) (.theta 3))) (.inv (.theta 4))) (.mul (.theta 2) (.theta 2))) (.mul (.theta 5) (.theta 5))),
       ⟨(372529/5000000000000000000000), (202497/25)⟩⟩,
     -- mu[b_in]: Theta(1) from step 1; witness rows 8: term of Dshared[b_in], 9: b_in changes by O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
+    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, activation_cotangent_independence, one_sample_one_position
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.atom (.gauss .siluD) (.mul (.theta 0) (.theta 0)) ⟨(1/8), (9/4)⟩)) (.mul (.theta 3) (.theta 3))) (.inv (.theta 4))) (.mul (.theta 2) (.theta 2))) (.mul (.theta 5) (.theta 5))),
       ⟨(372529/5000000000000000000000), (202497/25)⟩⟩,
@@ -49,12 +50,12 @@ def certificate : Certificate where
       (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))),
       ⟨(1/64), 8⟩⟩,
     -- mu[W_h1]: Theta(1) from step 1; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 18: term of Dshared[W_h1], 20: W_h1 changes by O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, linear_init_forward, add_forward, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
+    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, linear_init_forward, add_forward, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, activation_cotangent_independence, one_sample_one_position
     ⟨"mu[W_h1]: ms(change of W_h1 = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩))) (.mul (.theta 3) (.theta 3))) (.theta 4)) (.mul (.theta 5) (.theta 5))),
       ⟨(610351/1000000000000000000), 235926000⟩⟩,
     -- mu[b_h1]: Theta(1) from step 1; witness rows 34: term of Ashared[b_h1], 35: b_h1's attained change is O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
+    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, activation_cotangent_independence, one_sample_one_position
     ⟨"mu[b_h1]: ms(change of b_h1 = k db) at step 1, exact",
       (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.mul (.theta 3) (.theta 3))) (.inv (.theta 4))) (.mul (.theta 5) (.theta 5))),
       ⟨(119209/50000000000000000000), (899987/1000)⟩⟩,

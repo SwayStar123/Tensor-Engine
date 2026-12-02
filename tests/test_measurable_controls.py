@@ -6,8 +6,8 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, Graph, measurable, torch_ops
-from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, GAUSSIAN_ACT_INPUT,
-                                       RELU6_FORWARD_ENERGY, SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP,
+                                       RELU6_FORWARD_ENERGY, VANISHING_Z_DOT)
 from tensor_engine.claims import ACT_RELU6_LOWER, ACT_TANH_LOWER, positivity
 from tensor_engine.claims.attainment import Key, Reading
 from tensor_engine.exponents import ONE
@@ -50,17 +50,45 @@ def test_zdot_control_a_weight_read_back_on_its_own_transpose():
 
 
 @pytest.mark.parametrize("fn", ["silu", "gelu", "hardswish"])
-def test_symmetric_input_control_a_shifted_pre_activation(fn):
+def test_forward_energy_control_a_shifted_pre_activation(fn):
     """phi(z - 3) with z a fresh random map's output (no sign flip negates z - 3): the pairing bound
     E phi(u)^2 >= E u^2 / 4 fails at every width (measured mean square ratio below 1/4 at widths 16 and 256); the
-    engine states the symmetric reading there."""
+    engine states the realized energy reading there."""
     def graph():
         return _divided(lambda g, h: g.act(g.offset(h, "shift", value=-3.0), fn, "act"))
     for n in (16, 256):
         rec = _recorded(graph(), {"d": n, "flat": n}, batch=16, seq=8)
         u, y = rec["shift"][0], rec["act"][0]
         assert y.pow(2).mean() < u.pow(2).mean() / 4, (fn, n, y.pow(2).mean().item(), u.pow(2).mean().item())
-    assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
+    assert ATTAINED_ACT_FORWARD in derive_for(graph(), ADAM).stated
+
+
+def test_hardswish_shared_sign_preserves_the_marginal_bound_but_zeros_a_realized_divisor():
+    for width in (64, 1024):
+        draws = torch.tensor([-4.0, 4.0])[:, None].expand(2, width)
+        out = torch_ops.act(draws, "hardswish")
+        assert torch.equal(draws[0], -draws[1])
+        assert (draws.square().mean(dim=1) == 16).all()
+        assert (out.square().mean(dim=0) == 8).all()
+        assert torch.count_nonzero(torch_ops.norm(out, (-1,))[0]) == 0
+
+    d = derive_for(_divided(lambda g, h: g.act(h, "hardswish", "act")), ADAM)
+    key = ("act", "forward", "act_bounded_forward", 0, "hardswish: x0")
+    assert positivity.READINGS[key] is ATTAINED_ACT_FORWARD and ATTAINED_ACT_FORWARD in d.stated
+
+
+def test_tanh_marginal_fourth_moment_does_not_control_each_realized_energy_share():
+    for width in (128, 512):
+        dense, sparse = torch.ones(width, dtype=torch.float64), torch.zeros(width, dtype=torch.float64)
+        sparse[0] = width ** 0.25
+        # The law picks the dense or sparse draw with equal probability and randomizes the spike position.
+        m2 = (dense.square().mean() + sparse.square().mean()) / 2
+        m4 = (dense.pow(4).mean() + sparse.pow(4).mean()) / 2
+        assert 0.5 <= m2 <= 1 and m4 <= 4 * m2 ** 2
+        assert torch_ops.act(sparse, "tanh").square().sum() / sparse.square().sum() < width ** -0.5
+    d = derive_for(_divided(lambda g, h: g.act(h, "tanh", "act")), ADAM)
+    key = ("act", "forward", "act_bounded_forward", 0, "tanh: x0")
+    assert positivity.READINGS[key] is ATTAINED_ACT_FORWARD and ATTAINED_ACT_FORWARD in d.stated
 
 
 def test_relu_backward_control_cotangent_lives_on_the_inactive_half():
@@ -101,7 +129,7 @@ def test_relu_forward_control_can_erase_all_input_energy():
 
 
 @pytest.mark.parametrize("fn, claim, cap, premise", [
-    ("tanh", ACT_TANH_LOWER, 2, TANH_INPUT_MOMENTS),
+    ("tanh", ACT_TANH_LOWER, 2, ATTAINED_ACT_FORWARD),
     ("relu6", ACT_RELU6_LOWER, 36, RELU6_FORWARD_ENERGY),
 ])
 def test_forward_lower_control_symmetric_spikes(fn, claim, cap, premise):
@@ -134,10 +162,11 @@ def test_relu6_symmetric_marginals_do_not_give_realized_forward_attainment():
 def test_activation_premises_match_the_lower_rows():
     expected = {
         ATTAINED_ACT_VJP: {("backward", fn) for fn in (
-            "relu", "silu", "gelu", "tanh", "sigmoid", "bounded_decay", "exp", "exp (subgaussian)",
+            "relu", "leaky_relu", "silu", "gelu", "tanh", "sigmoid", "bounded_decay", "exp", "exp (subgaussian)",
             "exp (nonpositive)")},
-        GAUSSIAN_ACT_INPUT: {("forward", "sin")},
-        TANH_INPUT_MOMENTS: {("forward", "tanh")},
+        ATTAINED_ACT_FORWARD: {("forward", fn) for fn in (
+            "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "leaky_relu", "sigmoid", "silu", "sin", "tanh",
+            "exp", "exp (subgaussian)", "exp (nonpositive)")},
         RELU6_FORWARD_ENERGY: {("forward", "relu6")},
         ATTAINED_ACT_CHANGE: {("delta", fn) for fn in ("identity", "leaky_relu", "bounded_decay", "exp",
                                                        "exp (subgaussian)")},
@@ -147,7 +176,8 @@ def test_activation_premises_match_the_lower_rows():
         assert {(key[1], key[4].split(":")[0]) for key in selected} == rows
         for key in selected:
             how, basis = positivity.attains(*key)
-            claim = basis if how == "lower" else key[2]
+            claim = key[2]
+            assert (how, basis) == ("conditional", f"{claim} given {premise.name}")
             read = Reading(((Key(*key),),), frozenset({claim}))
             row = RowInfo(0, "activation reading", "init" if key[1] == "forward" else "local",
                           None, "a", "a", "act", key[1] == "forward", cites=((read,),))

@@ -11,7 +11,8 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
+from tensor_engine.assumptions import (ATTAINED_ACT_FORWARD, GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER,
+                                       NORM_EPS_NEGLIGIBLE, RELU6_FORWARD_ENERGY)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
@@ -312,7 +313,7 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                                for factor in reading.factors), (name, row.why, row.cites)
                     # what a row's status implies of its readings (`test_readings_..._claim_reading` the cases)
                     good = [[all(any(attainment.gated(key, table[key], lambda: row.holds)[0] in ("exact", "lower")
-                                     and (key not in attainment.READINGS or key in row.discharged)
+                                     and key not in attainment.READINGS
                                      for key in factor) for factor in reading.factors) for reading in form]
                             for form in row.cites]
                     if status == "attained":
@@ -754,24 +755,19 @@ _BOUNDED_CLAIMS = ("ACT_BOUNDED_FORWARD", "ACT_HARDSIGMOID_FORWARD")
 
 
 @pytest.mark.parametrize("fn", sorted(fn for fn, a in ACTIVATIONS.items() if a.forward_claim in _BOUNDED_CLAIMS))
-def test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim(fn):
-    """Each activation the act rule routes to a bounded forward claim derives under a reading norm (relu6, hardswish,
-    hardsigmoid raised "0 matching positivity classifications" while ATTAINS had no row for them), and its init rows
-    read its own lower claim with each undischarged premise."""
+def test_a_normed_activation_init_witness_uses_its_realized_energy_premise(fn):
     claim = ACTIVATIONS[fn].forward_claim.lower()
     table = attainment.attains_table()
-    (key,) = [key for key, (how, _) in table.items()
-              if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ") and how == "lower"]
-    own = table[key][1]
+    (key,) = [key for key in table if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ")]
+    premise = RELU6_FORWARD_ENERGY if fn == "relu6" else ATTAINED_ACT_FORWARD
+    basis = f"{claim} given {premise.name}"
+    assert table[key] == ("conditional", basis) and attainment.READINGS[key] is premise
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
     assert rows
     for row in rows:
         assert key in row.cited
-        if key in attainment.READINGS and key not in row.discharged:
-            assert nd.row_status(row, table) == ("conditional", [f"{own} given {attainment.READINGS[key].name}"])
-        else:
-            assert nd.row_status(row, table) == ("attained", [own])
+        assert nd.row_status(row, table) == ("conditional", [basis])
 
 
 def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():

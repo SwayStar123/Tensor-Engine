@@ -7746,41 +7746,46 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     return uses
 
 
-def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: dict) -> dict[str, Mono]:
-    """Each parameter's gradient entry scale (the largest of its uses'). A parameter none of whose uses gets a gradient
-    is absent."""
-    uses = _param_uses(graph, grad, acts, ctx, seen)
-    return {name: mono_max(values.values()) for name, values in uses.items()}
-
-
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
-          layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None
-          ) -> tuple[dict, dict, dict, dict]:
-    """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
+          layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
+          gradient_attainment: bool = False) -> tuple[dict, dict, dict, dict, set[str]]:
+    """(change, tensor gradient, parameter gradient, layer readings, upper-only parameters) of a state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
     block's earliest layer gives no reading; none without ``layers``). ``scales``: each parameter's accumulated update
     as its grown part, the update being taken as mu (None: none; a zero-init parameter with neither is exactly zero).
     ``forward``: the state's forward scales (default ``d``'s; `onset.orders` passes each step's, `forward_scales`),
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
-    (default ``scales``: grown as the representative's)."""
+    (default ``scales``: grown as the representative's). ``gradient_attainment`` checks sidedness for the first VJP."""
     forward = d.forward if forward is None else forward
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                             d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx)))
-    param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
+    uses = _param_uses(d.graph, grad, acts, ctx, seen)
+    param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
+    upper = set()
+    if gradient_attainment:
+        from .onset import zero_init_params
+        zero = set(zero_init_params(d))
+        upper, _ = _attained_by_order(d.graph, grad, uses, acts, scales, ctx, None, zero, seen, None)
+        if not ctx.settled:
+            upper = set(param_grads)
+        representative = param_grads.copy()
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
         read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
                                           fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at)
         if missing:
             raise InvalidState("invalid training state: " + "; ".join(missing))
+        if gradient_attainment:
+            # A layer that raises the representative's reading needs its own attainment check.
+            upper.update(p for p, g in param_grads.items() if not g.le(representative[p]))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
-            {t.name: v for t, v in grad.items()}, param_grads, read)
+            {t.name: v for t, v in grad.items()}, param_grads, read, upper)
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,

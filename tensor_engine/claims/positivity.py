@@ -20,10 +20,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, ATTAINED_SCORE_SCALE,
-                           COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
+from ..assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, ATTAINED_SCORE_SCALE,
+                           COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, RELU6_FORWARD_ENERGY,
-                           SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VALUES_GRADIENT_INDEPENDENCE)
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
@@ -770,35 +770,35 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; a lower bound needs a secant floor on a fixed share of change energy"
 _NO_BACKWARD_LOWER = "upper_only: a lower bound needs a slope floor on a fixed share of cotangent energy"
+_ACT_FORWARD = f" given {ATTAINED_ACT_FORWARD.name}"
 _ACT_CHANGE = f" given {ATTAINED_ACT_CHANGE.name}"
 _ACT_VJP = f" given {ATTAINED_ACT_VJP.name}"
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
-    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
-    # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
-    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'lower: act_hardswish_lower',
+    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
     ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'):
         f'conditional: act_bounded_forward given {RELU6_FORWARD_ENERGY.name}',
-    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
-    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
-    ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
+    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'):
+        'conditional: act_hardsigmoid_forward' + _ACT_FORWARD,
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'):
         "upper_only: ReLU can remove all input energy if every entry is nonpositive",
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
-    ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
-    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
-    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # read on a bounded input
-    # on a sub-Gaussian input (`assumptions.subgaussian_input`): E exp(x)^2 >= e^(2 E x) >= e^(-2v) (Jensen; the
-    # MGF bound at -2 gives E x >= -v), Theta(1) for v = O(1) whatever the mean; likewise the gradient's e^(2 E x) E g^2
+    ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'):
+        'conditional: act_leaky_relu_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'conditional: act_sigmoid_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'conditional: act_exp_forward' + _ACT_FORWARD,
     ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
-        'lower: act_exp_subgaussian_forward',
-    # on a nonpositive input (`assumptions.nonpositive_input`): ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2 by Markov
-    ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'): 'lower: act_exp_nonpositive_forward',
+        'conditional: act_exp_subgaussian_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'):
+        'conditional: act_exp_nonpositive_forward' + _ACT_FORWARD,
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
-    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
+    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'conditional: passthrough' + _ACT_FORWARD,
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
-    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'lower: act_sin_lower',              # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'conditional: passthrough' + _ACT_FORWARD,
     ('act', 'delta', 'act_lipschitz', 0, 'abs: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
@@ -825,7 +825,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_leaky_relu_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
     ('act', 'backward', 'act_identity_backward', 0, 'identity: in0: g'): 'exact',
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
     ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER,
@@ -1398,10 +1398,7 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-_ACT_READINGS = {f"lower: {claim}": premise
-                 for premise in (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT, TANH_INPUT_MOMENTS)
-                 for claim in premise.consequence}
-_ACT_PREMISES = {p.name: p for p in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY)}
+_ACT_PREMISES = {p.name: p for p in (ATTAINED_ACT_FORWARD, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY)}
 
 
 def tie_readings(entries: dict) -> dict:
@@ -1410,12 +1407,10 @@ def tie_readings(entries: dict) -> dict:
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: _ACT_READINGS[how] for key, how in ATTAINS.items() if key[0] == 'act' and how in _ACT_READINGS},
             **{key: _ACT_PREMISES[how.partition(" given ")[2]] for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith("conditional: ")},
             **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
-SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT)
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

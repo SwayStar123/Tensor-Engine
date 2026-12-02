@@ -25,8 +25,8 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
-                          GradientScale, Propagation, Stated, joint_rule)
+from .assumptions import (ACT_ENERGY_PREMISES, CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
+                          Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -705,6 +705,7 @@ class Orders:
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
     layer_grad: list[dict[str, tuple]] = field(default_factory=list)
+    first_grad_upper: frozenset[str] = frozenset()   # parameters whose step-one gradient is an upper bound
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -999,7 +1000,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
-            derivation.evaluated_factors, optimizer, reading)
+            derivation.evaluated_factors, derivation.stated, optimizer, reading)
     if peak is None:
         linear = {p: r for p, r in derivation.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
@@ -1093,10 +1094,10 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 
 def _start(derivation, reading) -> tuple:
-    """(the assumptions the steps are read under, their built-share statements, the training state's change, tensor
+    """(the assumptions the steps are read under, their stated premises, the training state's change, tensor
     gradient and parameter gradient): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
-    shares = ()
+    premises = tuple(s for s in derivation.stated if s in ACT_ENERGY_PREMISES)
     if reading is None:
         read = a
     else:
@@ -1105,11 +1106,12 @@ def _start(derivation, reading) -> tuple:
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
-        shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
-                  *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
-                    if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
-    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
+        premises += (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
+                     *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
+                       if note.kind is Checked.BOUNDED),
+                     *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE or s in ACT_ENERGY_PREMISES))
+    return (read, tuple(dict.fromkeys(premises)),
+            *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3])
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1127,7 +1129,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
-    read, shares, change, tensor_grad, training = start()
+    read, premises, change, tensor_grad, training = start()
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
     prop = read.propagation or Propagation()
@@ -1139,7 +1141,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares))
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *premises))
     readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
@@ -1172,9 +1174,12 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = state(derivation, now, before, forward, earliest=now_early,
-                                              forward_at=None if plain and early == grown else forward_at)
+        _, tensor_grad, grads, layers, upper = state(derivation, now, before, forward, earliest=now_early,
+                                                    forward_at=None if plain and early == grown else forward_at,
+                                                    gradient_attainment=k == 1)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        if k == 1:
+            out.first_grad_upper = frozenset(p for p in upper if grads.get(p) is not None)
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
         update = {p: order(p, readings[p][0]) for p in trained}

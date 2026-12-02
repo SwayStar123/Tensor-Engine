@@ -15,8 +15,8 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m integrates to exactly that bound (the best bound from m and M alone, attained by a two-point law). (2) Gaussian z ~ N(0, v): v / (1 + 3v) <= E[tanh(z)^2] <= 1 - 1/sqrt(1 + 2v) (upper: tanh^2 <= 1 - exp(-z^2) and E exp(-z^2) = 1/sqrt(1 + 2v)), hence (1/4) min(v, 1) <= E[tanh(z)^2] (<= min(v, 1), `act_gaussian_moments`). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between (1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates (Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4].
-    Used by: ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq). -/
+/-- Real tanh (`Ops.tanhAct`). (1) Any law (a probability space, X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m integrates to exactly that bound (the best bound from m and M alone, attained by a two-point law). (2) Gaussian z ~ N(0, v): v / (1 + 3v) <= E[tanh(z)^2] <= 1 - 1/sqrt(1 + 2v) (upper: tanh^2 <= 1 - exp(-z^2) and E exp(-z^2) = 1/sqrt(1 + 2v)), hence (1/4) min(v, 1) <= E[tanh(z)^2] (<= min(v, 1), `act_gaussian_moments`). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between (1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates (Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's law at init (the GP limit, `mlp_limit`). A realized tensor needs its own energy bound.
+    Used by: coefficient certificates (`act_gaussian_brackets`, moment tanhSq). -/
 def act_tanh_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 4 →
       (∫ ω, (X ω) ^ 2) ^ 2 ≤ ((∫ ω, (X ω) ^ 2) + ∫ ω, (X ω) ^ 4) * ∫ ω, (Ops.tanhAct (X ω)) ^ 2) ∧
@@ -32,7 +32,7 @@ def act_tanh_lower_scaling : Prop :=
       ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (N ^ ξ) ^ 2
 
 /-- SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[silu(z)^2] <= m/2, from pairing z with -z: silu(z)^2 + silu(-z)^2 = z^2 (s^2 + (1 - s)^2), s = sigma(z), and 1/2 <= s^2 + (1 - s)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) / (1 + e^R)^2 <= E[silu(X)^2] (|silu x| >= |x| / (1 + e^|x|); the minorant x^2 - x^4/R^2 is negative for |x| > R), informative when E[X^4] < R^2 E[X^2], e.g. kappa E[X^2] < R^2. Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 and is also exact up to 2 for x > 0 (finding: unlike tanh, silu's forward scale does not need the BOUNDED_INPUT requirement; a large symmetric input behaves like relu).
-    Used by: ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (`act_gaussian_brackets`, moment siluSq). -/
+    Used by: coefficient certificates (`act_gaussian_brackets`, moment siluSq). -/
 def act_silu_lower_identity : Prop :=
   (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
@@ -76,7 +76,7 @@ def act_backward_lower_scaling : Prop :=
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 
 /-- Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). (1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[gelu(z)^2] <= m/2, from pairing z with -z: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and 1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The Gaussian quadrature value at v = 1 is about 0.425.
-    Used by: ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (`act_gaussian_brackets`, moment geluSq). -/
+    Used by: coefficient certificates (`act_gaussian_brackets`, moment geluSq). -/
 def act_gelu_lower_identity : Prop :=
   (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.gelu z) ^ 2 ∂μ ∧
@@ -105,8 +105,8 @@ def act_gelu_backward_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * γ)) ^ 2
       ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 
-/-- The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in [0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2.
-    Used by: ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained). -/
+/-- The real leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in [0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma), witnessed by x = -1 and dy = 1. The executed negative branch can underflow at init or in training, even with a positive slope.
+    Used by: real-valued special case of attained activation VJP. -/
 def act_leaky_relu_backward_lower_identity : Prop :=
   ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ),
     s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
@@ -181,7 +181,7 @@ def act_relu6_lower_scaling : Prop :=
       ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- The tanh-approximated GELU as executed (`Ops.geluTanh`), on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta, s(-z) = 1 - s(z) and 0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2] (as for silu, `act_silu_lower`). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4.
-    Used by: ATTAINS (act forward, gelu_tanh: the [x] term of its forward rule is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input). -/
+    Used by: gelu_tanh forward second moment under a symmetric law. -/
 def act_gelu_tanh_lower_identity : Prop :=
   ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ∧
@@ -195,7 +195,7 @@ def act_gelu_tanh_lower_scaling : Prop :=
       ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- Hardswish as executed (`Ops.hardswish`), on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with s = `Ops.hardSigmoid`, s(-z) = 1 - s(z) and 0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2] (as for silu, `act_silu_lower`). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4.
-    Used by: ATTAINS (act forward, hardswish: the [x] term of its forward rule is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input). -/
+    Used by: hardswish forward second moment under a symmetric law. -/
 def act_hardswish_lower_identity : Prop :=
   ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂μ ∧
@@ -209,7 +209,7 @@ def act_hardswish_lower_scaling : Prop :=
       ∫ z, (Ops.hardswish z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- For Z ~ N(0, v), E[sin(Z)^2] = (1 - e^(-2v))/2, between l v - l^2 v^2 and v for every l in [0, 1]. For v <= 1, l = 1/2 gives the lower bound v/4, positive for v > 0. The Gaussian and uniform variance premises can fail at init or in training.
-    Used by: ATTAINS (act forward, sin: the [x] term of its forward rule is attained, for x <= 0). -/
+    Used by: sin forward second moment under a Gaussian law. -/
 def act_sin_lower_identity : Prop :=
   (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
       l * (1 : ℝ) * v ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * (1 : ℝ) * (v : ℝ) ^ 2) ∧

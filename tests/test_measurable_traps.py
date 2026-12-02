@@ -5,11 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
+from tensor_engine import Graph, Mono, measurable
 from tensor_engine.provenance import par_mul
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
-from tensor_engine.claims import attainment
-from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
+from tensor_engine.assumptions import VANISHING_Z_DOT
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
 
@@ -161,16 +159,6 @@ def test_independent_branch_discharges_where_detach_does_not():
     assert VANISHING_Z_DOT not in _stated(g, "use")
 
 
-def _discharged_reading_stated(g) -> bool:
-    """Whether ``g`` states the symmetric input reading through a pairing an input can discharge
-    (`positivity.SYMMETRIC_READS`): derived with the others (the Gaussian-only pairings, stated wherever their
-    activation is) not charged."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(attainment, "READINGS", {key: reading for key, reading in READINGS.items()
-                                               if reading is not SYMMETRIC_ACT_INPUT or key in SYMMETRIC_READS})
-        return SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
-
-
 def _fixed_activation(growing: bool):
     """silu of an input odd only under one random draw: a linear map from data (growing: into width, else between
     fixed sizes) or a gain with a random init law."""
@@ -191,21 +179,18 @@ def _fixed_gain(growing: bool):
 
 
 @pytest.mark.parametrize("build, source", [(_fixed_activation, "P"), (_fixed_gain, "gn")])
-def test_fixed_size_draw_keeps_symmetric_input_stated(build, source):
-    g, a, y = build(growing=False)
+def test_fixed_size_draw_has_no_certified_slice_symmetry(build, source):
+    g, a, _ = build(growing=False)
     f = measurable.analyse(g)
     assert source in f.atoms[a.name] and f.parity[a.name].get(source) is None and source not in f.flips
-    assert not f.symmetric(a) and not measurable.symmetric_input(f, y.producer)
-    assert _discharged_reading_stated(g)
+    assert not f.symmetric(a)
 
 
 @pytest.mark.parametrize("build, source", [(_fixed_activation, "P")])
-def test_growing_draw_discharges_symmetric_input(build, source):
-    g, a, y = build(growing=True)
+def test_growing_draw_certifies_slice_symmetry(build, source):
+    g, a, _ = build(growing=True)
     f = measurable.analyse(g)
     assert source in f.flips and f.parity[a.name][source] == -1 and f.symmetric(a)
-    assert measurable.symmetric_input(f, y.producer)
-    assert not _discharged_reading_stated(g)
 
 
 def _readout(growing: bool):
@@ -255,14 +240,12 @@ def test_flip_through_a_scalar_is_not_entrywise_symmetric():
     f = measurable.analyse(g)
     assert f.parity[y.name]["Wg"] == -1
     assert not f.sliced[y.name] and not f.symmetric(y)
-    assert _discharged_reading_stated(g)
 
 
-def test_entrywise_odd_input_discharges_symmetric_activation():
+def test_entrywise_odd_input_has_slice_symmetry():
     g, y = _scalar_gate(scalar=False)
     f = measurable.analyse(g)
     assert f.sliced_along(y, 0) == {"W2"} and f.symmetric(y)
-    assert not _discharged_reading_stated(g)
 
 
 def _pooled(kind: str):
@@ -288,7 +271,7 @@ def test_average_pool_keeps_parity_and_slices():
     assert f.sliced_along(pooled, 0) == {"W"} and f.parity[pooled.name]["W"] == -1
 
 
-def test_a_slice_growing_along_another_axis_keeps_symmetric_input_stated():
+def test_slice_symmetry_requires_coverage_of_every_growing_axis():
     """W x over a fixed feature f into heads h, x carrying a width-growing d: each head's sign is shared along d, so
     its slices do not grow along width (refused, as a per-head gain is); contrast an output (h, e), e growing along
     width, whose rows flip every entry alone along both axes."""
@@ -303,13 +286,12 @@ def test_a_slice_growing_along_another_axis_keeps_symmetric_input_stated():
         f = measurable.analyse(g)
         assert f.sliced_along(z, 1, spread=True) == {"W"} and not f.sliced_along(z, 0)
         assert f.symmetric(z) is widened
-        assert _discharged_reading_stated(g) is not widened
 
 
-def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
+def test_slices_on_a_few_energetic_entries_do_not_certify_slice_symmetry():
     """A random gain on a one-hot position input has a slice per coordinate, but its energy is one entry's, z = g_p
     e_p: with probability independent of width g_p < -3 and hardswish(z) is all zero. The input's entries are not
-    alike, so the reading stays stated; contrast a linear map of the same input, whose rows give alike entries."""
+    alike; contrast a linear map of the same input, whose rows give alike entries."""
     def build(gain: bool):
         g = Graph()
         d = g.dim("d", width=1)
@@ -320,11 +302,9 @@ def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
     g, z = build(gain=True)
     f = measurable.analyse(g)
     assert f.sliced_along(z, 0) == {"gn"} and not f.sliced_along(z, 0, spread=True) and not f.symmetric(z)
-    assert _discharged_reading_stated(g)
     g, z = build(gain=False)
     f = measurable.analyse(g)
     assert f.sliced_along(z, 0, spread=True) == {"W"} and f.symmetric(z)
-    assert not _discharged_reading_stated(g)
 
 
 def test_a_shared_random_parameter_is_an_atom_at_every_use():
@@ -349,7 +329,7 @@ def test_a_shared_random_parameter_is_an_atom_at_every_use():
 
 def test_a_dropout_mask_conditions_the_input():
     """dropout(W h) depends on its fresh mask and is odd under W entry by entry, but its entries are not alike given
-    the mask (the zeroed ones carry nothing), so the symmetric reading stays stated; contrast W h."""
+    the mask (the zeroed ones carry nothing); contrast W h."""
     def build(masked: bool):
         g, vocab, d, e, h = _stem()
         z = g.linear(h, e, "W")
@@ -358,15 +338,14 @@ def test_a_dropout_mask_conditions_the_input():
     g, z = build(masked=True)
     f = measurable.analyse(g)
     assert "noise:drop" in f.atoms[z.name] and f.sliced_along(z, 0) == {"W"} and not f.symmetric(z)
-    assert _discharged_reading_stated(g)
     g, z = build(masked=False)
-    assert measurable.analyse(g).symmetric(z) and not _discharged_reading_stated(g)
+    assert measurable.analyse(g).symmetric(z)
 
 
 @pytest.mark.parametrize("scanned", [True, False])
 def test_a_scan_carries_value_dependence(scanned):
     """A prefix sum of W x along positions still depends on W, and its rule claims no oddness (generic): W reading it
-    back keeps Z-dot and a silu of it keeps the symmetric reading; without the scan both discharge where certified."""
+    back keeps Z-dot and the scan loses slice symmetry."""
     g = Graph()
     width, inner = g.dim("width", width=1), g.dim("in")
     z = g.linear(g.input("x", inner, encoding="dense"), width, "W")
@@ -376,7 +355,6 @@ def test_a_scan_carries_value_dependence(scanned):
     f = measurable.analyse(g)
     assert "W" in f.atoms[s.name] and f.symmetric(s) is not scanned
     assert VANISHING_Z_DOT in _stated(g, "back")
-    assert _discharged_reading_stated(g) is scanned
 
 
 def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
@@ -393,7 +371,7 @@ def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
         act = next(op for op in block.ops if op.kind == "act")
         assert (f.atoms[up.output.name] is None) is exhausted
         assert (VANISHING_Z_DOT in measurable.stated(up, f)) is exhausted
-        assert measurable.symmetric_input(f, act) is not exhausted
+        assert f.symmetric(act.inputs[0]) is not exhausted
 
 
 def _split_storage(gain_first: bool):

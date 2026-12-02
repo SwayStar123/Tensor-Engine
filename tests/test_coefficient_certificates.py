@@ -11,10 +11,12 @@ import math
 import random
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
+from tensor_engine import torch_ops
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import coefficient_certificates as cc
@@ -470,6 +472,23 @@ def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
     if target == "mu[W_v]":
         assert {"attention_value_weight_gradient", "attention_average_energy"} <= set(t.cites)
         assert {"attended_input_correlation", "attention_conditional_law"} <= set(t.assumptions)
+
+
+def test_tanh_coefficient_requires_independence_of_matched_cotangent_and_input():
+    nodes, weights = np.polynomial.hermite.hermgauss(64)
+    x = torch.from_numpy(nodes * np.sqrt(2)).requires_grad_()
+    probability = torch.from_numpy(weights / np.sqrt(np.pi))
+    g = x.detach()
+    y = torch_ops.act(x, "tanh")
+    (matched,) = torch.autograd.grad(y, x, g, retain_graph=True)
+    (derivative,) = torch.autograd.grad(y, x, torch.ones_like(g))
+    product = (probability @ g.square()) * (probability @ derivative.square())
+    assert probability @ matched.square() < product
+
+    _, _, targets, _ = _certified("MlpTanhAdam")
+    target = next(t for t in targets if t.target == "mu[W_in]")
+    assert "act_backward_lower" in target.cites
+    assert "activation_cotangent_independence" in target.assumptions
 
 
 def test_sgd_norm_gain_coefficient():

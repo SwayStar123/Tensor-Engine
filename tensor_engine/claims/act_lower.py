@@ -38,12 +38,6 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Sigmoid", "M
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 
-# the consumer of the symmetric-law clauses: the "symmetric activation input" reading, discharged where
-# `measurable.symmetric_input` certifies the input (each entry's sign flips alone under a law-preserving slice flip)
-_SYMMETRIC_USE = ("at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' "
-                  "reading, discharged where `measurable.symmetric_input` certifies the input")
-
-
 def _pair_identity(op: str) -> str:
     """Lean: lower E z^2 <= E phi(z)^2 <= upper E z^2 on every symmetric measure (z =d -z) with finite E z^2."""
     return f"""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
@@ -64,9 +58,8 @@ def _pair_scaling(op: str) -> str:
 
 ACT_TANH_LOWER = Claim(
     name="act_tanh_lower",
-    used_by=("ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient "
-             "certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq)"),
-    statement=("tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, "
+    used_by="coefficient certificates (`act_gaussian_brackets`, moment tanhSq)",
+    statement=("Real tanh (`Ops.tanhAct`). (1) Any law (a probability space, "
                "X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) "
                "with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). "
                "Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m "
@@ -77,7 +70,7 @@ ACT_TANH_LOWER = Claim(
                "(v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between "
                "(1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates "
                "(Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's "
-               "law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4]."),
+               "law at init (the GP limit, `mlp_limit`). A realized tensor needs its own energy bound."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("min_coef", F(1, 4)),),
     lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ), MemLp X 4 →
@@ -97,8 +90,7 @@ ACT_TANH_LOWER = Claim(
 ACT_SILU_LOWER = Claim(
     name="act_silu_lower",
     bounds=Bounds.LOWER,
-    used_by=("ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
-             + "); coefficient certificates (`act_gaussian_brackets`, moment siluSq)"),
+    used_by="coefficient certificates (`act_gaussian_brackets`, moment siluSq)",
     statement=("SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment "
                "m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[silu(z)^2] <= m/2, from pairing z with -z: "
                "silu(z)^2 + silu(-z)^2 = z^2 (s^2 + (1 - s)^2), s = sigma(z), and 1/2 <= s^2 + (1 - s)^2 <= 1. "
@@ -163,8 +155,7 @@ ACT_BACKWARD_LOWER = Claim(
 
 ACT_GELU_LOWER = Claim(
     name="act_gelu_lower",
-    used_by=("ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
-             + "); coefficient certificates (`act_gaussian_brackets`, moment geluSq)"),
+    used_by="coefficient certificates (`act_gaussian_brackets`, moment geluSq)",
     statement=("Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). "
                "(1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: "
                "m/4 <= E[gelu(z)^2] <= m/2, from pairing z with -z: gelu(z)^2 + gelu(-z)^2 = "
@@ -211,11 +202,12 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
     name="act_leaky_relu_backward_lower",
     bounds=Bounds.LOWER,
-    used_by="ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained)",
-    statement=("The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in "
+    used_by="real-valued special case of attained activation VJP",
+    statement=("The real leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in "
                "[0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. "
                "Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with "
-               "ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2."),
+               "ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma), witnessed by x = -1 and dy = 1. "
+               "The executed negative branch can underflow at init or in training, even with a positive slope."),
     terms=ACT_BACKWARD.terms,
     lean_identity="""
 ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ),
@@ -337,7 +329,7 @@ def _pair_lower(fn: str, executed: str, op: str, s: str) -> Claim:
     """phi(z) = z s(z) with s(-z) = 1 - s(z), 0 <= s <= 1: E z^2/4 <= E phi(z)^2 <= E z^2/2 on every symmetric law."""
     return Claim(
         name=f"act_{fn}_lower",
-        used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, {_SYMMETRIC_USE})",
+        used_by=f"{fn} forward second moment under a symmetric law",
         statement=(f"{executed}, on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian "
                    f"N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with {s}, s(-z) = 1 - s(z) and "
                    f"0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in "
@@ -372,7 +364,7 @@ ACT_SIN_LOWER = _moment_lower(
     "For Z ~ N(0, v), E[sin(Z)^2] = (1 - e^(-2v))/2, between l v - l^2 v^2 and v for every l in [0, 1]. "
     "For v <= 1, l = 1/2 gives the lower bound v/4, positive for v > 0. The Gaussian and uniform variance "
     "premises can fail at init or in training.",
-    "ATTAINS (act forward, sin: the [x] term of its forward rule is attained, for x <= 0)")
+    "sin forward second moment under a Gaussian law")
 
 ACT_ABS_MEAN = Claim(
     name="act_abs_mean",

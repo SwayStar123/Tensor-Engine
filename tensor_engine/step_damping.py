@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from functools import reduce
 
 from . import fixpoint
-from .assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION,
+from .assumptions import (ACT_ENERGY_PREMISES, BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION,
                           NESTED_BUILT_SHARE, Checked, GradientScale)
 from .errors import DerivationError
 from .onset import orders
@@ -24,13 +24,14 @@ def _worse(*statuses: str) -> str:
     return max(statuses, key=_STATUSES.index)
 
 
-def _gradient(retained: Mono | None, built: Estimate | None) -> tuple[Estimate, bool]:
+def _gradient(retained: Estimate | None, built: Estimate | None) -> tuple[Estimate, bool]:
     """A step's gradient, the larger of its retained and built terms, and whether the built term leads on some ray (the
-    larger is not the retained term alone, e.g. an envelope of the two): then it carries the built term's status. A
-    bound below the retained term cannot raise it."""
-    g = mono_max([t for t in (retained, None if built is None else built.value) if t is not None])
-    leads = built is not None and (retained is None or g != retained)
-    return Estimate(g, built.status if leads else "exact"), leads
+    larger is not the retained term alone, e.g. an envelope of the two)."""
+    g = mono_max(term.value for term in (retained, built) if term is not None)
+    if built is None or (retained is not None and g == retained.value):
+        return Estimate(g, retained.status if retained is not None else "exact"), False
+    status = built.status if retained is None or g == built.value else _worse(retained.status, built.status)
+    return Estimate(g, status), True
 
 
 def _peak(before: Estimate | None, g: Estimate) -> Estimate:
@@ -38,6 +39,8 @@ def _peak(before: Estimate | None, g: Estimate) -> Estimate:
     if before is None:
         return g
     top = before.value.max(g.value)
+    if top == before.value == g.value:
+        return before if before.status == "exact" else g
     if top == g.value:
         return Estimate(top, g.status)
     return Estimate(top, before.status if top == before.value else _worse(g.status, before.status))
@@ -189,7 +192,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     graph = d.graph
     geometry = param_geometry(graph)
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
-    first = orders(derivation, optimizer, damping=False).grad[0]      # the init state's gradients (onset's step 1)
+    transient = orders(derivation, optimizer, damping=False)
+    first = transient.grad[0]
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
@@ -211,7 +215,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     accumulated: dict[str, Estimate] = {}     # accumulated change deficit per tensor
     uncertain_updates: dict[str, str] = {}   # parameter -> the status of an update read off a not-exact step
     bounded_reasons: list[str] = []           # why a step's shares are not exact (its changes are then not exact)
-    premises = [s for s in training.stated if s in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)]
+    premises = [s for s in (*transient.stated, *training.stated) if s in ACT_ENERGY_PREMISES]
     changes = []
     for k in range(1, steps + 1):
         for p in trained:
@@ -227,7 +231,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             if start != 1 and not built:
                 raise RuntimeError(f"damping: {p} updates from step {start} but nothing it reads has changed")
             deficit_built = _built_deficit(built) if built else None
-            g, leads = _gradient(G0[p] if start == 1 else None,
+            retained = (Estimate(G0[p], "upper_bound" if p in transient.first_grad_upper else "exact")
+                        if start == 1 and G0[p] is not None else None)
+            g, leads = _gradient(retained,
                                  None if deficit_built is None else Estimate(E[p] - deficit_built.value,
                                                                              deficit_built.status))
             peak[p] = _peak(peak.get(p), g)
@@ -257,7 +263,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED))]
         bounded_reasons += bounded
         premises.extend(s for s in evaluated.stated
-                        if s.name == NESTED_BUILT_SHARE or s in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP))
+                        if s.name == NESTED_BUILT_SHARE or s in ACT_ENERGY_PREMISES)
         read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, "exact" if v == evaluated.attained_delta.get(t) else "upper_bound",
                                      *(uncertain_updates[p] for p in update_dependencies[t]

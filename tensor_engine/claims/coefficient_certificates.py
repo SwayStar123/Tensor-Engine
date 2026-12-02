@@ -55,7 +55,8 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   output's gradient (`attention_value_weight_gradient`), read as u marked with the op's `Primitive.averaging`;
   only a bias, a reshape or the weight update of the linear producing the values read it (the gradient at one key
   needs the law of p); the probabilities' backward (to W_q / W_k) is not read;
-  tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
+  tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`activation_cotangent_independence`,
+  `act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
 
@@ -1246,12 +1247,12 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         lower_claim = "act_gelu_backward_lower" if fn == "gelu" else "act_backward_lower"
         if x.exact and x.ms.x == Mono():
             moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
-            ms = g.ms * moment                                       # (1) of the lower claim: exact under independence
+            ms = g.ms * moment                                       # the matched scalar pair (g_i, x_i) factors
             abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup
             result = _gradient_provenance(
                 Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
                         g.cites + (lower_claim, "act_gaussian_brackets"),
-                        g.assumptions + ("gradient_independence",), g.nz,
+                        g.assumptions + ("activation_cotangent_independence",), g.nz,
                         g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
             return result
         if fn not in FLAT_DERIVATIVE:
@@ -1261,7 +1262,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         result = _gradient_provenance(
             Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
                     g.cites + (claim, "act_gaussian_brackets"),
-                    g.assumptions + ("gradient_independence",), g.nz,
+                    g.assumptions + ("activation_cotangent_independence",), g.nz,
                     g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
         return result
     if k == "norm":
@@ -1711,6 +1712,9 @@ ASSUMPTION_TEXT = {
                              "the Tensor Programs gradient-independence assumption, not exact: it can fail at Theta(1) "
                              "for a gradient built from W's own forward output (a loss on W y: the Z-dot term, a norm's "
                              "radial share; P39, `transpose_sandwich`, `radial_share_bound`)",
+    "activation_cotangent_independence": "at init each incoming cotangent entry g_i is independent of its matched "
+                                         "pre-activation x_i in the coefficient law, so E[g_i^2 phi'(x_i)^2] = "
+                                         "E[g_i^2] E[phi'(x_i)^2]; a cotangent built from x_i can violate this",
     "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
                               "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "

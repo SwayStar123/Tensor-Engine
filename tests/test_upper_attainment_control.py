@@ -10,9 +10,11 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, damping, derive_for, parameterize, torch_ops
-from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
+from tensor_engine.onset import orders
+from tensor_engine.primitives import of
 from tensor_engine.readings import reading
 from tensor_engine.solve import evaluate
 from tensor_engine.torch_model import GraphModel, Shape
@@ -63,6 +65,11 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
     assert "W" in flagged and "W_out" not in flagged
     stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
     assert stated and all(f"{name}: " in stated[0].statement for name in ("W",))
+    transient = orders(d, ADAM, damping=False)
+    assert "W" in transient.first_grad_upper and "W_out" not in transient.first_grad_upper
+    report = damping(d, ADAM, steps=1)
+    assert report.steps["W"][0].status == report.update("W", 1).status == "upper_bound"
+    assert report.update("W_out", 1).status == "exact"
     reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):
@@ -82,6 +89,11 @@ def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
     assert attains_table()[("act", "backward", "act_backward", 0, "bounded_decay: in0: g")] == (
         "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
     assert ATTAINED_ACT_VJP in d.stated
+    premises = {ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP}
+    stripped = replace(d, stated=tuple(s for s in d.stated if s not in premises))
+    for run in (orders(d, ADAM), orders(stripped, ADAM, reading=d.assumptions)):
+        assert premises <= set(run.stated)
+        assert run.grad[0]["W"] is not None and "W" not in run.first_grad_upper
     predicted = [d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS]
     measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
     assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
@@ -173,6 +185,41 @@ def test_bounded_exp_vjp_can_underflow_in_the_float32_kernel():
     assert torch.count_nonzero(vjp) == 0
     key = ("act", "backward", "act_exp_backward", 0, "exp: in0: g")
     assert READINGS[key] is ATTAINED_ACT_VJP
+
+
+def test_leaky_relu_negative_branch_can_underflow_in_float32():
+    for width in (1, 64):
+        x = -torch.ones(width, dtype=torch.float32, requires_grad=True)
+        y = torch_ops.act(x, "leaky_relu@1e-50")
+        (vjp,) = torch.autograd.grad(y, x, torch.ones_like(x))
+        assert torch.count_nonzero(y) == torch.count_nonzero(vjp) == 0
+
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
+    a = g.act(h, "leaky_relu", "a", negative_slope=1e-50)
+    g.loss(g.linear(a, g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    for direction, claim, role, premise in (
+        ("forward", "act_leaky_relu_forward", "x0", ATTAINED_ACT_FORWARD),
+        ("backward", "act_backward", "in0: g", ATTAINED_ACT_VJP),
+    ):
+        key = ("act", direction, claim, 0, f"leaky_relu: {role}")
+        assert attains_table()[key] == ("conditional", f"{claim} given {premise.name}")
+        assert READINGS[key] is premise and premise in d.stated
+
+
+def test_bounded_exp_execution_range_excludes_overflow_at_change_endpoints():
+    x, dx = torch.tensor([100.0], dtype=torch.float32), torch.tensor([1.0], dtype=torch.float32)
+    start, end = torch_ops.act(x, "exp"), torch_ops.act(x + dx, "exp")
+    assert start.isinf().all() and end.isinf().all() and (end - start).isnan().all()
+
+    g = Graph()
+    h = g.act(g.input("x", g.dim("in"), encoding="dense"), "tanh", "bounded")
+    a = g.act(g.offset(h, "shift", value=100.0), "exp", "a")
+    premise = next(s for s in of(a.producer).stated(a.producer) if s.name == "bounded input range at a")
+    assert "act_exp_lipschitz" in premise.consequence
+    assert "both endpoints of every full or partial change" in premise.statement
+    assert "strictly below the activation's overflow threshold in the execution dtype" in premise.statement
 
 
 def test_nonpositive_exp_upper_reading_requires_partial_endpoints():

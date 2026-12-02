@@ -902,8 +902,7 @@ ASSUMPTION_DISPOSITIONS = {
     "attained activation change": ("each realized aggregate keeps the energy of its largest witnessed part up to "
                                    "a constant, and the executed activation retains a fixed share of its energy"),
     "attained activation VJP": "the executed VJP retains a fixed share of every realized cotangent's energy",
-    "Gaussian activation input": "conditional moment bound for sin on a centred Gaussian of bounded variance",
-    "tanh input moments": "conditional bound from bounded second moment and fourth-moment ratio (act_tanh_lower)",
+    "attained activation forward": "the executed output retains a fixed share of the realized forward energy reading",
     "ReLU6 forward energy": "entries in (0, 6] carry a fixed share of realized input energy",
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
@@ -1098,7 +1097,6 @@ ASSUMPTION_DISPOSITIONS = {
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
-    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
                    "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
     "spread ids": ("checked at init on declared data (`validate.uniform_ids`) — computed ids not enumerated spread over "
@@ -1227,9 +1225,8 @@ RESEARCH_AREA_REASONS = {
                         "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
                         "are the triangle inequality, evidence for neither; not a shipped rule"),
-    "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
-                 "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
-                 "scaling theorems, so no claim is wholly read"),
+    "ActLower": ("activation moment bounds and real-valued floors; AbsInt uses identity theorems for moment witnesses "
+                 "and the engine's realized lower readings state energy premises"),
 }
 
 

@@ -74,7 +74,6 @@ class RowInfo:
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
     holds: frozenset[str] = frozenset()   # the op's structural side conditions at init (`InitStructure.met`)
-    discharged: frozenset[attainment.Key] = frozenset()
 
     @property
     def cited(self) -> tuple[attainment.Key, ...]:
@@ -309,13 +308,11 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, 
         cites = (_cites(term, op, _targets(channel), calls, pieces, symbolic, cache)
                  if term is not None and op is not None and cls != "definition" else ())
         symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
-        keys = (key for form in cites for reading in form for factor in reading.factors for key in factor)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
                              str(term) if term is not None else "", cites, assumption, symbols,
                              primitives.of(op).variant(op) if op is not None else None,
-                             init.met(op) if op is not None else frozenset(),
-                             init.discharged(op, keys) if op is not None else frozenset()))
+                             init.met(op) if op is not None else frozenset()))
     return infos
 
 
@@ -417,7 +414,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
-    "conditional": the lower readings require undischarged premises (basis: the claims and premises);
+    "conditional": the lower readings require stated premises (basis: the claims and premises);
     "upper_only":  the above fails whatever the keys the table lacks (`attainment.missing`) say (basis: the upper-only
                    keys' reasons);
     "uncited":     the row's term is no rule term, or its classification needs a key the table lacks (basis: those
@@ -432,7 +429,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
         return "requirement", []
     found = {key: gated(key, table[key], lambda: row.holds) for key in row.cited if key in table}
     premises = {key: READINGS[key] for key, (how, _) in found.items()
-                if how in ("exact", "lower", "conditional") and key in READINGS and key not in row.discharged}
+                if how in ("exact", "lower", "conditional") and key in READINGS}
     conditional = {key: detail if how == "conditional" else f"{detail or key.source} given {premises[key].name}"
                    for key, (how, detail) in found.items() if how == "conditional" or key in premises}
     reasons = [f"{key.source}#{key.index}: {detail}" for key, (how, detail) in found.items() if how == "upper_only"]

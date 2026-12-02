@@ -208,7 +208,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
         raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
-        _, _, grads, _ = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+        grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
     except DerivationError as error:
         raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
