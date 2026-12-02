@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import functools
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 import sys
 
@@ -16,8 +18,14 @@ from scipy.stats import binom
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine.assumptions import TAIL_CHANCE, TAIL_SHORTFALL
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import Route, route
+
+OPTIMIZERS = tuple(o.with_settings(momentum=0.0) for o in (ADAM, MUON))     # momentum-free steps, derived for as run
+SEQ = 8             # tokens per sequence; the batch sets the per-step count P = batch x SEQ (`tail_batch`)
+PROBE_BATCH = 2     # the batch of the trace `tail_batch` reads the selection tails' counts from
+RAY = ("width", "experts")     # the measured builds move both together
 
 
 class RoutedBlock(nn.Module):
@@ -85,9 +93,11 @@ class NullCalibration:
 
 
 @functools.cache
-def _traced():
-    return trace(lambda width, experts: RoutedBlock(width, experts), lambda m: (torch.randint(0, 32, (2, 8)),),
-                 None, {"token_ids": "BT"}, axes={"width": (8, 16), "experts": (4, 8)})
+def _traced(batch: int = PROBE_BATCH):
+    """The block traced at the run's per-step shape (``batch`` x `SEQ`), so its selection counts are the run's."""
+    # based on the measured experts = width ray: the router's init_std envelope moves jointly only along it (`joint`)
+    return trace(lambda width, experts: RoutedBlock(width, experts), lambda m: (torch.randint(0, 32, (batch, SEQ)),),
+                 None, {"token_ids": "BT"}, axes={"width": (8, 16), "experts": (8, 16)})
 
 
 def _score_sums(model: RoutedBlock, generator: torch.Generator, null_ensembles=512, denominator_shuffles=16):
@@ -135,13 +145,42 @@ def _score_sums(model: RoutedBlock, generator: torch.Generator, null_ensembles=5
 
 
 @functools.cache
-def derivation(optimizer, gradient_scale="training"):
-    return derive_for(_traced().graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+def derivation(optimizer, gradient_scale="training", batch: int = PROBE_BATCH):
+    return derive_for(_traced(batch).graph, optimizer, Assumptions(gradient_scale=gradient_scale))
 
 
 @functools.cache
-def _rules(optimizer):
-    return parameterize(derivation(optimizer), optimizer)
+def _rules(optimizer, batch: int = PROBE_BATCH):
+    return parameterize(derivation(optimizer, batch=batch), optimizer)
+
+
+def tail_batch(widths, steps: int) -> int:
+    """The least batch whose per-step count puts every build of the experts = width ray at ``widths`` (and the base
+    build, the reference) inside each routed rule's selection tail (`route.SelectionTail`) over a run of ``steps``
+    optimizer steps: c - c/P >= (2 / delta^2) ln(N T / eta), with c = P k / N, P and N at the build from the probe
+    trace's counts and orders (c and P scale with the batch) and delta, eta the engine's (`LIMITING_MEMBER_TAIL`)."""
+    tails = {p.tail for optimizer in OPTIMIZERS for rule in _rules(optimizer).values() for p in rule.past_crossover
+             if p.tail is not None}
+    if not tails:
+        raise ValueError("no routed rule rests on a selection tail")
+    base = _traced().bases
+    gain = 2 / TAIL_SHORTFALL ** 2
+
+    def at(count, width) -> float:      # a count at the build of ``width`` (the ray's axes move, the batch is held)
+        value, orders = count
+        if value is None:
+            raise ValueError("a selection tail's base count is unrecorded")
+        ratios = {axis: Fraction(width, base[axis]) for axis in RAY}
+        return float(value) * math.prod(float(ratios.get(axis, 1)) ** float(order) for axis, order in orders)
+
+    def needed(tail, width) -> int:     # the least batch with c (1 - 1/P) >= gain ln(N T / eta) at ``width``
+        per_batch = at(tail.selected, width) / PROBE_BATCH, at(tail.positions, width) / PROBE_BATCH
+        bound = float(gain) * math.log(at(tail.members, width) * steps / float(TAIL_CHANCE))
+        batch = 1
+        while per_batch[0] * batch * (1 - 1 / (per_batch[1] * batch)) < bound:
+            batch += 1
+        return batch
+    return max(needed(tail, width) for tail in tails for width in {base["width"], *widths})
 
 
 def derived_alignment_gap(optimizer):
@@ -153,26 +192,27 @@ def derived_alignment_gap(optimizer):
     return gap.at({"width": 1, "experts": 1})
 
 
-def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: int = 4) -> Measurement:
+def measure(width: int, seed: int, optimizer, backward_steps: int, batch: int) -> Measurement:
     """Train one joint-ray model and measure the last step's score VJP against its shuffled-coordinate null."""
     if backward_steps < 1:
         raise ValueError(f"backward_steps must be positive, got {backward_steps}")
     torch.manual_seed(1729)
-    traced = _traced()
-    rules = _rules(optimizer)
+    traced = _traced(batch)
+    rules = _rules(optimizer, batch)
     torch.manual_seed(seed)
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
+    steps = backward_steps - 1      # the optimizer steps before the measured backward, at every width
     groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
-                                 reference=traced.bases)
-    engine = EngineOptimizer(groups, momentum=0.0)
+                                 reference=traced.bases, base_steps=(steps, steps))
+    engine = EngineOptimizer(groups)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)
     for step in range(backward_steps):
         engine.zero_grad()
-        x = torch.randint(0, 32, (batch, 8), generator=generator)
-        target = torch.randint(0, 32, (batch, 8), generator=generator)
+        x = torch.randint(0, 32, (batch, SEQ), generator=generator)
+        target = torch.randint(0, 32, (batch, SEQ), generator=generator)
         model.diagnostics = step == backward_steps - 1
         loss = F.cross_entropy(model(x).flatten(0, 1), target.flatten())
         loss.backward()
@@ -214,9 +254,12 @@ def calibrate_null_contrast(measurements: list[Measurement], control: bool = Fal
     return NullCalibration(interval, tuple(endpoint_confidence), tuple(map(float, slopes)))
 
 
-def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4):
+def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch: int | None = None):
+    """Each optimizer's measurements; ``batch`` defaults to `tail_batch`'s, so every build's eps is the engine's."""
+    batch = tail_batch(widths, backward_steps - 1) if batch is None else batch
+    print(f"batch {batch} x {SEQ} tokens per step")
     results = {}
-    for optimizer in (ADAM, MUON):
+    for optimizer in OPTIMIZERS:
         measured = [measure(width, seed, optimizer, backward_steps, batch) for width in widths for seed in seeds]
         results[optimizer.name] = measured
         calibration = calibrate_null_contrast(measured)
@@ -247,7 +290,7 @@ def main():
     parser.add_argument("--widths", default="8,12,16,24")
     parser.add_argument("--seeds", default="0,1,2")
     parser.add_argument("--backward-steps", type=int, default=8)
-    parser.add_argument("--batch", type=int, default=4)
+    parser.add_argument("--batch", type=int, default=None, help="default: the least inside the selection tail")
     args = parser.parse_args()
     torch.set_num_threads(1)
     run(tuple(map(int, args.widths.split(","))), tuple(map(int, args.seeds.split(","))), args.backward_steps, args.batch)

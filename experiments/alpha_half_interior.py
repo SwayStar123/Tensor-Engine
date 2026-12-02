@@ -18,7 +18,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
+from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
@@ -52,7 +52,7 @@ def run(d, rules, depth, distinct, steps=10, lr=3e-3, seeds=2):
 
 
 def main():
-    d = derive(graph, Assumptions(), init_independent_of=("depth",))
+    d = derive_for(graph, ADAM, Assumptions(), init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     for distinct in (256, 4):
         print(f"\n=== tokens drawn from {distinct} distinct values")

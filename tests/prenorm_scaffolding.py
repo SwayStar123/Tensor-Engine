@@ -75,7 +75,7 @@ class PrenormStack:
 
     def train(self, steps):
         group = lambda k: k.rstrip("0123456789")                 # noqa: E731
-        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2],
+        groups = [{"optimizer": ADAM, "betas": BETAS, "params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2],
                    "direction": "adam"}
                   for k in self.p]
         opt = EngineOptimizer(groups)

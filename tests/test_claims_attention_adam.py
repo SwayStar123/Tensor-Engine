@@ -59,7 +59,7 @@ def _wo_pivots(S, T, n, seed, y=None, eps0=EPS0):
     params.append(torch.randn(n, generator=gen, dtype=D).requires_grad_())
     lrs = [ETA / math.sqrt(n)] * 4 + [ETA]
     epss = [eps0 / (n * math.sqrt(n))] * 4 + [eps0 / n]
-    opt = EngineOptimizer([{"betas": BETAS, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": BETAS, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
                            for p, lr, e in zip(params, lrs, epss)])
     fwd, bwd, steps = [], [], []
     for t in range(T + 1):
@@ -163,7 +163,7 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas, eps=None):
         val = lambda mono: mono.value({"width": float(n), "seq": float(H.shape[0])})
         lrs = [ETA * val(rules[k].lr) for k in names]
         epss = [EPS0 * val((eps or {}).get(k, rules[k].eps)) for k in names]
-    opt = EngineOptimizer([{"betas": betas, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": betas, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
                            for p, lr, e in zip(params, lrs, epss)])
     out = []
     for t in range(T + 1):

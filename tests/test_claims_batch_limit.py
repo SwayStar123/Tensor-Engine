@@ -310,7 +310,7 @@ def _sgd_run(X, labels, weights, init, n, T):
     """T shipped `EngineOptimizer` SGD steps (lr η n) on Σ_s weights[s] softplus(-y_s f(x_s)); the weights and the
     outputs on every input after each step."""
     params = [p.clone().requires_grad_(True) for p in init]
-    opt = EngineOptimizer([dict(params=[p], lr=ETA * n, direction="sgd", betas=(0.0, 0.0)) for p in params])
+    opt = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=ETA * n, direction="sgd", betas=(0.0, 0.0)) for p in params])
     x, y, w = torch.tensor(X, dtype=D), torch.tensor(labels, dtype=D), torch.tensor(weights, dtype=D)
     record = []
     for _ in range(T):
@@ -386,7 +386,7 @@ def test_lean_batch_step_is_torch_batch_mean_sgd():
     for got, want in zip(_lean_step(cfg, U, W, v), ref):
         assert torch.allclose(got, want, rtol=1e-11, atol=1e-13)
     shipped = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(params=[p], lr=cfg.eta * n, direction="sgd", betas=(0.0, 0.0)) for p in shipped])
+    opt = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=cfg.eta * n, direction="sgd", betas=(0.0, 0.0)) for p in shipped])
     opt.zero_grad()
     mean_loss(cfg, *shipped).backward()
     opt.step()
@@ -445,7 +445,7 @@ def test_engine_sgd_rules_are_this_network():
     params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
               (v / n).reshape(1, n).requires_grad_(True)]
     names = ("W_in", "W_h1", "W_out")
-    opt = EngineOptimizer([dict(params=[p], lr=cfg.eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
+    opt = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=cfg.eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
                            for p, k in zip(params, names)])
     X = torch.tensor(cfg.X, dtype=D)
     y = torch.tensor(cfg.y[:cfg.B], dtype=D)

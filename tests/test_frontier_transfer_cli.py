@@ -75,7 +75,7 @@ def _fake_sweep(monkeypatch):
                 "module_changes": {"m": sizes[axis] ** (0.01 * (seed - 1))}, "module_expected": {"m": 0.0},
                 "optimizer_groups": []}
 
-    monkeypatch.setattr(frontier_transfer, "engine", lambda model: (
+    monkeypatch.setattr(frontier_transfer, "engine", lambda model, *run: (
         SimpleNamespace(bases={a: low for a, (low, _) in REPLICAS[model].trace_axes.items()}), None))
     monkeypatch.setattr(frontier_transfer, "text", lambda seq: None)
     monkeypatch.setattr(frontier_transfer, "run_one", run_one)

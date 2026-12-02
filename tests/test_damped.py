@@ -1,5 +1,6 @@
 """The damped statistic: what each executed step adds its eps to (`damped`, `EngineOptimizer.damped`), and the
 conformance row comparing its measured scaling with the rendered eps exponent (`validate`'s "damped" quantity)."""
+from dataclasses import replace
 import math
 from fractions import Fraction
 
@@ -9,7 +10,8 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
-from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL
+from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
@@ -93,7 +95,7 @@ def _sizes(transform, c: float, steps: int = 3) -> list[float]:
     torch.manual_seed(0)
     gradients = [torch.randn(6, 5, dtype=torch.double) for _ in range(steps)]
     weight = nn.Parameter(torch.randn(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
                           record_damping=True)
     for g in gradients:
         weight.grad = c * g
@@ -129,7 +131,7 @@ def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2
     momentum."""
     g = torch.randn(6, 5, dtype=torch.double, generator=torch.Generator().manual_seed(3))
     weight = nn.Parameter(torch.zeros(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
                             "lr": 1e-3}], record_damping=True)
     weight.grad = g
     opt.step()
@@ -142,7 +144,7 @@ def test_a_max_of_uses_records_its_governing_steps():
     for solve in (False, True):
         transform = Dual(solve=solve).resolved(param_geometry(models.deep_transformer(tied=True))["embed"])
         weight = nn.Parameter(torch.randn(2, 5, dtype=torch.double))
-        opt = EngineOptimizer([{"params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-3,
+        opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-3,
                                 "lr": 1e-3}], record_damping=True)
         weight.grad = torch.randn(2, 5, dtype=torch.double)
         opt.step()
@@ -150,7 +152,7 @@ def test_a_max_of_uses_records_its_governing_steps():
 
 
 WEIGHT = nn.Parameter(torch.randn(6, 5))
-SHAMPOO_STEP = EngineOptimizer([{"params": [WEIGHT], "transform": Kronecker("1/4", "1/4"), "betas": BETAS, "eps": 1e-8,
+SHAMPOO_STEP = EngineOptimizer([{"optimizer": SHAMPOO, "params": [WEIGHT], "transform": Kronecker("1/4", "1/4"), "betas": BETAS, "eps": 1e-8,
                                  "lr": 1e-3}], record_damping=True)
 
 
@@ -373,6 +375,47 @@ def test_a_unit_at_roundoff_is_reported_in_the_verdict():
     assert "unmeasured: unit 0 at roundoff" in str(check) and validate.gate([check], 0.15) == ([], [str(check)])
 
 
+@pytest.mark.parametrize("read, dropped", [
+    ((1, 2), "ratio 2: [], ratio 2: [], ratio 8: [1], ratio 8: [1]"),      # across the ratios
+    ((1,), "ratio 2: [], ratio 2: [1], ratio 8: [1], ratio 8: [1]"),       # across the seeds at one ratio
+    ((), None)])
+def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read, dropped, monkeypatch):
+    """Each parameter given a second damped unit, half its first, at roundoff in float32: read again stable at some
+    (ratio, seed) runs (``read``, in run order) but unread at others, the limiting unit would switch between them (a
+    slope of no single quantity), so every damped row is undetermined, not fitted: its coverage lost
+    (`Unresolved.MIXED_ROUNDOFF`) and `gate` leaves it unresolved, no failure; unread at every run, the same unit is
+    dropped everywhere and the row is still judged (and passes, never as a pass: `Check.unmeasured`)."""
+    real_smallest, calls = validate.smallest_damped, []
+
+    def smallest(steps, blocks):
+        sizes, _ = real_smallest(steps, blocks)
+        return ({name: units + [math.inf] for name, units in sizes.items()},
+                {name: {len(units): {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()})
+
+    def resolved(sizes, roundoff, narrow, wide):
+        calls.append(None)
+        if len(calls) in read:      # stable in float64: read
+            for units in sizes.values():
+                units[-1] = units[0] / 2
+            return set()
+        return {(name, len(units) - 1) for name, units in sizes.items()}
+    monkeypatch.setattr(validate, "smallest_damped", smallest)
+    monkeypatch.setattr(validate, "resolved_roundoff", resolved)
+    ratios = (2, 8)
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", ratios=ratios, base_depth={}, seeds=2,
+                                                **{k: MLP[k] for k in ("base", "batch", "seq")})
+    assert len(calls) == 4
+    rows = _damped(validate.compare(d.graph, d, "width", ratios, data, rules, executed=executed))
+    assert {c.name for c in rows} == set(rules)
+    for c in rows:
+        if dropped:
+            assert f"its units unread at roundoff differ across the ratios or seeds ({dropped})" in c.undetermined
+            assert validate.Unresolved.MIXED_ROUNDOFF in c.unresolved, c
+            assert validate.gate([c], ALLOWANCE, ERROR_RATE) == ([], [str(c)]) and not validate.fired([c], ALLOWANCE)
+        else:
+            assert c.undetermined is None and c.unmeasured and c.failure(ALLOWANCE, ERROR_RATE) is None, c
+
+
 def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(monkeypatch):
     """`measure` with its damped records turned off steps and measures the same: every forward, gradient, parameter
     and change row equal to the bit."""
@@ -529,18 +572,43 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag, as `conformance` does, and `gate` passes neither row."""
+    flag on every row, as `conformance` does; their experts grow with width at one position per step, across their
+    routed selection's crossover and outside their selection's tail bound (`route.SelectionTail`), so they are
+    undetermined, and `gate` passes neither row: it leaves them unresolved."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
     assert set(executed.unmeasured) == {"expert_up", "expert_down"}
     rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
                                                         executed=executed))}
-    direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
-    assert [str(c) for c in rows.values()] == [str(c) for c in direct]
-    unresolved = validate.gate(list(rows.values()), SMALL_SIZES)[1]
+    direct = {c.name: c for c in _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))}
+    assert {n: (str(c), c.undetermined, c.unmeasured) for n, c in rows.items()} == {
+        n: (str(c), c.undetermined, c.unmeasured) for n, c in direct.items()}
+    failing, unresolved = validate.gate(list(rows.values()), SMALL_SIZES)
+    assert failing == []
     for name, why in executed.unmeasured.items():
-        assert rows[name].unmeasured == why and any(line.startswith(str(rows[name])) for line in unresolved)
+        assert rows[name].unmeasured == why and "routed member selected" in rows[name].undetermined
+        assert LIMITING_MEMBER_TAIL.name in rows[name].undetermined
+        assert str(rows[name]) in unresolved
+
+
+def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
+    """A determined damped row whose measurement left a unit unread (`Executed.unmeasured`, here marked on the MLP's
+    own run): `compare` keeps the flag and `gate` neither passes nor fails it, but leaves it unresolved. A guard of the
+    path the sparse case above no longer takes (its rows are crossed)."""
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", base_depth={}, **MLP)
+    why = "unmeasured: unit 0 at roundoff at ratio 2"
+    flagged = replace(executed, unmeasured={"W_in": why})
+    rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", MLP["ratios"], data, rules,
+                                                        executed=flagged))}
+    plain = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", MLP["ratios"], data, rules,
+                                                         executed=executed))}
+    row = rows["W_in"]
+    assert row.undetermined is None and row.unmeasured == why and plain["W_in"].unmeasured is None
+    failing, unresolved = validate.gate([row], ALLOWANCE)
+    assert validate.gate([plain["W_in"]], ALLOWANCE) == ([], [])       # the run's own row passes
+    assert failing == [] and unresolved == [str(row)]
+    assert {n for n, c in rows.items() if c.unmeasured is not None} == {"W_in"}
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():

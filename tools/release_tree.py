@@ -1,7 +1,8 @@
-"""The public release tree: the files of HEAD on an allowlist, for the squashed release commit, with each reference to
-a cited file (a paper's source) rewritten into its citation. `python tools/release_tree.py <empty dir>` writes it. It
-refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term,
-and while a release model has a known conformance miss (`tests/known_misses.py`).
+"""The public release tree: the files of HEAD its manifest lists (`MANIFEST`; every other file is refused), for the
+squashed release commit, with each reference to a cited file (a paper's source) rewritten into its citation.
+`python tools/release_tree.py <empty dir>` writes it and lists the files neither listed nor excluded. It refuses
+while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term, and
+while a release model has a known conformance miss (`tests/known_misses.py`).
 The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
 from __future__ import annotations
 
@@ -18,8 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
-ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
-DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
+# the reviewed public files, one path per line: every file it does not name is refused (a new file is exported only
+# once a reviewed change lists it)
+MANIFEST = "tools/release_files.txt"
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
 DROPPED = "names a dropped file"
 BINARY = "binary file (unscanned)"
@@ -28,18 +30,27 @@ AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE
 VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}(?P=q)|"
          r"(?!0x)(?=[A-Za-z0-9/+=-]*[0-9])(?=[A-Za-z0-9/+=-]*[A-Za-z])[A-Za-z0-9/+=-]{16,}(?![\w(.]))")
 TEX = r"(?!(?:Omega|Theta|Delta|Gamma|Lambda|Sigma|Phi|Psi|Pi|Xi|Upsilon|[RNZQC])\b)"  # capitalised TeX commands
+TEX_MAP = r"(?!(?:to|mapsto|[a-z]*arrow|times|ge|le|geq|leq|in|subset|mathbb|mathcal)\b)"  # a map's TeX
 # kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
 GENERIC = {
-    # a Windows drive path (a capitalised directory or a system root, not a TeX command) or UNC share, a POSIX home,
-    # an MSYS drive (`/<drive letter>/<Dir>/`)
+    # a Windows drive path (a capitalised directory or a system root, or two segments of 2+ characters, the first
+    # possibly spaced, not TeX such as `f:\Omega\to` or an escape such as `E:\n`; `\\` escaped or not) or UNC share,
+    # a POSIX home, an MSYS drive (`/<drive letter>/<dir>/`)
     "local path": tuple(map(re.compile, (
-        r":\\(?<=(?<![\w\\$,{(|])[A-Za-z]:\\)" + TEX +
+        r":\\(?<=(?<![\w\\$,{(|?])[A-Za-z]:\\)\\?" + TEX +
         r"(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|projects|data|program files|windows|temp)\b)",
+        r":\\(?<=(?<![\w\\{$])[A-Za-z]:\\)\\?" + TEX + TEX_MAP + r"[\w.-]{2,}(?: [\w.-]+)*\\\\?" + TEX_MAP +
+        r"[\w.-]{2,}",
         r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
         r"\\\\(?<=(?<![\w\\]\\\\))[A-Za-z][\w.-]*\\[\w$.-]+",
-        r"/(?<![\w.]/)(?:home|[Uu]sers)/[^/\s\"'`]+",
+        r"/(?<![\w.]/)(?i:home|users)/[^/\s\"'`]+",
         r"/root(?<![\w.]/root)(?=/)",
-        r"/(?<![\w./-]/)[a-z]/(?:Users|[A-Z][\w.-]*)/"))),
+        r"/(?<![\w./-]/)[A-Za-z]/[A-Za-z][\w.-]+/"))),
+    # an address other than a reserved domain's (RFC 2606 / 6761: example.com/.net/.org and the .example, .test,
+    # .invalid, .localhost top levels, with their subdomains) or a no-reply one (not `\n@decorator`)
+    "email": (re.compile(r"@(?<=[\w.%+-]@)(?<!\\[a-z]@)(?<!noreply@)"
+                         r"(?!(?:[\w-]+\.)*(?:example\.(?:com|net|org)|example|test|invalid|localhost)(?![\w-]|\.\w))"
+                         r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b"),),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (
         r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -53,7 +64,8 @@ GENERIC = {
 
 
 def private():
-    """The private list (EXCLUDE, CITED_DIRS, TERMS, citations), or None where it is absent: the exported tree."""
+    """The private list (EXCLUDE, CITED_DIRS, LOCAL_IGNORES, TERMS, citations), or None where it is absent (the exported
+    tree)."""
     if not PRIVATE.exists():
         return None
     spec = importlib.util.spec_from_file_location("release_tree_private", PRIVATE)
@@ -62,8 +74,19 @@ def private():
     return module
 
 
-def public(path: str, exclude: tuple[str, ...]) -> bool:
-    return (path in ROOT_FILES or path.startswith(DIRS)) and not path.startswith(exclude)
+def listed(head: dict[str, tuple[int, bytes]]) -> frozenset[str]:
+    """The paths the manifest of ``head`` names."""
+    return frozenset(head[MANIFEST][1].decode("utf-8").split())
+
+
+def public(head: dict[str, tuple[int, bytes]], exclude: tuple[str, ...]) -> set[str]:
+    """The files of ``head`` its manifest lists, less the excluded ones."""
+    return {path for path in listed(head) & set(head) if not path.startswith(exclude)}
+
+
+def unreviewed(head: dict[str, tuple[int, bytes]], exclude: tuple[str, ...]) -> list[str]:
+    """The files of ``head`` neither listed nor excluded: refused by default, to be classified."""
+    return sorted(path for path in set(head) - listed(head) if not path.startswith(exclude))
 
 
 def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
@@ -137,12 +160,24 @@ def unlisted(data: bytes, dropped: set[str]) -> bytes:
     return data
 
 
+def ignores(data: bytes, blocks: tuple[str, ...]) -> bytes:
+    """A .gitignore without ``blocks`` (those naming private local material), each of which it must hold."""
+    text = data.decode("utf-8")
+    missing = [block for block in blocks if block not in text]
+    if missing:
+        raise ValueError(f".gitignore blocks to drop that it does not hold: {missing}")
+    for block in blocks:
+        text = text.replace(block, "")
+    return text.encode()
+
+
 def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
-    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths."""
-    files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
+    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitignore without
+    private local material."""
+    files = {path: head[path] for path in public(head, rules.EXCLUDE)}
     dropped = set(head) - set(files)
-    listed = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
-    cited = cite(listed, rules.citations(head))
+    kept = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
+    cited = cite(kept, rules.citations(head)) | {".gitignore": ignores(files[".gitignore"][1], rules.LOCAL_IGNORES)}
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
 
@@ -171,6 +206,10 @@ def main(out: Path) -> int:
     from tests.known_misses import release_blockers
     head = head_files()
     files = export(head, rules)
+    refused = unreviewed(head, rules.EXCLUDE)
+    if refused:
+        print("\n".join(f"{path}: refused (neither listed nor excluded)" for path in refused))
+        print(f"{len(refused)} files refused by default; list ({MANIFEST}) or exclude each")
     found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
                                             for m in release_blockers()]
     if found:

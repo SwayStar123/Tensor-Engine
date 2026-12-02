@@ -1066,7 +1066,7 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     def refuse(message):
         decision.append(message)
         model.refuse(message)
-    if eps > 0 and isinstance(x.noise(), Unknown):     # continuous across its threshold: no jump at the lead
+    if eps > 0 and isinstance(x.noise(), Unknown):     # continuous across its threshold: no jump at the leading term
         model.rests_on(op.output.name, CLAMP_BRANCH_PARTICLES)
     else:
         refuse_untracked(x, refuse, name)

@@ -3,7 +3,8 @@
 ``python -m experiments.release.dryrun --root DIR`` (DIR is new, empty, or an earlier dry-run root, which is cleared) writes ``DIR/dryrun.json`` and exits 1 when a
 stage does not behave as the protocol requires. The gpt2 tokenizer cannot be fetched offline, so `preprocess
 tokenize --tokenizer gpt2` runs on a byte-level BPE stand-in trained on the synthetic corpus; the runs train on the
-`bytes` tokenization that the smoke configs name (``data/bytes``).
+`bytes` tokenization that the smoke configs name (``data/bytes``). The root is marked a dry-run root
+(`sweep.DRYRUN`), so its Stage 1a registry, listed by `sweep` and admitted by `train`, is the shrunk one (`sweep.at_root`).
 """
 
 from __future__ import annotations
@@ -31,11 +32,10 @@ from . import advance, collect, preprocess, sweep, train
 REPO = Path(__file__).parents[2]
 FILES = 2    # `download --files`: the hub tree below also holds a third 100BT file and a 10BT one that must be skipped
 DOCUMENTS = {"train": 80, "val": 12, "test": 12}    # ~360 bytes each, over the selected files
-STEPS = 12    # DeepSeek takes ~1 s per smoke step on one CPU thread; the smoke phase plans 60
 KILL_AFTER = 11    # a logged step; the hard-kill run checkpoints on its timer every step, so step 10 is on disk
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)    # Windows has no SIGKILL; os.kill terminates with any signal
 KILLED = -KILL if os.name == "posix" else KILL    # the killed child's exit code
-TINY_LRS = 3    # the central learning rates of one tiny-landscape curve per architecture (the full matrix is 126 runs)
+TINY_LRS = 3    # the central learning rates of one tiny-landscape curve per architecture of `sweep.at_root`'s matrix
 
 
 @contextmanager
@@ -145,24 +145,10 @@ def prepare(root):
 
 
 def _generated(root, phase):
-    """The configs `sweep` writes for one Stage 1a phase, as `stage1a.sh` generates them."""
+    """{config path: config} that `sweep` writes for one Stage 1a phase, as `stage1a.sh` generates them."""
     sweep.main(["--variant", "small", "--stage", "smoke", "--phase", phase])
     lists = sorted((root / "configs" / "small").glob(f"smoke-{phase}-n*.list"))
-    return [json.loads(Path(path).read_text()) for listed in lists for path in listed.read_text().split()]
-
-
-def _shrunk(config, smoke, keep):
-    """``config`` at the smallest smoke shape of its arm and architecture and ``STEPS`` steps, keeping its fields
-    ``keep``."""
-    base = min((c for c in smoke if c["arch"] == config["arch"] and c["arm"] == config["arm"]), key=lambda c: c["width"])
-    return {**base, **{key: config[key] for key in keep}, "tokens": STEPS * base["batch_seqs"] * base["seq"]}
-
-
-def _write(root, config):
-    path = root / "configs" / "dryrun" / f"{config['name']}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config, indent=2) + "\n")
-    return path
+    return {path: json.loads(Path(path).read_text()) for listed in lists for path in listed.read_text().split()}
 
 
 def _killed_trainer(path, step):
@@ -188,9 +174,9 @@ def records(root, name):
     return collect._resume_records({"path": root / "runs" / name})
 
 
-def hard_kill(root, config):
-    """SIGKILL ``config`` after a timer checkpoint, requeue it through the CLI; returns the two exit codes."""
-    path = _write(root, config)
+def hard_kill(root, path):
+    """SIGKILL the run of config ``path`` after a timer checkpoint, requeue it through the CLI; returns the two exit
+    codes."""
     code = f"import sys; from experiments.release.dryrun import _killed_trainer; _killed_trainer(sys.argv[1], {KILL_AFTER})"
     killed = _subprocess(root, "-c", code, str(path))
     return killed, _subprocess(root, "-m", "experiments.release.train", str(path))
@@ -201,13 +187,10 @@ def _gates(output):
     return {row.split(" | ")[0].removeprefix("| "): row.split("**")[1] for row in rows if "**" in row}
 
 
-MARKER = ".dryrun-root"
-
-
 def _fresh_root(root):
     """Create ``root`` empty; a non-empty one is cleared only when an earlier dry run marked it as its own."""
     if root.exists() and any(root.iterdir()):
-        if not (root / MARKER).is_file():
+        if not sweep.is_dry(root):
             raise ValueError(f"dry-run root {root} is not empty and was not created by a dry run: "
                              "pass a new or empty directory (nothing is deleted from it)")
         for child in root.iterdir():
@@ -216,7 +199,7 @@ def _fresh_root(root):
             else:
                 child.unlink()
     root.mkdir(parents=True, exist_ok=True)
-    (root / MARKER).touch()
+    sweep.mark_dry(root)
 
 
 def run(root):
@@ -229,30 +212,26 @@ def run(root):
         smoke = _generated(root, "smoke")
         tiny = _generated(root, "tiny")
         resume = _generated(root, "gpuresume")
-        exits = {}
-        smallest = min(config["width"] for config in smoke)
-        runs = [_shrunk(config, smoke, ("name",)) for config in smoke if config["width"] == smallest]
-        narrowest = min(config["width"] for config in tiny)
+        runs = {path: c for path, c in smoke.items() if c["ckpt_minutes"] != sweep.DRY_TIMER}
         for arch in ("llama", "deepseek"):
-            curve = [c for c in tiny if c["arch"] == arch and c["arm"] == "engine" and c["width"] == narrowest]
+            curve = [(path, c) for path, c in tiny.items() if c["arch"] == arch and c["arm"] == "engine"]
             middle = len(curve) // 2
-            for config in curve[middle - TINY_LRS // 2 : middle + TINY_LRS // 2 + 1]:
-                runs.append(_shrunk(config, smoke, ("name", "width", "depth", "log2_lr")))
-        resume = [
-            {**_shrunk(config, smoke, ("name", "deterministic")), "stop_at_step": STEPS // 2 if config["stop_at_step"] else None}
-            for config in resume
-        ]
-        for config in runs + resume:
-            path = _write(root, config)
+            runs.update(curve[middle - TINY_LRS // 2 : middle + TINY_LRS // 2 + 1])
+        runs.update(resume)    # a gpuresume config equal to a smoke one is listed at its path: one run
+        exits, expected = {}, {}
+        for path, config in runs.items():
             exits[config["name"]] = [train.main(path) for _ in range(2 if config["stop_at_step"] else 1)]
+            expected[config["name"]] = [3, 0] if config["stop_at_step"] else [0]
         # the SP arm: resuming is arm-independent, and the child processes skip the engine derivation (minutes for
         # DeepSeek on CPU); gate 1a.3's stop pairs resume the engine arm
         report["resume"] = {}
-        for full in (config for config in runs if config["arm"] == "sp"):
-            killed = {**full, "name": f"dryrun-kill-{full['arch']}", "ckpt_minutes": 1e-9}    # a timer checkpoint each step
-            exits[killed["name"]] = list(hard_kill(root, killed))
-            report["resume"][full["arch"]] = records(root, killed["name"]) == records(root, full["name"])
-        report["exits"] = exits
+        for path, killed in smoke.items():
+            if killed["ckpt_minutes"] == sweep.DRY_TIMER and killed["arm"] == "sp":
+                (full,) = [c for c in runs.values() if c["recipe"] == killed["recipe"]]    # its untimed twin
+                exits[killed["name"]] = list(hard_kill(root, path))
+                expected[killed["name"]] = [KILLED, 0]
+                report["resume"][killed["arch"]] = records(root, killed["name"]) == records(root, full["name"])
+        report["exits"], report["expected"] = exits, expected
         plan = io.StringIO()
         with redirect_stdout(plan):
             advance.main(["--variant", "small", "--root", str(root)])
@@ -265,13 +244,9 @@ def run(root):
 
 def passed(report):
     """Everything a dry run can show on CPU: verified data, the expected exit codes, exact resumes, a plan."""
-    expected = {
-        name: [KILLED, 0] if name.startswith("dryrun-kill-") else [3, 0] if name.endswith("-stop") else [0]
-        for name in report["exits"]
-    }
     return (
         all(report["data"].values())
-        and report["exits"] == expected
+        and report["exits"] == report["expected"]
         and all(report["resume"].values())
         and report["gates"]["1a"]["1a.3 GPU resume"] == "PASS"
         and report["advance"]["state"] == "submit"

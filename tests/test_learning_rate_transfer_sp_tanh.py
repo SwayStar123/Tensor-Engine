@@ -79,7 +79,7 @@ def _engine_output(params, rules):
 def _engine_steps(draws, eta, steps, rules):
     """EngineOptimizer SGD steps with the one shared lr eta on every group (SP's lr exponent 0 everywhere)."""
     params = {k: p.requires_grad_(True) for k, p in _engine_params(draws, rules).items()}
-    optimizer = EngineOptimizer([dict(params=[p], lr=eta, direction="sgd", betas=(0.0, 0.0)) for p in params.values()])
+    optimizer = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=eta, direction="sgd", betas=(0.0, 0.0)) for p in params.values()])
     for _ in range(steps):
         optimizer.zero_grad()
         ((_engine_output(params, rules) - TARGET).square() / 2).backward()

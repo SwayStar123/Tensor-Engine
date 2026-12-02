@@ -25,7 +25,6 @@ Nothing here feeds a derivation: positivity-table classification shared with the
 from __future__ import annotations
 
 import dataclasses
-from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import NamedTuple
@@ -35,8 +34,7 @@ from .assumptions import GROWN_MAP_ATTAINMENT, Assumptions
 from .claims import solver_certificates as sc
 from .claims import attainment
 from .claims.attainment import attains_table, gated
-from .errors import DerivationError
-from .exponents import Affine, Var
+from .exponents import Affine, Envelope, Mono, Var, is_envelope
 from .graph import Op
 from .lp import Polyhedron, solve_exact
 from .onset import Onset, onset, zero_at_init
@@ -237,8 +235,9 @@ def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, 
 
 
 def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[attainment.Attributed]:
-    """The call re-run symbolically; one whose branch may differ from the call's raises: a term only the re-run with
-    1/dx returns (the sign of dx resolves comparisons with x, e.g. a saturation to one piece)."""
+    """The call re-run symbolically with dx and with 1/dx (the sign of dx resolves comparisons with it, e.g. a
+    saturation to one piece): the dx run's terms, plus those only the 1/dx run returns, re-signed, so that either
+    branch the call may have taken is a candidate."""
     c = call.config
     if c not in cache:
         params = None if c.params is None else rules.ParamScales(
@@ -246,14 +245,34 @@ def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[a
         deviating = {(i, axis): exact for i, axis, exact in c.deviating}
         runs = [symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present, sign, c.deviation_axis,
                              deviating) or [] for sign in (1, -1)]
-        signed = [Counter((f.slot, f.role, f.factors) for f in found) for found in runs]
-        # one-sided: the dx run keeps both sides of a comparison the 1/dx run resolves, so it covers either branch
-        cache[c] = runs[0], bool(signed[1] - signed[0])
-    found, ambiguous = cache[c]
-    if ambiguous:
-        raise DerivationError(f"{c.op.output.name}: the symbolic re-run of its {c.channel or c.direction} rule "
-                              "depends on the changes' sign")
-    return found
+        cache[c] = _merged(*runs)
+    return cache[c]
+
+
+def _merged(run: list[attainment.Attributed], flipped: list[attainment.Attributed]) -> list[attainment.Attributed]:
+    """``run`` plus the 1/dx re-run ``flipped``'s returned values it lacks, re-signed. A returned max or envelope's
+    pieces (one ``returned``, read whole: `_cites`) stay together, sharing one re-signed value, if any piece is new."""
+    seen = {(f.slot, f.role, f.factors) for f in run}
+    groups = {}
+    for f in flipped:
+        groups.setdefault(id(f.returned) if f.returned is not f.term else id(f), []).append(f)
+    resigned = {}
+    return run + [_resigned(f, resigned) for group in groups.values()
+                  if any((f.slot, f.role, f.factors) not in seen for f in group) for f in group]
+
+
+def _resigned(found: attainment.Attributed, resigned: dict) -> attainment.Attributed:
+    """A term of the 1/dx re-run with its changes' powers flipped back (its role already reads them so); ``resigned``
+    memoises each returned value by identity, so pieces of one stay one."""
+    def flip(mono):
+        return Mono.from_dict({axis: -p if axis.startswith(attainment.SYM + "dx") else p for axis, p in mono.powers})
+    def resign(t):
+        return Envelope(tuple(tuple(flip(m) for m in g) for g in t.groups)) if is_envelope(t) else flip(t)
+    term = resign(found.term)
+    if found.returned is found.term:
+        return dataclasses.replace(found, term=term, returned=term)
+    returned = resigned.setdefault(id(found.returned), resign(found.returned))
+    return dataclasses.replace(found, term=term, returned=returned)
 
 
 def _values(term, call: _Call) -> list[Affine]:

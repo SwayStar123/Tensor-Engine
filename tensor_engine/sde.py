@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
                           REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
-from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
+from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
-H = B - D
 
 
 @dataclass(frozen=True)
@@ -366,6 +365,7 @@ class SkewBatchRegime(Choice):
 
 
 class EpsilonResponse(Choice):
+    """`TrainingScale.epsilon_response`: eps co-scaled with what it is added to, fixed and dominant, or open."""
     CO_SCALED = "co_scaled"
     FIXED_DOMINANT = "fixed_dominant"
     UNDETERMINED = "undetermined"
@@ -1066,8 +1066,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     data = _rule_data(transform)
     name = data.transform.name         # reasons name it: a repr's fields would churn them
     memory = data.memory_class
-    default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
-                                  Mono() if memory is MemoryClass.FIXED else H)
+    default_clocks = MemoryClocks.default(memory)
     clocks = data.memory_clocks or default_clocks
     custom_clocks = clocks != default_clocks
     declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None

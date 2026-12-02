@@ -26,28 +26,19 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.calculus_transfer import OPTIMIZERS, chain_groups
-from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
-from tensor_engine import derive_for, parameterize
+from experiments import calculus_transfer
+from experiments.geometry_presets import BASE, batch, data
 from tensor_engine.param_geometry import both_fans_grow, param_geometry
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import loss_fn
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.model_zoo.models import deep_transformer
 
 TUNED_128 = {"adam": -6.7, "muon": -5.5, "shampoo": -6.3, "soap": -8.0, "lion": -9.7, "soap@adam": -7.2}
 
 
-def build(kind: str, width: float, lr: float, seed: int, base_eps: float = 1e-8):
-    opt_kind, _, rules_from = kind.partition("@")
-    descriptor = OPTIMIZERS[rules_from or opt_kind]
-    graph = deep_transformer(modern=True)
-    d = derive_for(graph, descriptor, init_independent_of=("depth",))
-    rules = parameterize(d, descriptor)
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    groups = chain_groups(param_groups(model, lr, base_eps, descriptor, base_betas=(0.9, 0.99)), graph, opt_kind,
-                          base_eps)
-    geometry = param_geometry(graph)
+def build(kind: str, width: float, lr: float, seed: int, base_eps: float = 1e-8, device: str = "cuda"):
+    """The model, its optimizer and its hidden groups' names; ``kind`` as `calculus_transfer.build`'s."""
+    model, groups = calculus_transfer.build(kind, width, lr, seed, base_eps, device=device)
+    geometry = param_geometry(model.graph)
     hidden = {g["name"] for g in groups if both_fans_grow(None, geometry[g["name"].rsplit("__", 1)[0]])}
     return model, EngineOptimizer(groups), hidden
 

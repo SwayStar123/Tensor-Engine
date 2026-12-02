@@ -21,10 +21,10 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
         return evaluate(d.graph, scales, changed, d.evaluated_factors)
 
 
-def step_one_orders(d: Derivation, optimizer):
+def step_one_orders(d: Derivation, optimizer, damping: bool = True):
     """`onset.orders` damped by the eps the executed rules size (`eps_sized_for`, as `parameterize` does: an unsized eps
-    would read the training gradient), memoised on ``d``."""
-    key = ("step one orders", optimizer)
+    would read the training gradient), or undamped (``damping`` False), memoised on ``d``."""
+    key = ("step one orders", optimizer, damping)
     if key not in d.orders_memo:
-        d.orders_memo[key] = orders(eps_sized_for(d, optimizer), optimizer)
+        d.orders_memo[key] = orders(eps_sized_for(d, optimizer), optimizer, damping)
     return d.orders_memo[key]

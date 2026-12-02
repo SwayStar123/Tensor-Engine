@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 import importlib
 from dataclasses import asdict
+from fractions import Fraction
 from datetime import timedelta
 import hashlib
 import json
@@ -449,7 +450,7 @@ def main(path):
     if not data_dir.is_absolute():
         data_dir = root / data_dir
     train, val, test = (Shards(data_dir, split) for split in ("train", "val", "test"))
-    steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
+    steps = arms.EXECUTED(Fraction(cfg.tokens, cfg.batch_seqs * cfg.seq))
     if steps * cfg.batch_seqs > train.windows(cfg.seq):
         raise ValueError(
             f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist"

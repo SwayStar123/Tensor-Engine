@@ -62,6 +62,9 @@ class Attend(Primitive):
     def keeps_entries(self, op):
         return False
 
+    def key_consumed(self, op):
+        return (0,)                         # the weights' keys summed against the values
+
     def index_map(self, op):
         # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
         return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)

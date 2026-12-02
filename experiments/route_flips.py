@@ -108,12 +108,13 @@ def step_over_margin(forward, delta, axis: str) -> float:
     return float(delta[ROUTER].get(axis) - forward[ROUTER].get(axis))
 
 
-def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top: int = TOP):
+def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top: int = TOP, steps: int = 1):
+    """The model at ``scale`` and its optimizer, for a run of ``steps`` steps at every build (as `step` runs)."""
     torch.manual_seed(seed)
     model = MoE(scale["width"], top)
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
-                                 optimizer=ADAM, reference=traced.bases)
+                                 optimizer=ADAM, reference=traced.bases, base_steps=(steps, steps))
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     return model, EngineOptimizer(groups)
 
@@ -189,7 +190,7 @@ def step(model, opt, x, targets, top: int = TOP, warmup: int = 3) -> Step:
 
 def sweep(traced, derivation, rules, scales, seeds, base_lr: float, top: int = TOP, warmup: int = 3):
     """{field: seeds x points array}, one point per scale, one row per seed of ``seeds``."""
-    table = [[step(*built(traced, derivation, rules, scale, seed, base_lr, top), *data(seed), top, warmup)
+    table = [[step(*built(traced, derivation, rules, scale, seed, base_lr, top, warmup + 1), *data(seed), top, warmup)
               for scale in scales] for seed in seeds]
     return {f.name: np.array([[getattr(s, f.name) for s in row] for row in table]) for f in fields(Step)}
 

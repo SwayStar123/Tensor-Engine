@@ -78,7 +78,7 @@ class _Conv(nn.Module):
 
 
 def _conv(form: str):
-    return trace(lambda width: _Conv(width, form), conv_example, WIDTHS, {"x": "BCHW"}, axes={"width": WIDTHS})
+    return trace(lambda width: _Conv(width, form), conv_example, None, {"x": "BCHW"}, axes={"width": WIDTHS})
 
 
 class _Heads(nn.Module):

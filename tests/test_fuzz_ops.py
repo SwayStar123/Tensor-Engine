@@ -4,7 +4,7 @@ import random
 import pytest
 
 from experiments.fuzz import controls, understate
-from experiments.fuzz.graphs import ACTIVATIONS, REFUSALS, Recipe, build, check
+from experiments.fuzz.graphs import ACTIVATIONS, OPTIMIZERS, REFUSALS, Recipe, build, check
 from experiments.fuzz.ops import random_ops_recipe
 from experiments.fuzz.shrink import shrink_recipe
 from tensor_engine.calculus import ADAM
@@ -81,3 +81,11 @@ def test_recipes_shrink():
         build(small)
         assert any(s.builder == "expand" for s in small.steps)
         assert len(small.steps) < len(r.steps)
+
+
+@pytest.mark.parametrize("optimizer", sorted(OPTIMIZERS))
+def test_a_live_broadcast_parameter_derives_on_the_depth_ray(optimizer):
+    """Seed 171: a layer norm's gain broadcast along width-growing copies, behind a depth stream. Its derived init
+    coherence names the copies, which do not grow along the depth ray (`solve._along_assumptions`; it refused there)."""
+    (outcome,) = check(random_ops_recipe(random.Random(171)), (OPTIMIZERS[optimizer],))
+    assert outcome.status == "derived", outcome

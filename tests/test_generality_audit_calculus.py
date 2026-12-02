@@ -36,9 +36,10 @@ def _state_tensors(state):
             yield value
 
 
-def _executed_state(transform, manifold=None, grad_scale=1.0):
-    """The tensors in the EngineOptimizer state after one step on a fixed gradient times ``grad_scale``."""
-    group = {"transform": transform, "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
+def _executed_state(descriptor, transform, manifold=None, grad_scale=1.0):
+    """The tensors in the EngineOptimizer state after one step on a fixed gradient times ``grad_scale``; ``descriptor``
+    executes ``transform`` (and ``manifold``)."""
+    group = {"optimizer": descriptor, "transform": transform, "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
     if manifold is not None:
         group |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
     generator = torch.Generator().manual_seed(0)
@@ -49,10 +50,12 @@ def _executed_state(transform, manifold=None, grad_scale=1.0):
     return list(_state_tensors(opt.state[w]))
 
 
-def _executed_second_moment(transform, manifold=None):
+def _executed_second_moment(transform, manifold=None, descriptor=None):
     """Whether the executed state holds a statistic even in the gradient and set by it (a second moment): a tensor
-    equal at g and -g and different from its value at g = 0."""
-    kept, flipped, zero = (_executed_state(transform, manifold, scale) for scale in (1.0, -1.0, 0.0))
+    equal at g and -g and different from its value at g = 0. ``descriptor``: the one executing them (default the
+    transform's own, `Chain`)."""
+    descriptor = Chain(transform) if descriptor is None else descriptor
+    kept, flipped, zero = (_executed_state(descriptor, transform, manifold, scale) for scale in (1.0, -1.0, 0.0))
     return any(torch.allclose(a, b) and not torch.allclose(a, c) for a, b, c in zip(kept, flipped, zero))
 
 
@@ -68,7 +71,7 @@ def test_range_lists_the_executed_second_moment(optimizer):
     d = derive_for(mlp(biases=False), optimizer)
     r = d.params["W_h1"]
     transform, manifold = optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry)
-    assert _executed_second_moment(transform, manifold)
+    assert _executed_second_moment(transform, manifold, optimizer)
     rows, _ = stored_tensors(d, optimizer)
     assert ("second moment", "W_h1") in {(t.kind.value, t.name) for t in rows}
 

@@ -38,7 +38,6 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_
     renamed.params = {rename[name]: param for name, param in renamed.params.items()}
     for name, param in renamed.params.items():
         param.name = name
-    renamed.depth_tied = {rename[name] for name in renamed.depth_tied}
 
     renamed_derivation = derive_for(renamed, MUON, init_independent_of=())
     muon_rules = parameterize(derivation, MUON)

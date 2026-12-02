@@ -769,3 +769,37 @@ def test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim(
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
     assert rows and all(nd.row_status(r, table) == ("attained", [own]) for r in rows)
+
+
+def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():
+    """`_symbolic`'s 1/dx re-run: `_resigned` flips each change's (dx) power back, in a plain and an envelope term, and
+    leaves the inputs' and parameters' powers."""
+    from tensor_engine.exponents import Envelope
+    dx, x, sigma = (attainment.sym(name) for name in ("dx0", "x0", "sigma"))
+    plain = -dx + x + sigma
+    envelope = Envelope(((plain,), (x - dx,)))
+    found = attainment.Attributed("", "role", plain, envelope, (), frozenset())
+    resigned = nd._resigned(found, {})
+    assert resigned.term == dx + x + sigma
+    assert resigned.returned == Envelope(((dx + x + sigma,), (x + dx,)))
+    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset()), {})
+    assert term_only.returned is term_only.term
+
+
+def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
+    """`_merged`: the 1/dx re-run's two pieces of one returned envelope, one of them also in the dx run, are both kept
+    and share one re-signed returned value, so `_cites`, grouping by it, reads the max whole (every piece's factors):
+    an upper-only piece keeps the whole upper-only though the other piece is attained."""
+    from tensor_engine.exponents import Envelope
+    dx, x = attainment.sym("dx0"), attainment.sym("x0")
+    envelope = Envelope(((x - dx,), (-dx,)))
+    key = {name: attainment.Key("linear", "delta", name, 0, "role") for name in ("lower", "upper")}
+    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}))
+              for name, term in (("lower", x - dx), ("upper", -dx))]
+    merged = nd._merged([pieces[0]], pieces)
+    flipped = merged[1:]
+    assert len(flipped) == 2 and flipped[0].returned is flipped[1].returned
+    assert nd._merged(pieces, pieces) == pieces         # nothing new: no group re-added
+    whole = attainment.whole([attainment.Reading(((key[f.factors[0][0][0]],),), f.instances) for f in flipped])
+    found = {key["lower"]: ("lower", ""), key["upper"]: ("upper_only", "")}
+    assert not attainment.attained(((whole,),), found)
