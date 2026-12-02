@@ -2293,3 +2293,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
   target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
   Kimi K3's width targets apply (findings 2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.

@@ -2218,6 +2218,32 @@ def test_each_executions_epsilon_is_read_where_its_rows_were(build):
     assert "is refused" in reading.unmeasured[lost] and "not the traced graph" in reading.unmeasured[lost]
 
 
+class _EvalEps(_TwoCalls):
+    """`_TwoCalls` with one functional RMS norm whose eps is 1 from 8x, in eval mode only."""
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        kv = self.kv(self.h(x + self.w(F.gelu(x))))
+        return self.u(F.rms_norm(kv, (16,), eps=None if self.training else self.second))
+
+
+@pytest.mark.parametrize("width, applies", [(256, False), (128, True)], ids=["eval_eps", "same_eps"])
+def test_a_divisors_rows_run_in_the_mode_the_frontend_checked(width, applies):
+    """Rows run in eval mode; the frontend checks the module in the mode it was built in (`Traced.init_`). At 8x the
+    norm's eps is 1 in eval mode only, so its rows are left unmeasured, naming that eps; at 4x the eps is the same in
+    both modes and the rows are held."""
+    from tensor_engine.validate import UserModule, divisor_rows
+    example = lambda m: (torch.randint(0, 64, (4, 8)),)     # noqa: E731
+    traced = trace(_EvalEps, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    reading = divisor_rows(UserModule(_EvalEps, example, traced, d, parameterize(d, ADAM), inputs_are_data=True,
+                                      scale={"width": width}))
+    (name,) = reading.held if applies else reading.unmeasured
+    assert name.startswith("rms_norm")
+    if not applies:
+        assert "eval mode" in reading.unmeasured[name] and "(16, 1.0)" in reading.unmeasured[name]
+
+
 def test_a_target_reading_repeats_from_any_caller_rng_state_and_restores_it():
     """`UserModule`'s builds (its base layout, sizes and seeded runs) draw inside a kept RNG: two readings from
     different caller states agree, and the caller's state is as it was."""
