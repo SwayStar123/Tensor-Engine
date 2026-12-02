@@ -907,6 +907,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- concat ----- (its inputs are exchangeable: roles number them as input 0 and another, `Symbolic.run`)
     ('concat', 'forward', 'concat_forward', 0, 'x0'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
+    ('concat', 'backward', 'concat_backward_slice', 0, 'in0: g'):
+        "upper_only: a part's slice can have no gradient energy even when its count is proportional",
+    ('concat', 'backward', 'concat_backward_scatter', 0, 'in0: g'):
+        "upper_only: a part's gradient can vanish or its broadcast copies can cancel",
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.

@@ -716,17 +716,16 @@ def test_logit_scale_step_is_order_one():
             assert d.params["logit_scale"].mu == Mono(), (stream, opt.name)
 
 
-def test_concat_backward_in_training_follows_the_forward_shares():
-    """In training a downstream grown weight adds a part of g proportional to cat(xs): slice i gets g + x_i - x_cat
-    when that exceeds g. Parts at the same entry scale give g (no change for the engine's graphs); a size-1 part at
-    scale N next to a size-N part at scale 1 (cat ~ N^1/2) gets g + 1/2."""
+def test_concat_backward_scatter_bounds_a_small_part_at_every_gradient_scale():
+    """A size-1 part next to a size-N part (counts not proportional) reads the scatter bound sqrt(M / P) =
+    N^1/2 (claims.CONCAT_BACKWARD_SCATTER), at init and in training alike; equal parts read g."""
     g = Graph()
     wide, one, cat = g.dim("wide", width=1), g.dim("one"), g.dim("cat", width=1)
     x = g.input("x", g.dim("in"))
     op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, one, "Wb")], (cat,), "cat").producer
     big = Mono.of(width=1)
     assert rules.backward(op, [Mono(), big], G, None, None, TRAINING) == [G, G + Mono.of(width=F(1, 2))]
-    assert rules.backward(op, [Mono(), big], G, None, None, INIT) == [G, G]
+    assert rules.backward(op, [Mono(), big], G, None, None, INIT) == [G, G + Mono.of(width=F(1, 2))]
     assert rules.backward(CONCAT_OP, [X, X], G, None, None, TRAINING) == [G, G]
 
 

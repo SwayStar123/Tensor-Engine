@@ -490,14 +490,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")))
        for role in roles},
     **{("route", "delta", "mul_delta", 2, role): _ROUTE_PRODUCT
-       for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
+       for role in ("dx0+dx1+factor-x0", "dx0+dx1+factor")},
     **{("route", "delta", "route_weight_change", 0, role):
        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
-       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor-x0")},
     # the normaliser S (a factor of every normalised weight's term), two-sided for positive scores
     **{("route", direction, "route_normalizer", 0, role): "lower: route_normalizer" for direction, role in (
         ("forward", "factor+x1"), ("backward", "in0: factor+g+gain-x0+x1"), ("backward", "in1: factor+g"),
-        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
+        ("delta", "dx0+dx1+factor-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
         ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
     ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",

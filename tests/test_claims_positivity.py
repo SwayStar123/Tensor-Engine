@@ -1181,7 +1181,7 @@ def test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual():
     draw = torch.randn(1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     previous = 1.0
     for width in (64, 512, 4096):
-        ctx = SimpleNamespace(size=lambda d: width if d is n else 1,
+        ctx = SimpleNamespace(size=lambda d: width if d is n else 1, guard_shape_counts=True,
                               factor=lambda o: width ** float(o.factor.get("width")))
 
         def execute(weight):
