@@ -4876,11 +4876,8 @@ def collision_p_value(ids, size: int, law=None) -> PValue:
     uniform over ``size`` (or by ``law``, a probability per id, read as the rationals its floats are, normalised): the
     exact tail (`_collision_tail`) within `COLLISION_WORK`, else Cantelli's bound (`_cantelli`)."""
     ids = np.asarray(ids).ravel()
-    try:
-        whole = size >= 1 and int(size) == size
-    except (OverflowError, ValueError):       # an infinite or NaN size
-        whole = False
-    if not whole or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+    whole = isinstance(size, (int, np.integer)) or isinstance(size, float) and size.is_integer()
+    if not whole or size < 1 or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     if law is None:
         groups = [(int(size), Fraction(1, int(size)))]
