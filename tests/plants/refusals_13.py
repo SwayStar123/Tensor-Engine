@@ -50,7 +50,8 @@ def _misses(ids: int, sign: bool = False):
 
 def _unnormalised(reader: str):
     """`_unnormalised` of a depth stack's final read, read by a normaliser ("norm"), by the head itself ("head"), by
-    a normaliser and a second loss ("loss"), or by a normaliser of a zero stack, whose eps dominates ("zero")."""
+    a normaliser and a second loss ("loss"), by two normalisers ("two"), or by a normaliser of a zero stack, whose eps
+    dominates ("zero")."""
     from tensor_engine import Graph
     from tensor_engine.objectives import CROSS_ENTROPY
     g = Graph()
@@ -63,7 +64,16 @@ def _unnormalised(reader: str):
     g.loss(g.linear(out if reader == "head" else g.norm(out, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     if reader == "loss":
         g.loss(out, CROSS_ENTROPY)
+    if reader == "two":
+        g.loss(g.linear(g.norm(out, "ln_g"), vocab, "second"), CROSS_ENTROPY)
     return ep._unnormalised(g, out.producer, provenance.zero_params(g, {}))
+
+
+def _built_at(batch: int) -> None:
+    """`require_build` of a read whose uses grow along batch, declared at twice the base batch and measured along
+    width at ``batch`` times it."""
+    d = derive_for(head(uses=Mono.of(batch=1)), ADAM)
+    fw.require_build(fw.declare(d, ADAM, fw.counted(d, {"batch": 2}), damping=0.0), "width", {"batch": batch})
 
 
 def _op(d, tensor: str = "W1"):
@@ -103,9 +113,10 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    "tensor_engine.finite_width:require_build": guards(_built_at, (2,), [(1,)], DerivationError),
     "tensor_engine.effective_positions:_unnormalised": tuple(
         Plant(lambda reader=reader: _unnormalised(reader), lambda: _unnormalised("norm"))
-        for reader in ("head", "loss", "zero")),
+        for reader in ("head", "loss", "two", "zero")),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

@@ -262,15 +262,19 @@ class DepthRead(Primitive):
                          linear._base_size(op.output.dims))
 
     def positions_law(self, op, graph, ratios):
-        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``:
-        its copies share one lr, and each row behind them pools copies whose counts lie in the bracket. None where a
-        count is unknown at the base or no copy mixes two sources (one source: a zero gradient, no update). Not
-        `DELTA`'s positions (depth^0), which read the earliest moving copy's coherent gain, the largest."""
+        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``,
+        which it records (the bound moves with the uses and the stack's depth): its copies share one lr, and each row
+        behind them pools copies whose counts lie in the bracket. None where a count is unknown at the base or no copy
+        mixes two sources (one source: a zero gradient, no update). Not `DELTA`'s positions (depth^0): at fixed uses
+        those are an upper exponent for the coherence multiplier, and neither place the meeting nor order the
+        copies' gains."""
         from ..effective_positions import mixture       # cycle: effective_positions imports the primitives
         uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
         if uses is None or sources is None or sources < 2:
             return None
-        return mixture(_whole(uses * op.attrs.get("uses", ONE).factor(ratios), f"{op.output.name}'s uses"), sources)
+        size = op.attrs.get("uses", ONE)
+        built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | stack_depth(op.inputs[0]).axes))
+        return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]

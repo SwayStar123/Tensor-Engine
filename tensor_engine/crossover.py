@@ -68,7 +68,8 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    before which are crossed (`crossed_by`); ``held``: the build its law's counts were read at
+    (`EffectivePositions.built`): the span is that build's (`finite_width.require_build`)."""
     tensor: str
     quantity: str
     axis: str
@@ -86,6 +87,7 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    held: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -94,6 +96,8 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.held and self.span is None:
+            raise ValueError(f"{self.tensor} {self.quantity}: only a law's crossover is held at a build")
         if self.span is not None:
             low, high = self.span
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit

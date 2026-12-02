@@ -186,22 +186,22 @@ def first_steps(flavour: Flavour, parts, width: int, widths: tuple[int, int], se
 
 
 def null_ratio(width: int, seed: int, uses: int, sources: int, shared_mean: bool = False,
-               masked: float | None = None) -> float:
+               weak: float | None = None, active: int | None = None) -> float:
     """A^2 of the sign step over the own term where the flat premises hold exactly: independent Gaussian sources (a
     per-source mean shared across uses when ``shared_mean``) through the shipped `depth_read` and an RMSNorm, an
     isotropic Gaussian cotangent behind it independent across uses; the step is -sign(g) of that loss (the sign limit,
-    not executed). ``masked``: the last use alone carries the loss, its sources the first one plus ``masked`` times
-    their own draws (near-collinear): the cotangents' variance then sits on the use the read is least sensitive at."""
+    not executed). ``weak``: the last use's sources are its first one plus ``weak`` times their own draws
+    (near-collinear: the read acts weakly there); ``active``: the one use carrying the cotangent."""
     generator = torch.Generator().manual_seed(seed)
     stack = torch.randn(1, uses, sources, width, generator=generator).double()
     if shared_mean:
         stack = stack + torch.randn(1, 1, sources, width, generator=generator).double()
-    if masked is not None:
-        stack[0, -1] = stack[0, -1, :1] + masked * stack[0, -1]
+    if weak is not None:
+        stack[0, -1] = stack[0, -1, :1] + weak * stack[0, -1]
     stack = F.rms_norm(stack, (width,))
     cotangent = torch.randn(1, uses, width, generator=generator).double()
-    if masked is not None:
-        cotangent[0, :-1] = 0
+    if active is not None:
+        cotangent[0, [u for u in range(uses) if u != active % uses]] = 0
 
     def read(q):
         return F.rms_norm(depth_read(stack, q), (width,))

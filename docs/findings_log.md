@@ -5,41 +5,44 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
 
-Two blind derivations agree (todo O31). The rows behind a read's normaliser see Delta h_u = J_u Delta q less its part
-along h_u, and the query's gradient is the same Jacobians' adjoint. So for cotangents behind the normaliser that are
-isotropic and independent of the sources, the cotangents' covariance is the action's own weight B, exactly, and P_eff
-is P300 (9)'s isotropic count of X = B^1/2 K B^1/2 (K the keys' Gram over use-source pairs):
-(tr X)^2 / tr X^2 <= P_eff <= rank X <= U (S - 1), whatever the keys' correlation (across sources or uses), the
-sources' RMS and the weights.
+Two blind derivations and an external one (Codex) agree (todo O31). The rows behind a read's normaliser see
+J Delta q, J the uses' stacked Jacobians of rank at most S - 1 each, and the query's gradient is their adjoint,
+G = J^T c. In the conditional Gaussian sign model (given the cotangents c and the action's Gram H = J J^T, the keys'
+coordinates i.i.d. Gaussian over the features) 1/P_eff = E[c^T H^2 c / (tr H c^T H c)]: P_eff >= 1 always, and
+P_eff <= rank H <= U (S - 1) where the cotangent's direction in the action's range is isotropic given the action,
+whatever the keys' correlation (across sources or uses), the sources' RMS and the weights.
 - **Equal to U (S - 1)** for uncorrelated keys of equal RMS at a zero query; lower for keys shared across uses (token
   collisions, a per-source mean, attention), unequal RMS or a random query, down to 1 (all uses alike: S - 1).
 - **The earlier counts were of other actions.** U S and 2 / (1 - rho) are the raw logits' counts, which no row reads:
   behind the normaliser two sources give U at every rho.
-- **Premises it rests on, stated** (`UNIFORM_USE_COTANGENTS`): the cotangents behind the normaliser isotropic,
-  uncorrelated across uses and of one variance at every use. An adversary broke the bound through the shipped ops where
-  the last fails: a loss masked to uses whose sources are near-collinear gives a count ~80 times U (S - 1) (such a
-  use's J_u is small; the step aligned with it leaves the other uses' action incoherent). Not checked on the user's
-  module.
-- **Not covered.** The read's own row, and a read another op reads before its normaliser: they keep the part the
-  normaliser drops, whose count is not bounded by U (S - 1) (80 against 32, simulated: unequal RMS, correlated keys).
-  At finite N the keys' own coordinate in the cotangents lowers P_eff by a relative O(S / N), measured; its
-  coefficient is not derived.
+- **The premise, stated** (`ISOTROPIC_ACTION_COTANGENTS`): E[z z^T / |z|^2 | H, z != 0] = I_r / r for the cotangent's
+  projection z on the action's range; a jointly spherical cotangent independent of the action's context suffices.
+  Equal variance at every use does not (my first two statements of it were too weak). Two executed negative controls
+  exceed the bound: a loss masked to a use of near-collinear sources (count ~80 times U (S - 1)), and two uses at
+  equal cotangent variances, the weakly acting one hit with chance 0.99 (count 59 .. 86 against 2). Not checked on
+  the user's module.
+- **Matched action only.** The law is of the action whose Jacobians' adjoint makes the gradient: one query copy read
+  by one normaliser. A depth-tied query (its gradient sums the copies: the joint rank is the copies' sum), several
+  readers (different Jacobians), a read another op reads before its normaliser and the read's own row (which keeps
+  what the normaliser drops: 80 against 32, simulated) have no law and stay undetermined.
 - **Depth.** A copy in block l mixes its own sources: P_eff <= U (S_l - 1), nothing at one source (the first block's
-  first read). `DELTA`'s positions (depth^0) read the earliest moving copy's coherent gain, the largest: its exponents
-  agree along width alone and depth alone, and on rays where both grow it is an upper reading of a later copy's gain
-  by (S - 1)^1/2. The rule is unchanged; the meeting is placed from the copies' own counts, never from it.
+  first read). The bound moves with the uses and the stack's depth, so a law records the build it was read at and a
+  verdict at another build is refused. `DELTA`'s positions (depth^0) are not this count: at fixed uses they are an
+  upper exponent for the coherence multiplier (with P_eff growing as S, the normalised action grows as t^1/2 where
+  width and sources both grow as t, the depth^0 reading as t); they neither place the meeting nor order the copies'
+  gains. The rule is unchanged.
 - **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
-  last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (counts at the held axes). The
+  last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (sign reads' counts at the held
+  axes, caps checked there), `EffectivePositions.built` / `Crossover.held` / `finite_width.require_build`. The
   meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a build is after it from the upper end, never
-  before it; the read's own row stays undetermined.
+  before it.
 - **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
   limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids
   the count extrapolated in 1/N is 1 / (0.03148 +- 0.00102) against the derived 32 (1 / 0.03125); 48 = U S is
   rejected at 10 standard errors (the band is 12% of the count). With repeated ids and SiLU it is 9.3, below the upper
   end. The coherent term exceeds the own term at every width the derivation calls after. The measured meeting, fan-in
-  27, sits inside the span (0.57 .. 49.3), below its upper end by the finite-N term. On the exact premises five seed
-  blocks read 0.0310 .. 0.0328; with the loss masked to one near-collinear use the bound's check fires (1/P_eff
-  0.0001 +- 0.0001).
+  27, sits inside the span (0.57 .. 49.3), below its upper end by a finite-N term (relative O(S / N), measured, its
+  coefficient not derived). On the exact premises five seed blocks read 0.0310 .. 0.0328.
 - **Kimi K3** (reduced replica, depth held at 2, 128 uses per step). The reads' upper ends are 128 (a block's first
   read: 2 sources at its last copy) and 256 (3 sources), their meetings at most 3.13x and 6.27x the base width,
   beside the dense reads' 6.25x: the second sweep stays 8x, 16x, 32x. Of the 140 derivation rows resting on the

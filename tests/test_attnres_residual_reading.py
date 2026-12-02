@@ -108,9 +108,9 @@ def test_a_pseudo_querys_p_eff_is_bracketed_by_the_sources_its_last_copy_mixes(b
     inside, final = _reads(d)
     uses = BATCH * SEQ
     assert all(d.graph.base_uses[op.output.name] == uses for op in (inside, final))
-    counted = finite_width.counted(d, {"depth": blocks})
-    assert counted[final.output.name] == mixture(uses, blocks + 1)
-    assert counted.get(inside.output.name) == (mixture(uses, blocks) if blocks > 1 else None)
+    counted, built = finite_width.counted(d, {"depth": blocks}), (("depth", float(blocks)),)
+    assert counted[final.output.name] == mixture(uses, blocks + 1, built)
+    assert counted.get(inside.output.name) == (mixture(uses, blocks, built) if blocks > 1 else None)
     declared = finite_width.declare(d, ADAM, counted, damping=0.0)
     steps = _step_one(declared, inside.output.name, inside)
     assert steps and all(bool(finite_width.unlocated(c, declared)) == (blocks == 1) for c in steps)
@@ -179,22 +179,26 @@ def test_a_pseudo_querys_meeting_is_placed_behind_its_normaliser_and_never_befor
     assert {w.side for w in found[final.output.name].widths} == {finite_width.AFTER, finite_width.UNDETERMINED_SIDE}
 
 
-@pytest.mark.parametrize("through", ["head", "linear"])
-def test_a_pseudo_query_not_read_by_a_normaliser_has_no_law(through):
-    """The mixture's bracket counts what a normaliser reading the read passes: read by the head, or by a linear map
-    before the normaliser (whose row keeps the dropped part), its crossover is undetermined, saying so."""
+@pytest.mark.parametrize("through", ["head", "linear", "two"])
+def test_a_pseudo_query_not_read_by_one_normaliser_has_no_law(through):
+    """The mixture's bracket counts the action one normaliser reading the read passes: read by the head, by a linear
+    map before the normaliser (whose row keeps the dropped part) or by two normalisers (two Jacobians: no one action),
+    its crossover is undetermined, saying so."""
     from tensor_engine import finite_width
 
     class Bare(Net):
         def __init__(self, width, depth):
             super().__init__(width, depth, True)
             self.proj = nn.Linear(width, width, bias=False) if through == "linear" else None
+            self.second = nn.RMSNorm(width) if through == "two" else None
 
         def forward(self, idx):
             x = depth_stack(self.embed(idx))
             for block in self.blocks:
                 x = block(x)
             read = depth_read(x, self.query)
+            if through == "two":
+                return self.head(self.norm(read) + self.second(read))
             return self.head(read if through == "head" else self.norm(self.proj(read)))
     torch.manual_seed(0)
     traced = trace(Bare, lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),), None, {"idx": "BT"},
@@ -204,7 +208,78 @@ def test_a_pseudo_query_not_read_by_a_normaliser_has_no_law(through):
     counted = finite_width.counted(d, {"depth": 2})
     (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2), damping=0.0)
                if r.tensor == final.output.name)
-    assert f"reads {final.output.name} without normalising it" in read.undetermined
+    assert f"reads {final.output.name}, not one normaliser alone" in read.undetermined
+
+
+def test_a_reads_bound_is_its_builds_and_another_build_is_refused():
+    """The bound moves with the stack's depth, so its law records the build it was read at
+    (`EffectivePositions.built`) and its crossovers carry it: a width measurement at another depth is refused
+    (`finite_width.require_build`), never judged against the span of the declared one."""
+    from tensor_engine import finite_width
+    from tensor_engine.errors import DerivationError
+    d = _derived(True)
+    final = _reads(d)[-1]
+    counted = finite_width.counted(d, {"depth": 2})
+    assert counted[final.output.name].built == (("depth", 2.0),)
+    declared = finite_width.declare(d, ADAM, counted, damping=0.0)
+    (norm,) = (op for op in d.graph.ops if final.output in op.inputs)
+    (behind,) = _step_one(declared, norm.output.name, final)
+    assert behind.held == (("depth", 2.0),)
+    finite_width.require_build(declared, "width", {"depth": 2})
+    for other in ({"depth": 4}, {}):
+        with pytest.raises(DerivationError, match=f"{final.output.name}'s P_eff was read at depth x2"):
+            finite_width.require_build(declared, "width", other)
+
+
+def test_a_reads_undetermined_own_row_does_not_hide_its_meeting_from_the_second_sweep():
+    """The second sweep is scheduled past the read's located meeting (the rows behind its normaliser) although its
+    own row's is unknown, and names that row as still crossed (`validate._past_sweep`)."""
+    from tensor_engine import finite_width
+    from tensor_engine.validate import DEFAULT_RATIOS, _past_sweep
+    d = _derived(True)
+    final = _reads(d)[-1]
+    declared = finite_width.declare(d, ADAM, finite_width.counted(d, {"depth": 4}), damping=0.0)
+    crossings = {c for cs in declared.crossovers.values() for c in cs if c.tensor == final.output.name
+                 and c.claim == "sign_update_coherence" and c.regime == "step one"}
+    ends = {c.crossover for c in crossings if c.axis == "width"}
+    (located,) = ends - {None}
+    assert None in ends and DEFAULT_RATIOS[0] < located < DEFAULT_RATIOS[-1]
+    sweep = _past_sweep(list(crossings), "width", DEFAULT_RATIOS, 32, {}, 1, None)
+    assert sweep.ratios[0] >= located > sweep.ratios[0] / 2
+    assert sweep.unplaced == f"sign_update_coherence of {final.output.name} at an unknown ratio"
+
+
+def test_a_depth_tied_querys_meeting_is_undetermined():
+    """One query used in every block has a gradient summed over its copies: no copy's bracket is its law."""
+    import copy
+    from tensor_engine import finite_width
+    d = copy.deepcopy(_derived(True))
+    inside, _ = _reads(d)
+    d.graph.tie_depth(inside.param.name)
+    counted = finite_width.counted(d, {"depth": 2})
+    (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2), damping=0.0)
+               if r.tensor == inside.output.name)
+    assert "a use in every block (depth-tied)" in read.undetermined
+    declared = finite_width.declare(d, ADAM, counted, damping=0.0)
+    steps = [c for cs in declared.crossovers.values() for c in cs if c.tensor == inside.output.name
+             and c.claim == "sign_update_coherence" and c.axis == "width" and c.regime == "step one"]
+    assert steps and all(c.crossover is None for c in steps)
+
+
+def test_a_read_without_a_sign_crossover_gets_no_law():
+    """Under SGD no read carries a sign-coherence crossover: `counted` gives the depth reads none (their primitive's
+    law is asked only for sign reads), and its mapping declares, changing nothing."""
+    from tensor_engine import SGD, finite_width
+    torch.manual_seed(0)
+    traced = trace(lambda width, depth: Net(width, depth, True), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
+                   None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, SGD)
+    reads = {op.output.name for op in _reads(d)}
+    assert len(reads) == 2 and not reads & {c.tensor for cs in d.crossovers.values() for c in cs
+                                            if c.claim == "sign_update_coherence"}
+    counted = finite_width.counted(d, {"depth": 2})
+    assert not reads & counted.keys()
+    assert finite_width.declare(d, SGD, counted).crossovers == d.crossovers
 
 
 def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features():

@@ -202,7 +202,7 @@ class Read:
         at = ", ".join(f"{w.ratio:g}x {w.side} (lr drift {_shown(w.lr_drift, '+.3f')}, step {_shown(w.step, '.3g')} "
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
-        rows = "" if self.law.positions.own_row else " on the rows behind its normalisers (its own row undetermined)"
+        rows = "" if self.law.positions.own_row else " on the rows behind its normaliser (its own row undetermined)"
         return (f"{self.param} lr ({self.tensor}), a step-one prediction{rows} conditional on {premises} and the "
                 f"declared damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, "
                 f"coherent from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x "
@@ -261,19 +261,20 @@ def _laws(d, optimizer, declared, options) -> list:
             why = None
             if (missed := law.misses(d.graph, op, init)) is not None:
                 why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
-            elif (shared := uses[op.param.name]) > 1:
-                why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
-                       "its step sums: needs a declared joint update law across them")
+            elif (shared := uses[op.param.name]) > 1 or op.param.depth_tied:
+                why = (f"crossover undetermined: {op.param.name} has "
+                       + (f"{shared} uses (tied or shared)" if shared > 1 else "a use in every block (depth-tied)")
+                       + ", whose gradients its step sums: needs a declared joint update law across them")
             elif law.positions.span is None:
                 error = law.positions.error
                 why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
                        + ("" if error is None else f", estimated error {error:.2g} on 1/P_eff")
                        + "), with no certified interval to decide a side")
             hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-            if why is None and law.bounded and hard is not None and hard.base is not None and (
-                    most := law.ends[1].count) > hard.base:
-                raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
-                                      "which its input law bounds it by")
+            cap = None if hard is None else _count_at(hard.base, hard.size, dict(law.positions.built))
+            if why is None and law.bounded and cap is not None and (most := law.ends[1].count) > cap:
+                raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {cap} at its "
+                                      "build, which its input law bounds it by")
             out.append((op, law, count, why))
     lawful = {op.output.name for op, law, *_ in out if law is not None}
     if named and (unknown := sorted(set(declared) - lawful)):
@@ -318,6 +319,8 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
     """Why ``law`` does not read ``c`` of its claim (None: it does): above, every step, no unit, the count it replaces
     fixed along the axis and the fan-in (where known) growing along it."""
     ray = {c.axis: Fraction(1)}
+    if c.axis in dict(law.positions.built):
+        return f"P_eff is not fixed along {c.axis} (its law's counts move along it)"
     if c.holds != "above":
         return "its crossover holds below"
     if c.regime != "any":
@@ -349,7 +352,8 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
-                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
+                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high),
+                    held=law.positions.built)
     return first, replace(c, regime="past step one")
 
 
@@ -369,29 +373,33 @@ def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, Effective
     """Every sign read's P_eff at the build ``ratios`` (to the base's; an axis left out at its base), for `declare`:
     its primitive's own law (`Primitive.positions_law`), else from its own counts (`effective_positions.routed`): over
     the uses per step its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense
-    read's is 1). A read with an unknown count at the base build, or whose route recorded no exposure, is left out
-    (`declare` then records it as undeclared); one whose crossovers count differently, or whose uses carry several
-    exposures, is refused."""
+    read's is 1). Each law records the build on the axes its counts move along (`EffectivePositions.built`). A read
+    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
+    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
     ratios = ratios or {}
     if unknown := sorted(set(ratios) - d.graph.scaling_axes):
         raise DerivationError(f"counted: the build's ratios name {unknown}, no scaling axis of the graph")
     out = {}
     for op in d.graph.ops:
-        if op.param is None or op.param.name not in d.params:
+        hard = [b for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name and _hard(c, SignAction)
+                for b in c.base if b.input == SignAction.reads]
+        if op.param is None or op.param.name not in d.params or not hard:
             continue
         if (own := primitives.of(op).positions_law(op, d.graph, ratios)) is not None:
             out[op.output.name] = own
             continue
-        counts = {_count_at(b.base, b.size, ratios) for cs in d.crossovers.values() for c in cs
-                  if c.tensor == op.output.name and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-        shares = {1 if share is None else _count_at(share.constant, share.scale, ratios)
-                  for share in d.params[op.param.name].geometry.routed} or {1}
+        routes = d.params[op.param.name].geometry.routed
+        counts = {_count_at(b.base, b.size, ratios) for b in hard}
+        shares = {1 if share is None else _count_at(share.constant, share.scale, ratios) for share in routes} or {1}
         if len(counts - {None}) > 1 or len(shares) > 1:
             raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
                                   f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
         if len(counts) == 1 and None not in counts | shares:
             (count,), (share,) = counts, shares
-            out[op.output.name] = routed(count, float(share))
+            axes = {axis for b in hard for axis in b.size.axes} | {
+                axis for route in routes if route is not None and route.scale is not None for axis in route.scale.axes}
+            out[op.output.name] = replace(routed(count, float(share)),
+                                          built=tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in axes)))
     return out
 
 
@@ -406,6 +414,18 @@ def _count_at(base, size: Mono, ratios: Mapping[str, float]):
     if all(power.denominator == 1 for power in powers.values()):
         return base * math.prod(Fraction(ratios.get(axis, 1)) ** int(power) for axis, power in powers.items())
     return base * size.factor(ratios)
+
+
+def require_build(d, axis: str, held: Mapping[str, float]) -> None:
+    """Refuses a measurement along ``axis``, the other axes at ``held`` (to the base's; one left out at its base),
+    of a derivation whose declared law read its counts at another build (`Crossover.held`): its span is not those
+    builds'."""
+    off = sorted({f"{c.tensor}'s P_eff was read at {a} x{r:g}, the builds hold it at x{float(held.get(a, 1)):g}"
+                  for cs in d.crossovers.values() for c in cs if c.axis == axis for a, r in c.held
+                  if float(held.get(a, 1)) != r})
+    if off:
+        raise DerivationError(f"measured along {axis}: {'; '.join(off[:3])}: declare its laws at the measured builds "
+                              "(`finite_width.counted(d, ratios)`)")
 
 
 def unlocated(c: Crossover, d) -> str | None:
@@ -438,7 +458,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
-        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normalisers"
+        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
         for name in behind]
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(whys))
@@ -560,6 +580,10 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
     low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
     if math.isinf(high):
         return f"its step-one crossover along {axis} is undetermined at the declared input"
+    if off := sorted({f"{a} x{float(ratios.get(a, 1)):g} (read at x{r:g})" for c in signs for a, r in c.held
+                      if float(ratios.get(a, 1)) != r}):
+        return (f"its P_eff's counts move along {', '.join(off)}: the meeting read at its law's build is not the "
+                "compared builds'")
 
     def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
         return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))

@@ -9,9 +9,10 @@ the coherent term at every width the derivation puts after the meeting, on a mod
 a control breaking them; on the clean model the population count (the intercept of 1/P_meas on 1/N: the keys' own
 coordinate lowers P_eff by O(1/N) relative, its coefficient not derived) is U (S - 1) within its band (about 12% of
 the count: it tells U (S - 1) from U S, a third above, not from U (S - 1) +- 1), the control's is below it. Outside
-the law's premise (the loss masked to a use of near-collinear sources) the count exceeds the upper end, executed. The
-intercept's null is calibrated on exact premises (`null_ratio`, disjoint seed blocks) and shown able to fire. Bands:
-Student t over seeds at LEVEL, Bonferroni over CHECKS; nothing is fitted."""
+the law's premise (the cotangent's direction not isotropic given the action: a masked loss, or one use hit far more
+often than another at equal variances) the count exceeds the upper end, executed. The intercept's null is calibrated
+on exact premises (`null_ratio`, disjoint seed blocks) and shown able to fire. Bands: Student t over seeds at LEVEL,
+Bonferroni over CHECKS; nothing is fitted."""
 from functools import cache
 
 import numpy as np
@@ -58,10 +59,12 @@ def _ratios(flavour):
 
 
 @cache
-def _null(shared_mean=False, masked=None, block=0):
-    _, uses, sources, _ = _predicted(D.CLEAN)
+def _null(shared_mean=False, weak=None, active=None, block=0, shape=None):
+    """The null's A^2 / own per width and seed, at the clean model's uses and sources (``shape``: another's)."""
+    uses, sources = shape or _predicted(D.CLEAN)[1:3]
     seeds = [block * len(SEEDS) + s for s in SEEDS]
-    return {n: np.array([D.null_ratio(n, s, uses, sources, shared_mean, masked) for s in seeds]) for n in WIDTHS}
+    return {n: np.array([D.null_ratio(n, s, uses, sources, shared_mean, weak, active) for s in seeds])
+            for n in WIDTHS}
 
 
 def _curve(ratios) -> D.Curve:
@@ -153,16 +156,34 @@ def test_the_estimator_passes_its_null_and_fires_off_it():
 
 
 def test_a_loss_masked_to_a_near_collinear_use_exceeds_the_upper_end():
-    """The negative control of `UNIFORM_USE_COTANGENTS`: every use's cotangent zero but one, whose sources are
+    """A negative control of `ISOTROPIC_ACTION_COTANGENTS`: every use's cotangent zero but one, whose sources are
     near-collinear. The step aligns with that use alone, the others' action stays incoherent, and the count exceeds
     U (S - 1): the bound's check fires, where on the flat null it is silent."""
     high = _inverse_high(D.CLEAN)
-    masked = _curve(_null(masked=0.05))
+    masked = _curve(_null(weak=0.05, active=-1))
     for n in WIDTHS[-2:]:
         mean, se = masked.mean(n)
         print(f"masked N={n}: 1/P_meas {mean:.5f} +- {se:.5f} against 1/P_hi {high:.5f}")
     assert D.above_upper_end(masked, high, CHECKS)
     assert not D.above_upper_end(_curve(_null()), high, CHECKS)
+
+
+def test_equal_cotangent_variances_do_not_bound_the_count():
+    """The second negative control: two uses of two sources, the read acting weakly at one (near-collinear sources).
+    A spherical cotangent falls on the weak use with chance 0.99 and on the strong one with 0.01, each rescaled to
+    unit variance (the sign step ignores the scale): both uses' cotangent covariances are the identity, yet the
+    cotangent's direction in the action's range is not isotropic given the action, and the count exceeds the engine's
+    upper end for that shape. The expectation over which use is hit is the strata's mix, each executed."""
+    from tensor_engine.effective_positions import mixture
+    uses, sources, chance = 2, 2, 0.99
+    high = mixture(uses, sources).bracket[0]
+    on_weak, on_strong = (_curve(_null(weak=0.1, active=use, shape=(uses, sources))) for use in (-1, 0))
+    mixed = D.Curve({n: chance * on_weak.values[n] + (1 - chance) * on_strong.values[n] for n in WIDTHS})
+    for n in WIDTHS[-2:]:
+        mean, se = mixed.mean(n)
+        print(f"0.99 / 0.01 N={n}: 1/P_meas {mean:.5f} +- {se:.5f} (P_meas {1 / mean:.1f}) against 1/P_hi {high:.5f}")
+    assert D.above_upper_end(mixed, high, CHECKS)
+    assert not D.above_upper_end(_curve(_null(weak=0.1, shape=(uses, sources))), high, CHECKS)
 
 
 def test_each_check_fires_on_its_planted_fault_and_is_silent_on_the_clean_case():

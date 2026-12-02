@@ -784,6 +784,22 @@ def test_a_declared_p_eff_decides_the_open_lr_branch():
     assert branch in cell.reason
 
 
+def test_a_branch_is_not_decided_at_a_build_off_its_laws():
+    """A law whose counts move along granularity places its meeting at the build it was read at: builds compared at
+    another granularity leave the branch open, saying so (`Crossover.held`)."""
+    from dataclasses import replace
+    _, _, d, rules = _narrow()
+    law = replace(declared(16.0, "a test's declared P_eff"), built=(("granularity", 1.0),))
+    declared_d = finite_width.declare(d, ADAM, law, damping=0.0)
+    lr = rules["down.weight"].lr
+    chosen, _ = finite_width.branch(declared_d, "down.weight", lr, {"width": 2, "granularity": 1}, "width",
+                                    "down.weight.lr")
+    assert chosen is not None
+    chosen, why = finite_width.branch(declared_d, "down.weight", lr, {"width": 2, "granularity": 2}, "width",
+                                      "down.weight.lr")
+    assert chosen is None and "counts move along granularity x2 (read at x1)" in why
+
+
 def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
     """`finite_width.branch` on the narrow MLP's down-projection lr: after the meeting it executes the branch the
     derivation's per-axis exponent reads as width grows, before it the one binding as width shrinks, a straddle

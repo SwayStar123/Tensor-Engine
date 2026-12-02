@@ -480,9 +480,12 @@ def test_declare_records_the_supplied_damping():
 
 
 def test_a_declared_crossover_round_trips_the_rules_json():
-    """A law's crossover (exact, bracketed or undetermined) exports its declared count, ratio and span through strict
-    JSON; an infinite one (no overlap) as "inf"."""
+    """A law's crossover (exact, bracketed, held at a build or undetermined) exports its declared count, ratio, span
+    and build through strict JSON; an infinite one (no overlap) as "inf"."""
     d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    batched = derive_for(head(uses=Mono.of(batch=1)), ADAM)
+    held = fw.declare(batched, ADAM, fw.counted(batched, {"batch": 2}), **SIGN)
+    assert any(c.held for found in held.crossovers.values() for c in found)
     bracketed = fw.declare(derive_for(head(), ADAM), ADAM,
                            EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False), **SIGN)
     infinite = {key: tuple(replace(c, crossover=math.inf, span=(math.inf, math.inf),
@@ -490,7 +493,7 @@ def test_a_declared_crossover_round_trips_the_rules_json():
                            if c.exact else c for c in found) for key, found in d.crossovers.items()}
     undetermined = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
     assert any(c.span == (0, math.inf) for found in undetermined.crossovers.values() for c in found)
-    for e in (d, bracketed, replace(d, crossovers=infinite), undetermined):
+    for e in (d, bracketed, held, replace(d, crossovers=infinite), undetermined):
         data = json.loads(json.dumps(export_rules(e, parameterize(e, ADAM), optimizer=ADAM,
                                                   base_sizes={"width": 32}), allow_nan=False))
         assert load_rules(data).crossovers == e.crossovers
@@ -727,3 +730,21 @@ def test_a_count_is_read_at_the_build_exactly():
     third = fw._count_at(Fraction(1, 2), share, {"experts": 3})
     assert third == Fraction(1, 6) and isinstance(third, Fraction)
     assert Mono.of(batch=1).factor({"seq": 3}) == 1 and Mono.of(batch=1).factor({"batch": 3}) == 3
+
+
+def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
+    """A read whose uses grow along batch, counted at twice the base batch: its P_eff is twice the base count, the cap
+    it is checked against is that build's (not the trace base's), and its crossover is held there: a measurement at
+    another batch is refused, and along batch itself its P_eff is not fixed."""
+    d = derive_for(head(uses=Mono.of(batch=1)), ADAM)
+    counted = fw.counted(d, {"batch": 2})
+    assert counted and all((law.value, law.built) == (400, (("batch", 2.0),)) for law in counted.values())
+    declared_d = fw.declare(d, ADAM, counted, **SIGN)
+    held = {c.held for cs in declared_d.crossovers.values() for c in cs if c.span is not None and c.axis == "width"}
+    assert held == {(("batch", 2.0),)}
+    fw.require_build(declared_d, "width", {"batch": 2})
+    with pytest.raises(DerivationError, match="P_eff was read at batch x2, the builds hold it at x1"):
+        fw.require_build(declared_d, "width", {})
+    along = [fw._unread(c, fw.SignAction(law), None) for cs in d.crossovers.values() for c in cs
+             for law in counted.values() if c.axis == "batch" and fw._hard(c, fw.SignAction)]
+    assert all(why == "P_eff is not fixed along batch (its law's counts move along it)" for why in along)

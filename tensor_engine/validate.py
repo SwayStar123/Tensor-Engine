@@ -3640,14 +3640,16 @@ class PastSweep:
 def _meetings(crossovers, axis: str, ratios: Sequence[float], steps: int) -> dict[tuple[str, str], float | None]:
     """The ``crossovers`` along ``axis`` that hold above their location, bound step 1 or ``steps`` and that ``ratios``
     cross (`Crossover.crossed_by` at `SMALL_SIZES`, as the rows read them), by (op, claim): the ratio from which each
-    is no longer crossed (`Crossover.past_ratio`; None: unknown), the largest of a pair's. At the counts the
+    is no longer crossed (`Crossover.past_ratio`), the largest a pair locates (None: it locates none; a row of the
+    pair left unknown beside a located one, a read's own, does not erase it: ratios past the located end still cross
+    the unknown row, which `_unplaced` then names). At the counts the
     derivation's crossovers carry: the base build's, or a declared law's at its build (`finite_width.counted`)."""
     ends: dict[tuple[str, str], list] = {}
     for c in set(crossovers):
         if (c.axis == axis and c.holds == "above" and (c.applies(1) or c.applies(steps))
                 and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)):
             ends.setdefault((c.tensor, c.claim), []).append(c.past_ratio(SMALL_SIZES))
-    return {key: None if None in found else max(found) for key, found in ends.items()}
+    return {key: max((end for end in found if end is not None), default=None) for key, found in ends.items()}
 
 
 def _unplaced(crossovers, axis: str, ratios: Sequence[float], steps: int) -> str | None:
@@ -3772,6 +3774,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
+        finite_width.require_build(derivation, axis, {held: size / traced.bases[held]
+                                                      for held, size in stack_sizes.items() if held != axis})
         data, executed, unchecked, result.signal[axis], unverified = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,

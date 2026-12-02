@@ -16,7 +16,7 @@ import pytest
 from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
-from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS, UNIFORM_USE_COTANGENTS
+from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
@@ -66,7 +66,7 @@ def open_lrs(model: str, widths: tuple[float, ...] = tuple(DEFAULT_RATIOS)) -> t
 # what the sign reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and
 # depth do not establish
 PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
-            f"the depth reads' on {UNIFORM_USE_COTANGENTS.name}, which the replica does not establish")
+            f"the depth reads' on {ISOTROPIC_ACTION_COTANGENTS.name}, which the replica does not establish")
 
 
 def _past_every_meeting(model: str, result) -> str:

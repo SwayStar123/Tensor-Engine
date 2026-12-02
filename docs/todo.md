@@ -280,11 +280,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
     2026-12-01).
   - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
-    (sources - 1) on the rows behind its normaliser, so a build is after its meeting from pi U (S - 1) / 2 - 1
-    (findings 2026-12-01). Open: (a) `UNIFORM_USE_COTANGENTS` (one cotangent variance per use, uncorrelated across
-    uses) is stated, not checked on the user's module: a loss masked to near-collinear uses exceeds the bound; (b) a
-    lower end above 1 needs the keys' and cotangents' kernels across uses (R6), so no build is before the meeting;
-    (c) the read's own row; (d) the finite-N term's coefficient; (e) past step one.
+    (sources - 1) on the rows behind its one normaliser, in the conditional Gaussian sign model, at the build its
+    counts were read at (findings 2026-12-01). Open: (a) `ISOTROPIC_ACTION_COTANGENTS` (the cotangent's direction in
+    the action's range isotropic given the action) is stated, not checked on the user's module; (b) a lower end above
+    1 needs the keys' and cotangents' kernels across uses (R6), so no build is before the meeting; (c) a joint law
+    for a depth-tied query, several readers and the read's own row; (d) the finite-N term's coefficient; (e) past
+    step one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
