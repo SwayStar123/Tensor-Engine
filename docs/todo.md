@@ -302,7 +302,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stream's output (`stream.spread_bounded`), and the compressor pool under a checked logit scale
     (claims.POOLED_BASE_LOWER); every DeepSeek-V4.1 norm is located given its premises (findings 2026-12-02). Open: (a)
     the release harness confirms no premise, so its width targets refuse until it runs `validate.upstream_floor_rows`,
-    `sinkhorn_logit_range` and `pool_logit_scale` on its builds; (b) a norm's lower side from an input bounded below
+    `sinkhorn_logit_range` and `pool_output_floor` on its builds; (b) a norm's lower side from an input bounded below
     (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a
     fresh Gaussian layer multiplies it by 1 + 2 / n), which retires `upstream floored rows above eps`; (c) an
     `init="zero"` override of `derive_for` zeroes a parameter at execution without `Param.zero_init`, so

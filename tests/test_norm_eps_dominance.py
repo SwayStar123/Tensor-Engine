@@ -2374,6 +2374,28 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert spread / mean <= n.base_size * (n.base_size - 1)
 
 
+@pytest.mark.parametrize("collapse", [1.0, 1e-3])
+def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_though_every_logit_is_in_range(collapse):
+    """Logits within H* on a run need not keep the upstream write's centring the chained bound rests on: the second
+    stream as executed at its reader, shrunk 1e3 below its premised value (logits unchanged, in range), refutes the
+    Sinkhorn that introduces its premise (cB) and leaves the first's (aB) held; unshrunk, both hold. The final norm
+    is an L2 one with eps 1e-6, so its crossover is located under both premises."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    g = _two_updates("chained")
+    g.tensors["out"].producer.attrs.update(norm_kind="l2", eps=1e-6)
+    d = derive_for(g, ADAM)
+    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": BLOCKS, "stream2": BLOCKS}, batch=4, seq=4,
+                           inputs_are_data=True)
+    stream2 = d.graph.tensors["stream2"]
+
+    def executions(ops, seed):
+        return {op: [(tuple(x * collapse if t is stream2 else x for t, x in zip(op.inputs, xs)), *rest)
+                     for xs, *rest in found] for op, found in shipped.executions(ops, seed).items()}
+    found = sinkhorn_logit_range(Replayed(d, executions), seeds=1)
+    assert set(found.margins) == {"aB", "cB"} and not found.unmeasured
+    assert found.held == ({"aB", "cB"} if collapse == 1.0 else {"aB"})
+
+
 @pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
 def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained_stream_no_premised_base(second):
     """A second stream started from an output no premise keeps spread-bounded gets no premised base: the first stream
@@ -2603,4 +2625,5 @@ def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monke
     loose = _logit_range(d).margins["B"]
     monkeypatch.setattr(validate, "_premised", lambda found: {
         op: [*(p._replace(bound=p.bound / 4) for p in ps), *ps] for op, ps in real(found).items()})
-    assert _logit_range(d).margins["B"] == pytest.approx(tuple(m / 4 for m in loose))
+    logits = SEEDS * BLOCKS     # the logits' margins come first, then the streams' values', which no bound moves
+    assert _logit_range(d).margins["B"] == pytest.approx((*(m / 4 for m in loose[:logits]), *loose[logits:]))
