@@ -887,6 +887,13 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     return None
 
 
+# Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`), keyed by one of its rows: a
+# set of rows holding one has no ray either (exact; cleared past the cap, a memo only)
+_EMPTY_CONES: dict[Mono, list[frozenset[Mono]]] = {}
+_EMPTY_CONES_HELD = 0           # the sets held
+_EMPTY_CONES_CAP = 1 << 16
+
+
 # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
 @lru_cache(maxsize=1 << 14)
 def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
@@ -896,9 +903,16 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     if not rows:
         return {}
     axes = sorted({a for r in rows for a in r.axes})
+    held = set(rows)
+    if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
+        return None
     n, m = len(axes), len(rows)
     scale = lcm(*(p.denominator for r in rows for _, p in r._powers))
-    ints = [[int(r.get(a) * scale) for a in axes] for r in rows]
+    column = {a: j for j, a in enumerate(axes)}
+    ints = [[0] * n for _ in rows]
+    for row, r in zip(ints, rows):
+        for a, p in r._powers:
+            row[column[a]] = p.numerator * (scale // p.denominator)
     shift = max(1, 1 - min(map(min, ints)))
     table = [[ints[i][j] + shift for i in range(m)] + [int(k == j) for k in range(n)] + [1] for j in range(n)]
     table.append([-1] * m + [0] * (n + 1))                                    # the objective row
@@ -918,16 +932,23 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
         for i, row in enumerate(table):
             if i != leave:
                 factor = row[enter]
-                table[i] = [(x * pivot - factor * y) // divisor for x, y in zip(row, pivot_row)]
+                table[i] = ([(x * pivot - factor * y) // divisor for x, y in zip(row, pivot_row)] if factor else
+                            [x * pivot // divisor for x in row])
         divisor = pivot
         basis[leave] = enter
     duals = table[n][m:m + n]
     w = {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
     if all(r.at(w) > 0 for r in rows):
         return w
-    y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m}
+    y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m and table[i][-1]}
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
+    global _EMPTY_CONES_HELD
+    _EMPTY_CONES.setdefault(rows[max(y)], []).append(frozenset(rows[i] for i in y))
+    _EMPTY_CONES_HELD += 1
+    if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP:
+        _EMPTY_CONES.clear()
+        _EMPTY_CONES_HELD = 0
     return None
 
 

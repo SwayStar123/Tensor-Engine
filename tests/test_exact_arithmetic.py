@@ -22,7 +22,7 @@ from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMA
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
                                        NORM_EPS_NEGLIGIBLE, ZERO_PRODUCTS, Decision)
-from tensor_engine.calculus import Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.onset import DegenerateInit, cancelled, block_null, invariant_layers, onset, orders, untrained
@@ -69,7 +69,7 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     g = torch.Generator().manual_seed(7)
     W1 = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
     W2 = torch.zeros(3, 6, dtype=dtype, requires_grad=True)
-    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-30}
+    optimizer = EngineOptimizer([{"optimizer": Chain(transform_named(kind)), "params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-30}
                                  for W in (W1, W2)])
     for _ in range(4):
         x = torch.randn(8, 5, generator=g).to(dtype)
@@ -93,7 +93,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W = torch.zeros(6, 5, requires_grad=True)
     W.grad = torch.zeros_like(W)
     with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step has no scale to step relative to"):
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
+        EngineOptimizer([{"optimizer": Chain(transform_named(kind)), "params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
                          "eps": DEFAULT_EPS}]).step()
 
 
@@ -117,7 +117,7 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     for dtype in FORMAT_OF:
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()
+        EngineOptimizer([{"optimizer": Chain(transform_named(kind)), "params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()
         nan = eps_vanishes(transform_named(kind), dtype, 1e-8)
         assert torch.isnan(W).any().item() == nan, (kind, dtype)
         assert nan or (W == 0).all()
@@ -405,7 +405,7 @@ def test_an_adam_step_on_an_exactly_zero_gradient_leaves_the_parameter_bit_ident
     nonzero parameter by exactly 0 / (sqrt(0) + eps) = 0, at every step."""
     g = torch.Generator().manual_seed(3)
     for make in (lambda W: torch.optim.Adam([W], lr=0.1, betas=BETAS, eps=1e-8, weight_decay=0.0),
-                 lambda W: EngineOptimizer([{"params": [W], "lr": 0.1, "direction": "adam", "step": "raw",
+                 lambda W: EngineOptimizer([{"optimizer": ADAM, "params": [W], "lr": 0.1, "direction": "adam", "step": "raw",
                                              "weight_decay": 0.0, "betas": BETAS, "eps": 1e-8}])):
         W = torch.randn(6, 5, generator=g).to(dtype).requires_grad_()
         before = W.detach().clone()

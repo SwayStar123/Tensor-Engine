@@ -62,7 +62,7 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 
-def _step(traced, rules, torch_optimizer, base_lr, width, seed, init, dtype):
+def _step(traced, rules, engine_optimizer, torch_optimizer, base_lr, width, seed, init, dtype):
     """name -> (stored before, after, fp32 before, after, intended step) for one step on the seed's shared batch."""
     data = torch.Generator().manual_seed(1000 + seed)
     x, y = torch.randn(32, 8, generator=data), torch.randn(32, 2, generator=data)
@@ -101,7 +101,8 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
     base_lr = lr_units * float(fmt.unit_roundoff)
     for seed in seeds:
         # the base law pools BASE_INITS inits at the base width, so its sampling error does not dominate the check
-        pooled = [_step(traced, rules, torch_optimizer, base_lr, WIDTHS[0], seed, 10_000 * (seed + 1) + init,
+        pooled = [_step(traced, rules, engine_optimizer, torch_optimizer, base_lr, WIDTHS[0], seed,
+                        10_000 * (seed + 1) + init,
                         DTYPES[fmt]) for init in range(BASE_INITS)]
         base = {}
         for name in pooled[0]:
@@ -111,7 +112,7 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
             scale = rms(steps)
             base[name] = (rms(weights), scale, lambda x, shape=shape, scale=scale: shape(x / scale), steps.numel())
         for width in WIDTHS:
-            steps = _step(traced, rules, torch_optimizer, base_lr, width, seed, seed, DTYPES[fmt])
+            steps = _step(traced, rules, engine_optimizer, torch_optimizer, base_lr, width, seed, seed, DTYPES[fmt])
             for name, (stored, after, fp32, fp32_after, step) in steps.items():
                 law, weight = _law(step), rms(stored)
                 w0, s0, law0, base_entries = base[name]

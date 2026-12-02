@@ -266,7 +266,11 @@ class Param:
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
-    tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    tied: bool = False              # read by more than one op, or depth-tied
+    depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
+    # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
+    # possibly then an op outside the graph) and a rebuild; read without the graph (`Linear.base_value`)
+    init_use: "Op | None" = field(default=None, compare=False, repr=False)
 
     @property
     def is_matrix(self) -> bool:
@@ -458,19 +462,25 @@ class Graph:
         power of B: a target mean shared across uses makes it fall with B toward that mean's limit
         (`effective_positions.collisions`).
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
+        # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
+        self.ops: list[Op] = []
         self.seq = seq
         self.positions = positions
         self.uses = uses
         self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
+        # the training step's batch over the traced example's at the base build (`frontend.trace`'s ``scale_bases``
+        # batch; 1: the example is the step): a use's per-step count is its traced one times it
+        # (`param_geometry.step_uses`)
+        self.step_batch = Fraction(1)
+        # axes with a recorded base whose use counts no trace read (`frontend.trace`'s runtime-only ``scale_bases``)
+        self.blind_axes: frozenset[str] = frozenset()
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
-        self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
-        self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
@@ -552,9 +562,13 @@ class Graph:
         unknown = [n for n in names if n not in self.params]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
-        self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = True
+            self.params[name].tied = self.params[name].depth_tied = True
+
+    @property
+    def depth_tied(self) -> set[str]:
+        """The parameters shared by every layer of their stream's block (`tie_depth`)."""
+        return {name for name, p in self.params.items() if p.depth_tied}
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -673,6 +687,8 @@ class Graph:
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        if param is not None and param.init_use is None:
+            param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
@@ -741,6 +757,8 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
+        g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
+            g.blind_axes - set(rates))
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
@@ -779,9 +797,8 @@ class Graph:
                 del g.tensors[op.output.name]
         g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
-        g.params = {name: p for name, p in g.params.items() if name in used}
+        g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
-        g.depth_tied &= set(g.params)
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g
 
@@ -864,11 +881,10 @@ class Graph:
         beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
         from .primitives import of
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
-                   if f.name != "name") for a, b in mapping.items()):
-            return None
-        if {mapping.get(name, name) for name in self.depth_tied} != self.depth_tied:
+                   if f.name != "name" and f.compare) for a, b in mapping.items()):
             return None
         image = {id(t): t for t in self.tensors.values() if t.producer is None}
+        matched: dict[int, Op] = {}
         free = list(self.ops)
         for op in self.ops:
             inputs = [image[id(t)] for t in op.inputs]
@@ -884,10 +900,14 @@ class Graph:
             if match is None:
                 return None
             free.remove(match)
+            matched[id(op)] = match
             image[id(op.output)] = match.output
         if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
                    for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
             return None
+        if any(matched.get(id(p.init_use), p.init_use) is not self.params[mapping.get(name, name)].init_use
+               for name, p in self.params.items()):
+            return None         # a parameter's entries drawn at a use the map sends elsewhere (`Param.init_use`)
         names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
         if any(names.get(a, b) != b for a, b in mapping.items()):
             return None         # a tensor named as a parameter but renamed otherwise: no one map of names

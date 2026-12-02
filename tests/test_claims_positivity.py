@@ -150,7 +150,7 @@ def _attention_graph(self_contract=False):
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, q if self_contract else k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
-    g.loss(g.linear(o, vocab, "unembed"))
+    g.loss(g.linear(o, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -401,7 +401,8 @@ def _grouped_lookup() -> Graph:
     g = Graph()
     experts = g.dim("experts", base_size=8)
     values = g.grouped(g.input("x", g.dim("vocab")), experts, g.dim("width", width=1), "W")
-    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"))
+    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"),
+           CROSS_ENTROPY)
     return g
 
 

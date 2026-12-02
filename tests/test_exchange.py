@@ -18,8 +18,8 @@ import torch
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
 from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_NEGLIGIBLE, Decision
-from tensor_engine.calculus import (ADAM, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
-                                    Orthogonal, executed_transforms)
+from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker,
+                                    MemoryClass, Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -508,23 +508,27 @@ def test_order_point_fixes_the_named_order():
 
 
 def test_a_certificate_holds_for_its_optimizer_only():
-    """Rendered under another optimizer the certified exchange is stated again: the Adam-certified order points train
-    apart under NorMuon (`test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`)."""
-    d, others = points(qk(), ADAM)
+    """The certificate holds for the derivation's optimizer contract: rendered under it the exchange stays dropped;
+    another contract (Lion: other update data, the same structures) or other structures (NorMuon) are refused. Under
+    its own derivation the order points train apart:
+    `test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`."""
+    d, _ = points(qk(), ADAM)
     assert d.exchange_certificates
-    own, foreign = parameterize(d, ADAM), parameterize(d, NORMUON)
+    own = parameterize(d, ADAM)
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
-    assert all(traded.stated in foreign[name].assumes for name in traded.params)
-    shape = Shape(BASE, _ratios("width", 2), {})
-    mid = losses(d, foreign, NORMUON, shape)
-    assert max(gap(mid, losses(o, parameterize(o, NORMUON), NORMUON, shape)) for o in others) > 1e-6
+    assert solve.structure_mismatch(d, LION) is None
+    with pytest.raises(ValueError, match="the derivation was derived for adam, whose transform: .* is lion's transform"):
+        parameterize(d, LION)
+    with pytest.raises(ValueError, match=f"derived for adam, which reads its structures, fraction_steps otherwise "
+                                         f"than {NORMUON.name}"):
+        parameterize(d, NORMUON)
 
 
 def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
-    """The certificate records the updates it read, not an optimizer object: a separately built descriptor with equal
-    update data (another name) does not state the exchange again, and the order points train as the midpoint under it;
-    one whose data differ (an undamped step) does."""
+    """The certificate holds for a contract, not an optimizer object: a separately built descriptor with the same
+    contract (another name) does not state the exchange again, and the order points train as the midpoint under it;
+    one whose update differs (an undamped step) is refused."""
     d, others = points(qk(), ADAM)
     traded = d.exchange_certificates[0]
     same = Chain(Elementwise(), "adam_rebuilt")
@@ -535,5 +539,6 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
     assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
-    differing = Chain(Elementwise(damped=False), "undamped")
-    assert all(traded.stated in parameterize(d, differing)[name].assumes for name in traded.params)
+    with pytest.raises(ValueError, match="whose transform: .*Elementwise\\(power=1, damped=True.* is undamped's "
+                                         "transform: .*Elementwise\\(power=1, damped=False"):
+        parameterize(d, Chain(Elementwise(damped=False), "undamped"))

@@ -21,7 +21,7 @@ from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, Flag, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -101,6 +101,12 @@ def _features(t, layout: tuple) -> dict[int, int]:
     if tuple(layout[i] for i in at) != t.dims:
         raise DerivationError(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
     return {i: k for k, i in enumerate(at)}
+
+
+def _selected(op) -> tuple:
+    """A position selection's (axis, index); (None, None) for none, or a slice of every axis."""
+    selected = op.attrs.get("position_index")
+    return selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
 
 
 def _keeps_positions(op) -> bool:
@@ -208,14 +214,26 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
+    def pairwise_key_inputs(self, op):
+        # of scores laid out (batch, queries, keys, ...), a selection along the queries (axis 1) or a slice of the
+        # keys (axis 2) keeps the key axis (`key_axis`)
+        axis, index = _selected(op)
+        return (0,) if axis == 1 or axis == 2 and not isinstance(index, Integral) else super().key_inputs(op)
+
+    def key_inputs(self, op):
+        return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
+
+    def key_consumed(self, op):
+        axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
+        return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
+
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
         # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
         # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
         # select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
-        selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
-        axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
+        axis, index = _selected(op)
         ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
         if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
             relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
@@ -224,7 +242,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             relation = Map()
         elif isinstance(axis, int) and axis >= 2:
             relation = Map(keys="gather")
-        elif selected is not None:
+        elif "position_index" in attrs:
             relation = Map("gather", "gather")
         elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
             relation = Map("regroup", "gather")
