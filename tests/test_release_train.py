@@ -7,6 +7,7 @@ from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
 from datetime import timedelta
+from fractions import Fraction
 from pathlib import Path
 import signal
 import socket
@@ -24,7 +25,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import MIXERS, Llama
-from experiments.release import arms, gates, train
+from experiments.release import arms, gates, sweep, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -34,6 +35,7 @@ from experiments.release.arms import (
     initialize,
 )
 from experiments.release.config import RunConfig
+from tensor_engine.primitives.route import Run
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
@@ -96,7 +98,7 @@ def _tiny_config(root, name, arch="llama", arm="engine", **changes):
         sp_init_std=0.02, mup_base_width=64,
         trace_axes={"width": [64, 128], "depth": [1, 2], **({"experts": [4, 8]} if arch == "deepseek" else {})},
         reference={"width": 64, "depth": 1, **({"experts": 4} if arch == "deepseek" else {}), "batch_seqs": 4,
-                   "tokens": 256},
+                   "tokens": 512},
         eval_every=1,
         eval_tokens=128, final_eval_tokens=128, data_dir="data",
         compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
@@ -530,7 +532,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
-        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 256},
+        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512},
         engine_hold_betas=True, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
@@ -1032,6 +1034,9 @@ def test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint(tmp_pat
 TRAINER = """
 import os, signal, sys
 from experiments.release import train
+from experiments.release.config import RunConfig
+name = RunConfig.load(sys.argv[1]).name    # a fresh process: the trainer checks' registry admits this config
+train.authorize = lambda found, _root: None if found["name"] == name else f"{found['name']} is not {name}"
 log = train._log
 def log_then_die(path, record):
     log(path, record)
@@ -1345,13 +1350,23 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
     exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
-    not a defect); nothing dead, lazy, vanishing or undetermined."""
+    not a defect); nothing dead, lazy, vanishing or undetermined. A route selecting on a bias buffer adds what
+    `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
+    vanishing read) and liveness unchecked, the buffer being its stacked block's (todo: a buffer inside a repeated
+    block), so that arm's dead parameters go unchecked."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided"}, \
-        "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "unchecked",
+                                                      "vanishing"}, "\n".join(map(str, findings))
+    routes = [op for op in traced.graph.ops if op.kind == "route"]
+    reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
+    assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)
+    assert {finding.params for finding in findings if finding.kind == "vanishing"} == {(read.tensor,) for read in reads}
+    buffers = sorted(op.attrs["buffer"] for op in routes if "buffer" in op.attrs)
+    assert [finding.reason for finding in findings if finding.kind == "unchecked"] == [
+        f"liveness: the graph loads module buffers {buffers}, whose values it does not hold"] * bool(buffers)
     assert {p for finding in findings if finding.kind == "one_sided" for p in finding.params} == set(
         derivation.unattained_grads[0])
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
@@ -1363,7 +1378,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     for finding in findings:
         if finding.kind == "gauge":
             assert all(min(decays[name]) > 0 for name in finding.params), finding
-        elif finding.kind != "one_sided":       # one-sided: checked against the derivation above
+        elif finding.kind in ("exposure", "not_maximal"):     # one-sided, unchecked, vanishing: checked above
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert_only_crossed_inits_held(traced.graph, derivation.issues)
 
@@ -1663,6 +1678,54 @@ def test_the_release_gate_reads_the_sinkhorn_bound_at_its_positions(deepseek_eng
     assert read == [arms.base_evidence(cfg, traced, derivation, rules)] and read[0] == groups
 
 
+def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_expert_reference(tmp_path):
+    """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
+    eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
+    target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
+    target the routed rules are refused only by the mHC norms' ends, under the release's own evidence (`base_evidence`:
+    the encoder kv norm's floor-row premise is not among it), as the refusal test below reads them; at the
+    reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
+    region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
+    (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
+    8 ln(N T / eta)."""
+    from tensor_engine.exponents import joint
+    from tensor_engine.torch_bridge import param_groups
+    cfg, _ = _tiny_config(tmp_path, "deepseek-experts", "deepseek", width=128,
+                          reference={"width": 64, "depth": 1, "experts": 8, "batch_seqs": 4, "tokens": 512})
+    traced, derivation, rules = arms.engine(cfg)
+    tuned, at = (traced.ratios(scale, set()) for scale in (arms.tuned_scale(cfg), arms.target_scale(cfg)))
+    assert (tuned["experts"], at["experts"]) == (2, 1)
+    routed = {name: rule for name, rule in rules.items() if any(p.tail is not None for p in rule.past_crossover)}
+    assert len(routed) == 8
+    mhc = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
+           "dec.0.attn.body.kv_norm.weight"}
+    steps, confirmed = arms.reference_run(cfg), arms.base_evidence(cfg, traced, derivation, rules)
+    assert all({p.tensor for p in rule.past_crossover if p.excludes(at, confirmed, tuned, steps)} == mhc
+               for rule in routed.values())
+    params = {name: torch.zeros(1, requires_grad=True) for name in routed}
+
+    def groups(target, run=steps):
+        ratios = {axis: target[axis] / tuned[axis] for axis in target.keys() & tuned.keys()}
+        found = param_groups(params, routed, ratios, 1e-3, cfg.eps, base_betas=tuple(cfg.betas), branch_ratios=target,
+                             branch_reference=tuned, base_steps=run, stock=True)    # AdamW, as `arms.make_groups`
+        return ratios, {g["name"]: g["eps"] for g in found}
+    same_width = {**at, "width": tuned["width"]}
+    ratios, rendered = groups(same_width)
+    assert rendered == {name: joint(rule.eps, ratios, name).value(ratios, cfg.eps) for name, rule in routed.items()}
+    with pytest.raises(DerivationError, match="every member's count at every step within"):
+        groups({**same_width, "experts": 16})
+    with pytest.raises(DerivationError, match="the run's steps are not declared"):
+        groups(same_width, None)
+    proxy = sweep.base_config("small", "P", "deepseek", "engine", *sweep.PROTOCOL["proxy"]["deepseek"], -8, 0)
+    positions = proxy["batch_seqs"] * proxy["seq"]
+    for tail in {p.tail for rule in routed.values() for p in rule.past_crossover if p.tail is not None}:
+        batch = Fraction(positions) / tail.positions[0]
+        reference, target = {"batch": batch, "experts": 2}, {"batch": batch, "experts": 1}
+        assert tail.selected[0] * math.prod(Fraction(reference.get(axis, 1)) ** order
+                                            for axis, order in tail.selected[1]) == 32768, tail
+        assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
+
+
 def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_are_unlocated(deepseek_engine):
     """DeepSeek-V4.1's encoder kv norm is located under the Sinkhorn logits' and its attention norm's rows' premises;
     the c and global kv norms (its compressor pool has no base rule) and the decoder's kv norm (its stream does not
@@ -1670,7 +1733,8 @@ def test_deepseek_refuses_its_width_targets_while_norms_reading_its_mhc_streams_
     than apply a coefficient whose branch is not established there."""
     from tests.test_norm_eps_dominance import _logit_group
     cfg, _, derivation, rules = deepseek_engine
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None}
+    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.tail is None}
+    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
     assert norms == {"enc.0.attn.body.c_norm.weight", "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     premises = {p.premise for rule in rules.values() for p in rule.past_crossover if p.tensor == ENCODER_KV}
     assert premises == {(ENCODER_FLOOR, _logit_group(derivation, ENCODER_KV))}

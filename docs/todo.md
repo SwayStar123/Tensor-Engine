@@ -95,8 +95,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
   `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
-- **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
-  as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
+- **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
+  references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
+  code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
+  generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);
+  `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
+  2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
+  borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
@@ -140,9 +145,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
     Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
     Lean identity, rulelang and goldens, so the gates read its range. Muon's router change sits ~0.12 below its
-    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects hit:
-    `validate._checks` crashes on a dead parameter; a fixed-position `contract` into a `residual` crashes the executor;
-    a live broadcast bias refuses (ops seed 55).
+    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
+    an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
+    (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
+    `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
+    gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
+    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory. `Mix.index_map`
+    with ``keys`` is attention's (weights read over keys, values at the shown keys), not a head sum over per-pair
+    values: its liveness and pair reads follow the wrong map.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
@@ -259,6 +269,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+    Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
+    width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
+    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
@@ -363,6 +376,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
     (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
+  - The registered Stage 1a smoke DeepSeek engine run (width 128 over its trace's 64) is refused since #427: embed's
+    rules rest on kv_norm / c_norm / kv_global_norm above eps at an underived crossover (`require_branch`); the tiny
+    widths (256 / 512 over 128) likely too (found by the dry run, 2026-11-29).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
     causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and
@@ -443,14 +459,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
-    experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
+    experts axes, and the own, step, decay, eps, damped and update rows, have no null (`gate.CALIBRATED_QUANTITIES`).
+    Seed 76: its norm gain's depth gradient reads +0.25 +- 0.093 against 0 since #475, a possible engine miss first;
+    no confirmation look is sized by the power rule to decide it (a strict xfail in `test_the_fixed_seed_subset_passes`). 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
   - ReLU MLP and GLU at a fixed hidden width: their first-step delta rows missed (-0.4 vs 0); the engine now refuses
     them along width alone (`OpenBranchConstants`, `tests/test_fuzz_open_misses.py`): re-read once that refusal lifts.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
-    rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
-    width + fixed fused rows, a concat slice straddling its parts;
+    rewrites"): ops on the stream and between blocks, interleaved feature stacks, width + fixed fused
+    rows, a concat slice straddling its parts;
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
     golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
     `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay
@@ -654,6 +672,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
+  ~60 needed): size its seed sets by the power rule (a strict xfail until then).
+- **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
+  each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
+  engine or the expectation:
+  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
+    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
+    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
+    `test_engine_arm_executes_every_lint_fix[deepseek]`;
+  - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
+    L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
+  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` cite no rule term. Not #484:
+    `Vt` rows come from #509 (f61e1508a), whose trained deviation terms run change rules inside the deviation rule
+    (`copies.trained_terms`), which `nondegeneracy._cites` does not attribute.
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
@@ -726,6 +758,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
   r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
+- **TP pruning at roundoff (2026-11-28).** mHC's `C@n` step-1 deviation order (`_mhc_compare`) is -1/2 or undecided
+  by one ulp of `W_up`'s unit gain (gain^2 fan_in = 1 +- 1 ulp, since #451's correctly rounded `base_gain`): the floor /
+  prune decision reads a rounding-scale cancellation. Decide it exactly or refuse it by name; until then
+  `test_ready_copy_deviation_orders_are_reported` leaves that one order unasserted.
 - TP limit, open after G1/G6/G14 (all refused): a score table over growing positions (the pairs per table row as a
   function of the length: the index table is a stated function of the length, `ScoreBias.score_bias`; the tape's
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise

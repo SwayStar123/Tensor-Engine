@@ -11,7 +11,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, derive, derive_for, parameterize
+from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine import validate as V
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -168,7 +168,7 @@ def _traced(build, example=EXAMPLE, layout: str = "BF", axes: tuple | None = Non
     """(trace, derivation, Adam rules) of ``build`` over ``axes`` (items; None: width 16, 32) under ``law``."""
     traced = trace(build, example, None if axes is not None else (16, 32), {"x": layout},
                    axes=None if axes is None else dict(axes), objective=law)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -270,7 +270,8 @@ def _hidden(hidden: bool):
     empty; with ``hidden``, a trace hiding every quantity, its parameters' gradients included: an axis with no check;
     else every quantity missing. No real module was found that hides its parameter and output rows, so the injected
     reading is the fault."""
-    traced, d, _ = _biasless()
+    traced = _biasless()[0]
+    d = derive_for(traced.graph, SGD)
     real = V._module_measure
 
     def measure(*args, **kwargs):
@@ -288,7 +289,7 @@ def _hidden(hidden: bool):
 def _dropped():
     """`module_conformance` of SDPA with dropout (no reference path: its internals unobservable), not allowed."""
     traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, seeds=1)
 
 
@@ -345,7 +346,7 @@ PLANTS = {
     "tensor_engine.validate:UserModule.surrogate": Plant(
         lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
         lambda: _module("repeated", logits=True).surrogate()),
-    "tensor_engine.validate:_module_measure": (
+    "tensor_engine.validate:_module_measured": (
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),

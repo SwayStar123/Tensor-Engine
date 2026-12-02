@@ -10,28 +10,32 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
-from . import certified
+from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
+from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
+from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
+from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
-                    steps_grow_with_gradient)
+                    steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -40,6 +44,7 @@ from .verification import Verification, statuses
 # ----- gauges ----------------------------------------------------------------------------------
 
 class Gauge:
+    """Where scale sits between a stored weight and its forward multiplier (`MultiplierFree`, `UnitInit`)."""
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
 
@@ -82,35 +87,42 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's recorded crossover (`solve._eps_crossovers`) whose far side holds sizes the branch its rule
-    reads does not: ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there;
-    "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
+    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's region its eps operand reads
+    its base regime in (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not:
+    ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset
+    the branch holds only above; "selection": outside ``tail``), where ``branch`` holds. ``limit``: a divisor's output
     attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
-    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
-    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the sites its location's premises
-    are confirmed at (`primitives.base.Premise.site`, `assumptions.lower_premise`: floored norms' rows above eps, its
-    Sinkhorns' logits within their joint bound); a build that has not confirmed them reads the location as not
-    derived."""
+    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
+    moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
+    ``premise``: the sites its location's premises are confirmed at (`primitives.base.Premise.site`,
+    `assumptions.lower_premise`: floored norms' rows above eps, its Sinkhorns' logits within their joint bound); a
+    build that has not confirmed them reads the location as not derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
     side: str
     at: float | None        # the crossover's ratio to the base build (None: not derived)
-    branch: str             # "eps-dominated" or "eps-free"
-    limit: Fraction
+    branch: str             # "eps-dominated" or "eps-free"; a selection's "unselected members"
+    limit: Fraction | None
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
+    tail: SelectionTail | None = None
 
     def __post_init__(self):
-        if not dict(self.orders).get(self.axis):
+        if self.tail is None and not dict(self.orders).get(self.axis):
             raise ValueError(f"{self.tensor}: its crossover's axis {self.axis!r} is no axis its moment moves on "
                              f"({dict(self.orders)})")
 
-    def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
+    def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
+                 reference: Mapping[str, float] | None = None, steps: Steps = None) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where its premise is ``confirmed`` (`require_branch`)."""
+        where its premise is ``confirmed`` (`require_branch`). A selection's, a transfer to it from ``reference``, the
+        build the base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
+        (`SelectionTail.refusal`)."""
+        if self.tail is not None:
+            return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
         if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
@@ -127,10 +139,13 @@ class PastCrossover:
         return beyond >= 0 if self.side == "past" else beyond < 0
 
     def __str__(self) -> str:
+        if self.tail is not None:
+            return f"{', '.join(self.fields)} undetermined {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under the premises of {', '.join(self.premise)}" if self.premise else ""
+        limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
+                f"{self.branch} branch of {self.tensor}{limit}")
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -170,13 +185,17 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
                  for c, fields in found.items())
 
 
-def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
+def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
+                    selections: Sequence[SelectionTail] = ()) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
-    forward rows its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses'
-    change rows' and its own gradient row's (the step's coefficients)."""
-    uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
+    forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
+    closure) and their change rows' and its own gradient row's (the step's coefficients); and its eps operand's
+    ``selections`` (`route.eps_selections`), each once."""
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
-    return _past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+            + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
+                                  None, tail.selected[1], tail=tail)
+                    for tail in dict.fromkeys(selections)))
 
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
@@ -199,13 +218,17 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
-                   confirmed: frozenset[str] = frozenset()) -> None:
+                   confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
+                   steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the premise sites shown met (`CheckReading.held`), the caller's obligation: floored norms by
     `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
     locations' Sinkhorn groups by `validate.sinkhorn_logit_bound` (on the base build, whose base value the location is
-    placed from); only these confirm a premised location (`PastCrossover.premise`)."""
-    off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
+    placed from); only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base
+    values hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
+    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
+           for p in rule.past_crossover
+           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
 
@@ -221,6 +244,8 @@ class Status(Enum):
 
 @dataclass
 class Rule:
+    """One parameter's rendered coefficients (`parameterize`): exponents of its multiplier, init std, lr, eps, weight
+    decay and 1 - beta clocks over the scaling axes, and what they rest on (``assumes``, ``verification``)."""
     param: str
     shape: str
     multiplier: Mono | Envelope
@@ -254,6 +279,9 @@ class Rule:
     update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
+    # the optimizer contract its coefficients were derived under (`Derivation.contract`), which `param_groups` executes
+    # against; None: no contract (rendered from a derivation without one, built by hand, or loaded without one)
+    contract: Contract | None = field(default=None, kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
@@ -264,6 +292,8 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
+    # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
+    lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -323,8 +353,13 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                           "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                           "them at their init")
-    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
-        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
+            or structure_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
+    for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
+        r = d.params[name]
+        if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+            return ValueError(f"{name}: the derivation was {why}")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -373,10 +408,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
+    if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
+        raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
+                        "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
+        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
+        rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:
@@ -407,6 +448,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
+    selections, outputs = eps_selections(d, optimizer), {}
+    for op in d.graph.ops:
+        if op.param is not None:
+            outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
@@ -422,7 +467,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
-            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name)
+            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name])
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
@@ -460,10 +505,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
-        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
-        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
-                          for c in d.exchange_certificates if name in c.params)
-        stated = d.param_stated.get(name, ()) + exchanges
+        # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
+        stated = (d.param_stated.get(name, ()) + exchanges
+                  + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
@@ -505,9 +550,17 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
-                           past_crossover=past_crossovers(d, name), decay_reading=reading,
+                           past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
+                           decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
+    """The claim of the step-one crossover ``lr``'s branches meet at where it is structurally the min of that
+    crossover's two branches (`finite_width.sign_branches`: a declared P_eff decides its branch), else none."""
+    matched = is_envelope(lr) and finite_width.sign_branches(d, name, lr) is not None
+    return (SIGN_UPDATE_COHERENCE.name,) if matched else ()
 
 
 def one_pole(filt: Filter, betas) -> bool:
@@ -525,7 +578,10 @@ def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
     `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer."""
+    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
+    each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
+    if not isinstance(rules, Mapping):
+        raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
@@ -547,4 +603,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
+    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
+              "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
+              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
+              "input decides" for r in rules.values() if is_envelope(r.lr)]
     return "\n".join(lines)

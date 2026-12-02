@@ -27,7 +27,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
+                   fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import ForwardSum, forward_accumulation
 from .route import support_stated
@@ -450,15 +450,14 @@ class MatrixUse(Primitive):
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
         # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
         # unrecorded share leaves its base unknown
-        terms = use_terms(*uses, member_share(op))
-        terms = terms or (uses[0], None)
+        terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
         counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
                             fans[0]),
                   BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
                   # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
                   # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
                   BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", *terms, bound=True),
+                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
@@ -701,16 +700,23 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return measurable.weakest(read, concentrates)
 
     def base_value(self, op, bases, graph):
-        """Its input's, a selected column's 1 (`base_gain`): one use of a fresh zero-mean draw at its base gain, summed
-        without a kernel's padded edges; centred and uncorrelated over its output dims (independent zero-mean rows)."""
-        fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
+        """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
+        gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
+        zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
+        initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
+        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
+        fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
+                 and not op.value_mapped)
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        if not fresh or found is None:
+        init = op.param.init_use or op
+        plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
+        drawn = init is op or plain and _same_gain(init, op)
+        if not (fresh and drawn) or found is None:
             return None
         # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
         # rows are independent draws
         kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
-        return found._replace(centred=frozenset(op.param.out_dims), mean_over=kept)
+        return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -791,6 +797,20 @@ class Linear(BaseValue, InitRows, MatrixUse):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
+
+
+def _gain(op) -> float | None:
+    """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
+    sizes = [d.base_size for d in summed_side(op)]
+    return 1.0 if _selects(op) else None if None in sizes else math.prod(sizes) ** -0.5
+
+
+def _same_gain(a, b) -> bool:
+    """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
+    sizes), or at equal declared gains."""
+    same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
+    gain = _gain(a)
+    return _selects(a) == _selects(b) and same or gain is not None and gain == _gain(b)
 
 
 def _selects(op) -> bool:
