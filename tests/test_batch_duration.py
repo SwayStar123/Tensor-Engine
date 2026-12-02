@@ -1061,6 +1061,8 @@ def test_a_counted_rank_below_the_fans_is_refused_at_the_weak_force_only(rank, o
     assert capped.cap is not None and full.cap is None
     weak = schedule(capped, filtered_noise(capped))
     assert isinstance(weak.lr, Undetermined) and "counts a gradient rank below the fans" in weak.lr.reason
+    rows = Dual(kind="rows")       # a vector block's one direction is its full rank
+    assert rows.cap is not None and not rows.spectral and is_mono(schedule(rows, filtered_noise(rows)).lr)
     assert is_mono(schedule(full, filtered_noise(full)).lr)
     assert schedule(capped, SIGNAL).lr == schedule(full, SIGNAL).lr and is_mono(schedule(full, SIGNAL).lr)
 
