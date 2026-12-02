@@ -256,7 +256,35 @@ KEYMASK_ATTENDING_COUNTS = Claim(
 """,
 )
 
-CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
+POOLED_BASE_LOWER = Claim(
+    name="pooled_base_lower",
+    bounds=Bounds.LOWER,
+    conditional_on=("the steps around the proved inequality: E[out^2 | u] = s_v ||m||^2 for a fresh value row, "
+                    "Cauchy-Schwarz on the logit row's projection onto the block's span (E ||P g||^2 = s_z rank <= s_z"
+                    " n), the Gaussian tail mean E (rho N - c)_+ = rho phi(c / rho) - c (1 - Phi(c / rho)), and Jensen"
+                    " over slots and blocks through the convexity of its square in rho^2; none is formalised",),
+    used_by="the pool primitive's base value (`Pool.base_value`): a lower bound on its output's RMS at init",
+    statement=("Softmax pooling out = sum_j w_j v_j, w = softmax(z) over n slots, of values v_j = <a, u_j> and logits "
+               "z_j = <g, u_j> of one input's rows u_j, the rows a (zero-mean uncorrelated entries of variance s_v) "
+               "and g (i.i.d. N(0, s_z) entries) independent of each other and of u: E[out^2 | u] = s_v ||m||^2 for m "
+               "= sum_j w_j u_j, and S = sum_j w_j z_j = <m, P g> (P the projection onto the span of the u_j), so "
+               "||m||^2 >= S_+^2 / ||P g||^2 and E[out^2 | u] >= s_v (E S_+)^2 / (s_z n). Proved here: S >= z_k - log "
+               "n for every slot k (Jensen for exp: exp(sum_j w_j (z_k - z_j)) <= sum_j w_j exp(z_k - z_j) <= n). "
+               "Hence E[out^2 | u] >= s_v f(rho_k^2) / (s_z n) with rho_k^2 = s_z ||u_k||^2 and f(t) = (E (t^1/2 N - "
+               "log n)_+)^2, increasing and convex in t (f' = phi(c / rho) E (rho N - c)_+ / rho, a product of "
+               "positive increasing factors), so over blocks and slots E out^2 >= (s_v / s_z) f(Z) / n, Z the logits' "
+               "mean square over the pooled slots (an incomplete last block, which the pool drops, holding no more "
+               "than its share). It vanishes as Z -> 0, as the output can: a block whose rows' mean is zero pools to "
+               "zero at uniform weights."),
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+  z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
+""",
+)
+
+CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, POOLED_BASE_LOWER,
+          SINK_SOFTMAX_NORMALISATION,
           KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------

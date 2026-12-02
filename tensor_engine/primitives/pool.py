@@ -45,8 +45,9 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, backward_coherence,
-                   rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
+from .base import (AT_LEAST, EXACT, PARAM, Accumulation, Base, BaseValue, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
+                   weight_gradient, weight_std, use_positions, unmasked)
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -87,7 +88,26 @@ def _moved(change: Expr) -> Expr:
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
-class Pool(Primitive):
+def tail_mean(rho: float, c: float) -> float:
+    """E (rho N - c)_+ for a standard Gaussian N, rho > 0."""
+    a = c / rho
+    return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
+
+
+def _fresh_map(t: Tensor):
+    """``t``'s producer where it is one untied use of a zero-mean random draw (`sign_symmetric_draw`) read through no
+    value-changing map, summing its whole input as a plain dense linear map (so each output entry is that draw's row
+    dotted with an input row, independent of the input and of every other parameter); else None."""
+    from .linear import executes_plain_linear, summed_side
+    from ..param_geometry import is_lookup_input
+    op = t.producer
+    if op is None or not executes_plain_linear(op) or op.param.tied or op.value_mapped or not sign_symmetric_draw(op):
+        return None
+    x = op.inputs[0]
+    return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
+
+
+class Pool(BaseValue, Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
@@ -134,6 +154,31 @@ class Pool(Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
+
+    def base_value(self, op, bases, graph):
+        """One slot a block (n = 1): its values'. Else a lower bound (claims.POOLED_BASE_LOWER) where the values and
+        the logits are fresh maps of one input h (`_fresh_map`) and the logits' bias is zero at init: given h, E out^2
+        is s_v ||sum_j w_j h_j||^2 (the value map's row variance s_v, independent of the weights), at least
+        s_v (E_g S_+)^2 / (s_z n) by Cauchy-Schwarz on S = sum_j w_j z_j = <sum_j w_j h_j, g> (the logit row g, its
+        projection on the block's span of rank <= n), with S >= z_k - log n for every slot k; so the output's RMS is at
+        least (s_v / s_z)^1/2 E (rho N - log n)_+ / n^1/2 at the logits' RMS rho (convex in rho^2, Jensen). Gaussian
+        logit rows (the law the init claims are proved for); the logits' RMS read at the unit base constants, as every
+        base value is, though the bound is not linear in it."""
+        block = op.attrs["block"].base_size
+        if block is None:
+            return None
+        n = block * (2 if op.attrs["overlap"] else 1)
+        if n == 1:
+            return bases[0]
+        values, logits = (_fresh_map(t) for t in op.inputs)
+        z = bases[1]
+        if (values is None or logits is None or values.inputs[0] is not logits.inputs[0] or z is None
+                or z.side not in (EXACT, AT_LEAST) or z.value <= 0 or op.value_mapped
+                or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
+            return None
+        factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in (values, logits))
+        low = factor_v / factor_z * tail_mean(z.value, math.log(n)) / math.sqrt(n)
+        return Base(low, AT_LEAST) if low > 0 else None
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
