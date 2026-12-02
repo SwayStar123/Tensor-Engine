@@ -760,7 +760,7 @@ def test_a_normed_activation_init_witness_uses_its_realized_energy_premise(fn):
     table = attainment.attains_table()
     (key,) = [key for key in table if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ")]
     premise = RELU6_FORWARD_ENERGY if fn == "relu6" else ATTAINED_ACT_FORWARD
-    basis = f"{claim} given {premise.name}"
+    basis = premise.name
     assert table[key] == ("conditional", basis) and attainment.READINGS[key] is premise
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]

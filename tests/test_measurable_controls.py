@@ -50,7 +50,7 @@ def test_zdot_control_a_weight_read_back_on_its_own_transpose():
 
 
 @pytest.mark.parametrize("fn", ["silu", "gelu", "hardswish"])
-def test_forward_energy_control_a_shifted_pre_activation(fn):
+def test_shifted_pre_activation_breaks_the_symmetric_law_quarter_bound(fn):
     """phi(z - 3) with z a fresh random map's output (no sign flip negates z - 3): the pairing bound
     E phi(u)^2 >= E u^2 / 4 fails at every width (measured mean square ratio below 1/4 at widths 16 and 256); the
     engine states the realized energy reading there."""
@@ -177,11 +177,11 @@ def test_activation_premises_match_the_lower_rows():
         for key in selected:
             how, basis = positivity.attains(*key)
             claim = key[2]
-            assert (how, basis) == ("conditional", f"{claim} given {premise.name}")
+            assert (how, basis) == ("conditional", premise.name)
             read = Reading(((Key(*key),),), frozenset({claim}))
             row = RowInfo(0, "activation reading", "init" if key[1] == "forward" else "local",
                           None, "a", "a", "act", key[1] == "forward", cites=((read,),))
-            assert row_status(row) == ("conditional", [f"{claim} given {premise.name}"])
+            assert row_status(row) == ("conditional", [premise.name])
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:

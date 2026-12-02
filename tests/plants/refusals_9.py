@@ -173,12 +173,14 @@ SEEDED = {
         (_linear_chain(), "W_1", "W_3"), (_dead_end(), "W_1", "W_2")]),
     "tensor_engine.seeded:_mono": guards(seeded._mono, (Mono(), "x"), [(WIDE.max(Mono.of(batch=1)), "x")],
                                          raises=DerivationError),
-    "tensor_engine.seeded:blocks": _against(
+    "tensor_engine.seeded:_attained": guards(seeded._attained, (solve.Estimate(ONE), "x"),
+                                             [(solve.Estimate(ONE, "upper_bound"), "x")], DerivationError),
+    "tensor_engine.seeded:_blocks": _against(
         _blocks, (lambda: _blocks(ADAM), DerivationError), (lambda: _blocks(SGD, True), DerivationError),
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
-        (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError)),
+        (lambda: _blocks_with("state", solve.StateReadings({}, {}, {}, {}, ())), DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [

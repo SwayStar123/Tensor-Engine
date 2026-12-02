@@ -35,7 +35,8 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP,
+                                      BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -879,7 +880,9 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
         assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
-    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
+    elif how in ("lower", "conditional"):
+        if how == "conditional" and key in positivity.READINGS and detail == positivity.READINGS[key].name:
+            return
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
         premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
@@ -918,10 +921,10 @@ def test_known_cancellation_cases_are_upper_only():
     assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
     for fn in ("gelu", "silu", "tanh"):
         assert attains("act", "forward", "act_bounded_forward", 0, f"{fn}: x0") == (
-            "conditional", f"act_bounded_forward given {ATTAINED_ACT_FORWARD.name}")
+            "conditional", ATTAINED_ACT_FORWARD.name)
     for fn in ("relu", "leaky_relu", "tanh", "sigmoid", "silu", "gelu"):
         assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == (
-            "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
+            "conditional", ATTAINED_ACT_VJP.name)
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
@@ -1054,8 +1057,11 @@ def test_exp_terms_read_the_claims_of_its_input_law(bounded):
               ("act_exp_subgaussian_forward", "act_exp_subgaussian_change", "act_exp_subgaussian_backward"))
     table = attainment.attains_table()
     assert {key[1:3] for key in keys} == set(zip(("forward", "delta", "backward"), claims))
-    assert {key[1]: table[key][0] for key in keys} == {
-        "forward": "lower", "delta": "conditional", "backward": "conditional"}
+    premises = {"forward": ATTAINED_ACT_FORWARD, "delta": ATTAINED_ACT_CHANGE, "backward": ATTAINED_ACT_VJP}
+    for key in keys:
+        premise = premises[key[1]]
+        assert table[key] == ("conditional", premise.name)
+        assert positivity.READINGS[key] is premise
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():

@@ -15,7 +15,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
-from tensor_engine.solve import evaluate_resolved
+from tensor_engine.solve import Estimate, evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -26,7 +26,7 @@ from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RAT
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
+from tensor_engine.step_damping import _built_deficit, _deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .tp_models import attention_graph, mlp_zero_readout
@@ -261,8 +261,8 @@ def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimiz
     r = _report(attention_graph(scale_heads=False), optimizer)
     assert r.damped == {}
     for p in ("W_q", "W_k"):
-        assert r.steps[p][0].grad == r.retained[p] == r.derivation.params[p].eps_gradient
-        assert r.retained[p].strictly_below(r.training[p])
+        assert r.steps[p][0].grad.value == r.retained[p].value == r.derivation.params[p].eps_gradient
+        assert r.retained[p].value.strictly_below(r.training[p].value)
 
 
 def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
@@ -277,7 +277,7 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
     for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
         r = _report(g, optimizer)
-        assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
+        assert (r.retained["W_r"], r.training["W_r"].value) == (None, ONE)
         assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
         for p in ("embed", "W_r"):
             assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
@@ -296,7 +296,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
     for optimizer in (ADAM, SGD):
         d = derive_for(graph, optimizer)
         assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
-    assert r.training["W_q"] - r.retained["W_q"] == HALF
+    assert r.training["W_q"].value - r.retained["W_q"].value == HALF
     assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
     assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
 
@@ -304,7 +304,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
 def test_an_undamped_normaliser_takes_the_full_step():
     r = _report(attention_graph(scale_heads=False), LION)
     assert r.damped == {}
-    assert r.steps["W_q"][0].grad == Mono.of(width=Fraction(-3, 2))
+    assert r.steps["W_q"][0].grad.value == Mono.of(width=Fraction(-3, 2))
 
 
 @pytest.mark.parametrize("optimizer, degree", [
@@ -449,6 +449,20 @@ def test_built_term_status_follows_its_inputs():
     assert _built_deficit([exact, uncertain]).status == "upper_bound"
 
 
+def test_damping_change_deficit_has_no_direction_from_two_upper_bounds():
+    def change(x, dx):
+        value = torch.tensor([x], dtype=torch.float64)
+        return (tensor_engine.torch_ops.act(value + dx, "relu") - tensor_engine.torch_ops.act(value, "relu")).item()
+
+    for n in (16, 256):
+        small = 1 / n ** 2
+        assert 0 < change(-1 + small, 1) / change(0, 1 / n) < n
+        assert change(0, 1) / change(-1 / n + small, 1 / n) > n
+    full = Estimate(ONE, "upper_bound")
+    step = Estimate(Mono.of(width=-1), "upper_bound")
+    assert _deficit(full, step, degree=1) == Estimate(Mono.of(width=1), "undetermined")
+
+
 def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     graph = mlp_zero_readout()
     graph.freeze("W_out", pretrained=True)
@@ -464,8 +478,8 @@ def test_qk_norm_gains_take_the_full_first_step(tied):
     r = _report(deep_transformer(tied=tied), ADAM)
     assert r.damped == {}
     for gain in ("q_norm", "k_norm"):
-        assert r.retained[gain] == r.derivation.params[gain].eps_gradient
-        assert r.retained[gain].le(r.training[gain]) and r.retained[gain] != r.training[gain]
+        assert r.retained[gain].value == r.derivation.params[gain].eps_gradient
+        assert r.retained[gain].value.strictly_below(r.training[gain].value)
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():

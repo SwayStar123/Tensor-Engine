@@ -912,10 +912,10 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
     real_state = module.state
     training = real_state(
         derivation, derivation.scales,
-        replace(derivation.assumptions, gradient_scale=GradientScale.TRAINING))[2]
+        replace(derivation.assumptions, gradient_scale=GradientScale.TRAINING)).grad
     at_init = real_state(
         derivation, derivation.scales,
-        replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
+        replace(derivation.assumptions, gradient_scale=GradientScale.INIT)).grad
     calls = 0
 
     def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None, earliest=None,
@@ -924,10 +924,11 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         calls += 1
         result = real_state(derived, scales, assumptions, forward, layers, forward_at, earliest, **kwargs)
         if calls > 1:       # past the start's training state
-            grads = result[2]
+            grads = result.grad
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
-                grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
+                grads[param] = solve.Estimate(
+                    update - derivation.scales[param].mu + training[param].value.max(at_init[param].value))
         return result
 
     monkeypatch.setattr(module, "state", deficient_state)
@@ -1187,8 +1188,8 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     read off it."""
     d = derive_for(mlp(depth=2, biases=False), SGD)
     real_state = onset_module.state
-    training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
-    at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
+    training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING)).grad
+    at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT)).grad
     calls = 0
 
     def increasing_state(derivation, scales, assumptions, forward=None, layers=True, forward_at=None,
@@ -1199,12 +1200,12 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
         result = real_state(derivation, scales, assumptions, forward, layers, forward_at, earliest, **kwargs)
         if calls == 1:       # the start's training state
             return result
-        grads = result[2]
+        grads = result.grad
         for p in training:
             grown = scales[p].grown
             steady = d.scales[p].mu
             target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
-            grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
+            grads[p] = solve.Estimate(target - d.scales[p].mu + training[p].value.max(at_init[p].value))
         return result
 
     monkeypatch.setattr(onset_module, "state", increasing_state)

@@ -25,7 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (ACT_ENERGY_PREMISES, CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
@@ -35,8 +35,9 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
-                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, Estimate,
+                    InvalidState, Unsettled, change_dependencies, evaluate_resolved, evaluate_with_shares, forward_scales,
+                    state)
 
 
 class NoLimit(DerivationError):
@@ -705,10 +706,18 @@ class Orders:
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
     layer_grad: list[dict[str, tuple]] = field(default_factory=list)
-    first_grad_upper: frozenset[str] = frozenset()   # parameters whose step-one gradient is an upper bound
+    sidedness: list[dict[str, dict[str, str]]] = field(default_factory=list)
+    steady_sidedness: dict[str, dict[str, str]] = field(default_factory=dict)
+    layer_sidedness: list[dict[str, tuple[str, ...]]] = field(default_factory=list)
+
+    def estimate(self, quantity: str, name: str, k: int) -> Estimate | None:
+        """The stated bound direction of the nominal order returned by `at`."""
+        value = self.at(quantity, name, k)
+        sides = self.sidedness[min(k, len(self.sidedness)) - 1]
+        return None if value is None else Estimate(value, sides[quantity].get(name, "exact"))
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
-        """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
+        """The nominal order at step k >= 1 (past the fixed point, the fixed point's)."""
         steps = getattr(self, quantity)
         if k < 1 or name not in steps[0]:
             raise ValueError(f"no step {k} of {quantity} {name}")
@@ -1094,10 +1103,9 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 
 def _start(derivation, reading) -> tuple:
-    """(the assumptions the steps are read under, their stated premises, the training state's change, tensor
-    gradient and parameter gradient): what `_recurrence` starts from."""
+    """The assumptions, premises and training state read by `_recurrence`."""
     scales, a = derivation.scales, derivation.assumptions
-    premises = tuple(s for s in derivation.stated if s in ACT_ENERGY_PREMISES)
+    premises = ()
     if reading is None:
         read = a
     else:
@@ -1109,9 +1117,9 @@ def _start(derivation, reading) -> tuple:
         premises += (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                      *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                        if note.kind is Checked.BOUNDED),
-                     *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE or s in ACT_ENERGY_PREMISES))
-    return (read, tuple(dict.fromkeys(premises)),
-            *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3])
+                     *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE or s.state_read))
+    training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)
+    return read, tuple(dict.fromkeys((*premises, *training.stated))), training
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1123,13 +1131,15 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     (not `Orders.converged`)."""
     graph = derivation.graph
     geometry = param_geometry(graph)
+    dependencies = change_dependencies(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
-    read, premises, change, tensor_grad, training = start()
+    read, premises, training_state = start()
+    training = {p: g.value for p, g in training_state.grad.items()}
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
     prop = read.propagation or Propagation()
@@ -1139,9 +1149,18 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
         return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
+    def values(readings):
+        return {name: None if estimate is None else estimate.value for name, estimate in readings.items()}
+
+    def sides(readings):
+        return {name: estimate.status for name, estimate in readings.items()
+                if estimate is not None and estimate.status != "exact"}
+
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
-              "tensor_grad": tensor_grad, "delta": change}
+              "tensor_grad": values(training_state.tensor_grad), "delta": values(training_state.change)}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *premises))
+    out.steady_sidedness = {"grad": sides({p: training_state.grad[p] for p in trained}), "update": {},
+                           "tensor_grad": sides(training_state.tensor_grad), "delta": sides(training_state.change)}
     readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
@@ -1174,16 +1193,15 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers, upper = state(derivation, now, before, forward, earliest=now_early,
-                                                    forward_at=None if plain and early == grown else forward_at,
-                                                    gradient_attainment=k == 1)
-        grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
-        if k == 1:
-            out.first_grad_upper = frozenset(p for p in upper if grads.get(p) is not None)
+        before_state = state(derivation, now, before, forward, earliest=now_early,
+                             forward_at=None if plain and early == grown else forward_at)
+        grad = {p: before_state.grad.get(p) if on.update[p] is not None and on.update[p] <= k else None
+                for p in trained}
+        grads = values(grad)
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
-        readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
-        update = {p: order(p, readings[p][0]) for p in trained}
-        update_early = {p: order(p, readings[p][-1]) for p in trained}
+        readings = {p: before_state.layers.get(p, (grad[p],)) if grad[p] is not None else (None,) for p in trained}
+        update = {p: order(p, None if rs[0] is None else rs[0].value) for p, rs in readings.items()}
+        update_early = {p: order(p, None if rs[-1] is None else rs[-1].value) for p, rs in readings.items()}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = update_early[p] = scales[p].mu
@@ -1199,13 +1217,36 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 for p, value in over.items()))
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
-        change = state(derivation, step, built_by(k, changed), forward, layers=False)[0]
+        update_sides = {}
+        for p, rs in readings.items():
+            if all(v is None or v.status == "exact" for v in rs):
+                continue
+            degree = optimizer.noise_powers(graph.params[p], geometry[p])[0]
+            below = optimizer.below_damping_degree(graph.params[p], geometry[p]) if eps_at[p] is not None else 0
+            if degree < 0 or below is not None and below < 0:
+                update_sides[p] = "undetermined"
+            elif degree > 0 or below or p not in stepping:
+                update_sides[p] = "upper_bound"
+        after_state = state(derivation, step, built_by(k, changed), forward, layers=False, weak_updates=update_sides)
+        tensor_grad = {t: v if on.grad[t] is not None and on.grad[t] <= k else None
+                       for t, v in before_state.tensor_grad.items()}
+        change = {t: v if on.change[t] is not None and on.change[t] <= k else None
+                  for t, v in after_state.change.items()}
         out.grad.append(grads)
-        out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
+        out.layer_grad.append({p: tuple(v.value for v in found)
+                               for p, found in before_state.layers.items() if grad[p] is not None})
+        out.layer_sidedness.append({p: tuple(v.status for v in before_state.layers[p]) for p in out.layer_grad[-1]})
         out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})
-        out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
-                                for t, v in tensor_grad.items()})
-        out.delta.append({t: v if on.change[t] is not None and on.change[t] <= k else None for t, v in change.items()})
+        out.tensor_grad.append(values(tensor_grad))
+        out.delta.append(values(change))
+        delta_sides = sides(change)
+        unknown = {p for p, status in update_sides.items() if status == "undetermined"}
+        for t, value in change.items():
+            if value is not None and dependencies[t] & unknown:
+                delta_sides[t] = "undetermined"
+        out.sidedness.append({"grad": sides(grad), "update": update_sides,
+                              "tensor_grad": sides(tensor_grad), "delta": delta_sides})
+        out.stated = tuple(dict.fromkeys((*out.stated, *before_state.stated, *after_state.stated)))
         if k > fixed_start:
             if after == grown and after_early == early:       # step k + 1 reads the state step k read
                 return out

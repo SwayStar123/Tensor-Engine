@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, Mono, damping, derive_for, parameterize, torch_ops
-from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP
+from tensor_engine import ADAM, SGD, Graph, Mono, damping, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.onset import orders
@@ -66,7 +66,8 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
     stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
     assert stated and all(f"{name}: " in stated[0].statement for name in ("W",))
     transient = orders(d, ADAM, damping=False)
-    assert "W" in transient.first_grad_upper and "W_out" not in transient.first_grad_upper
+    assert transient.estimate("grad", "W", 1).status == "upper_bound"
+    assert transient.estimate("grad", "W_out", 1).status == "exact"
     report = damping(d, ADAM, steps=1)
     assert report.steps["W"][0].status == report.update("W", 1).status == "upper_bound"
     assert report.update("W_out", 1).status == "exact"
@@ -87,13 +88,13 @@ def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
     g = capped_gate_net()
     d = derive_for(g, ADAM)
     assert attains_table()[("act", "backward", "act_backward", 0, "bounded_decay: in0: g")] == (
-        "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
+        "conditional", ATTAINED_ACT_VJP.name)
     assert ATTAINED_ACT_VJP in d.stated
     premises = {ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP}
     stripped = replace(d, stated=tuple(s for s in d.stated if s not in premises))
     for run in (orders(d, ADAM), orders(stripped, ADAM, reading=d.assumptions)):
         assert premises <= set(run.stated)
-        assert run.grad[0]["W"] is not None and "W" not in run.first_grad_upper
+        assert run.estimate("grad", "W", 1).status == "exact"
     predicted = [d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS]
     measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
     assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
@@ -133,7 +134,7 @@ def test_activation_lower_readings_at_derived_and_fixed_scales(regime, variant, 
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     d = derive_for(g, ADAM)
     key = ("act", "delta", claim, 0, f"{variant}: dx0")
-    assert attains_table()[key] == ("conditional", f"{claim} given {ATTAINED_ACT_CHANGE.name}")
+    assert attains_table()[key] == ("conditional", ATTAINED_ACT_CHANGE.name)
     assert READINGS[key] is ATTAINED_ACT_CHANGE
     for result in (d, evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors), reading(d, d.scales)):
         assert {ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP} <= set(result.stated)
@@ -204,7 +205,7 @@ def test_leaky_relu_negative_branch_can_underflow_in_float32():
         ("backward", "act_backward", "in0: g", ATTAINED_ACT_VJP),
     ):
         key = ("act", direction, claim, 0, f"leaky_relu: {role}")
-        assert attains_table()[key] == ("conditional", f"{claim} given {premise.name}")
+        assert attains_table()[key] == ("conditional", premise.name)
         assert READINGS[key] is premise and premise in d.stated
 
 
@@ -219,7 +220,7 @@ def test_bounded_exp_execution_range_excludes_overflow_at_change_endpoints():
     premise = next(s for s in of(a.producer).stated(a.producer) if s.name == "bounded input range at a")
     assert "act_exp_lipschitz" in premise.consequence
     assert "both endpoints of every full or partial change" in premise.statement
-    assert "strictly below the activation's overflow threshold in the execution dtype" in premise.statement
+    assert "finite inputs and outputs" in premise.statement and "in the execution dtype" in premise.statement
 
 
 def test_nonpositive_exp_upper_reading_requires_partial_endpoints():
@@ -243,6 +244,7 @@ def test_nonpositive_exp_upper_reading_requires_partial_endpoints():
         assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
         assert ATTAINED_ACT_VJP in result.stated and ATTAINED_ACT_CHANGE not in result.stated
         assert result.grad["W"] is not None and "W" not in result.unattained_grads[0]
+    assert premise in orders(d, ADAM).stated
 
 
 def test_damping_reads_relu_change_as_upper_only_with_an_attained_bypass_update():
@@ -263,6 +265,100 @@ def test_damping_reads_relu_change_as_upper_only_with_an_attained_bypass_update(
     assert report.change[0][h.name].status == "exact"
     assert report.change[0][a.name].status == "upper_bound"
     assert ATTAINED_ACT_VJP in report.derivation.stated
+
+
+def test_attained_readout_step_does_not_attain_the_built_relu6_vjp():
+    x = torch.ones(1)
+    w = torch.full((1, 1), 1 / 8, requires_grad=True)
+    v = torch.zeros(1, 2, requires_grad=True)
+
+    def output():
+        h = torch.cat((torch_ops.linear(x, w, 1, 1) + 8, x))
+        assert 0 < h[1] <= 6 and h[1].square() / h.square().sum() > 0
+        return torch_ops.linear(torch_ops.act(h, "relu6"), v, 1, 1)
+
+    first = output()
+    dw, dv = torch.autograd.grad(first.sum(), (w, v))
+    assert dw.count_nonzero() == 0 and dv.count_nonzero() == v.numel()
+    with torch.no_grad():
+        v.sub_(dv)
+    second = output()
+    assert second.item() != first.item()
+    assert torch.autograd.grad(second.sum(), w)[0].count_nonzero() == 0
+
+    g = Graph()
+    one, part, joined = g.dim("one", base_size=1), g.dim("part", base_size=1), g.dim("joined", base_size=2)
+    h = g.offset(g.linear(g.input("x", one, encoding="dense"), part, "W"), "shift", value=8)
+    a = g.act(g.concat([h, g.input("ones", part, encoding="dense")], (joined,), "concat"), "relu6")
+    y = g.linear(a, one, "V", zero_init=True)
+    g.loss(y)
+    d = derive_for(g, SGD)
+    transient = orders(d, SGD, damping=False)
+    report = damping(d, SGD, steps=2)
+    assert RELU6_FORWARD_ENERGY in report.derivation.stated
+    assert transient.estimate("grad", "W", 1) is None
+    assert transient.estimate("grad", "W", 2).status == "upper_bound"
+    assert report.change[0][y.name].status == "exact"
+    assert report.training["W"].status == "upper_bound"
+    assert report.steps["W"][1].built
+    assert report.steps["W"][1].grad.status != "exact"
+    assert report.update("W", 2).status != "exact"
+
+
+def test_fixed_scale_relu_divisor_needs_a_floor_in_each_executed_group():
+    assert torch_ops.norm(torch_ops.act(-torch.ones(16), "relu"), (-1,), eps=0).isnan().all()
+    for n in (16, 256):
+        x = torch.tensor([[1., 1.], [1 / n, 1 / n]], dtype=torch.float64, requires_grad=True)
+        dy = x.new_tensor([[0., 0.], [1., -1.]])
+        assert x.square().mean() >= 1 / 2
+        (dx,) = torch.autograd.grad(torch_ops.norm(torch_ops.act(x, "relu"), (-1,), eps=0), x, dy)
+        torch.testing.assert_close(dx, n * dy)
+
+    g = Graph()
+    h = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu", "a")
+    y = g.norm(h, "rms", gain=False, eps=0)
+    g.loss(g.linear(y, g.dim("out"), "V"))
+    d = derive_for(g, SGD)
+    for result in d, evaluate(g, d.scales, d.assumptions, d.evaluated_factors):
+        (premise,) = [s for s in result.stated if s.name == "attained divisors"]
+        assert "forward scales of a," in premise.statement
+        assert "each executed reduction group's denominator" in premise.statement
+
+
+def test_bounded_exp_vjp_can_overflow_with_finite_forward():
+    x = torch.tensor([80.], dtype=torch.float32, requires_grad=True)
+    y = torch_ops.act(x, "exp")
+    (dx,) = torch.autograd.grad(y, x, torch.full_like(y, 1e10))
+    assert y.isfinite().all() and dx.isposinf().all()
+
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    a = g.act(g.offset(g.act(h, "tanh"), "shift", value=80), "exp", "a")
+    g.loss(g.linear(a, g.dim("out"), "V"))
+    d = derive_for(g, SGD)
+    for result in d, orders(d, SGD):
+        premise = next(s for s in result.stated if s.name == "bounded input range at a")
+        assert "real-valued map" in premise.statement and "VJP products in the execution dtype" in premise.statement
+
+
+def test_exp_subgaussian_moments_allow_overflow_at_both_endpoints():
+    x = torch.tensor([99., 100.], dtype=torch.float32)
+    dx = torch.ones_like(x)
+    for endpoint in x, x + dx:
+        for lam in (-4, -2, 2, 4):
+            assert torch.logsumexp(lam * endpoint.double(), 0) - math.log(x.numel()) <= lam ** 2 * 101 / 2
+    assert dx.pow(4).mean() == dx.square().mean().square()
+    assert (torch_ops.act(x + dx, "exp") - torch_ops.act(x, "exp")).isnan().all()
+
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    a = g.act(h, "exp", "a")
+    g.loss(g.linear(a, g.dim("out"), "V"))
+    d = derive_for(g, SGD)
+    for result in d, orders(d, SGD):
+        premise = next(s for s in result.stated if s.name == "sub-Gaussian input at a")
+        assert "real-valued map" in premise.statement
+        assert "finite inputs and outputs at both endpoints of every full or partial change" in premise.statement
 
 
 def test_float32_sigmoid_can_exceed_the_real_secant_bound():
@@ -323,6 +419,7 @@ def test_exp_change_bounded_whole_endpoints_do_not_bound_partial_endpoints():
         premise = next(s for s in result.stated if s.name == "bounded input range at a")
         assert "both endpoints of every full or partial change" in premise.statement
         assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
+    assert premise in orders(d, ADAM).stated
 
 
 def test_gate_change_gaussian_input_does_not_ensure_in_range_change_energy():
@@ -350,7 +447,7 @@ def test_identity_change_and_backward_are_exact_on_nonzero_witnesses():
         assert torch.equal(passed, witness)
     table = attains_table()
     assert table["act", "delta", "act_identity_change", 0, "identity: dx0"] == (
-        "conditional", f"act_identity_change given {ATTAINED_ACT_CHANGE.name}")
+        "conditional", ATTAINED_ACT_CHANGE.name)
     assert table["act", "backward", "act_identity_backward", 0, "identity: in0: g"] == ("exact", "")
 
 

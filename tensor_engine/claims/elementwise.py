@@ -241,7 +241,7 @@ ACT_EXP_FORWARD = Claim(
     name="act_exp_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
-    statement=("exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, "
+    statement=("Real exp (`Ops.Scalar.exp`) is positive with exp 0 = 1 and, per entry, "
                "e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= "
                "ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT "
                "requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> "
@@ -263,7 +263,7 @@ ACT_EXP_LIPSCHITZ = Claim(
     bounds=Bounds.UPPER,
     terms_kind="bound",
     used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
-    statement=("exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
+    statement=("Real exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
                "theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a "
                "change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), "
                "attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] "
@@ -288,7 +288,7 @@ ACT_EXP_BACKWARD = Claim(
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
     statement=("For |x_i| <= R the real exp VJP gives exp(-2R) ms(g) <= ms(expVjp(g, x)) <= exp(2R) ms(g). "
                "Take x = 0 and g = 1 for a nonzero witness. A uniform range may fail at init or in training. "
-               "The float kernel can underflow even on a fixed range."),
+               "The float kernel can underflow or overflow even on a fixed range."),
     terms=((("g", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
@@ -310,7 +310,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     name="act_exp_subgaussian_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
-    statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and "
+    statement=("Real exp (`Ops.Scalar.exp`) of a random variable x with E e^(2x) <= e^(2v) and "
                "E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: "
                "-v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen "
                "(e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square "
@@ -386,7 +386,7 @@ ACT_EXP_NONPOSITIVE_FORWARD = Claim(
     name="act_exp_nonpositive_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp on a nonpositive input: exponent zero)",
-    statement=("exp as executed (`Ops.Scalar.exp` = Real.exp) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every "
+    statement=("Real exp (`Ops.Scalar.exp`) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every "
                "vector of nonpositive entries. From the mean square alone (what the rule reads: an input of exponent "
                "<= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), and the "
                "others have exp(x_i) >= e^-sqrt(2M + 1), so ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2. The output's "

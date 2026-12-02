@@ -239,7 +239,7 @@ class Stated:
     ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
     `provenance.backward_regimes`); not part of its identity. ``summed``: for a reading of one backward vector, the
     premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
-    (`provenance._gradient_flow`); not part of its identity."""
+    (`provenance._gradient_flow`); not part of its identity. ``state_read``: retain in state and transient reports."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -247,6 +247,7 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     trained: Stated | None = field(default=None, compare=False, repr=False)
     summed: Stated | None = field(default=None, compare=False, repr=False)
+    state_read: bool = field(default=False, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
@@ -393,9 +394,12 @@ def attained_divisors(names) -> Stated:
     """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
     in graph order."""
     return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on a claim whose bound "
-                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
-                  "than derived.")
+                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on upper readings. "
+                  "At every read state and partial endpoint, each executed divisor, including each executed "
+                  "reduction group's denominator with its actual centring, epsilon and count, is bounded below by "
+                  "a fixed positive multiple of "
+                  "the derived divisor on every scaling ray. Whole-tensor RMS alone supplies no such floor.",
+                  state_read=True)
 
 
 def attained_change_uncancelled(uses) -> Stated:
@@ -1270,6 +1274,11 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
+_FINITE_ACT_RANGE = ("These bounds concern the real-valued map, and execution requires finite inputs and outputs "
+                     "at both endpoints of every full or partial change, finite differences, and finite cotangents "
+                     "and VJP products in the execution dtype.")
+
+
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`); ``claims``: its
     forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
@@ -1277,10 +1286,9 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"bounded input range at {op}",
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
         "its input's entries at init (`primitives.base.entry_tail`), with M = O(1) on every axis, taken to persist "
-        "through training and at both endpoints of every full or partial change the solver reads. For an executed "
-        "reading the range must also stay strictly below the activation's overflow threshold in the execution dtype "
-        "(exp: about 88.72 in float32 and 11.09 in float16). M is the Lipschitz certificate's max-norm bound.",
-        consequence=claims)
+        "through training and at both endpoints of every full or partial change the solver reads. "
+        f"M is the Lipschitz certificate's max-norm bound. {_FINITE_ACT_RANGE}",
+        consequence=claims, state_read=True)
 
 
 def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1291,7 +1299,7 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
         "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
         "graph but not derived.",
-        consequence=claims)
+        consequence=claims, state_read=True)
 
 
 def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1305,8 +1313,8 @@ def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
         f"requirement) but no derived range below. Its rules cite {', '.join(claims)}. The change bound assumes "
         "both endpoints x and x + d are entrywise nonpositive for every full or partial change the solver reads, "
-        "including auxiliary channel evaluations.",
-        consequence=claims)
+        f"including auxiliary channel evaluations. {_FINITE_ACT_RANGE}",
+        consequence=claims, state_read=True)
 
 
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1340,8 +1348,9 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "For realized forward and change readings the moment bounds must hold for the uniform law on the tensor's "
         "entries, pairing x and d at the same index. A VJP upper bound in expectation uses independent matched "
         "scalar entries x and g with square-integrable g. A realized VJP upper reading needs a uniformly bounded "
-        "cotangent-weighted mean of the squared slope (for exp, sum_i g_i^2 exp(2 x_i) / sum_i g_i^2 for nonzero g).",
-        consequence=cited)
+        "cotangent-weighted mean of the squared slope (for exp, sum_i g_i^2 exp(2 x_i) / sum_i g_i^2 for nonzero g). "
+        + _FINITE_ACT_RANGE,
+        consequence=cited, state_read=True)
 
 
 def bounded_data(name: str) -> Stated:
@@ -2023,12 +2032,12 @@ ATTAINED_ACT_FORWARD = Stated(
     "at init, the executed activation output's whole-tensor mean square is at least a fixed positive fraction "
     "of the realized input's whole-tensor mean square for an input-scale term, or of 1 for a constant term. "
     "The fraction is uniform along the scaling axes.",
-    consequence=("act_hardsigmoid_forward", "act_leaky_relu_forward", "act_sigmoid_forward"))
+    consequence=("act_hardsigmoid_forward", "act_leaky_relu_forward", "act_sigmoid_forward"), state_read=True)
 
 RELU6_FORWARD_ENERGY = Stated(
     "ReLU6 forward energy",
     "at init, entries of the realized input in (0, 6] carry a fixed positive fraction of its squared energy, "
-    "uniformly along the scaling axes. ReLU6 preserves those entries exactly.")
+    "uniformly along the scaling axes. ReLU6 preserves those entries exactly.", state_read=True)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2053,7 +2062,7 @@ ATTAINED_ACT_CHANGE = Stated(
     "of that input change's squared energy. Each input aggregate read at the largest witnessed part also keeps a "
     "fixed positive fraction of that part's energy. Both fractions are uniform along the scaling axes.",
     special_cases=("act_identity_change", "act_leaky_relu_change_lower", "act_bounded_decay_change_lower",
-                   "act_exp_lipschitz", "act_exp_subgaussian_change"))
+                   "act_exp_lipschitz", "act_exp_subgaussian_change"), state_read=True)
 
 ATTAINED_ACT_VJP = Stated(
     "attained activation VJP",
@@ -2062,7 +2071,8 @@ ATTAINED_ACT_VJP = Stated(
     "energy, uniformly along the scaling axes.",
     special_cases=("act_backward_lower", "act_gelu_backward_lower", "act_bounded_decay_backward_lower",
                    "act_leaky_relu_backward_lower",
-                   "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"))
+                   "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"),
+    state_read=True)
 
 ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
 

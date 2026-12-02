@@ -770,75 +770,75 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; a lower bound needs a secant floor on a fixed share of change energy"
 _NO_BACKWARD_LOWER = "upper_only: a lower bound needs a slope floor on a fixed share of cotangent energy"
-_ACT_FORWARD = f" given {ATTAINED_ACT_FORWARD.name}"
-_ACT_CHANGE = f" given {ATTAINED_ACT_CHANGE.name}"
-_ACT_VJP = f" given {ATTAINED_ACT_VJP.name}"
+_ACT_FORWARD = "conditional: " + ATTAINED_ACT_FORWARD.name
+_ACT_CHANGE = "conditional: " + ATTAINED_ACT_CHANGE.name
+_ACT_VJP = "conditional: " + ATTAINED_ACT_VJP.name
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
-    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
-    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
+    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): _ACT_FORWARD,
+    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): _ACT_FORWARD,
     ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'):
-        f'conditional: act_bounded_forward given {RELU6_FORWARD_ENERGY.name}',
-    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
-    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'conditional: act_bounded_forward' + _ACT_FORWARD,
+        f'conditional: {RELU6_FORWARD_ENERGY.name}',
+    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): _ACT_FORWARD,
+    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): _ACT_FORWARD,
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'):
-        'conditional: act_hardsigmoid_forward' + _ACT_FORWARD,
+        _ACT_FORWARD,
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'):
         "upper_only: ReLU can remove all input energy if every entry is nonpositive",
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'):
-        'conditional: act_leaky_relu_forward' + _ACT_FORWARD,
-    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'conditional: act_sigmoid_forward' + _ACT_FORWARD,
-    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'conditional: act_exp_forward' + _ACT_FORWARD,
+        _ACT_FORWARD,
+    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): _ACT_FORWARD,
+    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): _ACT_FORWARD,
     ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
-        'conditional: act_exp_subgaussian_forward' + _ACT_FORWARD,
+        _ACT_FORWARD,
     ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'):
-        'conditional: act_exp_nonpositive_forward' + _ACT_FORWARD,
+        _ACT_FORWARD,
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
-    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'conditional: passthrough' + _ACT_FORWARD,
+    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): _ACT_FORWARD,
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
-    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'conditional: passthrough' + _ACT_FORWARD,
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): _ACT_FORWARD,
     ('act', 'delta', 'act_lipschitz', 0, 'abs: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
-    ('act', 'delta', 'act_identity_change', 0, 'identity: dx0'): 'conditional: act_identity_change' + _ACT_CHANGE,
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): 'conditional: act_lipschitz' + _ACT_CHANGE,
-    ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): 'conditional: act_lipschitz' + _ACT_CHANGE,
+    ('act', 'delta', 'act_identity_change', 0, 'identity: dx0'): _ACT_CHANGE,
+    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _ACT_CHANGE,
+    ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): _ACT_CHANGE,
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'conditional: act_exp_lipschitz' + _ACT_CHANGE,
+    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): _ACT_CHANGE,
     ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'):
-        'conditional: act_exp_subgaussian_change' + _ACT_CHANGE,
+        _ACT_CHANGE,
     ('act', 'delta', 'act_exp_nonpositive_change', 0, 'exp (nonpositive): dx0'):
         "upper_only: 1-Lipschitz on (-inf, 0]; exp' = exp has no positive floor there (an entry sinking to -inf stops)",
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
-    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_identity_backward', 0, 'identity: in0: g'): 'exact',
-    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'conditional: act_backward' + _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_backward', 0, 'sin: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'conditional: act_backward' + _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): 'conditional: act_backward' + _ACT_VJP,
-    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'conditional: act_exp_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): _ACT_VJP,
+    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
-        'conditional: act_exp_subgaussian_backward' + _ACT_VJP,
+        _ACT_VJP,
     ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
-        'conditional: act_exp_nonpositive_backward' + _ACT_VJP,
+        _ACT_VJP,
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
@@ -1407,12 +1407,12 @@ def tie_readings(entries: dict) -> dict:
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: _ACT_PREMISES[how.partition(" given ")[2]] for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith("conditional: ")},
+            **{key: _ACT_PREMISES[how.removeprefix("conditional: ")] for key, how in ATTAINS.items()
+               if how.removeprefix("conditional: ") in _ACT_PREMISES},
             **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 
-# conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
+# conditional: the stated lower evidence, possibly a lower-bound claim given a premise
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")
 
 

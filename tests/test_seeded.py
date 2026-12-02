@@ -8,7 +8,8 @@ import torch
 
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
-from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded
+from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded, torch_ops
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
@@ -25,6 +26,7 @@ from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.seeded import (EscapeScaling, NotAPair, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
+from tensor_engine.solve import StateReadings
 from tensor_engine.update_norms import Clipped, UnitRMS
 from tests import bands
 from tools.desiderata_scan import MODEL_ZOO
@@ -302,7 +304,7 @@ def test_mode_eigenvalue_follows_the_block_exponents():
 def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     """Slowing the right factor's lr by n^-1 shrinks the cross block to n^(-1/2) while the left's curvature block
     stays Theta(1): lambda then hangs on the curvature's sign. Without a curved op there is no such block."""
-    d = curved.derived("tanh")[1]
+    d = curved.derived("bounded_decay")[1]
     rules = parameterize(d, SGD)
     assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
@@ -337,7 +339,7 @@ def test_coupling_exponents_follow_the_derivation():
     with pytest.raises(DerivationError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
-    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
+    assert blocks(derive_for(mlp(depth=3, act="bounded_decay", biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
     assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
@@ -359,6 +361,49 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in at_init.stated
     for d in (derived, at_init):
         assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
+
+
+@pytest.mark.parametrize("fn", ["tanh", "relu6"])
+def test_seeded_state_gradient_reads_matched_vjp_energy(fn):
+    for n in (16, 256):
+        x0 = math.log(n) / 2 if fn == "tanh" else 8.
+        h = torch.ones(n, dtype=torch.float64)
+        right = h.new_full((2, n), x0 / n, requires_grad=True)
+        projection = h.new_full((n, 2), 0.5)
+        projection[1:, 1] = -0.5
+        z = torch_ops.linear(torch_ops.linear(h, right, 1, 1), projection, 1, 1)
+        dy = torch.zeros_like(z)
+        dy[0] = math.sqrt(n)
+        (unfiltered,) = torch.autograd.grad(z, right, dy, retain_graph=True)
+        (actual,) = torch.autograd.grad(torch_ops.act(z, fn), right, dy)
+        if fn == "tanh":
+            assert actual.count_nonzero() == actual.numel()
+            torch.testing.assert_close(actual / unfiltered, torch.full_like(actual, 4 * n / (n + 1) ** 2))
+        else:
+            assert actual.count_nonzero() == 0 and unfiltered.count_nonzero() == unfiltered.numel()
+
+    g = Graph()
+    one, two, n = g.dim("in", base_size=1), g.dim("two", base_size=2), g.dim("width", width=1)
+    left = g.linear(g.input("x", one, encoding="dense"), n, "W_1")
+    right = g.linear(left, two, "W_2")
+    g.loss(g.act(g.linear(right, n, "P"), fn))
+    g.freeze("P")
+    d = derive_for(g, SGD)
+    if fn == "tanh":
+        d = dataclasses.replace(d, stated=tuple(s for s in d.stated if s != ATTAINED_ACT_VJP))
+        assert ATTAINED_ACT_VJP in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
+    else:
+        with pytest.raises(DerivationError, match="state gradient is upper bound"):
+            blocks(d, SGD, "W_1", "W_2")
+
+
+def test_seeded_refuses_an_upper_only_change_between_the_factors():
+    for n in (16, 256):
+        z = torch.tensor([math.log(n) / 2], dtype=torch.float64)
+        change = torch_ops.act(z + 1, "tanh") - torch_ops.act(z, "tanh")
+        assert 0 < change.item() < 2 / n
+    with pytest.raises(DerivationError, match="change at a is upper bound"):
+        blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2")
 
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
@@ -388,7 +433,7 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
     (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
-    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}, set()))    # no parameter gradient
+    monkeypatch.setattr(seeded, "state", lambda *args: StateReadings({}, {}, {}, {}, ()))
     with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
         blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
 
@@ -666,11 +711,12 @@ def test_lint_reports_the_seeded_escape():
                                       f"{undecayed.momentum}), seed")
     assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
-    tanh_graph = curved.neuron("tanh")
-    (tanh,) = [f for f in lint(tanh_graph, SGD) if f.kind == "seeded"]
-    tanh_scaling = escape_scaling(derive_for(tanh_graph, SGD), SGD, *tanh.params)
-    assert "coupling x ~ 1, path curvature ~ 1," in tanh.scaling and tanh.scaling.endswith(
-        f"assumes {', '.join(item.name for item in tanh_scaling.stated)}")
+    graph, d = curved.derived("bounded_decay")
+    (gated,) = [f for f in lint(graph, SGD) if f.kind == "seeded"]
+    scaling = escape_scaling(d, SGD, *gated.params)
+    assert ATTAINED_ACT_CHANGE in scaling.stated
+    assert "coupling x ~ 1, path curvature ~ 1," in gated.scaling and gated.scaling.endswith(
+        f"assumes {', '.join(item.name for item in scaling.stated)}")
 
 
 def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed():
@@ -786,10 +832,9 @@ def test_engine_coupling_exponent_matches_the_shipped_coupling():
 def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never_escapes():
     """`curved.neuron("tanh")`: phi'' between the factors. From the shipped saddle at n = 64, 256, 1024, fixed-order
     fp32 keeps the copies identical (no escape); stochastic rounding to bf16's grid escapes at the step
-    `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width as the
-    engine's blocks say (cross and curvature both Theta(1)), within about one step: measured, the curved escapes run
+    `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width,
+    within about one step: measured, the curved escapes run
     systematically about one step late (findings 2026-10-29), inside the derived tolerance."""
-    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono())
     seeds, widths = range(10), (64, 256, 1024)
     for width in widths:
         assert curved.run(curved.saddle("tanh", width, 0), 60) == (None, True)

@@ -227,7 +227,7 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
         status, basis = nd.row_status(row, table)
         assert not others & {b.split("#", 1)[0] for b in basis}, (row.why, status, basis)
         if row.init:
-            assert (status, basis) == ("conditional", [f"act_bounded_forward given {RELU6_FORWARD_ENERGY.name}"])
+            assert (status, basis) == ("conditional", [RELU6_FORWARD_ENERGY.name])
         else:
             assert status == "upper_only" and all(b.startswith("act_lipschitz#0: ") for b in basis), (row.why, basis)
 
@@ -238,7 +238,7 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     ("act", "forward", "passthrough", 0, "sin: x0"),
 ])
 def test_forward_attainment_requires_realized_energy(key):
-    assert attainment.attains_table()[key] == ("conditional", f"{key[2]} given {ATTAINED_ACT_FORWARD.name}")
+    assert attainment.attains_table()[key] == ("conditional", ATTAINED_ACT_FORWARD.name)
     assert attainment.READINGS[key] is ATTAINED_ACT_FORWARD
 
 

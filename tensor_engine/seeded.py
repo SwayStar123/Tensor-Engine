@@ -25,7 +25,7 @@ from .primitives import of
 from .primitives.base import backward_cuts
 from .primitives.route import SELECTION_ATTRS
 from .provenance import backward_regimes_at
-from .solve import Derivation, path_change, state
+from .solve import Derivation, Estimate, path_change, state
 from .tp.spaces import index_spaces, param_spaces
 
 BENFORD_INVERSE_SQUARE = 3 / (8 * math.log(2))   # E[1/m^2] for a log-uniform significand m in [1, 2)
@@ -190,6 +190,18 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
     statement). x = (lr_L + lr_R) / 2 + ||C||; y = left schedule + max rho_o over the curved path ops (None: none
     curved, `PATH_CURVATURE`)."""
+    cross, diagonal, _ = _blocks(d, optimizer, left, right, rules)
+    return cross, diagonal
+
+
+def _attained(reading: Estimate | None, what: str) -> Mono:
+    if reading is not None and reading.status != "exact":
+        raise DerivationError(f"lambda is undetermined: {what} is {reading.status.replace('_', ' ')}")
+    return _mono(None if reading is None else reading.value, what)
+
+
+def _blocks(d: Derivation, optimizer, left: str, right: str,
+            rules: Mapping[str, Rule] | None) -> tuple[Mono, Mono | None, tuple[Stated, ...]]:
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
@@ -208,12 +220,13 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
         raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
-        grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
+        training = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     except DerivationError as error:
         raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
-        if name not in grads:
+        if name not in training.grad:
             raise DerivationError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
+    grads = {name: _attained(training.grad[name], f"{name}'s state gradient") for name in (left, right)}
     scheduled, rates = {}, {}
     for name in (left, right):
         scheduled[name] = ONE
@@ -224,13 +237,13 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
         rates[name] = d.scales[name].mu - grads[name] + scheduled[name]
 
     def relative(t) -> Mono:
-        return _mono(change[t.name], f"{left}'s change at {t.name}") - d.trained(t.name)
+        return _attained(change[t.name], f"{left}'s change at {t.name}") - d.trained(t.name)
 
     entries = {name: total_size(d.graph.params[name].shape) for name in (left, right)}
     norm = grads[right] + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
     cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
     curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
-    return cross, (scheduled[left] + mono_max(curved) if curved else None)
+    return cross, (scheduled[left] + mono_max(curved) if curved else None), training.stated
 
 
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:
@@ -459,7 +472,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
         raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
-    cross, curvature = blocks(d, optimizer, left, right, rules)
+    cross, curvature, premises = _blocks(d, optimizer, left, right, rules)
     regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
-                         gradient_regimes=regimes.flat)
+                         gradient_regimes=tuple(dict.fromkeys((*regimes.flat, *premises))))
