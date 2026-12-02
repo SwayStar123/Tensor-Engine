@@ -8,7 +8,7 @@ import torch.nn.functional as F
 import pytest
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace
+from tensor_engine import ADAM, Graph, derive_for, parameterize, trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, stack_stream
@@ -309,7 +309,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
         return next((new + name[len(old):] for old, new in rename.items() if name == old or name.startswith(old + ".")),
                     name)
 
-    derived = [parameterize(derive(t.graph), ADAM) for t in (traced, reference)]
+    derived = [parameterize(derive_for(t.graph, ADAM), ADAM) for t in (traced, reference)]
     assert {renamed(name) for name in derived[0]} == set(derived[1])
     for name, rule in derived[0].items():      # assumption statements name the tensors they concern
         listed = derived[1][renamed(name)]
@@ -364,7 +364,7 @@ def test_parameters_and_buffers_on_a_stack_container_are_outside_its_blocks(buil
     assert traced.stack_members == {stack: ("layer0", "layer1")}
     assert all(traced.engine_name(name) == name for name in outside)
     model = build(32, 4)
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     groups = traced.param_groups(model, rules, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
                                  base_betas=(0.9, 0.99), reference=traced.bases, stock=True)
     assert {id(p) for group in groups for p in group["params"]} == {id(p) for p in model.parameters()}

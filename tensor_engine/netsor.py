@@ -135,7 +135,8 @@ def program(model, tensor: Tensor, table: Mapping[Op, Instruction | Outside] | N
                 return s
         pending.append((node, True))
         pending.extend((s, False) for s in reversed(sources) if s is not None)
-    drawn = [(s.instruction.matrix, 0 if s.instruction.matrix in model.graph.depth_tied else s.layer)
+    tied = model.graph.depth_tied
+    drawn = [(s.instruction.matrix, 0 if s.instruction.matrix in tied else s.layer)
              for s in steps if isinstance(s.instruction, MatMul)]
     reused = sorted({key[0] for key in drawn if drawn.count(key) > 1})
     return Outside(f"matrix {reused[0]!r} is drawn by more than one op (a tied weight)") if reused else steps

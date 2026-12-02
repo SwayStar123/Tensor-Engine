@@ -552,7 +552,7 @@ def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
     gradients = (sigma * quantiles[:, None].expand(count, count),
                  sigma * quantiles[None, :].expand(count, count))
     weight = torch.nn.Parameter(torch.ones(count, count, dtype=torch.float64))
-    opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+    opt = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight],
                             "lr": 0.125, "betas": (0.0, 0.5), "eps": 1e-30}])
     for gradient in gradients:
         weight.grad = gradient

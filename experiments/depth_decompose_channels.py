@@ -16,7 +16,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.block_coherence import BASE, BASE_DEPTH, LAYERS, VOCAB
@@ -24,7 +24,7 @@ from experiments.block_coherence import BASE, BASE_DEPTH, LAYERS, VOCAB
 
 def run(batch: int, seq: int, depth: float, width: float = 4.0, steps: int = 5, lr: float = 3e-3, seed: int = 0):
     graph = deep_transformer()
-    d = derive(graph, init_independent_of=("depth",))
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234 + seed)

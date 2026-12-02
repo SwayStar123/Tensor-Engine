@@ -210,6 +210,7 @@ def test_chi_converges_with_width(mc):
 # ===== Adam: `training_adam_relu_limit_horizon` ===================================================================
 
 from tensor_engine.torch_optim import EngineOptimizer  # noqa: E402
+from tensor_engine import ADAM
 
 BETAS = (0.9, 0.99)
 DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (findings 2026-11-25)
@@ -283,8 +284,8 @@ def _train_adam(n, seed, eta, eps, steps, xis=XIS, ys=YS):
     U0, v0 = _draw(n, seed)
     U = U0.clone().requires_grad_(True)
     v = v0.clone().requires_grad_(True)
-    opt = EngineOptimizer([{"betas": BETAS, "params": [U], "direction": "adam", "lr": eta, "eps": eps / n},
-                           {"betas": BETAS, "params": [v], "direction": "adam", "lr": eta, "eps": eps / n}])
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": BETAS, "params": [U], "direction": "adam", "lr": eta, "eps": eps / n},
+                           {"optimizer": ADAM, "betas": BETAS, "params": [v], "direction": "adam", "lr": eta, "eps": eps / n}])
     chis = []
     for _ in range(steps):
         fs = torch.stack([_forward(U, v, xis[b]) for b in range(xis.shape[0])])
