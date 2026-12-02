@@ -11423,6 +11423,9 @@
  "tests/test_structural.py": {
   "fast": 5.9
  },
+ "tests/test_sweep_phase.py": {
+  "fast": 0.7
+ },
  "tests/test_symbolic_betas.py": {
   "fast": 3.1
  },

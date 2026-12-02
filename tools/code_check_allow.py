@@ -792,8 +792,6 @@ DEFECTS: tuple[Site, ...] = (
          '`tensor_engine.Assumptions` imported but unused', 1, UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_share_bound_properties.py', '<module>',
          '`tensor_engine.exponents.ScaleTooComplex` imported but unused', 1, UNUSED_TEST_IMPORT),
-    Site('ruff-F401', 'tests/test_stream_sweeps.py', '<module>', '`tensor_engine.rules.Channel` imported but unused', 1,
-         UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_tp_reference_runner.py', '<module>', '`sys` imported but unused', 1,
          UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_typed_refusals.py', '<module>', '`tensor_engine.calculus.SGD` imported but unused', 1,
