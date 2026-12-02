@@ -34,7 +34,6 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
-                               _filter_sums,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
                                eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -42,6 +41,7 @@ from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
+from tests.fixed_filter import filtered_noise, threshold
 
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
@@ -55,20 +55,6 @@ def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
 
 SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                        mean_noise_ratio=100)      # mean-dominated on the family: gamma_D unasserted, lr drift-only
-
-
-def threshold(transform, betas=None) -> float | None:
-    """sqrt(S2) / |S1|: the per-step A/sigma above which ``transform``'s fixed filter is mean-dominated (`sde`'s exact
-    sums at ``betas``); None where they are not available."""
-    sums = _filter_sums(transform_rule_data(transform) if isinstance(transform, calculus.Transform) else transform,
-                        betas)
-    return None if isinstance(sums, str) else float(sums[1]) ** 0.5 / abs(float(sums[0]))
-
-
-def filtered_noise(transform, betas=None, scale=WEAK) -> TrainingScale:
-    """``scale`` at half ``transform``'s threshold: its fixed filter's first moment noise-dominated as well."""
-    below = threshold(transform, betas)
-    return scale if below is None else replace(scale, mean_noise_ratio=below / 2)
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -1896,13 +1882,16 @@ REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"),
 
 @pytest.mark.parametrize("transform, betas", REGIME_CASES, ids=str)
 def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(transform, betas):
-    """Below the filter's threshold sqrt(S2) / |S1| the joint weak-force law; between it and 1 (per-step noise, the
-    filtered mean dominant) and at a dominant mean the deterministic step, the slow-memory drift-only rule of its
-    grade."""
+    """Below the filter's threshold sqrt(S2) / |S1| the joint weak-force law; between it and 1 at every corner (per-step
+    noise, the filtered mean dominant) and at a dominant mean the deterministic step, the slow-memory drift-only rule
+    of its grade; lifted at one point only, refused (a finite-range reading with no range)."""
     below = threshold(transform, betas)
-    assert below < 1
-    noise, lifted = (schedule(transform, replace(UNASSERTED, mean_noise_ratio=x), betas=betas)
-                     for x in (below / 2, below ** 0.5))
+    assert below < 1 / 4      # the corners' (B/D)^1/2 span 1/32 .. 1/8: a ratio in (32 below, 8) is lifted at each
+    noise, point = (schedule(transform, replace(UNASSERTED, mean_noise_ratio=x), betas=betas)
+                    for x in (below / 2, below ** 0.5))
+    assert "a finite-range reading and the ranges are one point" in point.lr.reason
+    lifted = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5), betas=betas)
+    assert lifted.one_minus_beta1 == Mono() and FIXED_MEAN_DRIFT in lifted.assumes
     mean = schedule(transform, SIGNAL, betas=betas)
     drift = schedule(replace(transform, memory_class="slow"), SIGNAL, betas=betas)
     assert noise.response_source == "transform_declared" and sde.matched_horizon(noise.lr) == MATCHED
@@ -1929,10 +1918,14 @@ def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its
     filtered mean above sqrt(S2) / S1; the refusal says so."""
     rule = schedule(Orthogonal(), WEAK)
     (dominance,) = assumption(rule, "filtered first-moment dominance")
-    assert rule.lr == Undetermined(f"{sde.UNREAD_DURATION_EXPONENT}: the per-step noise dominates, but its fixed filter "
-                                   f"lifts A/sigma by {1 / threshold(Orthogonal()):.4g}, above 1 "
-                                   f"(`{dominance.name}`)")
+    lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by "
+              f"{1 / threshold(Orthogonal()):.4g}, above 1 (`{dominance.name}`)")
+    assert rule.lr == Undetermined("transform muon: its mean-dominated step is a finite-range reading and the ranges "
+                                   f"are one point{lifted}")
     assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
+    assert "at the base point only" in dominance.statement
+    ranges = replace(SIGNAL, mean_noise_ratio=16 * threshold(Orthogonal()) ** 0.5, duration_exponent=MATCHED)
+    assert schedule(Orthogonal(), ranges).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT + lifted)
     asserted = replace(SIGNAL, duration_exponent=MATCHED)    # mean-dominated per step too: nothing to add
     assert schedule(Orthogonal(), asserted).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT)
 
@@ -1983,4 +1976,27 @@ def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
     scale = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None),
                     mean_noise_ratio=16 * threshold(Orthogonal()))
     crossing = schedule(Orthogonal(), scale)
-    assert crossing.lr == Undetermined("filtered first moment: A and noise cross inside the stated axis ranges")
+    crosses = "filtered first moment: A and noise cross inside the stated axis ranges"
+    assert crossing.lr == Undetermined(f"transform muon: {crosses}")
+    # a readout linear in its first moment at a noise-dominated per-step side reads no filtered side: its joint law
+    betas = (0.9, 0.95)
+    linear = replace(scale, mean_noise_ratio=16 * threshold(FIXED_ADAM, betas), duration_exponent=MATCHED)
+    assert assumption(schedule(FIXED_ADAM, linear, betas=betas), "filtered first-moment dominance")
+    assert schedule(FIXED_ADAM, linear, betas=betas).lr == schedule(FIXED_ADAM, WEAK, betas=betas).lr != crossing.lr
+    assert crosses in schedule(LION.transform, replace(linear, mean_noise_ratio=16 * threshold(LION.transform, betas)),
+                               betas=betas).lr.reason
+
+
+def test_a_filter_without_dc_gain_has_no_rule():
+    """S1 = 0 (the mean cancels in the filter): no first-order drift at the weak force or at a dominant mean, for a
+    linear readout too; an EMA at momentum 1 never moves (S1 = S2 = 0)."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        @dataclasses.dataclass(frozen=True)
+        class Differencing(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter((1.0, -1.0))
+
+        transforms = [Differencing(damped=damped, memory_class="fixed") for damped in (False, True)]
+    for transform in (*transforms, Orthogonal(form="ema", momentum=1.0)):
+        for scale in (WEAK, SIGNAL):
+            assert "DC gain is zero" in schedule(transform, scale).lr.reason

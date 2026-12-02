@@ -378,15 +378,6 @@ def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonali
     return aligned * aligned / power
 
 
-def orthogonal_susceptibility(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
-                              points: int = 4001) -> float:
-    """chi s sqrt(m n): the isotropic susceptibility J = chi I of the executed map O at a state R with iid N(0, s^2)
-    entries (`assumptions.InvariantDescent`, chi = E<O(R), R> / (s^2 m n) by Gaussian integration by parts), times s
-    sqrt(m n), i.e. E<O(R), R / |R|_F> with |R|_F read as s sqrt(m n), by Marchenko-Pastur quadrature, eps
-    neglected. The derivation's prediction for executed checks only: no coefficient reads it."""
-    return _spectral_moments(rows, cols, orthogonaliser, points)[0]
-
-
 def correlation_map(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
                     ) -> Callable[[np.ndarray], np.ndarray]:
     """f(rho) = c1 rho + (1 - c1) h(rho) for a (rows x cols) matrix (see module docstring)."""

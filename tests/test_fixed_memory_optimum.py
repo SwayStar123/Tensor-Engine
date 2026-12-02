@@ -1,13 +1,10 @@
 """Fixed-memory Muon through the shipped optimizer and the engine's rendered rule (experiments/fuzz harness).
 
-Noise-dominated filter (weak force): the measured optimal lr's slope along a path is compared with the engine's
-exponent, planted faults flagged. Mean-dominated filter (`FIXED_MEAN_DRIFT`): not a slope comparison. The loss-optimal
-lr of a normalised step arrives at the optimum, where the mean vanishes, so it leaves the rule's premise; and the
-slope's residual against the engine's exponent (+0.24 / 0.08 / 0.04 / 0.015 at 32 / 128 / 512 / 2048 base steps, ratio
-30) never reaches the heavy-ball band (0.05 / 0.007 / 0.003 / 0.0015). The rule claims a limit instead: at lr
-times the step count fixed, the normalised-time trajectory converges, so the base constant is tuned on the base run
-(an octave below its measured optimum, the run staying mean-dominated) and the outcome's successive differences along a
-ladder of doubling step counts shrink, which a planted exponent (each doubling shifts the outcome) does not do.
+Noise-dominated filter: the measured optimal lr's slope against the engine's exponent, planted faults flagged.
+Mean-dominated filter (`FIXED_MEAN_DRIFT`): the loss-optimal lr of a normalised step arrives where the mean vanishes,
+outside the rule's premise (findings 2026-12-01), so the rule's own claim is tested: at the engine's lr and a base
+constant an octave below the base run's measured optimum, the outcome converges along a ladder of doubling step counts,
+and a planted exponent's does not.
 """
 import numpy as np
 import pytest
@@ -17,7 +14,7 @@ from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import MUON, Chain, Mono
 from tensor_engine.calculus import MemoryClass, Orthogonal
 from tensor_engine.sde import FILTERED_DOMINANCE, FIXED_MEAN_DRIFT
-from tests.test_batch_duration import threshold
+from tests.fixed_filter import threshold
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 

@@ -343,28 +343,23 @@ NORM_GRADIENT_SUSCEPTIBILITY = Stated(
 )
 ISOTROPIC_INNOVATIONS = Stated(
     "isotropic Gaussian innovations",
-    "The gradient innovations are iid Gaussian with covariance s^2 I over the parameter's entries, so at zero force the "
-    "filtered state R is N(0, S2 s^2 I) (S2 its filter's squared weights). Gaussian integration by parts gives the "
-    "response J[M] = d/dr E T(R + r M) = E[T(R) <R, M>] / (S2 s^2) with no derivative of T, and for T equivariant "
-    "under a group acting irreducibly on the entries (this law is invariant under it) Schur's lemma gives J = chi I, "
-    "chi = E<T(R), R> / (S2 s^2 N) over N entries, positive where <T(R), R> > 0 (`assumptions.InvariantDescent`); a "
-    "degree-0 T has chi ~ 1 / (its filtered noise scale), the exponent `CENTRED_RESPONSE_LAW` reads (derived here, "
-    "unreviewed). Isotropy is what this reads: a general covariance gives no sign (the Newton-Schulz quintic aligns "
-    "negatively under a non-Kronecker Gaussian covariance: docs/research/muon_susceptibility.md, findings 2026-10-31).",
+    "The innovations are iid Gaussian with covariance s^2 I over the parameter's entries, so the filtered state R is "
+    "N(0, S2 s^2 I). Then J[M] = d/dr E T(R + r M) = E[T(R) <R, M>] / (S2 s^2) (Gaussian integration by parts), a "
+    "T equivariant under an irreducible orthogonal group has J = chi I (Schur), chi = E<T(R), R> / (S2 s^2 N) > 0 "
+    "(`assumptions.InvariantDescent`), and a degree-0 T has chi ~ 1 / (its filtered noise scale), as "
+    "`CENTRED_RESPONSE_LAW` reads. Derived here, unreviewed. Isotropy is what it reads: under a non-Kronecker "
+    "covariance the Newton-Schulz quintic aligns negatively (docs/research/muon_susceptibility.md).",
 )
 FIXED_MEAN_DRIFT = Stated(
     "fixed-memory mean-dominated drift",
-    "The filtered first moment is mean-dominated along the run (`filtered first-moment dominance`): over the O(1) "
-    "steps it spans theta moves O(lr), so R_k = S1 F(theta_k) + noise + O(lr), and for a step T continuous at its mean "
-    "state and descending there (<T(S1 F), F> > 0: assumed) T(R_k) = T(S1 F) + O(sigma_f / A_f). In normalised time "
-    "t = k B / D the run is then the ODE d theta / dt = -c T(F(theta)) at lr = h + Delta - u (the drift-only rule of "
-    "slow and hybrid memory, pro answer p15 (4.7)). A finite-range reading, not a limit in K = D / B: the step's bias "
-    "is O((sigma_f / A_f)^2) and its accumulated noise K^-1/2 sigma_f / A_f of the drift, and on the iso-horizon family "
-    "sigma_f / A_f grows like K^1/2, so both stay small only by the dominance's margin at the stated corners. A spectral "
-    "readout also needs the mean's counted singular "
-    "directions above the filtered noise's operator norm (entry-RMS dominance up to the shape constant; a rank-deficient "
-    "mean leaves its null directions to the noise, an O(sqrt(B/D)) displacement, subleading). Derived here, unreviewed; "
-    "it replaces P47 6(f)'s open deterministic limit for fixed memory.",
+    "The filtered first moment is mean-dominated along the run (`filtered first-moment dominance`; the step's other "
+    "states at their own per-step side). Its O(1) steps move theta by O(lr), so for a step T continuous at its mean "
+    "state and descending there (<T(S1 F), F> > 0: assumed) T(R_k) = T(S1 F) + O(sigma_f / A_f), and in normalised "
+    "time the run is the ODE d theta / dt = -c T(F(theta)) at lr = h + Delta - u (slow and hybrid memory's drift-only "
+    "rule, p15 (4.7)). A finite-range reading, not a limit in K = D / B: on the iso-horizon family sigma_f / A_f grows "
+    "like K^1/2, so the step's bias O((sigma_f / A_f)^2) stays small only by the dominance's margin at the stated "
+    "corners. A spectral readout needs the mean's counted singular directions above the filtered noise's operator "
+    "norm; a rank-deficient mean leaves its null directions to the noise (subleading). Derived here, unreviewed.",
 )
 FILTERED_DOMINANCE = "filtered first-moment dominance"
 FORGETTING_CONDITION = Stated(
@@ -965,8 +960,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
                    step_noise: Mono) -> tuple[bool | None, Stated, float | None, str | None]:
     """Whether a fixed filter's readout sees a mean-dominated first moment, its mean S1 A against its noise
     sqrt(S2) sigma B^-1/2 at the corners of the stated ranges with S1, S2 exact (`_filter_sums`; where they are not
-    available, b's per-step side), the premise saying which, the lift |S1| / sqrt(S2) (None: not available), and why
-    neither side holds (None: one does)."""
+    available, b's per-step side), the premise saying which, the lift |S1| / sqrt(S2) (None: not available; 0: no DC
+    gain, no first-order drift on either side), and why no side is read (None: one is)."""
     sums = _filter_sums(data, betas)
     if isinstance(sums, str):
         return b != step_noise, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is read on the per-step "
@@ -977,16 +972,24 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     head = f"A fixed filter's readout sees its first moment's mean S1 A against its noise sqrt(S2) sigma B^-1/2, " \
            f"S1 = {float(s1):.6g} (its DC gain) and S2 = {float(s2):.6g} (its squared weights) exact at {at}"
     if not s1:
-        return False, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels, so its noise dominates."), 0.0, None
+        return None, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels."), 0.0, \
+            "its fixed filter's DC gain is zero, so the mean gradient gives no first-order drift"
     factors = ((abs(s1), Fraction(1)), (s2, Fraction(-1, 2)))
     lift = certified.product(factors)
-    base = "" if scale.mean_noise_ratio is None else \
-        f" (A/sigma = {scale.mean_noise_ratio:g} at the base: {scale.mean_noise_ratio * lift:.4g} filtered)"
-    side, error = scale._dominant("filtered first moment", step_noise, factors)
-    return None if error else side == scale.mean_gradient, Stated(FILTERED_DOMINANCE, (
+    ratio = scale.mean_noise_ratio
+    base = "" if ratio is None else f" (A/sigma = {ratio:g} at the base: {ratio * lift:.4g} filtered)"
+    if scale.mean_gradient != step_noise:
+        side, error = scale._dominant("filtered first moment", step_noise, factors)
+        mean = None if error else side == scale.mean_gradient
+    else:       # one exponent: the ratio alone decides, at every point
+        sign = 0 if ratio is None else certified.sign_of_log([(Fraction(ratio), Fraction(1)), *factors])
+        mean, error = (sign > 0, None) if sign or ratio is None else (None, "filtered first moment: A and noise meet")
+    points = all(low == high for _, low, high in scale.axis_ranges)
+    compared = ("at the base point only (the ranges are one point: the transferred run's filtered side is not "
+                "stated)" if points else "exactly at the corners of the stated ranges")
+    return mean, Stated(FILTERED_DOMINANCE, (
         f"{head}: averaging S1^2 / S2 = {float(s1 * s1 / s2):.4g} steps lifts the per-step A/sigma by |S1| / sqrt(S2) "
-        f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}{base}, compared exactly at the corners "
-        "of the stated ranges.")), lift, error
+        f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}{base}, compared {compared}.")), lift, error
 
 
 def _filtered_state(b: Mono, gain: Mono, v: Mono) -> Mono:
@@ -1280,23 +1283,32 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # fixed memory reads its filtered first moment's side (`_filtered_side`): mean-dominated, a deterministic step
     # (`FIXED_MEAN_DRIFT`) unless a linear readout at a noise-dominated per-step side keeps the joint law (its m and
     # Gamma read the same expressions); noise-dominated under a dominant per-step mean (cancelling taps), no limit
-    first_mean = filtered_dominance = None
+    first_mean = None
+    reads_side = b != step_noise or grade.first != 1
     if memory is MemoryClass.FIXED and not declared_response:
         first_mean, filtered_dominance, lift, side_error = _filtered_side(scale, data, betas, b, step_noise)
         assumptions.append(filtered_dominance)
-        if side_error or (b != step_noise and not first_mean):
-            moment_error = moment_error or side_error or (
+        if side_error and (reads_side or not lift):
+            moment_error = moment_error or f"transform {name}: {side_error}"
+        elif b != step_noise and first_mean is False:
+            moment_error = moment_error or (
                 f"transform {name}: the per-step mean dominates but its filtered first moment is noise-dominated (its "
                 "taps cancel the mean): no limit is derived there")
-    deterministic = bool(first_mean) and (b != step_noise or grade.first != 1)
+    deterministic = bool(first_mean) and reads_side
     weak = weak and not deterministic
     # a fixed step mean-dominated only through its filter says so
     lifted = (f": the per-step noise dominates, but its fixed filter lifts A/sigma by {lift:.4g}, above 1 "
               f"(`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
-    if deterministic and scale.stationary_response in (StationaryResponse.CENTRED, StationaryResponse.SKEWED):
-        moment_error = moment_error or (
-            f"transform {name}: the stated {scale.stationary_response.value} stationary response is a noise-dominated "
-            f"filtered state's linear response, and its filtered first moment is mean-dominated{lifted}")
+    if deterministic and not off_family:
+        if scale.stationary_response in (StationaryResponse.CENTRED, StationaryResponse.SKEWED):
+            moment_error = moment_error or (
+                f"transform {name}: the stated {scale.stationary_response.value} stationary response is a "
+                f"noise-dominated filtered state's linear response, and its filtered first moment is mean-dominated"
+                f"{lifted}")
+        elif lifted and all(low == high for _, low, high in scale.axis_ranges):
+            moment_error = moment_error or (
+                f"transform {name}: its mean-dominated step is a finite-range reading and the ranges are one point"
+                f"{lifted}")
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)
@@ -1419,12 +1431,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 assumptions.append(monotonicity.why)        # why no monotone-map certificate can derive it
             clock = ("fixed-beta" if memory is MemoryClass.FIXED else "fixed-beta1" if beta1 == Mono()
                      else "fast-clock")
-            missing = ("its step reads a running second moment of its own, so it is no function of its filtered "
-                       "state alone" if data.keeps_second_moment else "it declares no invariant descent (a function "
-                       "of its filtered state alone, equivariant under an irreducible orthogonal group, positive along "
-                       "it)")
+            missing = ""
+            if not linear and v is not None:    # the certificate's branch, with nothing declared for it
+                missing = (": its readout is not declared monotone, and " + (
+                    "its step reads a running second moment of its own, so it is no function of its filtered state "
+                    "alone" if data.keeps_second_moment else
+                    "it declares no invariant descent (a function of its filtered state alone, equivariant under an "
+                    "irreducible orthogonal group, positive along it)"))
             moment_error = moment_error or (f"transform {name} {clock} stationary response and integrated covariance "
-                                            f"are underived: its readout is not declared monotone, and {missing}")
+                                            f"are underived{missing}")
         if memory is MemoryClass.FIXED and response_source != "underived":
             offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
             assumptions.append(offset_assumption)

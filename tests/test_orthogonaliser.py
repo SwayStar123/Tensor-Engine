@@ -14,9 +14,10 @@ from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_IN
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
                                          QUINTIC_WITNESS, Orthogonaliser, correlation_map, newton_schulz_polynomial,
-                                         odd_step_positive, orthogonal_map, orthogonal_susceptibility, polar)
+                                         _spectral_moments, odd_step_positive, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
 from tests import bands
+from tests.fixed_filter import filtered_noise
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
@@ -253,7 +254,6 @@ def test_fixed_memory_muon_derives_each_orthogonaliser_by_its_own_certificate():
     invariant descent under isotropic innovations; the exact polar factor by its monotone-map certificate
     (`sde._readout_certificate`)."""
     from tensor_engine import sde
-    from tests.test_batch_duration import filtered_noise
     scale = filtered_noise(Orthogonal(), scale=sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
     quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
     assert quintic.lr == exact.lr and not isinstance(exact.lr, sde.Undetermined)
@@ -291,7 +291,8 @@ MC_BAND = 4     # standard errors: the Monte Carlo error is the band (a two-side
 @pytest.mark.parametrize("shape", [(64, 64), (32, 96)], ids=str)
 def test_the_executed_isotropic_susceptibility_is_the_quadratures(orthogonaliser, shape):
     """<d/dr O(R + r M), M> by a symmetric difference through the shipped map, R iid N(0, 1), M = E_11 (one entry: J =
-    chi I answers every direction alike): its mean times sqrt(m n) is `orthogonal_susceptibility` (chi > 0), within
+    chi I answers every direction alike): its mean times sqrt(m n) is chi s sqrt(m n) = E<O(R), R / |R|_F> (chi =
+    E<O(R), R> / (s^2 m n) > 0, `sde.ISOTROPIC_INNOVATIONS`) by the engine's Marchenko-Pastur quadrature, within
     MC_BAND of the sample's standard error. The Marchenko-Pastur law's finite-size bias and the difference's O(r^2) are
     not bounded separately: at these shapes they sit inside the band. An anisotropic Gaussian law can make the
     quintic's alignment negative (tests/test_muon_susceptibility.py certifies one through `orthogonalise`)."""
@@ -306,4 +307,4 @@ def test_the_executed_isotropic_susceptibility_is_the_quadratures(orthogonaliser
         samples.append((step * direction).sum().item() / (2 * r) * math.sqrt(shape[0] * shape[1]))
     samples = torch.tensor(samples)
     error = samples.std().item() / math.sqrt(MC_SAMPLES)
-    assert abs(samples.mean().item() - orthogonal_susceptibility(*shape, orthogonaliser)) <= MC_BAND * error
+    assert abs(samples.mean().item() - _spectral_moments(*shape, orthogonaliser, 4001)[0]) <= MC_BAND * error

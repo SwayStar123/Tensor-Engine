@@ -703,6 +703,7 @@ LITERATURE_BATCH_DURATION = {
     "NUGPT_SIGN": {"lr_tokens": Mono.of(tokens="-1/3")},
     # Scion's uSCG at constant momentum alpha: gamma = 1/sqrt(n) for n steps gives E||grad f|| <= O(L rho / sqrt(n) + sigma)
     # (`docs/papers/scion.md:141,151`); steps n = D / B. A bound-balancing choice, with a noise floor sigma it leaves.
+    # The engine's tokens power is its asserted matched horizon, so only the batch power is an independent agreement.
     "SCION_USCG_CONSTANT_MOMENTUM": {"lr": Mono.of(batch="1/2", tokens="-1/2")},
     # AdamW critical batch size (`docs/papers/critical_batch.md:13,80`: B* ~ D^0.47 fitted; `docs/papers/power_lines.md:60`:
     # B_crit ~ D^0.5 fitted, 0.462 on the converted comparison).
@@ -715,8 +716,7 @@ KNOWN_DISAGREEMENTS.update({
         "mean-dominated B / D at fixed D. Neither the regime nor the spread of the fit is recorded."),
     ("HYPERP_MUONH", "lr_tokens"): (
         "A differing assumption: the engine's D^-1/2 is the asserted matched-horizon exponent gamma_D, the paper's -0.32 a "
-        "fitted power law at one width (10.4B-166.4B tokens, leave-one-out error 1.5%) with no theory. The sphere changes "
-        "the decay's role, not the step's clock."),
+        "fitted power law at one width (10.4B-166.4B tokens, leave-one-out error 1.5%) with no theory."),
     ("NUGPT_SIGN", "lr_tokens"): (
         "A differing assumption: -1/3 is measured (matching Bjorck et al.'s 0.32 for AdamW at beta2 = 0.95, "
         "`docs/papers/token_horizons.md:81`) and the paper rejects the SDE's -1/2 as too large; the engine's -1/2 is "

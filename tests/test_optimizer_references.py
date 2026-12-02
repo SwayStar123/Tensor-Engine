@@ -16,7 +16,7 @@ from tensor_engine.sde import H, schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
-from tests.test_batch_duration import filtered_noise
+from tests.fixed_filter import filtered_noise
 
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")

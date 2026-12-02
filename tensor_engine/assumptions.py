@@ -344,23 +344,26 @@ class Monotonicity:
 @dataclass(frozen=True)
 class InvariantDescent:
     """A step map T of its filtered state R alone, equivariant under a group of orthogonal maps acting irreducibly on
-    the parameter's entries, with <T(R), R> > 0 for almost every R: ``why`` proves both. ``rows``: the group holds a
-    product of row and column groups, each irreducible, and every row has <T(R)_i, R_i> > 0 almost surely, so a
-    per-row normaliser keeps both."""
+    the parameter's entries, with <T(R), R> > 0 for almost every R: ``why`` proves both. ``rows``: the group holds
+    the signed row permutations times a group irreducible on a row, and every row has <T(R)_i, R_i> > 0 almost
+    surely, so a per-row normaliser keeps both."""
     why: Stated
     rows: bool
 
     def normalised(self, per_row: bool) -> InvariantDescent | None:
         """T divided by its own norm, per matrix or (``per_row``) per row: a positive scalar invariant under the group
-        (per row, under its row-by-column product), so both properties stay; None per row without ``rows``."""
+        (per row, under the signed row permutations times the row's group), so both properties stay; None per row
+        without ``rows``."""
         if per_row and not self.rows:
             return None
         per = "row" if per_row else "matrix"
         return InvariantDescent(Stated(
             f"{self.why.name}, normalised per {per}",
             f"{self.why.statement} Divided by its own Frobenius norm per {per}, a positive scalar invariant under "
-            f"{'the row-by-column product group' if per_row else 'the group'}, the step keeps the equivariance and "
-            f"<N(T(R)), R> > 0{' row by row' if per_row else ''}."), self.rows)
+            + ("the signed row permutations times the row's group (still irreducible), the step keeps that "
+               "equivariance and <N(T(R))_i, R_i> > 0 row by row; rows stepped at unequal radii r_i give the positive "
+               "definite response chi diag(r_i) in place of chi I." if per_row else
+               "the group, the step keeps the equivariance and <N(T(R)), R> > 0.")), self.rows)
 
 
 class ParamIssue(str):

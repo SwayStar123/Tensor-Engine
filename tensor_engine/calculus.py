@@ -3587,9 +3587,6 @@ class Constraint:
     def damping(self, inner: tuple[Expression, ...] | None) -> tuple[Expression, ...] | None:
         return inner
 
-    def invariant_descent(self, inner: InvariantDescent | None) -> InvariantDescent | None:
-        return inner
-
 
 @dataclass(frozen=True)
 class Manifold(Constraint):
@@ -3665,13 +3662,13 @@ class Manifold(Constraint):
     def damping(self, inner):
         return None if self.undamped else inner
 
-    def invariant_descent(self, inner):
-        """Raw: the inner's; normalized: the inner's over its own norm per matrix or per row
+    def invariant_descent(self, inner: InvariantDescent | None) -> InvariantDescent | None:
+        """Of a step it normalises after the filter. Normalized: the inner's over its own norm per matrix or per row
         (`InvariantDescent.normalised`); tangent: none (its unit ball's LMO on W's tangent space is equivariant under W's
         stabiliser only, not an irreducible group)."""
-        if inner is None or self.step == ManifoldStep.TANGENT:
+        if inner is None or self.step != ManifoldStep.NORMALIZED:
             return None
-        return inner if self.step == ManifoldStep.RAW else inner.normalised(self.per is ManifoldPer.ROW)
+        return inner.normalised(self.per is ManifoldPer.ROW)
 
 
 def _check_spectral_cap(r, rank: Mono | None) -> None:
