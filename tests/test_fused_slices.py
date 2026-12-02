@@ -1136,7 +1136,7 @@ def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
     separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
     fused = _attention_with_output(slicing, ADAM)
     assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
-    read = [g for scale in GradientScale for layers in parts.slice_gradients(fused, scale)[0]["qkv.weight"]
+    read = [g.value for scale in GradientScale for layers in parts.slice_gradients(fused, scale)[0]["qkv.weight"]
             for g in layers]
     assert fused.params["qkv.weight"].eps_gradient == mono_min(read)
 
@@ -1182,7 +1182,7 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     below it. Where eps reads the whole matrix (Muon's Frobenius damping) it is sized at the whole gradient's readings,
     which do not fall that far. Neither is stated."""
     d = _bottlenecked_derivation(optimizer)
-    low, high = sorted((g for (g,) in parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"]),
+    low, high = sorted((g.value for (g,) in parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"]),
                        key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
@@ -1199,7 +1199,7 @@ def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
     real = parts.slice_steps
     monkeypatch.setattr(parts, "slice_steps",
-                        lambda *args: {n: [*g, solve.EpsReading(low)] for n, g in real(*args).items()})
+                        lambda *args: {n: [*g, solve.EpsReading(solve.Estimate(low))] for n, g in real(*args).items()})
     planted = derive_for(bottlenecked_halves(), ADAM)
     assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
 
@@ -1233,7 +1233,7 @@ def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
     assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
     assert () in parts.slice_gradients(d)[0]["qkv.weight"]
     if optimizer is ADAM:
-        read = [g for scale in GradientScale for layers in parts.slice_gradients(d, scale)[0]["qkv.weight"]
+        read = [g.value for scale in GradientScale for layers in parts.slice_gradients(d, scale)[0]["qkv.weight"]
                 for g in layers]
         assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
         assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]

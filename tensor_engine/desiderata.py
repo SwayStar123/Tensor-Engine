@@ -58,25 +58,54 @@ class Read:
         return derivation.forward[self.tensor], derivation.delta[self.tensor] if self.change_seen else None
 
     def scale(self, derivation):
-        """The read's upper-bound envelope of forward/change alternatives, including its gain."""
+        """The nominal envelope of the read's alternatives, including its gain."""
         if self.ratio:
             return derivation.forward[self.tensor] - derivation.trained(self.tensor) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
+    def upper_scale(self, derivation):
+        """The nominal order where it bounds the read above."""
+        if self.ratio:
+            init, trained = derivation.forward_read(self.tensor), derivation.trained_read(self.tensor)
+            if init is not None and init.has_upper and trained is not None and trained.has_lower:
+                return init.value - trained.value + self.gain
+            return None
+        if self.parameter:
+            s = derivation.scales[self.tensor]
+            if s.grown_read is not None and s.sigma is None and not s.grown_read.has_upper:
+                return None
+            g = derivation.gradient_read(self.tensor)
+            if s.mu is not None and (g is None or g.status != "exact"):
+                return None
+            return self.scale(derivation)
+        init = derivation.forward_read(self.tensor)
+        change = derivation.change_read(self.tensor) if self.change_seen else None
+        if init is not None and init.has_upper and (change is None or change.has_upper):
+            return self.scale(derivation)
+        return None
+
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
         if self.ratio:
-            return self.scale(derivation) if self.forward is not None else None
+            init, trained = derivation.forward_read(self.tensor), derivation.trained_read(self.tensor)
+            if self.forward is not None and init is not None and init.has_lower and trained is not None and trained.has_upper:
+                return init.value - trained.value + self.gain
+            return None
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
-            init = s.sigma if s.sigma is not None else (s.grown if s.mu is None else None)
-            alternatives += [v for v, witness in ((init, self.forward), (s.mu, self.change))
+            init = s.sigma if s.sigma is not None else (
+                s.grown if s.mu is None and (s.grown_read is None or s.grown_read.has_lower) else None)
+            gradient = derivation.gradient_read(self.tensor)
+            step = s.mu if gradient is not None and gradient.status == "exact" else None
+            alternatives += [v for v, witness in ((init, self.forward), (step, self.change))
                              if witness is not None and v is not None]
             return mono_max(alternatives) + self.gain if alternatives else None
-        if self.forward is not None:
-            alternatives.append(derivation.forward[self.tensor])
-        if self.change is not None and derivation.attained_delta.get(self.tensor) is not None:
+        init = derivation.forward_read(self.tensor)
+        if self.forward is not None and init is not None and init.has_lower:
+            alternatives.append(init.value)
+        if (self.change is not None and self.tensor not in derivation.undetermined_change and derivation.settled
+                and derivation.attained_delta.get(self.tensor) is not None):
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 
@@ -164,7 +193,8 @@ class DesiderataReport:
         self._structure()
         result = {}
         for read in self.reads:
-            ray = _vanishing_ray(read.scale(self))
+            upper = read.upper_scale(self)
+            ray = None if upper is None else _vanishing_ray(upper)
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
         return result
@@ -173,9 +203,9 @@ class DesiderataReport:
         return r.scale(self)
 
     def _nondegenerate_violations(self) -> dict[Read, Mono]:
-        """Enforced reads lacking an attained Theta(1) alternative."""
+        """Enforced reads with an upper bound vanishing on some ray."""
         return {read: scale for read in self.reads if read.enforced
-                and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
+                and (scale := read.upper_scale(self)) is not None and _vanishing_ray(scale) is not None}
 
     def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
@@ -418,16 +448,16 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
         for t in d.graph.tensors.values():
             if t.producer is None or _in_stream(t.producer) or t.name in exempt:
                 continue
-            total, own = d.delta[t.name], d.own[t.name]
-            if total is None:
+            forward, total, own = d.forward_read(t.name), d.change_read(t.name), d.own[t.name]
+            if forward is None or not forward.has_lower or total is None or not total.has_upper:
                 continue
-            natural = min(at(d.forward[t.name]), Fraction(0))
-            if at(total) < natural or (own is not None and at(own + _own_budget(t.producer, maps)) < natural):
+            natural = min(at(forward.value), Fraction(0))
+            if at(total.value) < natural or (own is not None and at(own + _own_budget(t.producer, maps)) < natural):
                 return True
         return False
 
-    def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
-        return any((s := r.attained_scale(d)) is not None and at(s) < 0 for r in reads if r.enforced)
+    def degenerate() -> bool:
+        return any((s := r.upper_scale(d)) is not None and at(s) < 0 for r in reads if r.enforced)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

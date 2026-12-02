@@ -306,9 +306,9 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     stays Theta(1): lambda then hangs on the curvature's sign. Without a curved op there is no such block."""
     d = curved.derived("bounded_decay")[1]
     rules = parameterize(d, SGD)
-    assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
+    assert tuple(r.value for r in blocks(d, SGD, "W_1", "W_2", rules)) == (Mono(), Mono())
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono())
+    assert tuple(r.value for r in blocks(d, SGD, "W_1", "W_2", slow)) == (Mono.of(width=Fraction(-1, 2)), Mono())
     with pytest.raises(DerivationError, match="curvature block y ~ 1 outgrows the cross block"):
         coupling(d, SGD, "W_1", "W_2", slow)
     with pytest.raises(DerivationError, match="curvature block"):
@@ -316,18 +316,19 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     linear = derive_for(_copied_pair(), SGD)
     rules = parameterize(linear, SGD)
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None)
+    cross, diagonal = blocks(linear, SGD, "W_1", "W_2", slow)
+    assert cross.value == Mono.of(width=Fraction(-1, 2)) and diagonal is None
     for between in ("dropout", "rope"):          # linear in the path input, though not affine: no curvature block
         assert blocks(derive_for(_curved_pair(between), SGD), SGD, "W_1", "W_2")[1] is None, between
 
 
 def test_coupling_exponents_follow_the_derivation():
     d = derive_for(_linear_chain(), SGD)
-    assert coupling(d, SGD, "W_1", "W_2") == Mono()
+    assert coupling(d, SGD, "W_1", "W_2").value == Mono()
     training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     exponents = schedule(Identity(), training)
     rules = parameterize(d, SGD, training=training)
-    assert coupling(d, SGD, "W_1", "W_2", rules) == exponents.lr
+    assert coupling(d, SGD, "W_1", "W_2", rules).value == exponents.lr
     scaling = escape_scaling(d, SGD, "W_1", "W_2")
     # the derivation's own rules: fixed beta1, and lr wd fixed in width (decay radius "update")
     assert (scaling.coupling, scaling.momentum, scaling.decay, scaling.growth) == (Mono(), Mono(), Mono(), Mono())
@@ -339,11 +340,12 @@ def test_coupling_exponents_follow_the_derivation():
     with pytest.raises(DerivationError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
-    assert blocks(derive_for(mlp(depth=3, act="bounded_decay", biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
+    curved_d = derive_for(mlp(depth=3, act="bounded_decay", biases=False), SGD)
+    assert tuple(r.value for r in blocks(curved_d, SGD, "W_h1", "W_h2")) == (Mono(), Mono())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
-    assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
+    assert coupling(half, SGD, "W_a", "W_b").value == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
-    assert coupling(complete, SGD, "W_a", "W_b") == Mono()
+    assert coupling(complete, SGD, "W_a", "W_b").value == Mono()
 
 
 def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
@@ -368,14 +370,17 @@ def test_seeded_state_gradient_reads_matched_vjp_energy(fn):
     for n in (16, 256):
         x0 = math.log(n) / 2 if fn == "tanh" else 8.
         h = torch.ones(n, dtype=torch.float64)
-        right = h.new_full((2, n), x0 / n, requires_grad=True)
+        right = h.new_tensor([x0 + 1, x0 - 1]).reshape(2, 1).expand(2, n).clone().div_(n).requires_grad_()
         projection = h.new_full((n, 2), 0.5)
         projection[1:, 1] = -0.5
         z = torch_ops.linear(torch_ops.linear(h, right, 1, 1), projection, 1, 1)
+        torch.testing.assert_close(z[1:], torch.ones_like(z[1:]))
         dy = torch.zeros_like(z)
         dy[0] = math.sqrt(n)
         (unfiltered,) = torch.autograd.grad(z, right, dy, retain_graph=True)
-        (actual,) = torch.autograd.grad(torch_ops.act(z, fn), right, dy)
+        activated = torch_ops.act(z, fn)
+        assert activated.square().mean() >= activated[1].square() / 2
+        (actual,) = torch.autograd.grad(activated, right, dy)
         if fn == "tanh":
             assert actual.count_nonzero() == actual.numel()
             torch.testing.assert_close(actual / unfiltered, torch.full_like(actual, 4 * n / (n + 1) ** 2))
@@ -391,6 +396,9 @@ def test_seeded_state_gradient_reads_matched_vjp_energy(fn):
     d = derive_for(g, SGD)
     if fn == "tanh":
         d = dataclasses.replace(d, stated=tuple(s for s in d.stated if s != ATTAINED_ACT_VJP))
+        cross, diagonal = blocks(d, SGD, "W_1", "W_2")
+        assert diagonal is None and ATTAINED_ACT_VJP in cross.stated
+        assert ATTAINED_ACT_VJP in coupling(d, SGD, "W_1", "W_2").stated
         assert ATTAINED_ACT_VJP in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
     else:
         with pytest.raises(DerivationError, match="state gradient is upper bound"):
@@ -453,14 +461,14 @@ def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fan
     size, so the coupling is the direct pair's; W_f sums n terms forward and backward, so the seed is n^(1/2)."""
     graph = _frozen_between()
     d = derive_for(graph, SGD)
-    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
+    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2").value == Mono()
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
     # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
     # coupling is the block's without W_f
     for branch_scale, expected in ((None, Mono()), (Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2)))):
         d = derive_for(_residual_pair(branch_scale, frozen=True), SGD)
-        assert coupling(d, SGD, "W_a", "W_b") == expected
+        assert coupling(d, SGD, "W_a", "W_b").value == expected
 
 
 def test_coupling_on_a_stream_loop_without_a_random_matrix():
@@ -474,7 +482,7 @@ def test_coupling_on_a_stream_loop_without_a_random_matrix():
     g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"))
     d = derive_for(g, SGD)
     assert [d.scales[n].mu - d.params[n].grad for n in ("W_a", "W_b")] == [Mono.of(depth=1, width=1)] * 2
-    assert coupling(d, SGD, "W_a", "W_b") == Mono()
+    assert coupling(d, SGD, "W_a", "W_b").value == Mono()
 
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():
@@ -822,7 +830,7 @@ def test_shuffled_escape_shift_is_the_reduction_seed_ratio():
 
 def test_engine_coupling_exponent_matches_the_shipped_coupling():
     _, d = shipped.derived()
-    exponent = coupling(d, SGD, "W_1", "W_2")
+    exponent = coupling(d, SGD, "W_1", "W_2").value
     assert exponent == Mono()
     x = {width: [shipped.saddle(width, seed).coupling for seed in range(8)] for width in (64, 1024)}
     expected = exponent.value({"width": 16})

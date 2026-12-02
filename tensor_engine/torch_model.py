@@ -516,7 +516,7 @@ class GraphModel(torch.nn.Module):
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
         found, violations = forward_scales(d, scales, d.assumptions)
-        return None if violations else found
+        return None if violations else {name: read.value for name, read in found.items()}
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once

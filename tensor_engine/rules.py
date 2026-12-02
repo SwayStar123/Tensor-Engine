@@ -130,6 +130,8 @@ class ParamScales:
     sigma: Any
     mu: Any
     grown: Any = None
+    mu_read: Any = None
+    grown_read: Any = None
 
     @property
     def trained(self):

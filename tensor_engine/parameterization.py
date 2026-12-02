@@ -18,7 +18,8 @@ from fractions import Fraction
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated,
+                          one_sided_gradient_coefficients, ONE_SIDED)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -35,7 +36,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
-                    steps_grow_with_gradient, structure_mismatch)
+                    one_sided_coefficients, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -435,6 +436,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
+    weak = one_sided_coefficients(d, optimizer, {n: r.geometry for n, r in d.params.items()})
+    one_sided = (one_sided_gradient_coefficients(weak),) if weak else ()
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
@@ -507,10 +510,18 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
         stated = (d.param_stated.get(name, ()) + exchanges
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
+        gradient, sizing = d.gradient_read(name), d.step_gradient_read(name, optimizer)
+        if sizing is not None and not transform.gradient_free_step:
+            stated += sizing.stated
+        if gradient is not None and (eps is not None or coupled_l2):
+            stated += gradient.stated
+        if name in weak and not any(s.name == ONE_SIDED for s in stated):
+            stated += one_sided
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
-        onset_eps = (() if extra is None or eps is None or r.eps_gradient is None or r.grad.le(r.eps_gradient)
+        onset_eps = (() if extra is None or eps is None or r.eps_gradient is None
+                     or not d.gradient_read(name).bounds_below(r.eps_gradient) or r.grad.le(r.eps_gradient)
                      else (ONSET_EPS_SCHEDULE,))
         scheduled = () if extra is None else extra.assumes + per_token + transfer + onset_eps
         decay = ()

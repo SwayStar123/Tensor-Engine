@@ -491,7 +491,9 @@ def report(derivation: solve.Derivation, sets: list[WitnessSet], on: Onset | Non
     on = on or onset_of(derivation)
     table = attains_table()
     out = []
-    entries = [(name, "param", r.sigma, r.mu, on.update.get(name), [f"sigma[{name}]", f"mu[{name}]"])
+    entries = [(name, "param", r.sigma, r.mu,
+                on.update.get(name) if r.grad is not None and derivation.gradient_read(name).status == "exact" else None,
+                [f"sigma[{name}]", f"mu[{name}]"])
                for name, r in derivation.params.items()]
     entries += [(name, "factor", None, m, None, [f"alpha[{name}]"]) for name, m in derivation.factors.items()]
     for name, kind, sigma, mu, step, targets in entries:
@@ -507,7 +509,17 @@ def report(derivation: solve.Derivation, sets: list[WitnessSet], on: Onset | Non
                 for r in w.rows:
                     info = ws.rows[r]
                     status, basis = row_status(info, table)
-                    rows.append(WitnessRow(info, w.dual[r], status, basis, _row_onset(info, on)))
+                    row_step = _row_onset(info, on)
+                    if status in ("attained", "conditional") and info.owner in derivation.forward:
+                        reading = (derivation.forward_read(info.owner) if info.init else
+                                   derivation.change_read(info.owner))
+                        if reading is None or reading.status != "exact":
+                            status, row_step = "upper_only", None
+                            basis = [*basis, "the evaluated order has no lower witness"]
+                        elif reading.stated:
+                            status = "conditional"
+                            basis = list(dict.fromkeys((*basis, *(s.name for s in reading.stated))))
+                    rows.append(WitnessRow(info, w.dual[r], status, basis, row_step))
                 paths[f"{target} @ {ws.axis}"] = rows
         out.append(ParamReport(name, kind, sigma, mu, step, paths))
     return out

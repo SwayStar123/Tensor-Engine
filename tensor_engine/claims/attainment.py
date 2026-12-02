@@ -311,16 +311,18 @@ class InitStructure:
             self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
         return self._met[op]
 
-    def readings(self) -> tuple:
+    def readings(self, op: Op | None = None, direction: str | None = None, used: frozenset | None = None) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions. Charged per op kind meeting the
         conditions, whether or not a result reads the row (conservative)."""
         table = attains_table()
+        ops = self.graph.ops if op is None else (op,)
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if key in table and table[key][0] in ("exact", "lower", "conditional")
+            and (direction is None or key[1] == direction) and (used is None or key[2] in used)
             and any(o.kind == key[0] and key[4].startswith(role_prefix(o))
-                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

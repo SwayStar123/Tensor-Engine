@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
-from functools import reduce
 from statistics import NormalDist
 
 from scipy.integrate import quad
@@ -26,7 +25,7 @@ from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..onset import Orders, gradient_rests, orders
-from ..solve import Derivation, DerivationError
+from ..solve import Derivation, Estimate
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
 READOUT_ENTRIES = Stated(
@@ -42,6 +41,12 @@ MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
     "(`TrainingScale.moments`).")
+
+
+def _entry_order(name: str, reading: Estimate | None):
+    if reading is None or reading.status != "exact":
+        return Undetermined(f"{name}: the entry order has no two-sided reading")
+    return reading.value
 EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
 ZERO_INIT = Undetermined("zero init: the entries are exact zeros at init")
 _LAW = NormalDist()
@@ -194,19 +199,24 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         per_token, loss = -B, (MEAN_LOSS,)
     producers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
     out = []
-    for name, scale in d.forward.items():
-        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, producers.get(name)))
-        trained = d.trained(name)
-        if trained != scale:
-            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, trained,
-                              producers.get(name)))
+    for name in d.forward:
+        init, trained = d.forward_read(name), d.trained_read(name)
+        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, _entry_order(name, init), producers.get(name),
+                          assumes=init.stated if init is not None else ()))
+        if init is not None:
+            stated.extend(init.stated)
+        if trained is not None and (init is None or (trained.value, trained.status) != (init.value, init.status)):
+            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, _entry_order(name, trained),
+                              producers.get(name), assumes=trained.stated))
+            stated.extend(trained.stated)
     rests = gradient_rests(d, optimizer)
-    for name, scale in d.forward.items():
-        if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
+    for name in d.forward:
+        grad = d.gradient_read(name, parameter=False)
+        if grad is not None and d.graph.tensors[name].producer is not None:
             aligned = (rests.stated,) if name in rests.tensors else ()
-            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, producers.get(name),
-                              assumes=loss + aligned))
-            stated += aligned
+            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, _times(_entry_order(name, grad), per_token),
+                              producers.get(name), assumes=loss + aligned + grad.stated))
+            stated.extend((*aligned, *grad.stated))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     try:
         run = orders(d, optimizer)
@@ -239,17 +249,20 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         moments = (*moments, *dense, *premises)
         schedule = (*schedule, *premises)
         stated += [*dense, *premises]
-        grads = {Regime.TRAINED: (r.grad, (rests.stated,) if name in rests.params else ())}
-        grads |= {regime: (g, () if isinstance(run, Undetermined) or regime is Regime.INIT else run.stated)
-                  for regime, g in _transient(name, r.grad, run).items()}
-        stated += [s for _, extra in grads.values() for s in extra]
+        trained = d.gradient_read(name)
+        grads = {Regime.TRAINED: trained}
+        grads.update(_transient(name, trained, run))
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         eps = None
         if not isinstance(statistics, str) and any(s.damped for s in statistics):
             eps = alpha if isinstance(alpha, Undetermined) else optimizer.eps(r, alpha)
             eps = _times(eps, schedules[name].eps) if name in schedules else eps
-        for regime, (grad, extra) in grads.items():
-            stored_grad = _times(grad, alpha)
+        for regime, grad in grads.items():
+            extra = () if not isinstance(grad, Estimate) else grad.stated
+            if regime is Regime.TRAINED and name in rests.params:
+                extra = (*extra, rests.stated)
+            stated.extend(extra)
+            stored_grad = _times(grad if isinstance(grad, Undetermined) else _entry_order(name, grad), alpha)
             assumes = (*moments, *extra)
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
             input_law = (_support_law(name) if r.geometry.lookup_only else
@@ -274,18 +287,22 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     return tuple(out), tuple(dict.fromkeys(stated))
 
 
-def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Regime, Scale | Undetermined]:
+def _transient(name: str, trained: Estimate, run: Orders | Undetermined) -> dict[Regime, Estimate | Undetermined]:
     """A parameter's gradient rows beside its trained one: at init (onset's step 1) where it differs, and the largest
     and smallest reading of every step of both brackets where neither of those two is it (the peak a gradient-linear
     lr is sized at, `ParamResult.grad_peak`, among them); all undetermined where the recurrence is."""
     if isinstance(run, Undetermined):
         return dict.fromkeys((Regime.INIT, Regime.PEAK, Regime.LOW), run)
-    first = run.grad[0].get(name)
-    known = [g for g in (trained, first) if g is not None]
-    readings = known + [g for out in (run, run.lower) for step in out.grad if (g := step.get(name)) is not None]
-    rows = {} if first is None or first == trained else {Regime.INIT: first}
-    for regime, extreme in ((Regime.PEAK, lambda a, b: a.max(b)), (Regime.LOW, lambda a, b: a.min(b))):
-        if (value := reduce(extreme, readings)) not in known:
+    first = run.estimate("grad", name, 1)
+
+    def order(r):
+        return None if r is None else (r.value, r.status)
+
+    known = (order(trained), order(first))
+    readings = (trained, *run.gradient_reads(name))
+    rows = {} if first is None or order(first) == order(trained) else {Regime.INIT: first}
+    for regime, maximum in ((Regime.PEAK, True), (Regime.LOW, False)):
+        if (value := Estimate.extreme(readings, maximum=maximum)) is not None and order(value) not in known:
             rows[regime] = value
     return rows
 

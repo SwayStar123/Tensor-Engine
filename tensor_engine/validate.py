@@ -2193,7 +2193,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
             # a step with an open init mean along the axis is no reading the run makes
-            if ((reading.open_mean is None or reading.open_mean.get(axis) == 0)
+            if (reading.estimate.status == "exact" and (reading.open_mean is None or reading.open_mean.get(axis) == 0)
                     and reading.step is not None and reading.step <= executed.steps):
                 observed.setdefault(reading.step, {}).setdefault(reading.bracket, []).append(reading.gradient)
         step_eps = {k: [at(mono_min(grads)) for grads in by.values()] for k, by in observed.items()

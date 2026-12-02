@@ -262,7 +262,7 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
     for name, part in slices.parts.items():
         if part.param in d.params:
             r = evaluated.params.get(name)
-            layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
+            layers = () if r is None or r.grad is None else r.layer_estimates or (evaluated.gradient_read(name),)
             found.setdefault(part.param, []).append(layers)
     return found, partial(_split_regimes, slices, evaluated)
 
@@ -290,14 +290,7 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     found: dict[str, list] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
-            found.setdefault(part.param, []).extend(
-                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
-                for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
-                for k, step in enumerate(steps, 1) if step.get(name) is not None)
-            found[part.param].extend(       # each step's layers' readings (`onset.Orders.layer_grad`)
-                solve.EpsReading(g, step=k, bracket=bracket, slice=part.reader, earliest=j > 0)
-                for bracket, steps in (("aligned", run.layer_grad), ("lower", run.lower.layer_grad))
-                for k, step in enumerate(steps, 1) for j, g in enumerate(step.get(name, ())))
+            found.setdefault(part.param, []).extend(solve.transient_eps_readings(run, name, part.reader))
     return found
 
 
@@ -316,6 +309,12 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         regimes = _split_regimes(slices, evaluated, params)
         steps.stated = regimes.added_to(steps.stated)
         steps.param_stated = regimes.merged(steps.param_stated)
+    weak = {part.param for evaluated, params in readings for name, part in slices.parts.items()
+            if part.param in params and name in evaluated.params
+            and (read := evaluated.gradient_read(name)) is not None and read.status != "exact"}
+    for name in sorted(weak):
+        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s row-block gradient is one-sided", (name,)))
+    coupled -= weak
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None
     roots = {s.param: d.graph.ops[s.uses[0]].output for s in slices.found if s.param in coupled}

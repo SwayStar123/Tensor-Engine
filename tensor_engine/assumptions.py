@@ -429,7 +429,7 @@ def consumer_sum_noncancellation(sums) -> Stated:
 
 # why a gradient is only an upper bound (`Derivation.unattained_grads`)
 UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
-                      "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
+                      "on an upper-only operand or claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
                       "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
 
@@ -903,7 +903,8 @@ SGD_PEAK = Stated(
     "onset recurrence, so no step exceeds its derived update. Where P exceeds the training-scale gradient (a "
     "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
-    "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
+    "where a reading lacks a lower witness or rests on a premise (`provenance.gradient_premises`), leaving the "
+    "attained peak open")
 
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(
@@ -924,7 +925,7 @@ EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
     "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
     "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
+    "no step; stated where it may still damp one: a reading has no positive lower bound, a falling step "
     "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
     "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
     "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "

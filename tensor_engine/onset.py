@@ -36,7 +36,7 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, Estimate,
-                    InvalidState, Unsettled, change_dependencies, evaluate_resolved, evaluate_with_shares, forward_scales,
+                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
                     state)
 
 
@@ -685,17 +685,11 @@ def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozens
     return frozenset(t for t, changed in changes.items() if changed)
 
 
-QUANTITIES = ("grad", "update", "tensor_grad", "delta")
-
-
 @dataclass
 class Orders:
     """Transient orders; list index k - 1 holds step k, and the last step is the fixed point."""
-    grad: list[dict[str, Mono | None]]
-    update: list[dict[str, Mono | None]]
-    tensor_grad: list[dict[str, Mono | None]]
-    delta: list[dict[str, Mono | None]]
-    steady: dict[str, dict[str, Mono | None]]
+    readings: list[dict[str, dict[str, Estimate | None]]]
+    steady_readings: dict[str, dict[str, Estimate | None]]
     stated: tuple[Stated, ...]
     # quantity -> the names whose fixed-point order rests on `TRAINED_ALIGNMENT`
     trained_alignment: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -705,23 +699,56 @@ class Orders:
     converged: bool = True
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
-    layer_grad: list[dict[str, tuple]] = field(default_factory=list)
-    sidedness: list[dict[str, dict[str, str]]] = field(default_factory=list)
-    steady_sidedness: dict[str, dict[str, str]] = field(default_factory=dict)
-    layer_sidedness: list[dict[str, tuple[str, ...]]] = field(default_factory=list)
+    layer_readings: list[dict[str, tuple[Estimate, ...]]] = field(default_factory=list)
+
+    def _nominal(self, quantity):
+        return [{n: None if r is None else r.value for n, r in s[quantity].items()} for s in self.readings]
+
+    @property
+    def grad(self):
+        return self._nominal("grad")
+
+    @property
+    def update(self):
+        return self._nominal("update")
+
+    @property
+    def tensor_grad(self):
+        return self._nominal("tensor_grad")
+
+    @property
+    def delta(self):
+        return self._nominal("delta")
+
+    @property
+    def steady(self):
+        return {q: {n: None if r is None else r.value for n, r in found.items()}
+                for q, found in self.steady_readings.items()}
+
+    @property
+    def layer_grad(self):
+        return [{p: tuple(r.value for r in found) for p, found in s.items()} for s in self.layer_readings]
 
     def estimate(self, quantity: str, name: str, k: int) -> Estimate | None:
         """The stated bound direction of the nominal order returned by `at`."""
-        value = self.at(quantity, name, k)
-        sides = self.sidedness[min(k, len(self.sidedness)) - 1]
-        return None if value is None else Estimate(value, sides[quantity].get(name, "exact"))
+        if k < 1 or name not in self.readings[0][quantity]:
+            raise ValueError(f"no step {k} of {quantity} {name}")
+        return self.readings[min(k, len(self.readings)) - 1][quantity][name]
+
+    def gradient_reads(self, name: str):
+        for run in (self, self.lower):
+            if (g := run.steady_readings["grad"].get(name)) is not None:
+                yield g
+            for k, step in enumerate(run.readings):
+                g = step["grad"].get(name)
+                if g is not None:
+                    yield g
+                yield from run.layer_readings[k].get(name, ())
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The nominal order at step k >= 1 (past the fixed point, the fixed point's)."""
-        steps = getattr(self, quantity)
-        if k < 1 or name not in steps[0]:
-            raise ValueError(f"no step {k} of {quantity} {name}")
-        return steps[min(k, len(steps)) - 1][name]
+        result = self.estimate(quantity, name, k)
+        return None if result is None else result.value
 
     def fixed_point(self) -> int | None:
         """The first step from which the recurrence's orders stop changing (a run of fewer steps never reads the rules'
@@ -729,8 +756,8 @@ class Orders:
         `trained_alignment`: an order on it holds from here on `TRAINED_ALIGNMENT` only."""
         if not self.converged:
             return None
-        k = len(self.grad)
-        while k > 1 and all(getattr(self, q)[k - 2] == getattr(self, q)[-1] for q in QUANTITIES):
+        k = len(self.readings)
+        while k > 1 and self.readings[k - 2] == self.readings[-1] and self.layer_readings[k - 2] == self.layer_readings[-1]:
             k -= 1
         return k
 
@@ -748,11 +775,19 @@ class Orders:
         """The first step from which ``quantity`` of ``name`` has its steady order in the recurrence, compared through
         ``read`` (attained there on `rests_on_alignment`'s condition); None: at no fixed step (exactly zero for good, a
         deficit that closes only after a number of steps growing with the width, or a cut run: not `converged`)."""
-        steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
-        if not self.converged or read(steps[-1][name]) != claim:
+        steady = self.steady_readings[quantity][name]
+        if not self.converged or steady is None or steady.status != "exact":
             return None
-        k = len(steps)
-        while k > 1 and read(steps[k - 2][name]) == claim:
+        claim = read(steady.value)
+
+        def reaches(k):
+            found = self.estimate(quantity, name, k)
+            return found is not None and found.status == "exact" and read(found.value) == claim
+
+        k = len(self.readings)
+        if not reaches(k):
+            return None
+        while k > 1 and reaches(k - 1):
             k -= 1
         return k
 
@@ -835,18 +870,23 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
     return tuple(p for p in parts if p.params)
 
 
-def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: Scale,
-                eps_at: Scale | None) -> Mono | None:
+def _step_order(optimizer, param, geometry, mu: Mono, reading: Estimate | None, sized_by: Scale,
+                eps_at: Scale | None) -> Estimate | None:
     """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``)."""
-    if g is None:
+    if reading is None:
         return None
+    g = reading.value
     degree = optimizer.noise_powers(param, geometry)[0]
-    damped = optimizer.below_damping_degree(param, geometry)
+    damped = optimizer.below_damping_degree(param, geometry) if eps_at is not None else None
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
     # continuous with the undamped step there
-    if eps_at is not None and damped is not None and not eps_at.le(g):
-        return mu + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
-    return mu + (g - sized_by) * degree
+    value = mu + (g - sized_by) * degree
+    if damped is not None and not eps_at.le(g):
+        value = mu + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
+    if reading.status == "exact" or degree == 0 and not damped and optimizer.steps_at_zero_gradient(param, geometry):
+        return Estimate(value, stated=reading.stated)
+    status = "undetermined" if degree < 0 or (damped or 0) < 0 or reading.status != "upper_bound" else "upper_bound"
+    return Estimate(value, status, reading.stated)
 
 
 def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bool) -> Scale | None:
@@ -868,13 +908,11 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
-    for p, training in free.steady["grad"].items():
-        at = _eps_at(derivation, optimizer, p, geometry[p], training, True)
-        if at is None or _eps_at(derivation, optimizer, p, geometry[p], training, False) is not None:
+    for p, training in free.steady_readings["grad"].items():
+        at = _eps_at(derivation, optimizer, p, geometry[p], training.value, True)
+        if at is None or _eps_at(derivation, optimizer, p, geometry[p], training.value, False) is not None:
             continue
-        met = [step[p] for step in (*free.grad, *free.lower.grad)] + [
-            g for step in (*free.layer_grad, *free.lower.layer_grad) for g in step.get(p, ())]
-        if any(g is not None and not at.le(g) for g in met):
+        if any(not g.bounds_below(at) for g in free.gradient_reads(p)):
             return False
     return True
 
@@ -921,7 +959,7 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
 
 
 def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None,
-                checked: bool = True) -> dict[str, Scale]:
+                checked: bool = True) -> dict[str, Estimate]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero (`_zeroed`), and every
     ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's
     comparison is read on every ray, the zetas' included; requirements are read in that limit too). A tensor still zero
@@ -937,11 +975,11 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     if failed and checked:
         raise InvalidState("invalid forward state: " + "; ".join(failed))
     out = {}
-    for t, v in forward.items():
-        limit, bound = _vanishing(v, axes)
+    for t, reading in forward.items():
+        limit, bound = _vanishing(reading.value, axes)
         if t in live and limit is None:
             raise NoLimit(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
-        out[t] = limit if t in live else bound
+        out[t] = replace(reading, value=limit) if t in live else Estimate(bound, "upper_bound", reading.stated)
     return out
 
 
@@ -959,10 +997,11 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     zero = zero_init_params(derivation)
     trained = derivation.stepped
     _, exact = zero_at_init(graph, zero)
-    now = {p: replace(s, mu=None, grown=None) if p in trained else s for p, s in derivation.scales.items()}
+    now = {p: replace(s, mu=None, grown=None, mu_read=None, grown_read=None) if p in trained else s
+           for p, s in derivation.scales.items()}
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
     forward = _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
-    return {t: None if exact[t] else v for t, v in forward.items()}
+    return {t: None if exact[t] else r.value for t, r in forward.items()}
 
 
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
@@ -982,10 +1021,14 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
 
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
-    return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
+    forward = {t: limit(v) for t, v in e.forward.items()}
+    return replace(e, forward=forward, forward_estimates={t: replace(r, value=forward[t])
+                                                         for t, r in e.forward_estimates.items() if forward[t] is not None},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
-                   params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
+                   params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)),
+                                      layer_estimates=tuple(None if (g := limit(s.value)) is None else replace(s, value=g)
+                                                            for s in r.layer_estimates))
                            for p, r in e.params.items()})
 
 
@@ -993,7 +1036,8 @@ def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str
     """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
     on a fresh axis of its own; and those axes."""
     zetas = {p: f"zero[{p}]" for p in zero}
-    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1}), grown_read=None)
+             if p in zero else s
              for p, s in now.items()}, set(zetas.values()))
 
 
@@ -1008,14 +1052,15 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     the nested-share premise of those below 1. The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
-    read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
-            derivation.evaluated_factors, derivation.stated, optimizer, reading)
+    read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward_estimates,
+            derivation.evaluated_factors, derivation.stated, derivation.unattained_grads, optimizer, reading)
     if peak is None:
         linear = {p: r for p, r in derivation.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
         peak = ({p: optimizer.step_gradient(r) for p, r in linear.items()}
                 if derivation.assumptions.gradient_scale is not GradientScale.TRAINING
-                or all(r.grad_peak is not None for r in linear.values()) else peak_gradients(derivation, optimizer))
+                or all(r.grad_peak is not None for r in linear.values())
+                else {p: g.value for p, g in peak_gradients(derivation, optimizer).items()})
     sized = tuple(sorted(peak.items()))
     key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
     if key not in memo:
@@ -1036,32 +1081,40 @@ class Overstep(DerivationError):
     """A step's update order above its steady one: its lr is sized below that step's gradient (``grads``, by
     parameter), which `peak_gradients` raises the peak to; anywhere else a refusal (no stable step)."""
 
-    def __init__(self, grads: dict[str, Scale], message: str):
+    def __init__(self, grads: dict[str, Estimate], message: str):
         super().__init__(message)
         self.grads = grads
 
 
-def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
+def peak_gradients(derivation, optimizer) -> dict[str, Estimate]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
     training-scale gradient, each undamped recurrence (both brackets) where a step over-steps raises P to that step's
     gradient, until none does. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
     gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
     recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
-    peak = {p: r.grad for p, r in derivation.params.items()
+    peak = {p: derivation.gradient_read(p) for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
     rounds = len(derivation.graph.tensors) + len(peak) + 1
     for _ in range(rounds):
         try:
-            run = orders(derivation, optimizer, damping=False, peak=peak)
+            run = orders(derivation, optimizer, damping=False, peak={p: g.value for p, g in peak.items()})
         except Overstep as over:
             if not over.grads or not over.grads.keys() <= peak.keys():
                 raise
-            peak = peak | {p: peak[p].max(g) for p, g in over.grads.items()}
+            peak = peak | {p: Estimate.extreme((peak[p], g)) for p, g in over.grads.items()}
             continue
         if not run.bracketed:
             raise DerivationError("peak_gradients: a recurrence is refused or cut before its fixed point, so a later "
                                   "step may over-step its peak")
-        return peak
+        result = {}
+        for p, sized in peak.items():
+            found = Estimate.extreme((derivation.gradient_read(p), *run.gradient_reads(p)))
+            if found.value == sized.value:
+                result[p] = found
+            else:
+                status = "upper_bound" if found.has_upper and found.value.le(sized.value) else "undetermined"
+                result[p] = Estimate(sized.value, status, found.stated)
+        return result
     raise DerivationError(f"peak_gradients: no stable peak within {rounds} rounds: {peak}")
 
 
@@ -1080,7 +1133,7 @@ def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
     # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
-    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
+    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward_estimates,
             derivation.evaluated_factors, reading, optimizer)
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
@@ -1091,13 +1144,31 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     except (InvalidState, NoLimit, ScaleTooComplex) as error:   # no order to compare with: every order rests on it
         unaligned, alignment = None, TRAINED_ALIGNMENT.refused_by(error)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
-    rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
-                          if (v is not None if unaligned is None else getattr(unaligned, q)[-1][n] != v)
-                          and not (q == "tensor_grad" and n in inputs))
-             for q in QUANTITIES}
-    out.trained_alignment = {q: names for q, names in rests.items() if names}
+    def differs(first, second):
+        return ((first is None) != (second is None) or first is not None
+                and (first.value != second.value or first.status != second.status))
+
+    rests = {}
+    for k, step in enumerate(out.readings, 1):
+        for q, found in step.items():
+            for n, value in found.items():
+                if value is None or q == "tensor_grad" and n in inputs:
+                    continue
+                other = None if unaligned is None else unaligned.estimate(q, n, k)
+                if differs(value, other):
+                    found[n] = value.under(alignment)
+                    if k == len(out.readings):
+                        rests.setdefault(q, set()).add(n)
+        other_layers = {} if unaligned is None else unaligned.layer_readings[min(k, len(unaligned.readings)) - 1]
+        for n, layers in out.layer_readings[k - 1].items():
+            other = other_layers.get(n, ())
+            out.layer_readings[k - 1][n] = tuple(
+                value.under(alignment) if i >= len(other) or differs(value, other[i]) else value
+                for i, value in enumerate(layers))
+    out.trained_alignment = {q: frozenset(names) for q, names in rests.items()}
     out.lower = unaligned
-    if out.trained_alignment:
+    if out.trained_alignment or any(alignment in r.stated for step in out.readings for found in step.values()
+                                    for r in found.values() if r is not None):
         out.stated += (alignment,)
     return out
 
@@ -1131,7 +1202,6 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     (not `Orders.converged`)."""
     graph = derivation.graph
     geometry = param_geometry(graph)
-    dependencies = change_dependencies(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
@@ -1139,7 +1209,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
     read, premises, training_state = start()
-    training = {p: g.value for p, g in training_state.grad.items()}
+    training = {p: training_state.grad[p].value for p in trained}
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
     prop = read.propagation or Propagation()
@@ -1149,103 +1219,89 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
         return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
-    def values(readings):
-        return {name: None if estimate is None else estimate.value for name, estimate in readings.items()}
-
-    def sides(readings):
-        return {name: estimate.status for name, estimate in readings.items()
-                if estimate is not None and estimate.status != "exact"}
-
-    steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
-              "tensor_grad": values(training_state.tensor_grad), "delta": values(training_state.change)}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *premises))
-    out.steady_sidedness = {"grad": sides({p: training_state.grad[p] for p in trained}), "update": {},
-                           "tensor_grad": sides(training_state.tensor_grad), "delta": sides(training_state.change)}
+    steady = {"grad": {p: training_state.grad[p] for p in trained},
+              "update": {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu,
+                                         training_state.grad[p], training[p], training[p] if eps_at[p] is not None
+                                         else None) for p in trained},
+              "tensor_grad": training_state.tensor_grad, "delta": training_state.change}
+    out = Orders([], steady, (TRANSIENT_PROPAGATION, *premises))
     readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
     for assumptions, scale in readings:
         regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained)
         out.stated = regimes.added_to(out.stated)
+    run_premises = out.stated
+
+    def with_run_premises(reading):
+        return None if reading is None else reading.under(*run_premises)
+
+    out.steady_readings = {q: {n: with_run_premises(r) for n, r in found.items()} for q, found in steady.items()}
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)
     round_limit = len(graph.tensors) + len(trained)
-    grown: dict[str, Mono | None] = {p: None for p in trained}
+    grown: dict[str, Estimate | None] = {p: None for p in trained}
     early = dict(grown)     # the earliest layer's copies (`solve.earliest_layer`), each stepped at its own reading
     k = 1
     zero_init = [p for p in trained if p in zero]
 
-    def at(sizes):
-        return {p: replace(s, mu=sizes[p], grown=sizes[p]) if p in sizes else s for p, s in scales.items()}
+    def value(reading):
+        return None if reading is None else reading.value
+
+    def at(sizes, updates):
+        return {p: replace(s, mu=value(updates[p]), grown=value(sizes[p]), mu_read=updates[p], grown_read=sizes[p])
+                if p in sizes else s for p, s in scales.items()}
 
     def order(p, g):
         return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p])
     while True:
-        now, now_early = at(grown), at(early)
+        now, now_early = at(grown, grown), at(early, early)
         scale = GradientScale.TRAINING if aligned and k > 1 else GradientScale.INIT
         before = built_by(k - 1, scale)
         # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far (under
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
         still_zero = {p for p in zero_init if grown[p] is None}
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
-        plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
-        forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
+        plain = (not dormant and all(grown[p] is not None and grown[p].value == scales[p].grown for p in zero_init)
+                 and all(r is None or (r.status == "exact" and not r.stated) for r in grown.values()))
+        forward = (derivation.forward_estimates if plain else
+                   _forward_at(derivation, now, before, still_zero | dormant, nonzero))
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
-            return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
+            zero_early = {p for p in zero_init if early[p] is None}
+            return _forward_at(derivation, now_early, a, zero_early | dormant, nonzero, held, checked=False)
         before_state = state(derivation, now, before, forward, earliest=now_early,
                              forward_at=None if plain and early == grown else forward_at)
-        grad = {p: before_state.grad.get(p) if on.update[p] is not None and on.update[p] <= k else None
+        grad = {p: with_run_premises(before_state.grad.get(p)) if on.update[p] is not None and on.update[p] <= k else None
                 for p in trained}
-        grads = values(grad)
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
-        readings = {p: before_state.layers.get(p, (grad[p],)) if grad[p] is not None else (None,) for p in trained}
-        update = {p: order(p, None if rs[0] is None else rs[0].value) for p, rs in readings.items()}
-        update_early = {p: order(p, None if rs[-1] is None else rs[-1].value) for p, rs in readings.items()}
+        layers = {p: tuple(map(with_run_premises, found)) for p, found in before_state.layers.items()
+                  if grad[p] is not None}
+        readings = {p: layers.get(p, (grad[p],)) for p in trained}
+        update = {p: order(p, rs[0]) for p, rs in readings.items()}
+        update_early = {p: order(p, rs[-1]) for p, rs in readings.items()}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
-            if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
-                update[p] = update_early[p] = scales[p].mu
-        after, after_early = ({p: mono_max(m for m in (sizes[p], moved[p]) if m is not None) for p in trained}
+            if grad[p] is None and on.moved[p] is not None and on.moved[p] <= k:
+                update[p] = update_early[p] = Estimate(scales[p].mu, stated=run_premises)
+        after, after_early = ({p: Estimate.extreme((sizes[p], moved[p])) for p in trained}
                               for sizes, moved in ((grown, update), (early, update_early)))
-        over = {p: value for p, value in ((p, mono_max(m for m in (after[p], after_early[p]) if m is not None))
-                                           for p in trained)
-                if value is not None and steady["update"][p] is not None and not value.le(steady["update"][p])}
+        over = {p: growth.value for p in trained if (growth := Estimate.extreme((after[p], after_early[p]))) is not None
+                and not growth.value.le(steady["update"][p].value)}
         if over:            # before the state it would step to, which the rules may refuse
-            raise Overstep({p: grads[p] for p in over if grads[p] is not None}, "orders: " + "; ".join(
+            raise Overstep({p: grad[p] for p in over if grad[p] is not None}, "orders: " + "; ".join(
                 f"transient update order for parameter {p} exceeds its steady bound on the ray "
-                f"{ray_label(witness(value, steady['update'][p]))}: {value} > {steady['update'][p]}"
-                for p, value in over.items()))
-        step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
+                f"{ray_label(witness(growth, steady['update'][p].value))}: {growth} > {steady['update'][p].value}"
+                for p, growth in over.items()))
+        step = at(grown, update)
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
-        update_sides = {}
-        for p, rs in readings.items():
-            if all(v is None or v.status == "exact" for v in rs):
-                continue
-            degree = optimizer.noise_powers(graph.params[p], geometry[p])[0]
-            below = optimizer.below_damping_degree(graph.params[p], geometry[p]) if eps_at[p] is not None else 0
-            if degree < 0 or below is not None and below < 0:
-                update_sides[p] = "undetermined"
-            elif degree > 0 or below or p not in stepping:
-                update_sides[p] = "upper_bound"
-        after_state = state(derivation, step, built_by(k, changed), forward, layers=False, weak_updates=update_sides)
-        tensor_grad = {t: v if on.grad[t] is not None and on.grad[t] <= k else None
+        after_state = state(derivation, step, built_by(k, changed), forward, layers=False)
+        tensor_grad = {t: with_run_premises(v) if on.grad[t] is not None and on.grad[t] <= k else None
                        for t, v in before_state.tensor_grad.items()}
-        change = {t: v if on.change[t] is not None and on.change[t] <= k else None
+        change = {t: with_run_premises(v) if on.change[t] is not None and on.change[t] <= k else None
                   for t, v in after_state.change.items()}
-        out.grad.append(grads)
-        out.layer_grad.append({p: tuple(v.value for v in found)
-                               for p, found in before_state.layers.items() if grad[p] is not None})
-        out.layer_sidedness.append({p: tuple(v.status for v in before_state.layers[p]) for p in out.layer_grad[-1]})
-        out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})
-        out.tensor_grad.append(values(tensor_grad))
-        out.delta.append(values(change))
-        delta_sides = sides(change)
-        unknown = {p for p, status in update_sides.items() if status == "undetermined"}
-        for t, value in change.items():
-            if value is not None and dependencies[t] & unknown:
-                delta_sides[t] = "undetermined"
-        out.sidedness.append({"grad": sides(grad), "update": update_sides,
-                              "tensor_grad": sides(tensor_grad), "delta": delta_sides})
+        out.layer_readings.append(layers)
+        out.readings.append({"grad": grad, "update": {p: Estimate.extreme((update[p], update_early[p])) for p in trained},
+                             "tensor_grad": tensor_grad, "delta": change})
         out.stated = tuple(dict.fromkeys((*out.stated, *before_state.stated, *after_state.stated)))
         if k > fixed_start:
             if after == grown and after_early == early:       # step k + 1 reads the state step k read

@@ -7,12 +7,12 @@ from .assumptions import (BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION,
                           NESTED_BUILT_SHARE, Checked, GradientScale)
 from .errors import DerivationError
 from .onset import orders
-from .exponents import ONE, Mono, mono_max, mono_min
+from .exponents import ONE, Mono
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import UNSETTLED_SHARES, Derivation, Estimate, change_dependencies, evaluate_resolved, evaluate_with_shares
+from .solve import UNSETTLED_SHARES, Derivation, Estimate, evaluate_resolved, evaluate_with_shares
 
 
 def _combine(*statuses: str) -> str:
@@ -25,30 +25,20 @@ def _reverse(status: str) -> str:
 
 
 def _difference(a: Estimate, b: Estimate) -> Estimate:
-    return Estimate(a.value - b.value, _combine(a.status, _reverse(b.status)))
-
-
-def _extreme(terms: list[Estimate], *, maximum: bool) -> Estimate:
-    pick = mono_max if maximum else mono_min
-    value = pick(t.value for t in terms)
-    upper = [t.value for t in terms if t.status in ("exact", "upper_bound")]
-    lower = [t.value for t in terms if t.status in ("exact", "lower_bound")]
-    above = len(upper) == len(terms) if maximum else bool(upper) and pick(upper) == value
-    below = bool(lower) and pick(lower) == value if maximum else len(lower) == len(terms)
-    return Estimate(value, "exact" if above and below else "upper_bound" if above else
-                    "lower_bound" if below else "undetermined")
+    return Estimate(a.value - b.value, _combine(a.status, _reverse(b.status)),
+                    tuple(dict.fromkeys((*a.stated, *b.stated))))
 
 
 def _gradient(retained: Estimate | None, built: Estimate | None) -> tuple[Estimate, bool]:
     """A step's gradient, the larger of its retained and built terms, and whether the built term leads on some ray (the
     larger is not the retained term alone, e.g. an envelope of the two)."""
-    g = _extreme([term for term in (retained, built) if term is not None], maximum=True)
+    g = Estimate.extreme((retained, built))
     return g, built is not None and (retained is None or g.value != retained.value)
 
 
 def _peak(before: Estimate | None, g: Estimate) -> Estimate:
     """The running peak gradient and its bound direction."""
-    return g if before is None else _extreme([before, g], maximum=True)
+    return Estimate.extreme((before, g))
 
 
 @dataclass(frozen=True)
@@ -58,6 +48,10 @@ class Step:
     built: bool
     deficit: Mono | None
     status: str = "exact"
+    stated: tuple = ()
+
+    def update(self, full: Mono) -> Estimate | None:
+        return None if self.deficit is None else Estimate(full - self.deficit, self.status, self.stated)
 
 
 @dataclass
@@ -68,14 +62,13 @@ class Damping:
     steps: dict[str, list[Step]]
     change: list[dict[str, Estimate | None]]
     def update(self, param: str, k: int) -> Estimate | None:
-        step = self.steps[param][k - 1]
-        return None if step.deficit is None else Estimate(self.derivation.scales[param].mu - step.deficit, step.status)
+        return self.steps[param][k - 1].update(self.derivation.scales[param].mu)
 
     @property
     def damped(self) -> dict[str, list[int]]:
-        """The steps damped by their deficit; one with an upper-bound update may be damped where its
-        deficit does not show it."""
-        out = {p: [k for k, s in enumerate(steps, 1) if s.deficit is not None and s.deficit != ONE]
+        """Steps with a deficit witnessed on some ray."""
+        out = {p: [k for k, s in enumerate(steps, 1) if s.deficit is not None and not s.deficit.le(ONE)
+                   and s.status in ("exact", "upper_bound")]
                for p, steps in self.steps.items()}
         return {p: ks for p, ks in out.items() if ks}
 
@@ -91,13 +84,13 @@ class Damping:
 
 
 def _built_deficit(terms: list[Estimate]) -> Estimate:
-    return _extreme(terms, maximum=False)
+    return Estimate.extreme(terms, maximum=False)
 
 
 def _deficit(reference: Estimate, order: Estimate, degree: int) -> Estimate:
-    gap = _extreme([Estimate(ONE), _difference(reference, order)], maximum=True)
+    gap = Estimate.extreme((Estimate(ONE), _difference(reference, order)))
     status = _reverse(gap.status) if degree < 0 else gap.status if degree else "exact"
-    return Estimate(gap.value * degree, status)
+    return Estimate(gap.value * degree, status, gap.stated)
 
 
 def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, str | None]]:
@@ -191,7 +184,6 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     transient = orders(derivation, optimizer, damping=False)
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
-    dependencies = change_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained
     regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, trained)
     d = replace(d, stated=regimes.added_to(d.stated), param_stated=regimes.merged(d.param_stated))
@@ -206,9 +198,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     full = {t: training.change_read(t) for t, v in training.delta.items() if v is not None}
     history: dict[str, list[Step]] = {p: [] for p in trained}
     peak: dict[str, Estimate] = {}           # the largest gradient so far, with the status of the step that set it
-    least: dict[str, Mono] = {}               # smallest deficit so far per parameter (its accumulated updates')
+    grown: dict[str, Estimate] = {}
     accumulated: dict[str, Estimate] = {}     # accumulated change deficit per tensor
-    uncertain_updates: dict[str, str] = {}   # parameter -> the status of an update read off a not-exact step
     bounded_reasons: list[str] = []           # why a step's shares are not exact (its changes are then not exact)
     premises = [s for s in (*transient.stated, *training.stated) if s.state_read]
     changes = []
@@ -218,7 +209,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             if start is None or k < start:
                 history[p].append(Step(None, False, None, "structural_zero"))
                 continue
-            built = [Estimate(accumulated[t].value * order, accumulated[t].status)
+            built = [replace(accumulated[t], value=accumulated[t].value * order)
                      for t, order in reads[p].items() if t in accumulated]
             if built and unsupported[p] is not None:
                 history[p].append(Step(None, False, None, f"undetermined: {unsupported[p]} derivative order"))
@@ -228,30 +219,34 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             deficit_built = _built_deficit(built) if built else None
             g, leads = _gradient(G0[p] if start == 1 else None,
                                  None if deficit_built is None else _difference(E[p], deficit_built))
+            if g is None:
+                history[p].append(Step(None, False, None, "undetermined: no gradient reading"))
+                continue
             peak[p] = _peak(peak.get(p), g)
             deficit = _deficit(ref[p], peak[p], degree[p])
             if damped[p] is not None:
-                deficit = _extreme([deficit, _deficit(eps_at[p], peak[p], damped[p])], maximum=True)
+                deficit = Estimate.extreme((deficit, _deficit(eps_at[p], peak[p], damped[p])))
             status = _reverse(deficit.status)
-            if status == "exact" and g.status != "exact" and not optimizer.steps_at_zero_gradient(
+            if status == "exact" and not g.has_lower and not optimizer.steps_at_zero_gradient(
                     graph.params[p], geometry[p]):
-                status = "upper_bound"
-            history[p].append(Step(g, leads, deficit.value, status))
-            least[p] = least[p].min(deficit.value) if p in least else deficit.value
+                status = "upper_bound" if g.has_upper else "undetermined"
+            history[p].append(Step(g, leads, deficit.value, status, deficit.stated))
+            built_weight = Estimate(d.scales[p].grown - deficit.value, status, deficit.stated)
+            grown[p] = Estimate.extreme((grown.get(p), built_weight))
         scales = dict(d.scales)
         for p in trained:
-            s, deficit = d.scales[p], history[p][-1].deficit
-            scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
-                                grown=s.grown - least[p] if p in least else s.grown)
+            s, part = d.scales[p], grown.get(p)
+            update = history[p][-1].update(s.mu)
+            if part is None:
+                part = Estimate.read(s.grown, True)
+            scales[p] = replace(s, mu=None if update is None else update.value, mu_read=update,
+                                grown=None if part is None else part.value, grown_read=part)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
         evaluated = evaluate_with_shares(
             graph, scales, replace(d.assumptions, gradient_scale=reading, propagation=None), d.evaluated_factors)
         if not evaluated.settled:       # its shares iterate over unsettled steps; the result read must not be one
             raise DerivationError(f"step damping at step {k}: the damped evaluation did not settle: "
                                   + "; ".join(evaluated.unsettled))
-        uncertain_updates.update({p: _combine(uncertain_updates.get(p, "exact"), history_p[-1].status)
-                                  for p, history_p in history.items()
-                                  if history_p[-1].deficit is not None and history_p[-1].status != "exact"})
         # shares left unsettled or read at an upper bound (`solve._derived_propagation`, `Checked.BOUNDED`) make every
         # change of the step a bound, those of tensors the shares do not reach too (conservative); each is reported
         bounded = [f"step damping at step {k}: {reason}" for reason in (
@@ -261,15 +256,13 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         premises.extend(s for s in evaluated.stated
                         if s.name == NESTED_BUILT_SHARE or s.state_read)
         read = "upper_bound" if bounded else "exact"
-        step = {t: Estimate(v, _combine(read, evaluated.change_read(t).status,
-                                       *("upper_bound" if uncertain_updates[p] == "upper_bound" else "undetermined"
-                                         for p in dependencies[t] if p in uncertain_updates)))
-                if v is not None and (c := on.change.get(t)) is not None and c <= k else None
-                for t, v in evaluated.delta.items()}
+        step = {t: replace(r, status=_combine(read, r.status))
+                if (r := evaluated.change_read(t)) is not None and (c := on.change.get(t)) is not None and c <= k
+                else None for t in evaluated.delta}
         changes.append(step)
         for t, v in step.items():
             if v is not None and t in full:
-                gap = _extreme([Estimate(ONE), _difference(full[t], v)], maximum=True)
+                gap = Estimate.extreme((Estimate(ONE), _difference(full[t], v)))
                 if t in accumulated:
                     gap = _built_deficit([accumulated[t], gap])
                 accumulated[t] = gap

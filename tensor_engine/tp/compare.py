@@ -460,7 +460,11 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
         k = r.step - shift
-        predicted = scalar_exp(ahead.at(quantity, r.name, k), ratios)
+        reading = ahead.estimate(quantity, r.name, k)
+        if reading is not None and reading.status != "exact":
+            _add_note(r, f"the engine's step order is {reading.status.replace('_', ' ')}")
+            continue
+        predicted = scalar_exp(None if reading is None else reading.value, ratios)
         first = ahead.first(quantity, r.name, lambda order: scalar_exp(order, ratios))
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
@@ -519,8 +523,9 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     alternatives: dict[str, Orders] = {}
 
     def detected(key, k: int) -> bool:      # a mean told at (or above) the engine's order of the sum at step k
-        sum_order = own.at(*_summed(key[1]), k)
-        return key in told and (sum_order is None or told[key] >= scalar_exp(sum_order, ratios))
+        sum_order = own.estimate(*_summed(key[1]), k)
+        return key in told and (sum_order is None or not sum_order.has_upper
+                                or told[key] >= scalar_exp(sum_order.value, ratios))
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
@@ -534,7 +539,9 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
             if part.stated not in alternatives:
                 alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
             alternative = alternatives[part.stated]
-            if scalar_exp(alternative.at(quantity, r.name, k), ratios) == r.tp:
+            reading = alternative.estimate(quantity, r.name, k)
+            if (reading is None or reading.status == "exact") and scalar_exp(
+                    None if reading is None else reading.value, ratios) == r.tp:
                 r.kind = "nondegeneracy"
                 below = ("cannot resolve any mean of its sums at this particle count" if floor == float("inf") else
                          f"does not tell its mean from zero below {floor:.2g} sd at this step")

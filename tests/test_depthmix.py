@@ -885,7 +885,8 @@ def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
     readings = executed_eps_readings(d, ADAM, [s.param], frozenset({s.param}))[0][s.param]
     by_slice = [{r.gradient for r in readings if r.slice is not None and r.step is None and r.slice == reader}
                 for reader in dict.fromkeys(r.slice for r in readings if r.slice is not None)]
-    assert len(by_slice) == len(slices) and all(mono_min(found) in at for found, at in zip(slices, by_slice))
+    assert len(by_slice) == len(slices) and all(mono_min(r.value for r in found) in at
+                                              for found, at in zip(slices, by_slice))
 
 
 def test_both_executors_measure_the_layer_the_compared_reading_selects():

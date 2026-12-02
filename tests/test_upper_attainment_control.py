@@ -10,7 +10,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, damping, derive_for, parameterize, torch_ops
-from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY
+from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, EPS_DAMPED_ONSET,
+                                       RELU6_FORWARD_ENERGY)
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.onset import orders
@@ -323,6 +324,138 @@ def test_fixed_scale_relu_divisor_needs_a_floor_in_each_executed_group():
         (premise,) = [s for s in result.stated if s.name == "attained divisors"]
         assert "forward scales of a," in premise.statement
         assert "each executed reduction group's denominator" in premise.statement
+
+
+def test_detached_relu_readout_gradient_inherits_its_upper_only_activation():
+    for n in WIDTHS:
+        x = torch.cat((-torch.ones(n // 2), torch.full((n // 2,), 1 / n))).double()
+        v = torch.ones(1, n, dtype=x.dtype, requires_grad=True)
+        h = torch_ops.act(x, "relu").detach()
+        (dv,) = torch.autograd.grad(torch_ops.linear(h, v, 1, 1).sum(), v)
+        assert x.square().mean() >= 1 / 2
+        assert dv.count_nonzero() == n // 2
+        assert dv.square().mean().sqrt().item() == pytest.approx(1 / (n * math.sqrt(2)))
+
+    g = Graph()
+    x = g.input("x", g.dim("features", width=1), encoding="dense")
+    a = g.act(x, "relu", "a")
+    h = g.stop_gradient(a)
+    g.loss(g.linear(h, g.dim("out", base_size=1), "V"))
+    d = derive_for(g, SGD)
+    assert d.forward_read(h.name).status == d.gradient_read("V").status == "upper_bound"
+    assert d.gradient_read(a.name, parameter=False) is None
+    assert any(s.name == "one-sided gradient coefficients" and "V: lr" in s.statement
+               for s in parameterize(d, SGD)["V"].assumes)
+
+
+def _capped_writer():
+    g = Graph()
+    one, joined = g.dim("one", base_size=1), g.dim("joined", base_size=2)
+    h = g.linear(g.input("x", one, encoding="dense"), one, "U", zero_init=True)
+    shifted = g.offset(h, "shift", value=8)
+    a = g.act(g.concat([shifted, g.input("ones", one, encoding="dense")], (joined,), "concat"), "relu6")
+    g.loss(a)
+    return g, h, one
+
+
+def _executed_capped_writer(u):
+    x = torch.ones(1, dtype=u.dtype)
+    h = torch_ops.linear(x, u, 1, 1)
+    z = torch.cat((h + 8, x))
+    assert z[1].square() / z.square().sum() == z.new_tensor(1 / 65)
+    return h, torch_ops.act(z, "relu6")
+
+
+def test_upper_only_growth_cannot_witness_a_second_step_gradient(monkeypatch):
+    from importlib import import_module
+
+    u = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+    v = torch.ones_like(u, requires_grad=True)
+    for _ in range(2):
+        h, a = _executed_capped_writer(u)
+        y = torch_ops.linear(h.detach(), v, 1, 1)
+        du, dv = torch.autograd.grad(a.sum() + y.sum(), (u, v))
+        assert du.count_nonzero() == dv.count_nonzero() == 0
+        with torch.no_grad():
+            u.sub_(du)
+            v.sub_(dv)
+        assert u.count_nonzero() == 0
+
+    g, h, one = _capped_writer()
+    g.loss(g.linear(g.stop_gradient(h), one, "V"))
+    d = derive_for(g, SGD)
+    onset = import_module("tensor_engine.onset")
+    carried = []
+    real = onset.state
+
+    def record(derivation, scales, assumptions, *args, **kwargs):
+        if "earliest" in kwargs and scales["U"].grown_read is not None:
+            carried.append((scales["U"].grown_read.status, kwargs["earliest"]["U"].grown_read.status))
+        return real(derivation, scales, assumptions, *args, **kwargs)
+
+    monkeypatch.setattr(onset, "state", record)
+    run = orders(replace(d, orders_memo={}), SGD, damping=False)
+    assert carried and set(carried) == {("upper_bound", "upper_bound")}
+    for bracket in (run, run.lower):
+        assert bracket.estimate("grad", "V", 1) is None
+        assert bracket.estimate("grad", "V", 2).status == "upper_bound"
+        assert bracket.first("grad", "V") is None
+
+
+def test_adam_eps_may_bind_when_nominal_gradient_ties_its_size():
+    from tensor_engine.onset import _damps_nothing
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    u = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+    _, a = _executed_capped_writer(u)
+    (du,) = torch.autograd.grad(a.sum(), u)
+    assert du.count_nonzero() == 0 and a.square().mean() > 0
+
+    g, _, _ = _capped_writer()
+    d = derive_for(g, ADAM)
+    free = orders(d, ADAM, damping=False)
+    assert free.bracketed
+    assert d.gradient_read("U").status == "upper_bound"
+    assert free.at("grad", "U", 1) == free.steady["grad"]["U"]
+    assert not _damps_nothing(d, ADAM, free)
+    assert d.params["U"].eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["U"]
+    assert orders(d, ADAM).estimate("update", "U", 1).status != "exact"
+    r = d.params["U"]
+    transform = ADAM.transform_for(r.param, r.geometry)
+    opt = EngineOptimizer([{"params": [u], "optimizer": ADAM, "transform": transform,
+                            "lr": 1.0, "eps": free.at("grad", "U", 1).value({}), "betas": (0.9, 0.99)}],
+                          record_damping=True)
+    u.grad = du
+    opt.step()
+    assert u.count_nonzero() == 0 and opt.damped[u][0][0].size() == 0
+
+
+def test_fixed_scale_divisor_audit_skips_lp_rows_and_needs_a_reciprocal_site(monkeypatch):
+    from tensor_engine import solve
+
+    cases = {}
+    for divided in (False, True):
+        g = Graph()
+        h = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu", "a")
+        y = g.norm(h, "rms", gain=False, eps=0) if divided else h
+        g.loss(g.linear(y, g.dim("out"), "V"))
+        cases[divided] = derive_for(g, SGD)
+    calls = []
+    witness = solve._fixed_forward_witnesses
+
+    def record(d, zero, sites):
+        calls.append(sites)
+        return witness(d, zero, sites)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("fixed-scale evaluation rebuilt LP rows")
+
+    monkeypatch.setattr(solve, "_build_rows", unexpected)
+    monkeypatch.setattr(solve, "_fixed_forward_witnesses", record)
+    for divided, d in cases.items():
+        result = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+        assert ("a" in result.divisor_needs) is divided
+    assert calls == [frozenset({"a"})]
 
 
 def test_bounded_exp_vjp_can_overflow_with_finite_forward():

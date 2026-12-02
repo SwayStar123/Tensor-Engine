@@ -10,7 +10,7 @@ from typing import NamedTuple
 from .assumptions import UNREACHED_GRADIENT
 from .claims.attainment import Unattained
 from .claims.core import shifted
-from .errors import DerivationError, TermCount
+from .errors import DerivationError, ScaleTooComplex, TermCount
 from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, representation, without_axes
 from .graph import Op
 
@@ -71,11 +71,12 @@ def _upper(term):
 
 class Typed(NamedTuple):
     """A rule's result by key (a list of terms each, their max the value): ``hi`` as the rule returned it, ``lo`` its
-    witnessed parts, ``rest`` its upper-only parts (untagged); ``tagged``: whether it read an upper-only term."""
+    witnessed parts, ``rest`` its upper-only parts (untagged); ``uncertain``: outputs with no upper reading."""
     hi: dict
     lo: dict
     rest: dict
     tagged: bool
+    uncertain: frozenset
 
 
 def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: list) -> Callable:
@@ -93,28 +94,41 @@ def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: 
     return tag
 
 
-def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], dict]) -> Typed | None:
+def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[..., dict],
+              operands: tuple | None = None) -> Typed | None:
     """``run()`` (a rule call of ``direction`` at op: key -> terms) typed by its claim readings, re-run with each
     upper-only claim term tagged raised (its upper-only part) and lowered (its witnessed part). None where the tags
     moved the result (a branch or term count read them) or a tag was lost where the result may rest on it."""
-    plain = run()
+    plain = run() if operands is None else run([None if r is None else r.value for r in operands])
 
-    def tagged(power: int) -> tuple[dict, list, set] | None:
-        issued = []
+    def tagged(power: int) -> tuple[dict, list, set, set] | None:
+        issued, unknown = [], set()
         try:
+            values = []
+            for r in operands or ():
+                value = None if r is None else r.value
+                if r is not None and r.status != "exact":
+                    issued.append(f"{UPPER_MARK}{len(issued)}")
+                    if not r.has_upper:
+                        unknown.add(issued[-1])
+                    value = value + Mono.of(**{issued[-1]: power})
+                values.append(value)
             with shifted(tagging(unattained, op, direction, power, issued)):
-                out = run()
-        except TermCount:      # the tags split terms the rule reads as one: they moved its result
+                out = run() if operands is None else run(values)
+        except (TermCount, ScaleTooComplex):      # the tags split terms or moved a branch
             return None
         if {k: [unmarked(t) for t in v] for k, v in out.items()} != plain:
             return None
-        return out, issued, set(issued) - {axis for v in out.values() for t in v for axis in _tags(t)}
+        lost = set(issued) - {axis for v in out.values() for t in v for axis in _tags(t)}
+        uncertain = {k for k, v in out.items() for t in v for group in _groups(t) for m in group
+                     if any(axis in unknown or power * m.get(axis) < 0 for axis in axes_carried(m, UPPER_MARK))}
+        return out, issued, lost, uncertain
     raised = tagged(1)
     if raised is None:
         return None
-    terms, issued, lost = raised
+    terms, issued, lost, uncertain = raised
     if not issued:
-        return Typed(plain, plain, {k: [] for k in plain}, False)
+        return Typed(plain, plain, {k: [] for k in plain}, False, frozenset())
     lowered = tagged(-1)
     if lowered is None or lowered[1] != issued or lost - lowered[2]:
         return None
@@ -123,7 +137,10 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[[], 
         return {k: [p for p in map(read, v) if p is not None] for k, v in out.items()}
     # the witnessed part from the run with every tagged term lowered (a tie under a max is then its untagged member's),
     # the upper-only part from the run with every tagged term raised
-    return Typed(plain, parts(lowered[0], _witnessed), parts(terms, _upper), True)
+    uncertain |= lowered[3]
+    supported = parts(lowered[0], _witnessed)
+    return Typed(plain, {k: [] if k in uncertain else v for k, v in supported.items()},
+                 parts(terms, _upper), True, frozenset(uncertain))
 
 
 class _Built:
@@ -232,14 +249,16 @@ def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[
 
 def change_type(d, name: str) -> QuantityType:
     """``name``'s change typed by its attained part (`Derivation.attained_delta`), its unattained rest upper-only."""
-    return QuantityType(d.delta.get(name), d.attained_delta.get(name), "its change rests on an unattained claim or "
+    reading = d.change_read(name)
+    attained = d.attained_delta.get(name) if reading is not None and reading.has_upper else None
+    return QuantityType(d.delta.get(name), attained, "its change rests on an unattained claim or "
                         "update above its attained part (`Derivation.attained_delta`)",
                         rest=d.unattained_delta.get(name))
 
 
 def _changes(d):
     for name, delta in d.delta.items():
-        if delta is not None and (d.attained_delta.get(name) != delta or d.unattained_delta.get(name) is not None):
+        if delta is not None and (d.change_read(name).status != "exact" or d.unattained_delta.get(name) is not None):
             yield ("delta", name), change_type(d, name)
 
 

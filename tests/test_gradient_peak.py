@@ -196,7 +196,7 @@ def test_a_peak_no_step_holds_leaves_the_derivation_unsettled(monkeypatch, where
     def planted(d, optimizer, damping=True, reading=None, peak=None):
         if damping == (where == "damped"):
             peak = peak or {p: optimizer.step_gradient(r) for p, r in d.params.items() if r.mu is not None}
-            raise onset.Overstep({p: g + Mono.of(width=1) for p, g in peak.items()}, "planted over-step")
+            raise onset.Overstep({p: onset.Estimate(g + Mono.of(width=1)) for p, g in peak.items()}, "planted over-step")
         return real(d, optimizer, damping, reading, peak)
     monkeypatch.setattr(onset, "orders", planted)
     d = derive_for(mlp(), SGD)

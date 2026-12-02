@@ -480,7 +480,7 @@ def _peak(fault: str | None):
     recurrence = onset._recurrence
 
     def over_stepping(derivation, optimizer, damping=True, reading=None, peak=None):
-        grown = {} if fault == "no gradient" else {p: g + Mono.of(width=1) for p, g in peak.items()}
+        grown = {} if fault == "no gradient" else {p: onset.Estimate(g + Mono.of(width=1)) for p, g in peak.items()}
         raise onset.Overstep(grown, "planted over-step")
 
     def refusing(derivation, optimizer, damping, start, peak, aligned):
@@ -493,7 +493,7 @@ def _peak(fault: str | None):
         return onset.peak_gradients(d, tensor_engine.SGD)
 
 
-_ORDERS = onset.Orders([{"W": Mono()}], [{}], [{}], [{}], {}, ())
+_ORDERS = onset.Orders([{"grad": {"W": onset.Estimate(Mono())}}], {}, ())
 _TINY, _SMALL = (1e-300,) * 4, (1e-152,) * 4
 
 ONSET = {

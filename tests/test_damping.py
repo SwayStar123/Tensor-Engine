@@ -336,7 +336,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
 
     def step(g, at):
-        return _step_order(optimizer, p, geometry, mu, g, training, at)
+        return _step_order(optimizer, p, geometry, mu, Estimate(g), training, at).value
     assert step(eps_at, eps_at) == step(eps_at, None)
     g = Mono.of(width=-2)
     assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped

@@ -26,7 +26,7 @@ from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit,
                                  orders)
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, Estimate, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.errors import CertificateValidationError, DerivationError, LimitRefusal
@@ -456,7 +456,8 @@ def test_verdicts_set_each_rows_kind():
     def first_steps(steps, tp=Fraction(-1), stated=()):
         """The kind `_first_steps` gives a step-1 row read at ``tp`` where the engine's update orders are ``steps``
         (the last one held), its steady order r^0, its parameter stating ``stated``."""
-        ahead = Orders([], [{"x": m} for m in steps], [], [], {"update": {"x": Mono.of(width=0)}}, ())
+        ahead = Orders([{"update": {"x": Estimate.read(m, False)}} for m in steps],
+                       {"update": {"x": Estimate(Mono.of(width=0))}}, (), layer_readings=[{} for _ in steps])
         (row,) = _first_steps([Row("update", "x", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")], ahead,
                               {"depth": 2.0}, {"x": stated})
         return row.kind
@@ -477,8 +478,9 @@ def test_the_fixed_point_is_the_first_step_every_order_holds():
     zero, small = Mono.of(width=0), Mono.of(width=Fraction(-1, 2))
 
     def fixed(delta, update):
-        steps = [{} for _ in delta]
-        return Orders(steps, [{"x": m} for m in update], steps, [{"x": m} for m in delta], {}, ()).fixed_point()
+        steps = [{"delta": {"x": Estimate.read(d, False)}, "update": {"x": Estimate.read(u, False)}}
+                 for d, u in zip(delta, update, strict=True)]
+        return Orders(steps, {}, (), layer_readings=[{} for _ in steps]).fixed_point()
     assert fixed([zero, zero], [zero, zero]) == 1
     assert fixed([small, zero], [zero, zero]) == 2
     assert fixed([zero, zero, zero], [small, small, zero]) == 3
