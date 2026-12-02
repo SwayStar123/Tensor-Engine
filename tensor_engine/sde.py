@@ -427,16 +427,17 @@ class TrainingScale:
 
     @classmethod
     def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None,
-                        mean_noise_ratio: float = 0.5) -> "TrainingScale":
+                        mean_noise_ratio: float | None = None) -> "TrainingScale":
         """The user's assertion that the base and transferred runs are noise-dominated (B < B_simple) at both ends,
         read on the iso-horizon family: sigma fixed, A ~ sigma D^-1/2 (at each parameter's own tokens), Delta =
-        Theta(1), A/sigma = ``mean_noise_ratio`` (below 1) at the base point of batch, tokens and ``axes`` (the axes a
+        Theta(1), A/sigma = ``mean_noise_ratio`` (below 1; None: 1/2) at the base point of batch, tokens and ``axes`` (the axes a
         parameter's exposure moves its effective batch along, `parameter_exposures`); the transferred end's dominance
         is asserted, not checked. A fixed filter's readout sees the ratio times |S1| / sqrt(S2) (`_filtered_side`), so
         its side is decided there. ``duration_exponent``: gamma_D, or None to leave the duration factors
         undetermined."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
-                   mean_noise_ratio=mean_noise_ratio, duration_exponent=duration_exponent)
+                   mean_noise_ratio=0.5 if mean_noise_ratio is None else mean_noise_ratio,
+                   duration_exponent=duration_exponent)
 
     def __post_init__(self):
         for name, choice in (("stationary_response", StationaryResponse),
@@ -951,7 +952,9 @@ def _filter_sums(data: TransformRuleData, betas) -> tuple[Fraction, Fraction] | 
     if betas is None:
         if any(depends_on(as_gaps(x), i) for x in (*filt.taps, *itertools.chain(*filt.tails)) for i in range(2)):
             return "base betas not given, and its filter reads them"
-        filt = Filter(tuple(map(float, filt.taps)), tuple((float(c), float(r)) for c, r in filt.tails))
+        taps = tuple(map(float, filt.taps))        # boundary: float — its stored float coefficients
+        tails = tuple((float(c), float(r)) for c, r in filt.tails)     # boundary: float — its stored float coefficients
+        filt = Filter(taps, tails)
     s2 = filt.exact_power_sum(2)
     return "its squared weights have no closed form" if s2 is None else (filt.exact_dc_gain, s2)
 
@@ -960,8 +963,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
                    step_noise: Mono) -> tuple[bool | None, Stated, float | None, str | None]:
     """Whether a fixed filter's readout sees a mean-dominated first moment, its mean S1 A against its noise
     sqrt(S2) sigma B^-1/2 at the corners of the stated ranges with S1, S2 exact (`_filter_sums`; where they are not
-    available, b's per-step side), the premise saying which, the lift |S1| / sqrt(S2) (None: not available; 0: no DC
-    gain, no first-order drift on either side), and why no side is read (None: one is)."""
+    available, b's per-step side), the premise saying which, the lift |S1| / sqrt(S2) (None: not available, or no DC
+    gain: then no first-order drift on either side, with its reason), and why no side is read (None: one is)."""
     sums = _filter_sums(data, betas)
     if isinstance(sums, str):
         return b != step_noise, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is read on the per-step "
@@ -969,10 +972,11 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
                                        f"({sums})."), None, None
     s1, s2 = sums
     at = f"the executed base betas {betas}" if betas is not None else "every base beta (its filter reads none)"
-    head = f"A fixed filter's readout sees its first moment's mean S1 A against its noise sqrt(S2) sigma B^-1/2, " \
-           f"S1 = {float(s1):.6g} (its DC gain) and S2 = {float(s2):.6g} (its squared weights) exact at {at}"
+    printed = f"S1 = {float(s1):.6g} (its DC gain) and S2 = {float(s2):.6g}"      # boundary: float — printed sums only
+    head = ("A fixed filter's readout sees its first moment's mean S1 A against its noise sqrt(S2) sigma B^-1/2, "
+            f"{printed} (its squared weights) exact at {at}")
     if not s1:
-        return None, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels."), 0.0, \
+        return None, Stated(FILTERED_DOMINANCE, f"{head}: its mean cancels."), None, \
             "its fixed filter's DC gain is zero, so the mean gradient gives no first-order drift"
     factors = ((abs(s1), Fraction(1)), (s2, Fraction(-1, 2)))
     lift = certified.product(factors)
@@ -988,8 +992,9 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     compared = ("at the base point only (the ranges are one point: the transferred run's filtered side is not "
                 "stated)" if points else "exactly at the corners of the stated ranges (a one-point range states no "
                                          "transfer along its axis)")
+    count = float(s1 * s1 / s2)       # boundary: float — printed count only
     return mean, Stated(FILTERED_DOMINANCE, (
-        f"{head}: averaging S1^2 / S2 = {float(s1 * s1 / s2):.4g} steps lifts the per-step A/sigma by |S1| / sqrt(S2) "
+        f"{head}: averaging S1^2 / S2 = {count:.4g} steps lifts the per-step A/sigma by |S1| / sqrt(S2) "
         f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}{base}, compared {compared}.")), lift, error
 
 
