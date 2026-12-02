@@ -92,7 +92,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     simp only [List.getElem_zip, List.getElem_map, List.getElem_range, List.getElem?_eq_getElem hiC,
       Option.map_some, Prod.mk.injEq] at hp
     obtain ⟨rfl, rfl⟩ := hp
-    refine ⟨_, rfl, concat_scatter_slot_upper hg h0 K (hid _ ?_)⟩
+    refine ⟨_, rfl, concat_scatter_slot_upper (c := op.concatGainCounts[i]) hg h0 K
+      (hid (op.concatGainCounts[i], _) ?_)⟩
     rw [List.mem_iff_getElem]
     exact ⟨i, by simp; omega, by simp⟩
   | add hk h0 K hida hidb =>
