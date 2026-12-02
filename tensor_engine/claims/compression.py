@@ -276,8 +276,9 @@ POOLED_BASE_LOWER = Claim(
                "log n)_+)^2, increasing and convex in t (f' = phi(c / rho) E (rho N - c)_+ / rho, a product of "
                "positive increasing factors), so over blocks, by Jensen over the slots each output pools from its own "
                "block, E out^2 >= (s_v / s_z) f(Z) / n, Z the logits' mean square over those slots; as E (rho N - c)_+"
-               " / rho increases with rho, Z >= Z_0 keeps E out^2 >= (s_v / s_z) Z f(Z_0) / (Z_0 n). It vanishes as Z "
-               "-> 0, as the output can: a block whose rows' mean is zero pools to zero at uniform weights."),
+               " / rho increases with rho, Z >= Z_0 keeps E out^2 >= (s_v / s_z) Z f(Z_0) / (Z_0 n) = V f(Z_0) / (Z_0 "
+               "n), V the values' mean square over those slots (free of the logit map's constant). It vanishes as Z ->"
+               " 0, as the output can: a block whose rows' mean is zero pools to zero at uniform weights."),
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),

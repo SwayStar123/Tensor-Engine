@@ -88,7 +88,7 @@ def _moved(change: Expr) -> Expr:
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
-LOGIT_SHARE = 0.5   # the share of its base value's RMS a pool's logits are premised to keep (`Pool.base_value`)
+LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
 
 
 def tail_mean(rho: float, c: float) -> float:
@@ -169,9 +169,9 @@ class Pool(BaseValue, Primitive):
 
     def base_value(self, op, bases, graph):
         """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
-        (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at logits of RMS
-        `LOGIT_SHARE` times their base value's, `PREMISED` on the executed logits keeping that RMS over the slots read
-        (`Premise`): the bound grows with it and is not linear in the logit map's constant."""
+        (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at values and logits of
+        RMS `LOGIT_SHARE` times their base values', `PREMISED` on the executed ones keeping that over the slots read
+        (`Premise`): the bound is not linear in the logit map's constant, and reads the values at the logits' scale."""
         block = op.attrs["block"].base_size
         if block is None:
             return None
@@ -184,7 +184,7 @@ class Pool(BaseValue, Primitive):
             return None
         factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
         floor = LOGIT_SHARE * z.value
-        low = factor_v / factor_z * tail_mean(floor, math.log(n)) / (LOGIT_SHARE * math.sqrt(n))
+        low = factor_v / factor_z * tail_mean(floor, math.log(n)) / math.sqrt(n)
         return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_LOGITS_CHECK, op.output.name, floor)}))
 
     @staticmethod

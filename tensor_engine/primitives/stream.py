@@ -112,10 +112,10 @@ class Stream(InitRows, BaseValue, Primitive):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
         induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
         keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
-        quantity by h (`premised_retention`: each keeps the spread invariant), over the base build's L blocks the product of rho_i(h)^L is at least
-        `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
-        `PREMISED` on |quantity| <= H* (`Premise`), for a start whose spread the invariant bounds (`spread_bounded`);
-        with no base block count, none."""
+        quantity by h (`premised_retention`: each keeps the spread invariant), over the base build's L blocks the
+        product of rho_i(h)^L is at least `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound
+        sqrt(KEPT_SHARE) times the start's, `PREMISED` on |quantity| <= H* (`Premise`), for a start whose spread the
+        invariant bounds (`spread_bounded`); with no base block count, none."""
         from . import of
         if graph is None or bases[0] is None:
             return None

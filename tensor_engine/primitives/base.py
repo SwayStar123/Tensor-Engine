@@ -378,7 +378,7 @@ class MixingBound:
     """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
     executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
     depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
-    `HyperResidual.keeps_stream_moment`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
+    `HyperResidual.keeps_stream_moment`). ``retention``: h -> a lower bound on one block's factor on a copy-started
     stream's mean square when every logit is within +-h, None where none holds (`HyperResidual.premised_retention`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
@@ -1652,17 +1652,11 @@ class KeepsStreamMoment:
         bounding a quantity by h (`Retention`); None: none derived."""
         return None
 
-    def retains_along(self, op: Op) -> "Dim | None":
-        """The axis along which, by structure, it keeps a premised share (`premised_retention`) and the spread
-        invariant that share rests on (`stream.spread_bounded`); None: none."""
-        return None
-
 
 class Retention(NamedTuple):
     """A stream update's per-block share of its stream's mean moment under a premise (`Premise`): ``rho(h)`` where the
     premise ``check`` confirms a quantity of op ``source`` within h (None: no share holds), ``kept`` the output's base
-    value up to that share; it holds for a stream whose start's spread along ``axis`` is bounded
-    (`stream.spread_bounded`)."""
+    value up to that share; it holds for a stream started as exact copies along ``axis``."""
     kept: "Base"
     check: str
     source: str
