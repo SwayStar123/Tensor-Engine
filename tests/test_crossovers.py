@@ -397,7 +397,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     along = provenance.along_ray(d, {"width": 1})
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(along, probe)[1] is False
-    base, _ = solve._probed_rows(along, None)
+    base, _, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
     assert {("delta", "res"), ("delta", "collapse")} <= grew
     own = [r for r in reached["delta", "res"] if r.crossover == c]

@@ -4656,6 +4656,8 @@ class _ShareStep:
     capped_shares: dict[str, str]
     built_changes: dict[str, Scale | None]
     under_read: dict[str, Verdict]
+    stated: tuple[Stated, ...]
+    param_stated: dict[str, tuple[Stated, ...]]
 
     @classmethod
     def from_derivation(cls, d: Derivation) -> _ShareStep:
@@ -6565,6 +6567,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
+        self.regimes: tuple[Stated, ...] = ()       # what its readings rest on (`_pass`, `_sweep`, `_carried`)
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
@@ -7030,11 +7033,10 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), from exact copies up: the fixed point the rounds reach (a round: the
     streams solved at the deviations, then the deviations they imply; counted as `_Sweeps` counts), else `_solved`'s of
-    one sweep of both, the least joint fixed point above the rounds' last iterate, checked a fixed point of the rounds
-    and stated (`JOINT_ROUNDS`, among the context's regimes: it is the rounds' limit where the streams' fixed point
-    from none rises with the deviations, Bekić's lemma, which nothing checks below the iterate; `_resolved` states
-    it with the derivation, the sub-evaluations that sweep for a size alone do not carry it), or unsettled with the
-    solve's reason.
+    one sweep of both above the rounds' last iterate, on `JOINT_ROUNDS` (its checked falsifiers refuse; stated among
+    the context's regimes, which every reader carries: `swept_premises`), or unsettled with the reason. Inside
+    `fixpoint.bounded` the round at that solution may return less; where it does or a round or the solve read a bound,
+    the solution is recorded a pre-fixed point of the rounds (above their limit); outside nothing is a bound.
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
@@ -7047,6 +7049,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
+    bounds = fixpoint.bounds()
+    mark = None if bounds is None else len(bounds)
 
     def round_(deviations, like):
         """(context, forward scales, changes, streams, the next deviations) of one round from ``deviations``."""
@@ -7063,6 +7067,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
                                     previous=_by_flow_tensor(graph, state["parts"], as_parts=True))
         return ctx, _joint_state(streams, found, ctx.deviation_parts)
 
+    chain = [_joint_state({}, deviations, {})["deviations"]]       # the rounds' states, exact copies first
     rounds = _Sweeps(deviations)
     while rounds.more():
         ctx, fwd, change, streams, found = round_(deviations, like)
@@ -7070,29 +7075,69 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         if found == deviations:
             return ctx, fwd, change, streams
         deviations = found
+        chain.append(_joint_state(streams, deviations, ctx.deviation_parts))
         rounds.count(deviations)
-    solved = _solved(joint, _joint_state(streams, deviations, ctx.deviation_parts))
+    seed = chain[-1]
+    why = _unrisen(chain)
+    solved = None if why else _solved(joint, seed)
     if isinstance(solved, Exception):
+        why = f"copy deviations with the streams' changes {_outcome(solved)}"
+    elif solved is not None and not _below(seed, solved[0]):
+        why = f"the copy rounds' joint solution {solved[0]} is not above their last iterate"
+    if why:
         with message():
-            ctx.unsettle(f"copy deviations with the streams' changes {_outcome(solved)}; last state: {deviations}")
+            ctx.unsettle(f"{why}; last state: {deviations}")
         return ctx, fwd, change, streams
-    least, _, bounded = solved
+    least = solved[0]
     at = _by_flow_tensor(graph, least["deviations"])
-    bounds = fixpoint.bounds()
-    mark = None if bounds is None else len(bounds)
     ctx, fwd, change, streams, found = round_({key: at[key] for key in deviations}, like)
-    if ctx.settled:     # the round at the joint solution: its streams and deviations solved apart
-        _check_solved_streams(least["deviations"], _joint_state({}, found, {})["deviations"],
-                              bounded or mark is not None and len(bounds) > mark)
-        ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, JOINT_ROUNDS)))
+    if not ctx.settled:
+        return ctx, fwd, change, streams
+    again = _joint_state(streams, found, ctx.deviation_parts)
+    if again != least and not (mark is not None and _below(again, least)):     # at most it: only a bound's reader
+        with message():
+            ctx.unsettle(f"a copy round at the rounds' joint solution {least} returns {again}, not "
+                         f"{'at most ' if mark is not None else ''}it: `{JOINT_ROUNDS.name}` fails")
+        return ctx, fwd, change, streams
+    if mark is not None and (len(bounds) > mark or again != least):    # the seed or the solution is no round's
+        with message():
+            bounds.append(f"copy deviations read at their rounds' joint solution {least}, a pre-fixed point of the "
+                          f"rounds (a round or the solve read a bound, or the round at it returns less): above their "
+                          f"limit where `{JOINT_ROUNDS.name}` holds")
+    ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, JOINT_ROUNDS)))
     return ctx, fwd, change, streams
 
 
 JOINT_ROUNDS = Stated(
     "monotone copy rounds",
     "copy deviations whose rounds with the streams did not settle are read at the least fixed point of one sweep of "
-    "both above the rounds' last iterate (a fixed point of the rounds, checked): the rounds' limit where the "
-    "streams' fixed point from no change rises with the deviations, which is checked only above that iterate")
+    "both above the rounds' last iterate: the rounds' limit (above it where a round or the solve read a bound) where "
+    "(1) the streams' least fixed point from no change is nondecreasing in the deviations and (2) the deviations' "
+    "and their parts' least fixed point from exact copies is nondecreasing in the scales and changes it reads. "
+    "Checked: the rounds rise, the solution is above them and a round at it returns it (at most it, for a reader of "
+    "upper bounds); (1) and (2) are not")
+
+
+def swept_premises(ctx) -> tuple[Stated, ...]:
+    """What the values a `_sweep` returns with the context ``ctx`` rest on beyond their rules (`JOINT_ROUNDS` where the
+    joint solve gave them): every reader of them carries it to its result."""
+    return (JOINT_ROUNDS,) if JOINT_ROUNDS in ctx.regimes else ()
+
+
+def _carried(ctx, *swept) -> None:
+    """``ctx``'s regimes with `swept_premises` of each context in ``swept`` (read into what ``ctx`` gives) added."""
+    ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, *(s for c in swept for s in swept_premises(c)))))
+
+
+def _unrisen(chain: list) -> str | None:
+    """Why `_sweep`'s observed rounds (exact copies' deviations, then each round's `_joint_state`) are no
+    nondecreasing chain, `JOINT_ROUNDS`' falsifier; None where they are."""
+    for index, (before, after) in enumerate(zip(chain, chain[1:])):
+        if not _below(before, after["deviations"] if index == 0 else after):
+            with message():
+                return (f"copy round {index + 1} lowers the state of the one before it ({before} to {after}): "
+                        f"`{JOINT_ROUNDS.name}` fails")
+    return None
 
 
 def _joint_state(streams: dict, deviations: dict, parts: dict) -> dict:
@@ -7504,6 +7549,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
+        _carried(ctx, refined)
     layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
                                                     ctx, grad, param_grads)
     ctx.issues.extend(missing)
@@ -7584,8 +7630,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     streams at their solved gradients ``streams``: the
     blocks' tensors' gradients by name, each block's reading by parameter of its ops (one copy per layer), the
     combined gradient by parameter used outside it (one gradient, the copies' sum: the earliest copy beside the later
-    copies' floor), and a context with the evaluations' issues; a block whose earliest layer gives no reading
-    (unsettled, or its forward refused) is unsettled there.
+    copies' floor), and a context with the evaluations' issues and premises (`_carried`); a block whose earliest layer
+    gives no reading (unsettled, or its forward refused) is unsettled there.
     ``forward_at(assumptions, held)``: the forward scales by name at a state the rules do not propagate to (an onset
     step's, `onset._forward_at`), else propagated."""
     from .roles import blocks
@@ -7612,6 +7658,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             out.unsettle(f"at the earliest layer of {block.stream.name}: not settled, no reading taken: "
                          + "; ".join(ctx.unsettled))
             continue
+        _carried(out, ctx)
         at_scales = DepthScales(a, {t.name: v for t, v in at_fwd.items()}, _changes(at_change), scales, factors,
                                 *_mean_scales(graph, at_fwd, scales, ctx))
         inside = {id(op) for op in graph.ops if op.output.name in names}
@@ -7628,15 +7675,16 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    fwd: dict, change: dict, solved: dict | None, seen: dict, ctx: _EvalContext, grad: dict,
                    param_grads: dict, forward_at=None) -> tuple[dict, dict, tuple[str, ...]]:
     """``grad`` and ``param_grads`` raised in place to their earliest layers' readings (`earliest_layer` at the
-    streams' ``solved`` gradients and the state reads ``seen``), its issues added to ``ctx``: by parameter whose layers
-    read it differently (one copy per layer), the representative's gradient then each differing earliest one (a
-    parameter of one gradient is raised alone); the same by tensor (None: no representative gradient); why a block
-    gave no reading. ``forward_at``: see `earliest_layer`."""
+    streams' ``solved`` gradients and the state reads ``seen``), its issues and premises added to ``ctx``: by parameter
+    whose layers read it differently (one copy per layer), the representative's gradient then each differing earliest
+    one (a parameter of one gradient is raised alone); the same by tensor (None: no representative gradient); why a
+    block gave no reading. ``forward_at``: see `earliest_layer`."""
     if solved is None:      # unsettled: nothing is read off it
         return {}, {}, ()
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at)
     ctx.issues.extend(evaluated.issues)
+    _carried(ctx, evaluated)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
@@ -7737,12 +7785,13 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None
-          ) -> tuple[dict, dict, dict, dict]:
+          ) -> tuple[dict, dict, dict, dict, tuple[Stated, ...]]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
-    parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
-    parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
-    block's earliest layer gives no reading; none without ``layers``). ``scales``: each parameter's accumulated update
-    as its grown part, the update being taken as mu (None: none; a zero-init parameter with neither is exactly zero).
+    parameterization under ``a``, and the premises its sweeps rest on (`swept_premises`): a gradient the largest over
+    its stream blocks' layers, with ``layers`` each parameter's that read differently (`_read_earliest`, whose
+    violations the derivation reports; refused where a block's earliest layer gives no reading; none without
+    ``layers``). ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu
+    (None: none; a zero-init parameter with neither is exactly zero).
     ``forward``: the state's forward scales (default ``d``'s; `onset.orders` passes each step's, `forward_scales`),
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's)."""
@@ -7762,7 +7811,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
         if missing:
             raise InvalidState("invalid training state: " + "; ".join(missing))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
-            {t.name: v for t, v in grad.items()}, param_grads, read)
+            {t.name: v for t, v in grad.items()}, param_grads, read, swept_premises(ctx))
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
@@ -7783,12 +7832,13 @@ def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions
     return {t.name: v for t, v in fwd.items()}, ctx.violations
 
 
-def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[str, Mono]:
+def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]
+                ) -> tuple[dict[str, Mono], tuple[Stated, ...]]:
     """Change per step that parameter ``name``'s update alone sets on its output and along ``path`` (ops after it,
     each with the input it is reached through), by tensor name, the largest over the change channels: its op's change
     rule (`rules.delta`) at unchanged inputs, then each path op's on the path input's change alone (every other
     source of change off), every tensor at its trained scale (`Derivation.trained`) and the copies at their trained
-    deviations (`state`'s sweep)."""
+    deviations (`state`'s sweep); and the premises that sweep rests on (`swept_premises`)."""
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
     if not ctx.settled:
@@ -7813,7 +7863,7 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
         change[op.output] = {c: mono_max(terms[c]) for c in CHANNELS}
     if ctx.issues:
         raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
-    return {t.name: mono_max(v for v in c.values() if v is not None) for t, c in change.items()}
+    return {t.name: mono_max(v for v in c.values() if v is not None) for t, c in change.items()}, swept_premises(ctx)
 
 
 def _depth_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
@@ -8455,6 +8505,9 @@ def _reach(d: Derivation, axis: str) -> dict:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
 
+    def resting(premises):      # a probe's sweep's (`swept_premises`): its reach rests on them
+        d.stated = tuple(dict.fromkeys(d.stated + premises))
+
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if any(c in found for c in cs)}
@@ -8463,7 +8516,8 @@ def _reach(d: Derivation, axis: str) -> dict:
         return unprobed("the derivation's own sweep does not settle")
     ray = {axis: Fraction(1)}
     along = along_ray(d, ray)
-    base, settled = _probed_rows(along, None)
+    base, settled, premises = _probed_rows(along, None)
+    resting(premises)
     if not settled:
         return unprobed("the derivation's sweep re-run on the ray does not settle")
     derived = {(q, name): None if v is None else v.at(ray)
@@ -8477,7 +8531,8 @@ def _reach(d: Derivation, axis: str) -> dict:
         probes, failed = [], []
         for share, side in ((crossover.PROBE, "lowered"), (-crossover.PROBE, "raised"), (Fraction(1), "whole-gap")):
             try:
-                rows, settled = _probed_rows(along, (carried, share))
+                rows, settled, premises = _probed_rows(along, (carried, share))
+                resting(premises)
             except DerivationError as error:
                 rows, settled = None, False
                 failed.append(f"its {side} probe's sweep fails ({error})")
@@ -8488,6 +8543,7 @@ def _reach(d: Derivation, axis: str) -> dict:
         diverging = raised is not None and not raised_settled
         if diverging:
             start = start or _fixed_point(along)
+            resting(swept_premises(start[2]))
             try:
                 hopped = _hop_rates(along, start, (carried, -crossover.PROBE))
             except DerivationError as error:
@@ -8580,7 +8636,7 @@ def _rows(fwd: dict, change: dict) -> dict:
 
 
 def _probed_rows(along, probe: tuple[dict, Fraction] | None):
-    """({(forward or delta, tensor): slope, None: no change}, whether it settled) of the sweep of a
+    """({(forward or delta, tensor): slope, None: no change}, whether it settled, `swept_premises`) of the sweep of a
     derivation on its ray (``along``, `provenance.along_ray`) under ``probe`` (`_PROBE`). Each sweep has its own rule
     memo, even inside another scope: the probe changes the rules' readings, and one memo kept across the probes
     outgrows memory on large graphs."""
@@ -8590,7 +8646,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None):
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors)
     finally:
         _PROBE.reset(token)
-    return _rows(fwd, change), ctx.settled
+    return _rows(fwd, change), ctx.settled, swept_premises(ctx)
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,

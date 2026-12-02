@@ -35,7 +35,7 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, JOINT_ROUNDS, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
 
 
@@ -1078,8 +1078,8 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 
 def _start(derivation, reading) -> tuple:
-    """(the assumptions the steps are read under, their built-share statements, the training state's change, tensor
-    gradient and parameter gradient): what `_recurrence` starts from."""
+    """(the assumptions the steps are read under, their built shares' and the training state's statements, the training
+    state's change, tensor gradient and parameter gradient): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
     shares = ()
     if reading is None:
@@ -1093,8 +1093,10 @@ def _start(derivation, reading) -> tuple:
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
-    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
+                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE or s == JOINT_ROUNDS))
+    change, tensor_grad, grads, _, premises = state(derivation, scales,
+                                                   replace(a, gradient_scale=GradientScale.TRAINING), layers=False)
+    return read, tuple(dict.fromkeys((*shares, *premises))), change, tensor_grad, grads
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1157,8 +1159,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = state(derivation, now, before, forward, earliest=now_early,
-                                              forward_at=None if plain and early == grown else forward_at)
+        _, tensor_grad, grads, layers, premises = state(derivation, now, before, forward, earliest=now_early,
+                                                        forward_at=None if plain and early == grown else forward_at)
+        out.stated = tuple(dict.fromkeys((*out.stated, *premises)))
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
@@ -1179,7 +1182,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 for p, value in over.items()))
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
-        change = state(derivation, step, built_by(k, changed), forward, layers=False)[0]
+        change, *_, premises = state(derivation, step, built_by(k, changed), forward, layers=False)
+        out.stated = tuple(dict.fromkeys((*out.stated, *premises)))
         out.grad.append(grads)
         out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
         out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})

@@ -266,8 +266,8 @@ def _reach(misread: bool):
     real = solve._probed_rows
 
     def probed(along, probe, *args):
-        rows, settled = real(along, probe, *args)
-        return (rows | {("forward", "planted"): Fraction(7)} if misread and probe is None else rows), settled
+        rows, settled, premises = real(along, probe, *args)
+        return (rows | {("forward", "planted"): Fraction(7)} if misread and probe is None else rows), settled, premises
     with mock.patch.object(solve, "_probed_rows", probed):
         return solve._reach(_head()[1], "width")
 

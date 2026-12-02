@@ -196,8 +196,8 @@ def _unsettled_raise(monkeypatch):
     probed = solve._probed_rows
 
     def unsettled(along, probe):
-        rows, settled = probed(along, probe)
-        return rows, settled and (probe is None or probe[1] > 0)
+        rows, settled, premises = probed(along, probe)
+        return rows, settled and (probe is None or probe[1] > 0), premises
 
     monkeypatch.setattr(solve, "_probed_rows", unsettled)
 
@@ -231,12 +231,12 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
     probed = solve._probed_rows
 
     def failing_whole_gap(along, probe):
-        rows, settled = probed(along, probe)
+        rows, settled, premises = probed(along, probe)
         if probe is None or probe[1] != 1:
-            return rows, settled
+            return rows, settled, premises
         if failure == "fails":
             raise DerivationError("a test failure")
-        return rows, False
+        return rows, False, premises
 
     monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
     derivation = _fresh_derivation("mup")
