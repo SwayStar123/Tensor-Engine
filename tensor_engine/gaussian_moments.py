@@ -115,7 +115,9 @@ def _power_sums(spectrum, kmax: int) -> list[Fraction]:
     if values.ndim != 1 or values.shape != mult.shape or (values < 0).any() or (mult < 0).any():
         raise ValueError("a spectrum is a 1-d array of nonnegative eigenvalues (with matching multiplicities)")
     distinct, inverse = np.unique(values, return_inverse=True)
-    counts = [Fraction(float(c)) for c in np.bincount(inverse, weights=mult, minlength=len(distinct))]
+    counts = [Fraction(0)] * len(distinct)
+    for index, count in zip(inverse.tolist(), mult.tolist()):
+        counts[index] += Fraction(count)
     exact = [Fraction(float(v)) for v in distinct]
     return [sum((c * v ** j for c, v in zip(counts, exact)), Fraction(0)) for j in range(kmax + 1)]
 

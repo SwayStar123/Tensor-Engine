@@ -820,8 +820,6 @@ class StepResponse:
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
     template: Template | None = field(default=None, compare=False, repr=False)     # its S_D M for both blocks
-    # an enclosure of the ensemble's exact expected gain at the law's finite sizes (`gain_bounds`; None: none derived)
-    bounds: tuple[float, float] | None = field(default=None, compare=False)
 
 
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
@@ -1010,18 +1008,15 @@ GRADIENT_ENSEMBLE = Stated(
     "cols) and the larger part past it, is not derived, and two parameters' overlap drops a covariance of either "
     "sign), so the function-space energy, curvature and lr readings it enters are estimates too. A width limit "
     "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
-    "variances) and refused at 2 or fewer. The ensemble's Gaussian entries miss non-Gaussian signals and inputs "
-    "(a factored or Sinkhorn step reads them Gamma-matched on independent uses, `GAMMA_MATCHED_USES`, and refuses "
-    "them on correlated ones; row, column and sign steps and spectral maps read them as Gaussian) and a scale a row "
-    "or column shares across uses: on K << rows, cols uses a factored gain goes as rho = E||a|| / sqrt(E||a||^2) of "
-    "a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
-
-GAMMA_MATCHED_USES = Stated(
-    "gamma-matched use coordinates",
-    "a factored or Sinkhorn first step on several independent uses of non-Gaussian signals or inputs (`use_limit`) "
-    "reads each use's square as a Gamma law at its mean and variance (kurtosis - 1; the law's `Stat.kurt`), signs "
-    "symmetric and independent, as `gamma_root` reads an energy: a moment match, no error bound; it misses a scale a "
-    "row or column shares across uses")
+    "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
+    "accuracy (a factored size reads 20% low at m_eff = 2.1). The ensemble's Gaussian entries are a premise: a "
+    "row, column, entry, factored, Sinkhorn or post-moment gain and size on dense uses is a function of each "
+    "row's (column's) own K-use vector, so it is refused where a side's kurtosis is not a Gaussian's "
+    "(`_gaussian_uses`; a Gaussian kurtosis does not prove the premise), while a spectral map and a lookup's rows "
+    "and columns read sums over independent rows, columns or entries, and an action ratio its inputs, as "
+    "Gaussian; it also misses a scale a row or column shares across uses: "
+    "on K << rows, cols uses a factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use "
+    "vector (docs/findings_log.md, 2026-11-04)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1146,7 +1141,8 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     """An enclosure of E Sum_j s_j^(2 exponent) over the gradient's Gaussian ensemble at its finite sizes: the
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
     the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). None for a
-    zero gradient or an exponent <= 0."""
+    zero gradient or an exponent <= 0; refused where the moments do not enclose it (ill-conditioned, or an exponent
+    past them)."""
     ensemble = gradient_ensemble(law)
     if ensemble is None or exponent <= 0:
         return None
@@ -1155,7 +1151,11 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     moments = trace_moments(EXACT_MOMENTS, rows, cols, *uses)
     unit = Fraction(law.grad_f2()) / moments[0]
     rank = min(base.size, *(x.size for x in factors))
-    return power_bounds(exponent, rank, [moment * unit ** k for k, moment in enumerate(moments, start=1)])
+    try:
+        return power_bounds(exponent, rank, [moment * unit ** k for k, moment in enumerate(moments, start=1)])
+    except ValueError as error:
+        raise FirstStepRefused(f"no enclosure of E Sum_j s_j^{2 * exponent:g} from the gradient ensemble's "
+                               f"{EXACT_MOMENTS} exact moments: {error}") from error
 
 
 def inverse_square_sum(law: GradientLaw) -> float:
@@ -1277,7 +1277,7 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     if size_bounds is not None:
         size = min(max(size, size_bounds[0]), size_bounds[1])
     shared, template = mean_response(law, spectrum, gain, exponent)
-    return StepResponse(value, math.sqrt(size), shared, template, bounds)
+    return StepResponse(value, math.sqrt(size), shared, template)
 
 
 def _use_ensemble(law: GradientLaw):
@@ -1309,45 +1309,42 @@ def _use_ensemble(law: GradientLaw):
     return None, rows, cols, math.sqrt(law.grad_f2() / (rows.sum() * cols.sum()))
 
 
-def use_step(law: GradientLaw, read: Callable, transposed: bool = False, kurtosis: bool = False) -> StepResponse:
+def _gaussian_uses(law: GradientLaw) -> None:
+    """Refuses a `use_limit` gain and size of a dense law whose signals or inputs do not have a Gaussian's kurtosis:
+    the reading takes each row's and column's K-use vector Gaussian (`GRADIENT_ENSEMBLE`), a premise the law's own
+    statistics then contradict, and the vectors' law is not carried."""
+    for side, stat in (("signals", law.delta), ("inputs", law.x)):
+        if not math.isclose(stat.kurt, 3.0):
+            raise FirstStepRefused(
+                f"a first step read on the Gaussian ensemble of {law.uses:g} uses whose {side} have kurtosis "
+                f"{stat.kurt:.3g}, not a Gaussian's 3: the reading is a function of each row's and column's use "
+                "vector, whose law is not derived (Gaussian premise not established)")
+
+
+def use_step(law: GradientLaw, read: Callable, transposed: bool = False) -> StepResponse:
     """``read(spaces, rows, cols)``'s (gain, size) (`use_limit`) on the law's ensemble (`_use_ensemble`; of G^T where
-    ``transposed``), the gain in the law's units; a zero gradient steps by zero. ``kurtosis``: ``read`` also takes the
-    signals' and inputs' kurtoses (`_use_read`)."""
+    ``transposed``), the gain in the law's units; a zero gradient steps by zero. A dense law off the Gaussian premise
+    is refused (`_gaussian_uses`)."""
     from . import use_limit
     ensemble = _use_ensemble(law)
     if ensemble is None:
         return StepResponse(0.0, 0.0)
     spaces, rows, cols, scale = ensemble
-    kurt = _kurtoses(law)
+    if spaces is not None:
+        _gaussian_uses(law)
     if transposed:
-        spaces, rows, cols, kurt = use_limit.transposed(spaces), cols, rows, kurt[::-1]
-    gain, size = _use_read(law, read, kurtosis, spaces, rows, cols, kurt)
+        spaces, rows, cols = use_limit.transposed(spaces), cols, rows
+    gain, size = read(spaces, rows, cols)
     return StepResponse(float(scale * gain), float(size))
 
 
-def use_action(law: GradientLaw, read: Callable, kurtosis: bool = False) -> float:
-    """``read(spaces, rows, cols)``'s action ratio (`use_limit`) on the law's ensemble (`_use_ensemble`; ``kurtosis``
-    as `use_step`'s)."""
+def use_action(law: GradientLaw, read: Callable) -> float:
+    """``read(spaces, rows, cols)``'s action ratio (`use_limit`) on the law's ensemble (`_use_ensemble`), its signals
+    and inputs read as Gaussian whatever their kurtosis, as the sign step's ratio reads them (`GRADIENT_ENSEMBLE`)."""
     ensemble = _use_ensemble(law)
     if ensemble is None:
         raise FirstStepRefused("the action ratio of a zero first step: it acts on no input")
-    return float(_use_read(law, read, kurtosis, *ensemble[:3], _kurtoses(law)))
-
-
-def _kurtoses(law: GradientLaw) -> tuple[float, float]:
-    """The signals' and the inputs' kurtoses (a lookup's inputs: its readings take none)."""
-    return law.delta.kurt, 3.0 if law.x is None else law.x.kurt
-
-
-def _use_read(law: GradientLaw, read: Callable, kurtosis: bool, spaces, rows, cols, kurt):
-    """``read`` on the ensemble, with ``kurt`` where it takes the kurtoses; states `GAMMA_MATCHED_USES` where one of
-    them on dense uses is not a Gaussian's."""
-    if not kurtosis:
-        return read(spaces, rows, cols)
-    out = read(spaces, rows, cols, kurt)
-    if law.context is not None and spaces is not None and not all(math.isclose(k, 3.0) for k in kurt):
-        law.context.state(GAMMA_MATCHED_USES)
-    return out
+    return float(read(*ensemble[:3]))
 
 
 def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:

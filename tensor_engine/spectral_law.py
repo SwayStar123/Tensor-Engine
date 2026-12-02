@@ -118,7 +118,8 @@ class SpectralLaw:
         its own law (a chi^2) where it is flat, a moment match otherwise. A value isolated from a bulk is read to
         leading order: its square moves as xi over the factors' forms along its direction and ||G||_F^2 with it, by
         D = 1 + tau (xi - 1), so every tau moves to tau / D; the bulk's coupling to it is dropped and several
-        single values add at first order (``matched`` names every reading but the exact one). Integrated on
+        single values add at first order (``matched``: a single value is read this way; False for the exact rank-one
+        reading and for a law without single values). Integrated on
         `NORM_NODES` nodes per form (`_norm_rule`)."""
         base = f(self.tau)
         out = np.array(base, dtype=float)

@@ -420,8 +420,8 @@ class Balanced(Transform):
         if law.uses > 1 or not _rank_one_is_sign(self.iterations):
             from . import use_limit
             from .step_constants import use_step
-            return use_step(law, lambda spaces, rows, cols, kurt: use_limit.balanced_step(
-                spaces, rows, cols, self.iterations, self.tau, kurt), transposed=self.side == "out", kurtosis=True)
+            return use_step(law, lambda *ensemble: use_limit.balanced_step(*ensemble, self.iterations, self.tau),
+                            transposed=self.side == "out")
         return Elementwise().first_step(law, betas)
 
     def transposed(self):

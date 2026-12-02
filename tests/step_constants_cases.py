@@ -1586,13 +1586,12 @@ def test_a_power_statistic_outside_its_certified_bounds_is_held_at_them():
     from tensor_engine.step_constants import gain_bounds, gradient_spectrum, spectral_response
     law = _law(uses=4)
     spectrum, frob = gradient_spectrum(law)
-    polar = spectral_response(law, 0.0)
-    assert polar.bounds == gain_bounds(law, 0.5)
-    assert frob * spectrum.sum(np.sqrt, 0.5) > polar.bounds[1] == polar.gain
-    root = spectral_response(law, 0.5)
     lower, upper = gain_bounds(law, 0.5)
     raw_size = frob * spectrum.sum(np.sqrt, 0.5)
-    assert root.bounds == gain_bounds(law, 0.75) and root.bounds[0] <= root.gain <= root.bounds[1]
+    assert raw_size > upper == spectral_response(law, 0.0).gain
+    root = spectral_response(law, 0.5)
+    root_lower, root_upper = gain_bounds(law, 0.75)
+    assert root_lower <= root.gain <= root_upper
     assert root.fro ** 2 == pytest.approx(min(max(raw_size, lower), upper), rel=1e-12) != pytest.approx(raw_size, rel=1e-6)
 
 
@@ -1601,21 +1600,20 @@ def test_transform_first_steps_are_spectral_functions_of_the_law():
     norm's size with the direction's gain per step), checked against the law of the singular values they all read
     (`gradient_spectrum`), each power gain inside its certified bounds."""
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Orthogonal, Rotated
-    from tensor_engine.step_constants import gradient_spectrum
+    from tensor_engine.step_constants import gain_bounds, gradient_spectrum
     from tensor_engine.update_norms import UnitRMS
     law = _law()
     spectrum, frob = gradient_spectrum(law)
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     assert spectrum.rank == pytest.approx(8)            # 8 uses: the null directions of G stay zero (no 0^0 = 1)
 
-    def power_gain(power, step):
-        lower, upper = step.bounds
+    def power_gain(power):
+        lower, upper = gain_bounds(law, (1 + power) / 2)
         return min(max(frob ** (1 + power) * spectrum.sum(lambda tau: tau ** ((1 + power) / 2)), lower), upper)
     for step in (Kronecker("1/4", "1/4").first_step(law, DEFAULT_BETAS), Rotated().first_step(law, DEFAULT_BETAS)):
-        assert step.bounds[0] <= step.gain <= step.bounds[1]
-        assert step.gain == pytest.approx(power_gain(0.0, step)) and step.fro == pytest.approx(math.sqrt(8))
+        assert step.gain == pytest.approx(power_gain(0.0)) and step.fro == pytest.approx(math.sqrt(8))
     shampoo = Kronecker("1/8", "1/4").first_step(law, DEFAULT_BETAS)             # power 1/4
-    assert shampoo.gain == pytest.approx(power_gain(0.25, shampoo))
+    assert shampoo.gain == pytest.approx(power_gain(0.25))
     assert shampoo.fro == pytest.approx(math.sqrt(frob ** 0.5 * spectrum.sum(lambda tau: tau ** 0.25)))
     muon = Orthogonal().first_step(law, DEFAULT_BETAS)
     rms = UnitRMS(Orthogonal(), 0.2).first_step(law, DEFAULT_BETAS)
@@ -2234,10 +2232,11 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
-# Adafactor on the gelu MLP's 8 uses: its hidden and readout weights' uses share their inputs' mean (correlated) and
-# its signals and inputs are not Gaussian, so the Gamma-matched reading (`use_limit`) is not their law; the Gaussian
-# ensemble's reading it replaces sat 1.20x the executed gain (findings 2026-11-04)
-MLP_REFUSALS = {("adafactor", 8): "on correlated uses"}
+# the gelu MLP's 8 uses under a step read on each row's and column's use vector (`use_limit`): its signals (gelu', the
+# cross-entropy's) and inputs (gelu) are not Gaussian, and the Gaussian ensemble's reading sat 1.20x Adafactor's
+# executed gain (findings 2026-11-04, 2026-12-02)
+PREMISE = "Gaussian premise not established"
+MLP_REFUSALS = {(name, 8): PREMISE for name in ("adafactor", "adam_mini", "normuon")}
 
 
 @pytest.mark.parametrize("optimizer, batch", [
@@ -2246,9 +2245,9 @@ MLP_REFUSALS = {("adafactor", 8): "on correlated uses"}
                       MARS)
     for batch in (1, 8) if (optimizer, batch) != (ADAMUON, 8)])         # `test_adamuon_refuses_several_uses`
 def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
-    """The first steps read on the gradient's Gaussian ensemble (Adam-mini's blocks, Adafactor on several uses,
-    NorMuon's rows moment: `use_limit`), AdaMuon's one-use closed form and the closed forms (LAMB, LARS, AdEMAMix, MARS)
-    against the executed step, in one band; a refused one (`MLP_REFUSALS`) by its reason."""
+    """The one-use closed forms (Adam-mini's blocks, Adafactor, NorMuon, AdaMuon) and the closed forms at any uses
+    (LAMB, LARS, AdEMAMix, MARS) against the executed step, in one band; the steps read on the Gaussian ensemble of 8
+    uses (`use_limit`) are refused on this model's non-Gaussian signals (`MLP_REFUSALS`), by the reason."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     refusal = MLP_REFUSALS.get((optimizer.name, batch))
@@ -2272,10 +2271,11 @@ def test_adamuon_refuses_several_uses():
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
     """Every parameter of a GPT block (8 uses per sequence) the derivation steps gets a finite, nonzero first step under
-    each optimizer whose step `step_constants` used to refuse there; the key bias, whose gradient is exactly zero (a
-    softmax ignores a shift shared by a query's logits, `onset.untrained`), is not stepped. LAMB and LARS rescale the
-    zero-initialised biases too, which have no scale to step from: their matrices-only assignment runs. AdaMuon derives
-    but refuses its first step on several uses (`test_adamuon_refuses_several_uses`)."""
+    LAMB, LARS, AdEMAMix and MARS; the key bias, whose gradient is exactly zero (a softmax ignores a shift shared by a
+    query's logits, `onset.untrained`), is not stepped. LAMB and LARS rescale the zero-initialised biases too, which
+    have no scale to step from: their matrices-only assignment runs. Adafactor, Adam-mini and NorMuon derive but
+    refuse their first step on the block's non-Gaussian signals (`MLP_REFUSALS`), AdaMuon on several uses
+    (`test_adamuon_refuses_several_uses`)."""
     graph, base = gpt(1), {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
     stepped = {name for name, p in graph.params.items() if p.trainable} - untrained(graph)
     assert "b_k0" in graph.params and "b_k0" not in stepped
@@ -2283,8 +2283,9 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
                       MARS):
         unstepped = derive_for(graph, optimizer, init_independent_of=("depth",)).unstepped
         assert set(unstepped) == {"b_k0"}, optimizer.name
-        if optimizer is ADAMUON:
-            with pytest.raises(FirstStepRefused, match="sign_muon is no spectral map"):
+        refusal = "sign_muon is no spectral map" if optimizer is ADAMUON else MLP_REFUSALS.get((optimizer.name, 8))
+        if refusal is not None:
+            with pytest.raises(FirstStepRefused, match=refusal):
                 predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
             continue
         sc = predict(graph, optimizer, base, {"width": 1.0}, 2, 8)

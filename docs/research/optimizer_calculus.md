@@ -14,8 +14,8 @@ reason.
 - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
   global clip are not per-tensor steps.
 - `use_limit` (Adam-mini's blocks, Adafactor, post-step moments over a spectral map and Sinkhorn on several uses)
-  reads the gradient's Gaussian ensemble, blind to heavy-tailed signals (one-use post-step moments are closed forms
-  in the law, an entry moment reads its E ||G||_1). Newton-Schulz of Sign(G) on several uses (AdaMuon), a post-step
+  reads the gradient's Gaussian ensemble and refuses signals or inputs of another kurtosis (one-use post-step
+  moments are closed forms in the law, an entry moment reads its E ||G||_1). Newton-Schulz of Sign(G) on several uses (AdaMuon), a post-step
   moment over any other inner, a population mean and a spectral map past min(rows, cols) uses refuse. Relative's
   first step on a vector needs the law to carry the stored init RMS.
 - The capture ledger constant is read at the fixed `capture.BETAS` (0.9, 0.99): exact for Muon / MARS-Muon (own

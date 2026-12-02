@@ -73,35 +73,24 @@ def use_matrix(u: Uses, batch: int) -> np.ndarray:
     return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
 
 
-def gamma_entries(rng, shape, kurt: float) -> np.ndarray:
-    """Entries of unit variance and kurtosis ``kurt``, `use_limit`'s model of a non-Gaussian coordinate: a symmetric
-    sign times (chi^2_dof / dof)^(1/2), dof = 2 / (kurt - 1); standard Gaussian at kurtosis 3."""
-    if kurt == 3.0:
-        return rng.standard_normal(shape)
-    dof = 2 / (kurt - 1)
-    return rng.choice([-1.0, 1.0], size=shape) * np.sqrt(rng.chisquare(dof, size=shape) / dof)
-
-
-def draw(uses: Uses, batch: int, rows: int, rng, variances, kurt: float = 3.0) -> np.ndarray:
-    """A (rows x K) matrix of `gamma_entries` (Gaussian at ``kurt`` 3) whose K uses have the covariance `use_matrix`
-    (sequence-major), row i scaled by variances_i^(1/2)."""
+def draw(uses: Uses, batch: int, rows: int, rng, variances) -> np.ndarray:
+    """A (rows x K) Gaussian matrix whose K uses have the covariance `use_matrix` (sequence-major), row i scaled by
+    variances_i^(1/2)."""
     w, v = np.linalg.eigh(use_matrix(uses, batch))
     colour = v * np.sqrt(np.clip(w, 0.0, None))
-    return np.sqrt(variances)[:, None] * (gamma_entries(rng, (rows, colour.shape[0]), kurt) @ colour.T)
+    return np.sqrt(variances)[:, None] * (rng.standard_normal((rows, colour.shape[0])) @ colour.T)
 
 
 @functools.cache
-def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False,
-             kurt: tuple[float, float] = use_limit.GAUSSIAN) -> dict[str, Estimate]:
+def executed(transform: str, m: int, n: int, uses: str, seeds: int, shaped: bool = False) -> dict[str, Estimate]:
     """`executed_on` the flat or shaped `profile`s."""
-    return executed_on(transform, tuple(profile(m, shaped)), tuple(profile(n, shaped)), uses, seeds, kurt)
+    return executed_on(transform, tuple(profile(m, shaped)), tuple(profile(n, shaped)), uses, seeds)
 
 
 @functools.cache
-def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int,
-                kurt: tuple[float, float] = use_limit.GAUSSIAN) -> dict[str, Estimate]:
+def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int) -> dict[str, Estimate]:
     """Monte Carlo of the executed first step on rows' and columns' variances ``rows``, ``cols`` (eps = 0, t = 1; a 0 / 0
-    entry in a zero row or column read as its eps > 0 limit, 0), the signals' and inputs' entries of kurtoses ``kurt``:
+    entry in a zero row or column read as its eps > 0 limit, 0):
     gain <G, U>, ||U||_F^2 and the action ratio's numerator mean_u ||U x_u||^2 over its denominator ||U||_F^2 mean(x^2)
     (a ratio of means; delta-method standard error)."""
     torch.set_num_threads(2)
@@ -109,8 +98,8 @@ def executed_on(transform: str, rows: tuple, cols: tuple, uses: str, seeds: int,
     samples = []
     for seed in range(seeds):
         rng = np.random.default_rng(seed)
-        delta = draw(signals, batch, len(rows), rng, np.array(rows), kurt[0])
-        x = draw(inputs, batch, len(cols), rng, np.array(cols), kurt[1])
+        delta = draw(signals, batch, len(rows), rng, np.array(rows))
+        x = draw(inputs, batch, len(cols), rng, np.array(cols))
         g = delta @ x.T
         u = TRANSFORMS[transform].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
         u = np.where(np.isfinite(u), u, 0.0)        # 0 / 0 in a zero row or column: its eps > 0 limit
@@ -276,52 +265,6 @@ def test_post_moment_limit_over_the_quintic(block):
     for quantity in ("gain", "action"):
         assert closer(mc[quantity], mapped[quantity], dropped[quantity]), quantity
         assert not closer(mc[quantity], dropped[quantity], mapped[quantity]), quantity
-
-
-GAMMA_KURT = (6.0, 1.8)      # the signals' (heavy-tailed) and the inputs' (light-tailed) kurtoses
-
-
-def test_gamma_matched_limit():
-    """Independent uses whose coordinates follow `use_limit`'s Gamma model (`gamma_entries`, kurtoses `GAMMA_KURT`):
-    Adafactor's gain, size and action and the Sinkhorn's gain converge to the Gamma-matched readings as O(1/m + 1/n).
-    Planted: the Gaussian gains, farther from the draws at the largest size than the Gamma-matched by more than the
-    band (their gap falls too, from finite-size terms of the opposite sign, so it need not fail the convergence check
-    here), and the action with the sides' kurtoses swapped (the gain is symmetric in them; the Gaussian action's gap
-    changes sign over these sizes, 4.9% -> 1.3% -> -0.8%)."""
-    flat = spaces("flat")
-
-    def factored(m, n, kurt=GAMMA_KURT):
-        gain, size = use_limit.factored_step(flat, *ones(m, n), kurt)
-        return {"gain": gain, "size2": size ** 2, "action": use_limit.factored_action(flat, *ones(m, n), kurt)}
-
-    def balanced(m, n, kurt=GAMMA_KURT):
-        return {"gain": use_limit.balanced_step(flat, *ones(m, n), 11, Balanced().tau, kurt)[0]}
-    for transform, formula, quantities, seeds in (("factored", factored, ("gain", "size2", "action"), 4000),
-                                                  ("balanced", balanced, ("gain",), 2000)):
-        def mc(m, n, transform=transform, seeds=seeds):
-            return executed(transform, m, n, "flat", seeds, kurt=GAMMA_KURT)
-        series = {q: ([formula(m, n)[q] for m, n in DOUBLINGS], [(mc(m, n)[q].mean, mc(m, n)[q].se)
-                                                                  for m, n in DOUBLINGS]) for q in quantities}
-        for quantity, (laws, estimates) in series.items():
-            assert _converges(laws, estimates), (transform, quantity)
-        largest = Estimate(*series["gain"][1][-1])
-        gaussian = formula(*DOUBLINGS[-1], use_limit.GAUSSIAN)["gain"]
-        assert largest.gap(gaussian) - largest.gap(series["gain"][0][-1]) > BAND * largest.se, transform
-        if transform == "factored":
-            swapped = [factored(m, n, GAMMA_KURT[::-1])["action"] for m, n in DOUBLINGS]
-            assert not _converges(swapped, series["action"][1])
-
-
-def test_gamma_matching_is_refused_on_correlated_uses():
-    """A non-Gaussian side on correlated uses: a whitened coordinate mixes uses, so the Gamma model is not the uses'
-    law; refused by name, while Gaussian kurtoses read as before and independent uses read the model."""
-    correlated, flat = spaces("correlated"), spaces("flat")
-    for kurt in ((6.0, 3.0), (3.0, 1.8)):
-        with pytest.raises(FirstStepRefused, match="on correlated uses"):
-            use_limit.factored_step(correlated, *ones(16, 16), kurt)
-        use_limit.factored_step(flat, *ones(16, 16), kurt)
-    assert use_limit.factored_step(correlated, *ones(16, 16), (3.0 + 1e-12, 3.0)) == use_limit.factored_step(
-        correlated, *ones(16, 16))
 
 
 # ----- one live row or column, and unconcentrated rows or columns -------------------------------------------------------

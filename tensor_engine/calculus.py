@@ -1595,7 +1595,7 @@ class Elementwise(Transform):
         if self.moment.rank_one_blocks(law):
             return block_rank_one_step(law, rows=self.moment is SecondMoment.ROWS)
         if self.moment is SecondMoment.FACTORED and not self.moment.sign_first_step(law):
-            return use_step(law, use_limit.factored_step, kurtosis=True)
+            return use_step(law, use_limit.factored_step)
         if not self.moment.sign_first_step(law):
             return use_step(law, lambda *ensemble: use_limit.normalised_step(*ensemble, self.moment.value))
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
@@ -1615,7 +1615,7 @@ class Elementwise(Transform):
             from . import use_limit
             from .step_constants import use_action
             if self.moment is SecondMoment.FACTORED:
-                return use_action(law, use_limit.factored_action, kurtosis=True)
+                return use_action(law, use_limit.factored_action)
             return use_action(law, lambda *ensemble: use_limit.normalised_action(*ensemble, self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)

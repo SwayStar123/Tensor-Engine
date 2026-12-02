@@ -994,13 +994,13 @@ ASSUMPTION_DISPOSITIONS = {
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "gradient ensemble equivalent": ("approximation, no error bound — the deterministic equivalent of the gradient "
                                      "law's Gaussian ensemble (`spectral_law`, `use_limit`): row and column "
-                                     "normalisations exact, the rest width limits; random matrix theory, not proved; "
-                                     "its Gaussian rows and columns are too uniform (Adafactor's gain 20% high at "
-                                     "K = 8 on a gelu MLP)"),
-    "gamma-matched use coordinates": ("approximation, no error bound — a factored or Sinkhorn first step on "
-                                      "independent non-Gaussian uses reads each use's square as a Gamma at its mean "
-                                      "and variance (`use_limit`, as `step_constants.gamma_root`); correlated uses are "
-                                      "refused"),
+                                     "normalisations exact on that ensemble, the rest width limits; random matrix "
+                                     "theory, not proved; a reading of a row's or column's use vector is refused "
+                                     "where a side's kurtosis is not a Gaussian's"),
+    "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
+                                            "component moves with the norms along its direction, to leading order "
+                                            "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "
+                                            "of flat rows, columns and uses, where nothing is stated"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

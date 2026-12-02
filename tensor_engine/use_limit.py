@@ -18,14 +18,10 @@ by its mean: given x_j its relative variance is 2 / m_eff, m_eff = (Sum p)^2 / S
 so the limit's error is O(1 / m_eff + 1 / n_eff), not bounded; a limit is refused where that variance is at least 1
 (an effective count at most 2, `_concentrates`) unless one row or column is live, a rank-one G read exactly.
 
-The factored and Sinkhorn limits (functions of the coordinates' squares and independent signs) also read non-Gaussian
-signals and inputs (``kurt``, the signals' and the inputs' kurtoses): each coordinate's square a Gamma of mean 1 and
-variance kurt - 1, i.e. chi^2_dof / dof, dof = 2 / (kurt - 1), so Q = Sum w_k u_k^2 is the Gaussian form of weights
-w / dof and counts times dof, E[u_k^2 f(Q)] its E[z_k^2 f(Q)] and E[u_k^4 f(Q)] = kurt E[f] with k's count raised by
-4 (a moment match, as `step_constants.gamma_root`; no error bound). Only for independent uses alike on either side
-(`_isotropic`), where a coordinate's square sums the uses' own: on correlated uses a coordinate mixes them and its
-kurtosis is not the marginal's, refused. Row, column and sign steps read a use sum's law given the other side, which
-this does not determine: their readings stay the Gaussian ensemble's.
+Every reading takes the uses' vectors on either side Gaussian: a row's (column's) statistic is a function of its
+own K-use vector, which no sum over the other axis averages, so another law of it moves the reading at leading order
+(a cross-entropy readout's two-point signals at 8 uses: 2.1x at 64 classes, findings 2026-12-02). The caller refuses
+the gain and size of a side whose kurtosis is not a Gaussian's (`step_constants.use_step`).
 """
 from __future__ import annotations
 
@@ -38,7 +34,6 @@ from .errors import FirstStepRefused
 from .quadratic_forms import inverse_mean, inverse_root_weights, inverse_weights, root_mean
 
 BLOCKS = ("rows", "columns", "entry")
-GAUSSIAN = (3.0, 3.0)       # the signals' and inputs' kurtoses of the Gaussian ensemble
 
 
 def _root(a: np.ndarray) -> np.ndarray:
@@ -62,42 +57,14 @@ def coordinates(spaces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.array(sigma2), np.array(counts, dtype=float), np.array(r)
 
 
-def _weights(form: np.ndarray, counts: np.ndarray, kind, dof: float = 1.0) -> np.ndarray:
-    """``kind`` (`inverse_weights` or `inverse_root_weights`) of Q = Sum form_k u_k^2, u_k^2 ~ chi^2_dof / dof, at each
-    coordinate with form_k > 0 (0 elsewhere: every use below multiplies it by form_k)."""
+def _weights(form: np.ndarray, counts: np.ndarray, kind) -> np.ndarray:
+    """``kind`` (`inverse_weights` or `inverse_root_weights`) of Q = Sum form_k u_k^2 at each coordinate with form_k > 0
+    (0 elsewhere: every use below multiplies it by form_k)."""
     out = np.zeros_like(form)
     live = form > 0
     if live.any():
-        out[live] = kind(form[live] / dof, counts[live] * dof).value
+        out[live] = kind(form[live], counts[live]).value
     return out
-
-
-def _dof(kurt: float) -> float:
-    """2 / (kurt - 1): a coordinate's square as chi^2_dof / dof (1 for a Gaussian's kurtosis, to rounding)."""
-    if math.isclose(kurt, 3.0):
-        return 1.0
-    if kurt <= 1.0:
-        raise FirstStepRefused(f"kurtosis {kurt:g}: entries of constant magnitude, whose squares have no Gamma law")
-    return 2.0 / (kurt - 1.0)
-
-
-def _isotropic(spaces) -> bool:
-    """Every use subspace's D and S the same multiples of I (to rounding): independent uses alike on either side."""
-    blocks = [np.atleast_2d(np.asarray(m, dtype=float)) for _, d, s in spaces for m in (d, s)]
-    scales = [m[0, 0] for m in blocks]
-    return (all(np.allclose(m, c * np.eye(len(m)), rtol=0.0, atol=1e-9 * abs(c)) for m, c in zip(blocks, scales))
-            and all(math.isclose(c, scales[i % 2]) for i, c in enumerate(scales)))
-
-
-def _forms(spaces, kurt) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
-    """`coordinates` and the signals' and inputs' dof (module docstring); a non-Gaussian side on correlated uses is
-    refused."""
-    sigma2, counts, r = coordinates(spaces)
-    dof_d, dof_x = _dof(kurt[0]), _dof(kurt[1])
-    if (dof_d, dof_x) != (1.0, 1.0) and not _isotropic(spaces):
-        raise FirstStepRefused(f"kurtoses {kurt[0]:g} (signals), {kurt[1]:g} (inputs) on correlated uses: a whitened "
-                               "coordinate mixes uses, so its kurtosis is not theirs (no Gamma-matched reading)")
-    return sigma2, counts, r, dof_d, dof_x
 
 
 def _concentrates(v: np.ndarray, side: str) -> None:
@@ -244,14 +211,13 @@ def transposed(spaces):
     return None if spaces is None else [(multiplicity, s, d) for multiplicity, d, s in spaces]
 
 
-def factored_step(spaces, rows, cols, kurt=GAUSSIAN) -> tuple[float, float]:
+def factored_step(spaces, rows, cols) -> tuple[float, float]:
     """(gain, size) of Adafactor's first step g_ij sqrt(Sum R) / sqrt(R_i C_j) (R, C: g^2's row and column sums). In the
     limit R_i -> p_i Sum s d^T C_x d, C_j -> s_j Sum p x^T C_d x, Sum R -> Sum p Sum s tr, so U_ij -> sqrt(tr) d.x /
-    sqrt(d^T C_x d x^T C_d x): gain = Sum p^(1/2) Sum s^(1/2) sqrt(tr) Sum_k sigma_k^2 h_k g_k, size^2 = m' n' tr Sum_k
-    sigma_k^2 e_k f_k (h, e: E[u_k^2 / sqrt(Q)], E[u_k^2 / Q], Q = Sum sigma^2 u^2 over the signals' coordinates; g, f
-    the same over the inputs'; m', n' the nonzero rows and columns). A limit m, n -> inf at any K, error O(1 / m_eff +
-    1 / n_eff), refused for m_eff or n_eff <= 2; exact at K = 1. One live row: R_1 C_j = R_1 g_1j^2, so U is sign(G),
-    exactly (one live column alike)."""
+    sqrt(d^T C_x d x^T C_d x): gain = Sum p^(1/2) Sum s^(1/2) sqrt(tr) Sum_k sigma_k^2 h_k^2, size^2 = m' n' tr Sum_k
+    sigma_k^2 e_k^2 (h, e: E[u_k^2 / sqrt(Q)], E[u_k^2 / Q], Q = Sum sigma^2 u^2; m', n' the nonzero rows and columns).
+    A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff <= 2; exact at K = 1. One
+    live row: R_1 C_j = R_1 g_1j^2, so U is sign(G), exactly (one live column alike)."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if _rank_one(p, s):
         return normalised_step(spaces, p, s, "entry")
@@ -260,20 +226,19 @@ def factored_step(spaces, rows, cols, kurt=GAUSSIAN) -> tuple[float, float]:
     live = np.count_nonzero(p) * np.count_nonzero(s)
     if spaces is None:
         return float(np.sqrt(p).sum() * np.sqrt(s).sum()), math.sqrt(live)
-    sigma2, counts, _, dof_d, dof_x = _forms(spaces, kurt)
+    sigma2, counts, _ = coordinates(spaces)
     trace = float(counts @ sigma2)
-    h, g = (_weights(sigma2, counts, inverse_root_weights, dof) for dof in (dof_d, dof_x))
-    e, f = (_weights(sigma2, counts, inverse_weights, dof) for dof in (dof_d, dof_x))
-    gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h * g))
-    return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e * f)))
+    h, e = (_weights(sigma2, counts, kind) for kind in (inverse_root_weights, inverse_weights))
+    gain = np.sqrt(p).sum() * np.sqrt(s).sum() * math.sqrt(trace) * float(np.sum(counts * sigma2 * h ** 2))
+    return gain, math.sqrt(live * trace * float(np.sum(counts * sigma2 * e ** 2)))
 
 
-def factored_action(spaces, rows, cols, kurt=GAUSSIAN) -> float:
-    """`normalised_action` of `factored_step`'s limit U: [((Sum s^(1/2))^2 - Sum s) X + Sum s D] / (n' Sum sigma^2 e f
-    tr C_x mean s), X = Sum_k sigma_k^2 g_k^2 e_k r_kk (a row's coherent part over its columns), D = E[Sum_k sigma_k^2
+def factored_action(spaces, rows, cols) -> float:
+    """`normalised_action` of `factored_step`'s limit U: [((Sum s^(1/2))^2 - Sum s) X + Sum s D] / (n' Sum sigma^2 e^2
+    tr C_x mean s), X = Sum_k sigma_k^2 h_k^2 e_k r_kk (a row's coherent part over its columns), D = E[Sum_k sigma_k^2
     e_k v_k^2 v^T r v / Q(v)] (one entry's), whose fourth moments E[v_k^2 v_l^2 / Q] are E[1 / Q] with the counts of
-    k and l raised by 2 (a coordinate's square tilts chi^2_dof to chi^2_(dof + 2); E[v_k^4 / Q] = kurt E[1 / Q] with
-    k's raised by 4). The same limit as `factored_step`; free of the rows' variances, which U's limit divides out. One
+    k and l raised by 2 (a coordinate's z^2 tilts chi^2_1 to chi^2_3; E[v_k^4 / Q] = 3 E[1 / Q] with k's raised by
+    4). The same limit as `factored_step`; free of the rows' variances, which U's limit divides out. One
     live row or column: sign(G)'s (`normalised_action`), exactly."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if spaces is None:
@@ -282,25 +247,24 @@ def factored_action(spaces, rows, cols, kurt=GAUSSIAN) -> float:
         return normalised_action(spaces, p, s, "entry")
     _concentrates(p, "rows")
     _concentrates(s, "columns")
-    sigma2, counts, r, dof_d, dof_x = _forms(spaces, kurt)
-    g = _weights(sigma2, counts, inverse_root_weights, dof_x)
-    e, f = (_weights(sigma2, counts, inverse_weights, dof) for dof in (dof_d, dof_x))
+    sigma2, counts, r = coordinates(spaces)
+    h, e = (_weights(sigma2, counts, kind) for kind in (inverse_root_weights, inverse_weights))
 
     @cache
     def tilted(a: float, b: float) -> float:
-        return inverse_mean(np.append(sigma2, [a, b]) / dof_x, np.append(counts * dof_x, [2.0, 2.0])).value
+        return inverse_mean(np.append(sigma2, [a, b]), np.append(counts, [2.0, 2.0])).value
 
     live = sigma2 > 0
     diagonal = sum(counts[k] * sigma2[k] * e[k] * (sum(counts[l] * r[l] * tilted(*sorted((sigma2[k], sigma2[l])))
                                                        for l in range(sigma2.size))
-                                                   + 2 / dof_x * r[k] * tilted(sigma2[k], sigma2[k]))
+                                                   + 2 * r[k] * tilted(sigma2[k], sigma2[k]))
                    for k in np.flatnonzero(live))
-    coherent = float(np.sum(counts * sigma2 * g ** 2 * e * r))
-    denominator = np.count_nonzero(s) * float(np.sum(counts * sigma2 * e * f)) * float(counts @ r) * s.mean()
+    coherent = float(np.sum(counts * sigma2 * h ** 2 * e * r))
+    denominator = np.count_nonzero(s) * float(np.sum(counts * sigma2 * e ** 2)) * float(counts @ r) * s.mean()
     return ((np.sqrt(s).sum() ** 2 - s.sum()) * coherent + s.sum() * diagonal) / denominator
 
 
-def balanced_step(spaces, rows, cols, iterations: int, tau: float, kurt=GAUSSIAN) -> tuple[float, float]:
+def balanced_step(spaces, rows, cols, iterations: int, tau: float) -> tuple[float, float]:
     """(gain, size) of `update_norms.Balanced.balance` (side "in"; "out" is the transposed law): alternating row and
     column l2 normalisations, rows first and last, times sqrt(n). In the limit each normalisation divides by a
     deterministic diagonal form, rows by sqrt(Sum a_k u_k^2), columns by sqrt(Sum b_k v_k^2): a = sigma^2 first, then
@@ -308,7 +272,7 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float, kurt=GAUSSIAN
     Sum s^(1/2) Sum_k sigma_k^2 E[u_k^2 / sqrt(Sum a u^2)] E[v_k^2 / sqrt(Sum b v^2)] and size = sqrt(m' n) (m', n' the
     nonzero rows and columns). A limit m, n -> inf at any K, error O(1 / m_eff + 1 / n_eff), refused for m_eff or n_eff
     <= 2; one iteration is the exact rows step. From three normalisations a rank-one G (one live row or column) balances
-    to sign(G) (n / n')^(1/2) exactly. Rows under ``tau`` times the mean row RMS are zeroed, moving gain and size by
+    to sign(G) (n / n')^(1/2), exactly at tau = 0. Rows under ``tau`` times the mean row RMS are zeroed, moving gain and size by
     O(their share): refused where the Gaussian ensemble's bound on that share (`_dropped_rows`) exceeds 1 / min(m, n)."""
     p, s = _vector(rows, "rows"), _vector(cols, "cols")
     if iterations < 1 or iterations % 2 == 0:
@@ -327,13 +291,13 @@ def balanced_step(spaces, rows, cols, iterations: int, tau: float, kurt=GAUSSIAN
     _concentrates(s, "columns")
     functional = 1.0
     if spaces is not None:
-        sigma2, counts, _, dof_d, dof_x = _forms(spaces, kurt)
+        sigma2, counts, _ = coordinates(spaces)
         row_form = sigma2
         for _ in range(iterations // 2):
-            col_form = sigma2 * _weights(row_form, counts, inverse_weights, dof_d)
-            row_form = sigma2 * _weights(col_form, counts, inverse_weights, dof_x)
-        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights, dof_d)
-                                  * _weights(col_form, counts, inverse_root_weights, dof_x)))
+            col_form = sigma2 * _weights(row_form, counts, inverse_weights)
+            row_form = sigma2 * _weights(col_form, counts, inverse_weights)
+        functional = float(np.sum(counts * sigma2 * _weights(row_form, counts, inverse_root_weights)
+                                  * _weights(col_form, counts, inverse_root_weights)))
     return scale * np.sqrt(p).sum() * np.sqrt(s).sum() * functional, size
 
 

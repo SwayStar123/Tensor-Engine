@@ -2,10 +2,10 @@
 realisation's G by its own ||G||_F (`newton_schulz.orthogonalise`), while `SpectralLaw.tau` is normalised at E ||G||_F^2.
 
 Each comparison is judged at Z standard errors of the simulation plus, for a law read at finite size, a declared model
-term MODEL / min(uses, rows, cols): the equivalent's O(1 / size) error (random matrix theory, not derived here). MODEL is a
-declared band, not derived: twice the worst error times size observed (0.37: the rank cap's count at 32 uses on
-32 x 32, delta 0.15; 0.28 for Muon's gain at 32 uses on 16 x 16). A
-rank-one gradient of flat parts is exact (no model term, only the standard errors and float32's rounding)."""
+band: the equivalent's finite-size error is not derived (nor does it follow one size here), so the bands are declared
+a little above the worst measured gap on these grids (MODEL: Muon's gain and size, 1.8% at 32 uses on 16 x 16 and at
+3 on 64 x 64; CAP_MODEL: the rank cap's count, 3.7% at 8 uses on 4 x 16, delta 0.15). A rank-one gradient of flat
+parts is exact (no model term, only the standard errors and float32's rounding)."""
 from __future__ import annotations
 
 import functools
@@ -28,7 +28,7 @@ from tests.patching import patch_claim, with_constants
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 Z = bands.z(tests=40)       # two-sided normal quantile, Bonferroni over the comparisons of this file
-MODEL = 0.8                 # declared model-error constant (module docstring)
+MODEL, CAP_MODEL = 0.03, 0.05      # declared relative model bands (module docstring)
 FLOAT32 = 1e-6              # relative rounding of the executed float32 quintic
 DRAWS = 10000
 GRID = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (8, 1, 64), (1, 16, 16),
@@ -45,7 +45,7 @@ def gradient_law(uses: int, rows: int, cols: int, profile=None, context=None) ->
 
 def tolerance(case, error: float) -> float:
     """Relative band for a statistic with relative standard error ``error``: exact for a rank-one gradient of flat parts."""
-    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else MODEL / min(case))
+    return Z * error + FLOAT32 + (0.0 if min(case) == 1 else MODEL)
 
 
 @dataclass(frozen=True)
@@ -164,7 +164,7 @@ CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction cou
 def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch):
     """The law's count ((lower / lo)^2) against E #{(s_j / (||G||_F + eps))^2 >= delta^2} over the draws, each over its
     own norm, and the executed size inside [lower, upper]: the upper end (the claim's) up to the standard errors, the
-    lower end (the equivalent's estimate of it) up to the standard errors and MODEL / size."""
+    lower end (the equivalent's estimate of it) up to the standard errors and CAP_MODEL."""
     delta = cap_delta(monkeypatch, delta)
     lo, hi = (float(MUON_RANK_CAP.value(k)) for k in ("lo", "hi"))
     lower, upper = SC.muon_rank_cap_range(gradient_law(*case))
@@ -172,11 +172,11 @@ def test_the_rank_cap_counts_the_executed_normalisation(case, delta, monkeypatch
     counts = executed_count(d, delta, d.norm)
     error = counts.std(ddof=1) / math.sqrt(DRAWS)
     law_count = (lower / lo) ** 2
-    band = Z * error + MODEL / min(case) * counts.mean()
+    band = Z * error + CAP_MODEL * counts.mean()
     assert abs(law_count - counts.mean()) <= band, (case, law_count, counts.mean())
     size = math.sqrt(d.square.mean())
     size_error = 0.5 * d.square.std(ddof=1) / math.sqrt(DRAWS) / size
-    assert size >= lower * (1 - MODEL / min(case)) - Z * size_error
+    assert size >= lower * (1 - CAP_MODEL) - Z * size_error
     assert size <= upper + Z * size_error
     assert upper == pytest.approx(hi * math.sqrt(min(case)), rel=1e-6)
 

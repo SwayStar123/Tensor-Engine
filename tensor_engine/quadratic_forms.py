@@ -1,4 +1,5 @@
-"""Exact expectations of roots and ratios of a Gaussian quadratic form Q = sum_k a_k z_k^2, a_k >= 0, z_k i.i.d. N(0, 1).
+"""Expectations of roots and ratios of a Gaussian quadratic form Q = sum_k a_k z_k^2, a_k >= 0, z_k i.i.d. N(0, 1), by
+quadrature with a proved discretisation bound (rounding excluded).
 
 Weights come as distinct values with (possibly huge or effective, non-integer) counts. With the Laplace transform
 L(s) = E exp(-s Q) = prod_k (1 + 2 a_k s)^(-count_k / 2), the expectations are one-dimensional integrals (s = e^x):

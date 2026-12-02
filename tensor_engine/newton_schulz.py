@@ -23,7 +23,8 @@ singular values s of A / |A|_F as a fixed scalar polynomial p, so c1 = m (E p(s)
 Marchenko-Pastur law of a Gaussian (m x n) matrix (m <= n), by quadrature; it carries the aspect ratio (c1 -> 1 for thin
 matrices) and the quintic's dependence on size. `correlation_map` is the third-chaos closure at that limit c1: an
 approximation, not a bound (at 2 x 2 the exact polar map's own c1 is 0.657, measured, below the limit's 0.7209, so the
-closure exceeds the map at small rho; on one row or column c1 is exact and the closure is the bracket's upper end);
+closure exceeds the map at small rho; on one row or column c1 is exact at eps = 0 and the closure is the bracket's
+upper end);
 `step_correlation.shape_map` measures the correction at each matrix's shape. Marchenko-Pastur is the large-matrix
 singular-value law.
 
@@ -310,8 +311,9 @@ def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonali
     """The Marchenko-Pastur limit of the linear (first-chaos) fraction c1 of orthogonalisation's correlation map for a
     Gaussian (rows x cols) matrix, by quadrature. Finite-size c1 differs (exact polar, measured: 0.644 vs 0.721 at 1 x 1,
     0.657 at 2 x 2, 0.696 at 8 x 8). The law is normalised at E |A|_F^2: refused where it holds singular values above
-    |A|_F for a map that reads them over each matrix's own norm (the quintic on 2 or 3 rows or columns). One row or
-    column is exact instead: its one singular value is |A|_F, O(A) = p(1) A / |A|_F, so c1 = (E |A|_F)^2 / n."""
+    |A|_F for a map that reads them over each matrix's own norm (the quintic where (1 + sqrt(m / n))^2 > m: 2 rows,
+    or 3 at m / n > 0.536). One row or column is exact instead (at eps = 0): its one singular value is |A|_F, O(A) =
+    p(1) A / |A|_F, so c1 = (E |A|_F)^2 / n."""
     m, n = min(rows, cols), max(rows, cols)
     if m == 1:
         return 2.0 * math.exp(2.0 * (math.lgamma((n + 1) / 2) - math.lgamma(n / 2))) / n
