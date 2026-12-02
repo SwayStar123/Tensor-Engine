@@ -678,3 +678,58 @@ def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction
     why = "copy_backward must be a shipped" if direction == "copy_backward" else "forward, delta and backward must run"
     with pytest.raises(TypeError, match=f"^route: {why}"):
         primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
+
+
+def mutual_noise_streams() -> tuple[Graph, dict]:
+    """Two streams at init n^-3, each seeded by a dropout's noise n^-8, written by a scaled RMS norm of itself (the
+    noise min(x + 1, -2)) and by a capped product of both, norm(h1 h2 + bias) n^-1 (min(x + y - 1, -1)); the streams
+    are read detached, so their gradients do not grow through those writes."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    streams = []
+    for i in (1, 2):
+        start = g.scale(g.input(f"x{i}", d, encoding="dense"), n(width=-3), name=f"start{i}")
+        streams.append(g.stream(g.dropout(start, name=f"drop{i}", ratio=n(width=-5)), f"h{i}", depth=Mono()))
+    reads = [g.stop_gradient(h, name=f"read{i}") for i, h in enumerate(streams, 1)]
+    product = g.add(g.mul(*reads, name="prod"), g.input("bias", d, encoding="dense"), name="biased")
+    cap = g.norm(product, "capped", gain=False)
+    outs = []
+    for i, (h, read) in enumerate(zip(streams, reads), 1):
+        own = g.scale(g.norm(read, f"ln{i}", gain=False), n(width=-2), name=f"own{i}")
+        h = g.residual(h, own, f"self{i}", scale=Mono())
+        outs.append(g.residual(h, g.scale(cap, n(width=-1), name=f"cross{i}"), f"crossres{i}", scale=Mono()))
+    g.loss(g.linear(g.add(*outs, name="sum"), vocab, "head"))
+    return g, {"head": ParamScales(n(width=-1), n(width=-1), n(width=-1))}
+
+
+def test_mutually_waiting_noise_streams_settle_at_the_plain_sweeps_limit(monkeypatch):
+    """`mutual_noise_streams`: holding y, the least x jumps from -2 to -1 as y crosses 1, and y's mirrors it, so every
+    equation of the exact solve waits on the other (once refused: unsettled). Settled at the fixed point the plain
+    sweeps of the same noise pass reach, more than `solve.SOLVE_AFTER` sweeps up (the capped sweeps' result)."""
+    waited, swept = [], []
+    least, exact = fixpoint._least, solve.least_swept
+
+    def spied_least(v, scale, variables, *args, **kwargs):
+        try:
+            return least(v, scale, variables, *args, **kwargs)
+        except fixpoint._Parametric:
+            waited.append((v, variables))
+            raise
+
+    def spied_swept(sweep, state):
+        found = exact(sweep, state)
+        if sweep.__qualname__ == "_propagate_noise.<locals>.sweep":
+            swept.append((sweep, found[1:]))
+        return found
+    monkeypatch.setattr(fixpoint, "_least", spied_least)
+    monkeypatch.setattr(solve, "least_swept", spied_swept)
+    d = solve.evaluate(*mutual_noise_streams(), unsettled=True)
+    assert d.unsettled == () and d.settled
+    assert any(len(variables) == 2 and {v for v, w in waited if w == variables} == variables
+               for _, variables in waited)
+    assert swept
+    for sweep, (solved, why) in swept:
+        state, passes = {}, 0
+        while (after := sweep(state, True)[-1]) != state:
+            state, passes = after, passes + 1
+        assert why is None and solved == state == {h: d.noise[h] for h in state} and passes > solve.SOLVE_AFTER
