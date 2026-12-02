@@ -6,14 +6,17 @@ import hashlib
 import os
 import pickle
 import re
+from contextlib import contextmanager
 from functools import partial
+from unittest import mock
 from pathlib import Path
 
 import torch
 
 from tensor_engine import ADAM, derive_for, finite_width, parameterize
+from tensor_engine.assumptions import FLOOR_ROWS_CHECK, POOL_LOGITS_CHECK, SINKHORN_RANGE_CHECK
 from tensor_engine.frontend import trace
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import UserModule, module_conformance
 from tests import cached
 from tests.child_process import REPO
 from tests import disk_cache
@@ -177,3 +180,24 @@ def measured(model: str) -> tuple:
     """``model``'s conformance and the sha256 of the one payload it was read from."""
     data = _payload(model)
     return pickle.loads(data), hashlib.sha256(data).hexdigest()
+
+
+# per premise check, the executed input its margin reads and a factor taking it past the premise: a floored norm's
+# rows 1e-12 of their moment (below eps), a Sinkhorn's logits 1e3 (past H*), a pool's logits 1e-2 (below its floor)
+REFUTING = {FLOOR_ROWS_CHECK: (0, 1e-6), SINKHORN_RANGE_CHECK: (0, 1e3), POOL_LOGITS_CHECK: (1, 1e-2)}
+
+
+@contextmanager
+def refuted(check: str, source: str):
+    """Every `UserModule`'s executions of op ``source`` with the input ``check`` reads scaled past its premise
+    (`REFUTING`): a planted refutation of that premise there."""
+    index, factor = REFUTING[check]
+    real = UserModule.executions
+
+    def executions(self, ops, seed):
+        found = real(self, ops, seed)
+        return {op: execs if isinstance(execs, str) or op.output.name != source else
+                [((*xs[:index], xs[index] * factor, *xs[index + 1:]), w, ctx) for xs, w, ctx in execs]
+                for op, execs in found.items()}
+    with mock.patch.object(UserModule, "executions", executions):
+        yield

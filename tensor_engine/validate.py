@@ -4888,6 +4888,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
+sinkhorn_logit_range.on_base_build = True     # its premise is about the base build's base value
 
 
 def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -4914,6 +4915,7 @@ def pool_logit_scale(model: ShippedModel | UserModule, *, seeds: int = 3, first_
 
 
 pool_logit_scale.checks = CHECKS[pool_logit_scale.__name__]
+pool_logit_scale.on_base_build = True     # its premise is about the base build's base value
 
 
 def _on_base_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
@@ -4966,6 +4968,25 @@ def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> C
 
 
 divisor_rows.checks = CHECKS[divisor_rows.__name__]
+
+
+def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
+                     seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
+    """Per check confirming a premise the derivation's located crossovers rest on (`inherited_premises`, each
+    `primitives.base.Premise.check`), its reading on the build that premise is about: ``model``'s, or for one about the
+    base value (`on_base_build`) ``base``, the trace's base build (None: ``model`` is it). `require_branch` reads the
+    sites they hold (`premises_held`) as confirmed at ``model``'s build."""
+    readings = {}
+    for check in sorted({p.check for found in inherited_premises(model.derivation).values() for p in found}):
+        run = globals()[check]      # `assumptions.CHECKS` names them by their function here
+        on = base if base is not None and getattr(run, "on_base_build", False) else model
+        readings[check] = run(on, seeds=seeds, first_seed=first_seed)
+    return readings
+
+
+def premises_held(readings: Mapping[str, CheckReading]) -> frozenset[str]:
+    """The sites `premise_readings` held: the ``confirmed`` `parameterization.require_branch` takes."""
+    return frozenset().union(*(reading.held for reading in readings.values()))
 
 
 def param_uses(graph, name: str) -> list:

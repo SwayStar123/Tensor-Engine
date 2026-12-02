@@ -9,12 +9,13 @@ read from the run past its meeting, where its derived P_eff decides the branch."
 import dataclasses
 import functools
 import math
+import re
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, finite_width
-from tensor_engine.assumptions import BALANCED_EXPOSURE
+from tensor_engine.assumptions import BALANCED_EXPOSURE, PREMISE_CHECKS
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
@@ -252,31 +253,75 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
     assert named == failed, problems
 
 
-@pytest.mark.parametrize("model", MODELS)
-def test_width_targets_apply_on_their_builds_evidence(model):
-    """At 2x and 4x the base width (every other axis at its base) every rule applies every coefficient
-    (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the premises its
-    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`); without it a rule
-    refuses."""
-    from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import COEFFICIENTS, require_branch
-    from tensor_engine.validate import UserModule, divisor_rows, upstream_floor_rows
+WIDTH_TARGETS = (2, 4, 8, 16, 32)     # ratios of the base width the targets are applied at
+
+
+def _user_module(model: str, ratio: float):
+    from tensor_engine.validate import UserModule
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
-    for ratio in (2, 4):
-        scale = {"width": traced.bases["width"] * ratio}
-        target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
-                            inputs_are_data=True, scale=scale)
-        held = upstream_floor_rows(target).held | divisor_rows(target).held
-        ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
-        refused = 0
-        for rule in rules.values():
-            require_branch(rule, ratios, COEFFICIENTS, held)
-            try:
-                require_branch(rule, ratios, COEFFICIENTS)
-            except DerivationError:
-                refused += 1
-        assert refused, f"{model} at {ratio}x: no rule needs the build's evidence"
+    return UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules, inputs_are_data=True,
+                      scale={"width": traced.bases["width"] * ratio})
+
+
+def _premises(model: str, ratio: float, base) -> frozenset[str]:
+    """The premises `premise_readings` holds on ``model``'s user module built at ``ratio`` x its base width (those
+    about the base value on ``base``)."""
+    from tensor_engine.validate import premise_readings, premises_held
+    return premises_held(premise_readings(_user_module(model, ratio), base))
+
+
+def _refusals(model: str, ratio: float, confirmed: frozenset[str]) -> dict[str, str]:
+    """Per rule of ``model`` refused at ``ratio`` x its base width (every other axis at its base) with ``confirmed``,
+    why (`require_branch`)."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, require_branch
+    traced, _, rules = derived(model)
+    ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+    found = {}
+    for name, rule in rules.items():
+        try:
+            require_branch(rule, ratios, COEFFICIENTS, confirmed)
+        except DerivationError as error:
+            found[name] = str(error)
+    return found
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_width_targets_apply_on_their_builds_evidence(model):
+    """At each `WIDTH_TARGETS` ratio of the base width (every other axis at its base) every rule applies every
+    coefficient (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the
+    premises its located crossovers rest on (`premise_readings`, those about the base value read on the base build)
+    and each divisor's own rows (`divisor_rows`); without it a rule refuses."""
+    from tensor_engine.validate import divisor_rows
+    base = _user_module(model, 1)
+    for ratio in WIDTH_TARGETS:
+        held = _premises(model, ratio, base) | divisor_rows(_user_module(model, ratio)).held
+        assert _refusals(model, ratio, held) == {}, f"{model} at {ratio}x"
+        assert _refusals(model, ratio, frozenset()), f"{model} at {ratio}x: no rule needs the build's evidence"
+
+
+@pytest.mark.parametrize("check", PREMISE_CHECKS)
+def test_a_refuted_premise_refuses_the_width_targets_resting_on_it(check):
+    """On DeepSeek-V4.1's reduced replica at 8x its base width, with every premise the harness reads confirmed but one
+    source of ``check`` planted refuted (`coverage_replica.refuted`), exactly the rules whose located crossovers rest
+    on that source refuse there, each naming it as not confirmed."""
+    from tensor_engine.parameterization import inherited_premises
+    from tests.coverage_replica import refuted
+    model, ratio = "deepseek_v41", 8
+    _, derivation, rules = derived(model)
+    sources = sorted({p.source for found in inherited_premises(derivation).values() for p in found if p.check == check})
+    assert sources, f"{model}: no location rests on {check}"
+    planted, base = sources[0], _user_module(model, 1)
+    clean = _premises(model, ratio, base)
+    assert set(sources) <= clean and _refusals(model, ratio, clean) == {}
+    with refuted(check, planted):
+        held = _premises(model, ratio, base)
+    assert held == clean - {planted}
+    resting = {name for name, rule in rules.items() for p in rule.past_crossover if planted in p.premise}
+    refusals = _refusals(model, ratio, held)
+    assert resting and set(refusals) == resting, refusals
+    assert all(re.search(rf"premises not confirmed: [^)]*\b{re.escape(planted)}\b", why) for why in refusals.values())
 
 
 @pytest.mark.parametrize("model", MODELS)

@@ -1653,7 +1653,8 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         return
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.initialize(cfg, model)
-    info = {"traced": traced, "derivation": derivation, "rules": edited}
+    info = {"traced": traced, "derivation": derivation, "rules": edited, "confirmed": frozenset(),
+            "reference_confirmed": frozenset()}
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.make_groups(cfg, arms.construct(cfg), info)
     with pytest.raises(DerivationError, match=f"{name} at ratios"):

@@ -142,6 +142,11 @@ class PastCrossover:
         beyond = certified.sign_of_log([*moved, (Fraction(at), Fraction(-1))])
         return beyond >= 0 if self.side == "past" else beyond < 0
 
+    def refusal(self, confirmed: frozenset[str]) -> str:
+        """It as a refusal at a build with ``confirmed`` names it: with its premises not confirmed there."""
+        missing = sorted(set(self.premise) - confirmed)
+        return f"{self} (premises not confirmed: {', '.join(missing)})" if missing else str(self)
+
     def __str__(self) -> str:
         if self.tail is not None:
             return f"{', '.join(self.fields)} undetermined {self.tail}"
@@ -243,7 +248,7 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
     `require_branch`)."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    off = [f"{name}: {p}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
+    off = [f"{name}: {p.refusal(confirmed)}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
     if off:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
@@ -266,7 +271,7 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
+    off = [p.refusal(confirmed) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover
            if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if off:

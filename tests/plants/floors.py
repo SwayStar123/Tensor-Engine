@@ -22,7 +22,7 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _Same,
-                                   divisor_rows, floor_branch, upstream_floor_rows)
+                                   divisor_rows, floor_branch, premise_readings, premises_held, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -142,6 +142,34 @@ def _inherited(sourceless: bool):
         return inherited_premises(_pool_premised())
 
 
+def _premised_model(check: str, refuted: bool):
+    """A model whose located crossover rests on ``check``'s premise, ``refuted`` there: h's input at 1e-5 (rows
+    below eps), the Sinkhorn's logits unscaled (past H*), the pool's executed logits at a quarter."""
+    if check == "floor":
+        d = derive_for(eps._premised(1e-5 if refuted else 1.0), ADAM)
+    elif check == "sinkhorn":
+        d = eps._premised_mhc() if refuted else _scaled_mhc()
+    else:
+        d = _pool_premised()
+    shipped = ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
+    if check != "pool" or not refuted:
+        return shipped
+    return eps.Replayed(d, lambda ops, seed: {op: [((xs[0], xs[1] * 0.25), w, ctx) for xs, w, ctx in found]
+                                              for op, found in shipped.executions(ops, seed).items()})
+
+
+def _premises_applied(check: str, refuted: bool) -> None:
+    """Every rule of `_premised_model` applied at 2x its base width (inside each premised location) with the premises
+    `premise_readings` confirms on it: refused where one is refuted."""
+    model = _premised_model(check, refuted)
+    confirmed = premises_held(premise_readings(model, seeds=eps.SEEDS))
+    rules = parameterize(model.derivation, ADAM)
+    ratios = {axis: 2 if axis == "width" else 1 for rule in rules.values() for p in rule.past_crossover
+              for axis, _ in p.orders}
+    for rule in rules.values():
+        require_branch(rule, ratios, ("multiplier", "init_std", *STEP_FIELDS), confirmed)
+
+
 def _divisor_rows(latent_eps: float | None, ratio: int):
     """`divisor_rows` on `_LatentModule` built at ``ratio`` x its base width (eps 0.02: its latent rows, above it at the
     base, below it by 16x)."""
@@ -234,7 +262,15 @@ PLANTS = {
     "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine(), torch.float32),
                                                      lambda: other_eps(*_machine(), torch.float64)),
     "tensor_engine.parameterization:require_branch": guards(
-        lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
+        lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError)
+    + tuple(Plant(lambda c=check: _premises_applied(c, True), lambda c=check: _premises_applied(c, False),
+                  raises=DerivationError) for check in ("floor", "sinkhorn", "pool")),
+    "tensor_engine.validate:premise_readings": tuple(
+        Plant(lambda c=check: premise_readings(_premised_model(c, True), seeds=eps.SEEDS),
+              lambda c=check: premise_readings(_premised_model(c, False), seeds=eps.SEEDS),
+              fired=lambda found: any(reading.refuted for reading in found.values()),
+              silent=lambda found: bool(found) and all(reading.confirmed for reading in found.values()))
+        for check in ("floor", "sinkhorn", "pool")),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),

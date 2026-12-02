@@ -2327,3 +2327,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
   batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
   (class, attributes, parameter and buffer values and identity).
+- **Release harness confirms its premises (2026-12-02, todo O26 a).** `validate.premise_readings` runs every check
+  the derivation's located crossovers rest on (`Premise.check`), each on the build its premise is about (Sinkhorn and
+  pool on the base build); `arms.initialize` applies init, multipliers and groups with what it holds at the target and
+  reference builds. A refusal names the premises not confirmed. DeepSeek-V4.1's reduced replica applies every rule at
+  2x .. 32x its width; a planted refutation of each check refuses exactly the rules resting on it.
