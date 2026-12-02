@@ -661,6 +661,10 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+# the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
+# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention)
+SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
+                           for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -670,6 +674,9 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    # `SPREAD_MEMBERS` is a feature softmax's over its members, not a grouped one's over a position axis
+    **{key: {"members over a feature dim": lambda op, init: "groups" not in op.attrs}
+       for key in SPREAD_FEATURE_READINGS},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -751,10 +758,6 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
-# the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
-# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention)
-SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
-                           for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
