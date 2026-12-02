@@ -83,19 +83,21 @@ def exposure_units(d: Derivation) -> dict[str, Mono | Undetermined]:
     return units
 
 
-def _at_exposure(scale: TrainingScale, exposure: Exposure) -> tuple[TrainingScale, Mono, Mono]:
+def _at_exposure(scale: TrainingScale, exposure: Exposure, batch_sum: bool) -> tuple[TrainingScale, Mono, Mono]:
     """``scale`` with its stated mean gradient and displacement read at the parameter's own batch B E and tokens D E,
-    and those two."""
+    then under a batch-sum objective (`_summed`: the global B, never B E), and those two."""
     moved = {name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
              for name, value in (("mean_gradient", scale.mean_gradient), ("displacement", scale.displacement))}
-    return replace(scale, **moved), B + exposure.scale, D + exposure.scale
+    at = replace(scale, **moved)
+    return _summed(at) if batch_sum else at, B + exposure.scale, D + exposure.scale
 
 
-def step_root_moment(scale: TrainingScale, exposure: Exposure,
-                     unit: Mono | Undetermined) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
+def step_root_moment(scale: TrainingScale, exposure: Exposure, unit: Mono | Undetermined,
+                     batch_sum: bool = False) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The step gradient's root second moment along batch and duration in the rule's units (`schedule`'s at
-    ``exposure``, moved by ``unit``, `exposure_units`), what it rests on, and why it is not determined."""
-    at, batch, tokens = _at_exposure(scale, exposure)
+    ``exposure`` and ``batch_sum``, moved by ``unit``, `exposure_units`), what it rests on, and why it is not
+    determined."""
+    at, batch, tokens = _at_exposure(scale, exposure, batch_sum)
     _, b, dominance, error = at.moments(batch=batch, tokens=tokens, require_first=False)
     if isinstance(unit, Undetermined):
         return None, (dominance,), unit.reason
@@ -104,13 +106,12 @@ def step_root_moment(scale: TrainingScale, exposure: Exposure,
 
 
 def parameter_training(d: Derivation, training: TrainingScale | Mapping[str, TrainingScale],
-                       name: str) -> TrainingScale:
-    """``name``'s batch / duration assumptions (``training``: one, or one per parameter) as its schedule and step
-    moments read them: under a batch-sum objective, `_summed`."""
+                       name: str) -> tuple[TrainingScale, bool]:
+    """``name``'s batch / duration assumptions (``training``: one, or one per parameter) and whether the objective sums
+    the batch: its schedule and step moments read both (``batch_sum``)."""
     if isinstance(training, Mapping) and name not in training:
         raise ValueError(f"{name}: missing batch/duration assumptions")
-    group = training[name] if isinstance(training, Mapping) else training
-    return _summed(group) if _objective_batch(d.graph) else group
+    return training[name] if isinstance(training, Mapping) else training, _objective_batch(d.graph)
 
 
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
@@ -154,14 +155,14 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     for name, r in d.params.items():
         if r.mu is None:         # frozen or untrained: no step
             continue
-        group = parameter_training(d, training, name)
+        group, batch_sum = parameter_training(d, training, name)
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name], unit=units[name],
+            scheduled = schedule(data, group, exposure=exposures[name], unit=units[name], batch_sum=batch_sum,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
@@ -205,8 +206,8 @@ def _objective_batch(graph) -> bool:
 
 
 def _summed(scale: TrainingScale) -> TrainingScale:
-    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B. A
-    parameter seeing an exposed batch (an expert) has no iso-horizon family then: `schedule` leaves it undetermined."""
+    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B (read
+    after the exposure, `_at_exposure`: an expert's sum is still over all B tokens)."""
     return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
 
 
@@ -1111,7 +1112,7 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
-             unit: Mono | Undetermined | None = None, parameter_scale: Mono | None = None,
+             unit: Mono | Undetermined | None = None, batch_sum: bool = False, parameter_scale: Mono | None = None,
              zero_init: bool | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
@@ -1131,7 +1132,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). ``exposure``: read per selected token at batch B E and tokens D E; lr, eps, decay and
     gradient-coupled L2 are returned in the rule's gradient units, moved by ``unit`` (`exposure_units`; None: the
-    independent reading, `exposure_unit`; undetermined: every gradient-read exponent undetermined).
+    independent reading, `exposure_unit`; undetermined: every gradient-read exponent undetermined). ``batch_sum``:
+    the objective sums the batch, every gradient times the global B after the exposure (`_at_exposure`).
     Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
@@ -1162,7 +1164,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
-    scale, batch, tokens = _at_exposure(scale, exposure)
+    scale, batch, tokens = _at_exposure(scale, exposure, batch_sum)
     horizon = batch - tokens
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]

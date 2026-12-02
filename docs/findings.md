@@ -467,7 +467,9 @@ before they are relied on.
     its exact reference constant in numeric certificates; the schedule's gradient-unit exponents are returned in the
     rule's units, where an expert on its matched family moves like a dense parameter, and refused where its trained
     gradient sums the selected terms coherently. Open: late-run sqrt(v) of experts falls faster than N^-1/2, likely an
-    N-dependent trajectory (findings_log 2026-11-30). A metric-weighted B_noise for Adam is an unproved extension.
+    N-dependent trajectory (findings_log 2026-11-30); DeepSeek-V4.1's router eps reads about 0.1 below the experts'
+    -1/2 along experts, inside the release band (findings_log 2026-12-02). A metric-weighted B_noise for Adam is an
+    unproved extension.
   - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
     duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
     share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
@@ -704,6 +706,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)](findings_log.md#2026-12-02--deepseek-v41s-router-eps-slopes-sit-below-the-experts--12-open)
 - [A routed parameter's schedule double-counted its exposure in gradient units](findings_log.md#2026-11-30--a-routed-parameters-schedule-double-counted-its-exposure-in-gradient-units)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)

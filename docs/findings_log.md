@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)
+
+The experts-axis release rerun at #519's code clears the 16 routed eps / damped misses with no new failure (each
+measured slope unchanged; engine 0 -> -1/2). The 6 expert eps rows read -0.499 to -0.510 (se 0.004-0.005). The two
+router rows read -0.589 (dec) and -0.607 (enc) against -1/2 (se 0.010), and the enc router's damped row -0.581
+(se 0.014). They pass only through the unchanged `SMALL_SIZES` band; at zero allowance all three fail.
+- The MoE toy's router step-1 slope agrees: -0.536 [-0.583, -0.490]; its experts' read -0.52.
+- The exposure law is not the cause: it moves experts and routers alike, and the experts' rows match.
+- Open finite-range discrepancy in the router's gradient along experts; no known_misses entry (the rows pass). The
+  router's width slope is owned by lead cbc162bd.
+
 ## 2026-11-30 — A routed parameter's schedule double-counted its exposure in gradient units
 
 `sde.schedule` derives a routed parameter per selected token (batch B E, tokens D E: per-step RMS sigma (B E)^-1/2), but

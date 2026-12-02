@@ -334,8 +334,8 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
         gain = schedules[name].gain if name in schedules else Mono()
         if training is not None:
-            b, read, error = step_root_moment(parameter_training(d, training, name), rule.exposure,
-                                              schedules[name].unit)
+            group, batch_sum = parameter_training(d, training, name)
+            b, read, error = step_root_moment(group, rule.exposure, schedules[name].unit, batch_sum)
             gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
             assumes.extend(read)
         moments = (None, None, None, None)

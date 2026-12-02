@@ -1,6 +1,7 @@
 """The loss boundary's objective (`objectives.Objective`, `Graph.loss`): its law and its reductions over features,
 positions and batch are derived from a traced objective's ops or declared, bound by every reader, never defaulted."""
 from fractions import Fraction
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -11,7 +12,8 @@ from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph
                            format_table, parameterize, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
-from tensor_engine.sde import TrainingScale, parameter_schedules
+from tensor_engine import sde
+from tensor_engine.sde import TrainingScale, parameter_schedules, parameter_training
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.tp import kappa
@@ -140,26 +142,53 @@ def test_a_batch_sums_step_moment_reads_as_its_schedule_does_in_precision_and_co
     assert all(summed - mean == Mono.of(batch=1) for mean, summed in zip(read["mean"], read["sum"])), read
 
 
-def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undetermined():
-    """A batch-sum objective multiplies every gradient by the global B: a dense parameter's SGD lr drops by B; an
-    expert, whose schedule reads its exposed batch, gets no iso-horizon family and is left undetermined, never scaled
-    by its exposure."""
+def _summed_moe_shifts() -> dict:
+    """{(optimizer, parameter): (exposed, lr, eps, step root moment)}, each the batch sum's minus the mean's (the sum's
+    own where either is not a monomial), on a top-k MoE at the matched scale."""
     from tensor_engine.model_zoo.models import topk_moe
-    schedules = {}
+    read = {}
     for reduce in ("mean", "sum"):
         graph = topk_moe(growing_experts=True)
         (t,) = graph.loss_inputs
         graph.objectives[t] = Objective("cross_entropy", "sum", "mean", reduce)
-        schedules[reduce] = parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
-    exposed = {name for name, s in schedules["mean"].items() if s.exposure.scale.powers}
-    assert exposed and exposed < set(schedules["mean"])
-    assert all(isinstance(schedules["mean"][name].lr, Mono) for name in schedules["mean"])
-    for name, mean in schedules["mean"].items():
-        summed = schedules["sum"][name].lr
-        if name in exposed:
-            assert "no iso-horizon family" in summed.reason, name
-        else:
-            assert summed - mean.lr == -Mono.of(batch=1), name
+        for opt in (SGD, ADAM):
+            d = derive_for(graph, opt)
+            for name, s in parameter_schedules(d, opt, MATCHED).items():
+                group, batch_sum = parameter_training(d, MATCHED, name)
+                b = sde.step_root_moment(group, s.exposure, s.unit, batch_sum)[0]
+                read.setdefault((opt.name, name), []).append((bool(s.exposure.scale.powers), s.lr, s.eps, b))
+    return {key: (mean[0], *(s - m if isinstance(s, Mono) and isinstance(m, Mono) else s
+                             for m, s in zip(mean[1:], summed[1:])))
+            for key, (mean, summed) in read.items()}
+
+
+def _summed_like_the_dense(shifts: dict) -> bool:
+    """Whether every parameter, exposed or not, moves as a dense one under the batch sum: SGD's lr by B^-1, Adam's lr
+    not at all and its eps and the step's root moment by B."""
+    batch = Mono.of(batch=1)
+    expected = {"sgd": (-batch, None, batch), "adam": (Mono(), batch, batch)}
+    return all(shift[1:] == expected[opt] for (opt, _), shift in shifts.items())
+
+
+def test_a_batch_sum_scales_every_step_by_the_global_b_exposed_or_not():
+    """A batch-sum objective multiplies every gradient, its mean and noise alike, by the global B, read after the
+    exposure (`sde._at_exposure`): an expert's schedule and step moment move as a dense parameter's, by B, never B E
+    (which would move its dominant moment and refuse its matched schedule)."""
+    shifts = _summed_moe_shifts()
+    assert {exposed for exposed, *_ in shifts.values()} == {True, False}
+    assert _summed_like_the_dense(shifts), shifts
+
+
+def test_a_batch_sum_read_before_the_exposure_is_caught():
+    """Planted fault: the global B applied before the exposure's substitution reads B E on the mean alone; the
+    regression above fails on it."""
+    def before(scale, exposure, batch_sum):
+        return original(sde._summed(scale) if batch_sum else scale, exposure, False)
+    original, clean = sde._at_exposure, _summed_moe_shifts()
+    with mock.patch.object(sde, "_at_exposure", before):
+        shifts = _summed_moe_shifts()
+    assert not _summed_like_the_dense(shifts)
+    assert all(shifts[key] == shift for key, shift in clean.items() if not shift[0])    # dense parameters unmoved
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():
