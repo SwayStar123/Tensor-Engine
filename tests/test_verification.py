@@ -10,10 +10,11 @@ import pytest
 
 from tensor_engine import (ADAM, SGD, derive, derive_for, export_rules, lint, load_rules, parameterize, validate,
                            verification)
-from tensor_engine.assumptions import DECAY_STEP_STATIONARITY
-from tensor_engine.exponents import Mono
+from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, UnitInit, _rendered
+from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PRODUCT_COEFFICIENTS, MultiplierFree, UnitInit,
+                                            _rendered, solve_reads)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
@@ -92,11 +93,15 @@ def test_a_level_is_never_stronger_than_either_part(adam_mlp):
     assert all(order(v.level) <= min(order(v.value.level), order(v.exists.level)) for v in found)
 
 
-def test_a_tampered_existence_or_value_part_is_refused_on_load(adam_mlp):
-    """The existence part is exported once; emptied with every value part and each level raised to match, the
-    assumptions the rules rest on name no part any more."""
+def _exported(d, rules):
+    return json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
+
+
+def test_load_refuses_a_premise_dropped_from_every_part_of_its_owner(adam_mlp):
+    """Load's consistency check (`rules_data._require_charged`): the existence part, exported once, emptied with every
+    value part and each level raised to match leaves the rules' premises named by no part."""
     d, rules = adam_mlp
-    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    data = _exported(d, rules)
     assert load_rules(copy.deepcopy(data)).rules == rules
     empty = dict.fromkeys(("uncredited", "stated", "issues"), [])
     data["exists"] = empty
@@ -106,6 +111,34 @@ def test_a_tampered_existence_or_value_part_is_refused_on_load(adam_mlp):
                 entry.update(value=empty, level="proved")
     with pytest.raises(ValueError, match="no verification part names its assumptions"):
         load_rules(data)
+
+
+def test_load_does_not_check_which_coefficient_a_premise_is_attributed_to(adam_mlp):
+    """Which coefficient a premise reaches needs the rendering, which load does not have: a premise moved off one
+    coefficient while another of its parameter's carries it loads, its levels still matching their parts; dropped
+    from all of them it is refused."""
+    d, rules = adam_mlp
+    data = _exported(d, rules)
+    entries = data["parameters"]["W_h1"]["entries"]
+    entries["lr"]["value"]["stated"].remove(DECAY_STEP_STATIONARITY.name)
+    loaded = load_rules(copy.deepcopy(data)).rules["W_h1"].verification
+    assert DECAY_STEP_STATIONARITY.name not in loaded["lr"].value.stated
+    assert DECAY_STEP_STATIONARITY.name in loaded["eps"].value.stated
+    assert all(v.level is verification.weakest(v.value.level, v.exists.level) for v in loaded.values())
+    for c in ("eps", "weight_decay"):
+        entries[c]["value"]["stated"].remove(DECAY_STEP_STATIONARITY.name)
+    with pytest.raises(ValueError, match="no verification part names its assumptions"):
+        load_rules(data)
+
+
+def test_a_pruning_premise_reaches_every_coefficient():
+    """A parameter `unstepped_graph` drops under the loss's invariance changes the solved graph for every coefficient:
+    its premises are in the shared existence part."""
+    from tests.test_exact_arithmetic import _attention
+    d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
+    assert d.unstepped["b_k"] == (LOSS_INVARIANT_PARAMETER,)
+    for rule in parameterize(d, ADAM).values():
+        assert all(LOSS_INVARIANT_PARAMETER.name in v.exists.stated for v in rule.verification.values())
 
 
 def _shifted(d):
@@ -120,38 +153,57 @@ def _shifted(d):
 
 def _solve_probe(d, gauge, training=MATCHED, unread=()) -> tuple[set, set, set]:
     """(the coefficients declared not to read the solve, those of them a moved solve changes, the declared readers it
-    changes), each as (rule, coefficient); ``unread``: coefficients planted as declared solve-free (`Reads.solve`)."""
+    changes), each as (rule, coefficient); ``unread``: coefficients planted as declared solve-free (`Reads.solve`).
+    Its power: every declared reader kind computed from the scales moves somewhere (a scheduled 1 - beta clock is
+    charged for the uses the solve selects, which no moved scale changes)."""
     _, rules, reads = _rendered(d, ADAM, gauge, training, "update", None)
     moved = _rendered(_shifted(d), ADAM, gauge, training, "update", None)[1]
     free = {(n, c) for n, by in reads.items() for c, r in by.items()
             if (not r.solve or c in unread) and getattr(rules[n], c) is not None}
     changed = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) != getattr(moved[n], c)}
-    readers = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None} - free
-    assert {c for _, c in changed & readers} == {c for _, c in readers}     # power: every reader kind moves somewhere
+    readers = {(n, c) for n, rule in rules.items() for c in PRODUCT_COEFFICIENTS if getattr(rule, c) is not None} - free
+    assert {c for _, c in changed & readers} == {c for _, c in readers}
     return free, changed & free, changed - free
 
 
+@pytest.mark.parametrize("training", [None, MATCHED], ids=["unscheduled", "scheduled"])
 @pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
-def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, gauge):
-    """The gauge's (`Gauge.reads_solve`) and the 1 - beta clocks' declarations, executed: moving every solved scale
-    leaves each declared solve-free coefficient as rendered and moves every declared reader kind (the probe's power)."""
+def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, gauge, training):
+    """The gauge's (`solve_reads`) and the unscheduled 1 - beta clocks' declarations, executed: moving every solved
+    scale leaves each declared solve-free coefficient as rendered and moves every declared reader kind."""
     d = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM)
-    free, wrong, readers = _solve_probe(d, gauge)
-    unread = {c for c in ("multiplier", "init_std") if c not in gauge.reads_solve}
-    assert {c for _, c in free} == unread | {"one_minus_beta1", "one_minus_beta2"}
-    assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *gauge.reads_solve}
+    free, wrong, readers = _solve_probe(d, gauge, training)
+    unread = {c for c in ("multiplier", "init_std") if c not in solve_reads(gauge)}
+    assert {c for _, c in free} == unread | ({"one_minus_beta1", "one_minus_beta2"} if training is None else set())
+    assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *solve_reads(gauge)}
 
 
 def test_the_solve_probe_catches_a_wrong_solve_free_declaration():
-    """Planted: a gauge declaring its reader solve-free, and a rule's lr declared so (`Reads.solve` False)."""
+    """Planted: a gauge declaring its own multiplier's reader solve-free, and a rule's lr declared so (`Reads.solve`
+    False)."""
     class Unread(MultiplierFree):
         reads_solve = ()
+
+        def multiplier(self, r):
+            return ONE
     d = derive_for(M.mlp(2), ADAM)
     free, wrong, _ = _solve_probe(d, Unread())
     assert {c for _, c in wrong} == {"init_std"} and wrong <= free
     free, wrong, _ = _solve_probe(d, MultiplierFree(), unread=("lr",))
     assert {c for _, c in wrong} == {"lr"} and wrong <= free
+
+
+def test_a_gauge_overriding_its_declared_multiplier_is_charged_in_full(adam_mlp):
+    """`Gauge.reads_solve` holds for the multiplier of the class declaring it: a subclass's own is charged."""
+    class Overriding(MultiplierFree):
+        def multiplier(self, r):
+            return ONE
+    d, _ = adam_mlp
+    assert solve_reads(Overriding()) == GAUGED and solve_reads(MultiplierFree()) == ("init_std",)
+    lp = verification.exists(d)
+    for rule in parameterize(d, ADAM, Overriding()).values():
+        assert all(set(lp.stated) <= set(rule.verification[c].value.stated) for c in GAUGED if c in rule.verification)
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):
@@ -198,7 +250,7 @@ def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
 
 def _bare(graph, claims, stated=(), issues=()):
     return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           param_stated={}, unresolved=list(issues))
+                           param_stated={}, unstepped={}, unresolved=list(issues))
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):

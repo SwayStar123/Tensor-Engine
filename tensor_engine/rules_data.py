@@ -733,8 +733,10 @@ def _load_verification(level, links, value, exists: Part, where: str, *, undeter
 
 
 def _require_charged(owner: str, rests_on: set[str], solve: Part, found) -> None:
-    """Refuse ``owner``'s (a parameter's, or the derivation's) verification parts, the existence part ``solve`` and
-    its coefficients' ``found``, where they drop an assumption it ``rests_on`` or name one beyond it and ``solve``."""
+    """A consistency check of ``owner``'s (a parameter's, or the derivation's) verification parts, the existence part
+    ``solve`` and its coefficients' ``found``: refuse their union dropping an assumption it ``rests_on`` or naming one
+    beyond it and ``solve``. Which coefficient a premise reaches needs the rendering, which load does not have: not
+    checked."""
     named = set(solve.stated).union(*(v.value.stated for v in found))
     if dropped := sorted(rests_on - named):
         raise ValueError(f"{owner}: no verification part names its assumptions {dropped}")
@@ -795,7 +797,8 @@ def _load_capture(data, name: str) -> Capture | None:
 
 def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
-    checked against their parameters' entries and rests_on; a factor's are taken as stored."""
+    checked against their parameters' entries and rests_on; a factor's are taken as stored. Verification parts are
+    checked for consistency only (`_require_charged`; a level against its parts), not re-derived."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}

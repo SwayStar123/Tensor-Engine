@@ -179,8 +179,9 @@ the shared top-level `exists` links and its parameter's `verification` misses), 
 it reads is Lean-credited, nothing stated), `derived` (some claim it reads has no Lean credit), `stated` (it rests on
 named assumptions or the derivation's unresolved issues), `conformance-failed` (an executed check misses:
 `validate.misses` of a conformance run, applied by `verification.failed` or `lint(..., conformance=...)`) or
-`undetermined`. It has two parts: that the derivation exists (shared: every link of the solve) and its value given that.
-`verification.summary(rules)` prints the counts per level, per level of the value parts, and the parameters at each.
+`undetermined`. It has two parts: that the derivation exists (shared: every link of the solve) and its value given that;
+`load_rules` checks the parts' consistency, not which coefficient each premise reaches. `verification.summary(rules)`
+prints the counts per level, per level of the value parts, and the parameters at each.
 
 For a hand-built IR, the same path starts with a `Graph`:
 

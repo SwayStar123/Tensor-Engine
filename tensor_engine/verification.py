@@ -83,13 +83,11 @@ class Verification:
 @dataclass(frozen=True)
 class Reads:
     """What one rendered coefficient's value reads beyond the derivation's existence (`parameterization._rendered`).
-    A 1 - beta clock reads the schedule (`sde.schedule`: memory clocks, the training scale, `zero_init`, declared
-    structure) at its exposure (`sde.parameter_exposures`: op attrs over `Derivation.trained_uses`), never a solved
-    scale; those uses may carry an unresolved issue, so it takes the solve's issues."""
-    solve: bool = True                  # the LP's solution (a `ParamResult`'s scales; `Gauge.reads_solve`)
+    A scheduled 1 - beta clock reads its exposure over `Derivation.trained_uses`, which the solve's gradient-scale
+    reading selects: it reads the solve."""
+    solve: bool = True                  # the LP's solution (a `ParamResult`'s scales, its uses; `solve_reads`)
     rendering: bool = True              # a rendering computation (the optimizer calculus, the schedule)
     stated: tuple[Stated, ...] = ()     # the assumptions only its rendering states
-    issues: bool = False                # the solve's unresolved issues, where it does not read the solve
 
 
 PART_LEVELS = tuple(Level)[list(Level).index(Level.STATED):]     # a `Part`'s, weakest first
@@ -104,9 +102,10 @@ def credited(claim: str) -> bool:
 
 
 def charged(d, rules: Mapping) -> tuple:
-    """Every assumption ``d`` and its rendering state: the derivation's, every parameter's (`Derivation.param_stated`)
-    and every rendered rule's (`Rule.assumes`)."""
+    """Every assumption ``d`` and its rendering state: the derivation's, every parameter's (`Derivation.param_stated`),
+    the pruning's that shaped the solved graph (`Derivation.unstepped`) and every rendered rule's (`Rule.assumes`)."""
     return tuple(dict.fromkeys((*d.stated, *(s for found in d.param_stated.values() for s in found),
+                                *(s for found in d.unstepped.values() for s in found),
                                 *(s for rule in rules.values() for s in rule.assumes))))
 
 
@@ -129,14 +128,12 @@ def verified(d) -> Verification:
 
 
 def _value(shared: Part, reads: Reads, rendering: tuple[str, ...]) -> Part:
-    """A coefficient's value part: ``shared``'s links where it reads the solve (its issues also where `Reads.issues`),
-    the ``rendering``'s uncredited claims where it reads the solve or a rendering computation, and its rendering's own
-    assumptions."""
+    """A coefficient's value part: ``shared``'s links where it reads the solve, the ``rendering``'s uncredited claims
+    where it reads the solve or a rendering computation, and its rendering's own assumptions."""
     solve = shared if reads.solve else Part()
     claims = rendering if reads.solve or reads.rendering else ()
     return Part(tuple(dict.fromkeys((*solve.uncredited, *claims))),
-                tuple(dict.fromkeys((*solve.stated, *(s.name for s in reads.stated)))),
-                shared.issues if reads.solve or reads.issues else ())
+                tuple(dict.fromkeys((*solve.stated, *(s.name for s in reads.stated)))), solve.issues)
 
 
 def statuses(d, rules: Mapping, rendered: Iterable[str],

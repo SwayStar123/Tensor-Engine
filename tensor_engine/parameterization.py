@@ -47,8 +47,8 @@ class Gauge:
     """Where scale sits between a stored weight and its forward multiplier (`MultiplierFree`, `UnitInit`)."""
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
-    # its rendered coefficients whose value reads the solve's scales: hand-declared, executed by the probe of
-    # `tests/test_verification.py`
+    # its rendered coefficients whose value reads the solve's scales: hand-declared for the class's own `multiplier`
+    # (`solve_reads`), executed by the probe of `tests/test_verification.py`
     reads_solve = ("multiplier", "init_std")
 
     def multiplier(self, r: ParamResult) -> Mono:
@@ -547,7 +547,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         # a step's size: lr's effect rests on the decayed radius (the gradient scale) and the selections' eps reads
         under = tuple(s for tail in selections.get(name, ()) for s in tail.under)
         step = common + unit_base + decay + decay_box + under
-        clock = Reads(False, extra is not None, common, extra is not None)
+        clock = Reads(stated=common) if extra is not None else Reads(False, False, common)     # unscheduled: ONE
         reads[name] = {**_gauged(gauge, exchanges + unit_base), "lr": Reads(stated=step),
                        "eps": Reads(stated=step + onset_eps), "weight_decay": Reads(stated=step),
                        "one_minus_beta1": clock, "one_minus_beta2": clock}
@@ -573,11 +573,19 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return d, {name: rules[name] for name in d.source.params if name in rules}, reads
 
 
+def solve_reads(gauge: Gauge) -> tuple[str, ...]:
+    """``gauge``'s `Gauge.reads_solve` where the class declaring it defines the `multiplier` it renders by; else every
+    coefficient a gauge renders (a subclass overriding the multiplier is charged in full)."""
+    mro = type(gauge).__mro__
+    declared = next(k for k in mro if "reads_solve" in vars(k))
+    return declared.reads_solve if declared is next(k for k in mro if "multiplier" in vars(k)) else GAUGED
+
+
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:
-    """What ``gauge``'s coefficients read: the solve where it says so (`Gauge.reads_solve`), and ``stated``."""
-    found = {}
+    """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``."""
+    found, reads = {}, solve_reads(gauge)
     for c in GAUGED:
-        solve = c in gauge.reads_solve
+        solve = c in reads
         found[c] = Reads(solve, solve, stated)
     return found
 
