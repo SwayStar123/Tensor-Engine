@@ -26,7 +26,7 @@ from functools import lru_cache
 import numpy as np
 
 from .errors import QuadratureRefused
-from .float_intervals import PI, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up
+from .float_intervals import PI, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up, where
 
 TOLERANCE = 1e-10                   # the largest relative half-width a reading returns; above it the reading refuses
 STEP = 1 / 8                        # the outer lattice's step in u = log t
@@ -200,8 +200,11 @@ def _complement(sigma: float, u: np.ndarray) -> Box:
         grow = (Box.of(u[:, None]) + s_box * z).exp()
         rest = one_minus_exp(grow)
         log_terms = rest.log() - z.square() * 0.5 - LOG_ROOT_2PI
-        # d log f / dz = -z + sigma x / (e^x - 1), e^x - 1 = (1 - e^-x) e^x
-        slope = -z + s_box * grow / (rest * grow.exp())
+        # d log f / dz = -z + sigma x / (e^x - 1), e^x - 1 = (1 - e^-x) e^x; x / (e^x - 1) in (0, 1] where that underflows
+        den = rest * grow.exp()
+        safe = den.lo > 0
+        ratio = grow / Box(np.where(safe, den.lo, 1.0), np.where(safe, den.hi, 1.0))
+        slope = -z + s_box * where(safe, ratio, Box(np.zeros(safe.shape), np.ones(safe.shape)))
         outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h), _tail(log_terms[:, -1], slope[:, -1].hi, h))
         log_q, fits = _enclosed(log_terms, h, outside, strip)
         if fits:

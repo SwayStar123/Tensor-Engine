@@ -17,11 +17,13 @@ LOG1P_REACH = 1 / 16    # the largest q `log_one_minus` takes
 
 
 def down(x):
-    return np.nextafter(x, -np.inf)
+    with np.errstate(over="ignore"):
+        return np.nextafter(x, -np.inf)
 
 
 def up(x):
-    return np.nextafter(x, np.inf)
+    with np.errstate(over="ignore"):            # past the largest float: inf, still an upper bound
+        return np.nextafter(x, np.inf)
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,7 @@ def _reduced(x: np.ndarray) -> tuple[np.ndarray, Box]:
     """(k, r) with x = k ln 2 + r, |r| <= 0.35 (x - k LN2_HIGH enclosed, k [LN2_LOW] enclosed)."""
     with np.errstate(invalid="ignore", over="ignore"):
         k = np.rint(np.clip(np.nan_to_num(x * 1.4426950408889634), -1100, 1100))
-        head = x - k * LN2_HIGH
+        head = np.nan_to_num(x - k * LN2_HIGH)       # an infinite x is set by `_exp_point`'s range
     return k, Box(down(head), up(head)) - Box.of(k) * LN2_LOW
 
 
