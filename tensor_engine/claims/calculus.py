@@ -689,12 +689,12 @@ MOMENT_ESTIMATOR_DAMPING = Claim(
              "damped quantity's exponent is the gradient's, times `power`)"),
     statement=("Adafactor's V = R C^T / sum R (R, C the EMAs of row / column sums of g^2 + eps1; V = 0 while R = 0) "
                "and Adam-mini's row and column EMAs of mean(g^2 + eps1), bias-corrected, are homogeneous of degree 2 "
-               "in the gradients when eps1 scales as g^2 (scaling reading: a row block's root has the gradient's "
-               "exponent; `Elementwise.eps` multiplies by the transform's own `power`). The mean over the matrix of "
-               "every estimator is the EMA of mean(g^2 + eps1), so on a dense parameter the damped quantity is at "
-               "the gradient's scale. On a lookup the unread columns dilute each row block's mean by read / fan_in "
-               "(`SecondMoment.statistics`): there the stated `second-moment blocks are dense` fails and the reading "
-               "is not derived. No Lean op: these estimators are executed in torch (`SecondMoment.update`)."),
+               "in the gradients when eps1 scales as g^2 (scaling reading: the root of a row block, of a column block "
+               "and of V at eps1 = 0 has the gradient's exponent; `Elementwise.eps` multiplies by the transform's "
+               "own `power`). Every estimator conserves the matrix total of g^2 + eps1 (its EMA). On a lookup a row "
+               "block's reading rests on the stated `second-moment blocks are dense`, which the unread columns "
+               "break: each row's mean is diluted by read / fan_in (`SecondMoment.statistics`). No Lean op: these "
+               "estimators are executed in torch (`SecondMoment.update`)."),
     terms=((("grad", F(1)),),),
     lean_identity="""
 (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
@@ -727,11 +727,25 @@ MOMENT_ESTIMATOR_DAMPING = Claim(
     ∀ t, ∑ i, R t i = s t ∧ ∑ j, C t j = s t ∧ ∑ i, ∑ j, (R t i / ∑ k, R t k) * C t j = s t)
 """,
     lean_scaling="""
-∀ (b2 N γ : ℝ) (m n : ℕ), 0 < N →
+(∀ (b2 N γ : ℝ) (m n : ℕ), 0 < N →
   ∀ (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ), (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) →
     (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, g t i j ^ 2) / n)) →
     (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, (N ^ γ * g t i j) ^ 2) / n)) →
-    ∀ t i, Real.sqrt (v' t i / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t i / (1 - b2 ^ t))
+    ∀ t i, Real.sqrt (v' t i / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t i / (1 - b2 ^ t))) ∧
+  (∀ (b2 N γ : ℝ) (m n : ℕ), 0 < N →
+    ∀ (g : ℕ → Fin m → Fin n → ℝ) (w w' : ℕ → Fin n → ℝ), (∀ j, w 0 j = 0) → (∀ j, w' 0 j = 0) →
+      (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, g t i j ^ 2) / m)) →
+      (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, (N ^ γ * g t i j) ^ 2) / m)) →
+      ∀ t j, Real.sqrt (w' t j / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (w t j / (1 - b2 ^ t))) ∧
+  (∀ (b2 N γ : ℝ) (m n : ℕ), 0 < N →
+    ∀ (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
+      (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
+      (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, g t i j ^ 2) →
+      (∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, (N ^ γ * g t i j) ^ 2) →
+      (∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, g t i j ^ 2) →
+      (∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, (N ^ γ * g t i j) ^ 2) →
+      ∀ t i j, Real.sqrt ((R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t))
+        = N ^ ({c0_grad} * γ) * Real.sqrt ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t)))
 """,
 )
 

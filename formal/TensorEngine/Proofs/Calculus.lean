@@ -410,12 +410,25 @@ theorem moment_estimator_damping_identity_holds : moment_estimator_damping_ident
     exact factored_sum_ema b2 (fun t i j => g t i j ^ 2 + e) s R C hs0 hR0 hC0 hs hR hC
 
 theorem moment_estimator_damping_scaling_holds : moment_estimator_damping_scaling := by
-  intro b2 N γ m n hN g v v' hv0 hv0' hv hv' t i
-  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-  rw [block_ema_scale b2 ((N ^ γ) ^ 2) (fun t => (∑ j, g t i j ^ 2) / n)
-    (fun t => (∑ j, (N ^ γ * g t i j) ^ 2) / n) (fun t => v t i) (fun t => v' t i) (hv0 i) (hv0' i)
-    (fun t => by simp only [mul_pow, ← Finset.mul_sum, mul_div_assoc]) (fun t => hv t i) (fun t => hv' t i) t,
-    mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  refine ⟨?_, ?_, ?_⟩
+  · intro b2 N γ m n hN g v v' hv0 hv0' hv hv' t i
+    have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+    rw [block_ema_scale b2 ((N ^ γ) ^ 2) (fun t => (∑ j, g t i j ^ 2) / n)
+      (fun t => (∑ j, (N ^ γ * g t i j) ^ 2) / n) (fun t => v t i) (fun t => v' t i) (hv0 i) (hv0' i)
+      (fun t => by simp only [mul_pow, ← Finset.mul_sum, mul_div_assoc]) (fun t => hv t i) (fun t => hv' t i) t,
+      mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  · intro b2 N γ m n hN g w w' hw0 hw0' hw hw' t j
+    have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+    rw [block_ema_scale b2 ((N ^ γ) ^ 2) (fun t => (∑ i, g t i j ^ 2) / m)
+      (fun t => (∑ i, (N ^ γ * g t i j) ^ 2) / m) (fun t => w t j) (fun t => w' t j) (hw0 j) (hw0' j)
+      (fun t => by simp only [mul_pow, ← Finset.mul_sum, mul_div_assoc]) (fun t => hw t j) (fun t => hw' t j) t,
+      mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  · intro b2 N γ m n hN g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
+    have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+    rw [moment_estimator_damping_identity_holds.1 b2 m n (N ^ γ) 0 g R R' C C' hR0 hR0' hC0 hC0'
+      (fun t i => by simp only [add_zero, hR]) (fun t i => by simp only [mul_zero, add_zero, hR'])
+      (fun t j => by simp only [add_zero, hC]) (fun t j => by simp only [mul_zero, add_zero, hC']) t i j,
+      sqrt_sq_mul hc, one_mul]
 
 theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
   intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n

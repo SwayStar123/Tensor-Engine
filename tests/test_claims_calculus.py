@@ -470,6 +470,7 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     _patch(monkeypatch, "MOMENT_ESTIMATOR_DAMPING", MOMENT_ESTIMATOR_DAMPING, grad=5)
     assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 10
     assert Elementwise(moment="block").eps(g, N, N) == Elementwise(moment="rows").eps(g, N, N) == g * 5
+    assert Elementwise(moment="columns").eps(g, N, N) == g * 5
     assert Elementwise().eps(g, N, N) == g * 3
 
 
