@@ -605,13 +605,14 @@ def alone(tier, verdicts, failures, records, tmp) -> dict:
     """The verdicts of the failed ids whose worker crashed in the shard and again in the batched rerun, each rerun in a
     process of its own: a crash beside other files' memory is the shard's, a pass alone "passed on rerun alone (flaky
     in the shard)"; anything else (a process killed alone included) keeps its verdict."""
-    out = {}
+    out, lost = {}, []
     for nodeid, verdict in verdicts.items():
         again = [case for case in records.get(nodeid, []) if case["outcome"] == "failed"]
-        if verdict != "failed again" or not again or not all(
+        if verdict == "failed again" and again and all(
                 crashed(failure) for failure in [*failures[nodeid], *({**case, "id": nodeid} for case in again)]):
-            continue
-        (run := tmp / f"alone-{len(out)}").mkdir()
+            lost.append(nodeid)
+    for index, nodeid in enumerate(lost):
+        (run := tmp / f"alone-{index}").mkdir()
         _, record = pytest_run(tier, [nodeid], [nodeid], ROOT, run, lost_ok=True)
         if rerun_verdicts([nodeid], record, {nodeid}) == {nodeid: "passed on rerun (flaky in the shard)"}:
             out[nodeid] = "passed on rerun alone (flaky in the shard)"
