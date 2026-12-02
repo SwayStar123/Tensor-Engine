@@ -3644,20 +3644,19 @@ class PastSweep:
         return f"ratios {self.ratios} past {len(self.meetings)} meetings{unplaced}"
 
 
-def _crossing(c, axis: str) -> tuple[str, str, str, float | None]:
-    """A row's crossing (`Check.crossings`) as (op, what, its axes, where it ends along ``axis``; None: unknown, as a
-    selection tail's, `route.SelectionTail`, which has no single meeting)."""
+def _crossing(c, axis: str | None = None) -> tuple[str, str, str, float | None]:
+    """A row's crossing (`Check.crossings`) as (op, what, its axes, where it ends along ``axis``, its own by default;
+    None: unknown, as a selection tail's, `route.SelectionTail`, which has no single meeting)."""
     if isinstance(c, SelectionTail):
         return c.tensor, "selection tail", "+".join(c.axes), None
-    end = c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == axis else None
+    end = c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == (axis or c.axis) else None
     return c.tensor, c.claim, c.axis, end if end is not None and math.isfinite(end) else None
 
 
 def _unplaced(checks) -> str | None:
     """The crossings a sweep's rows were still measured across (`Check.crossings`), each with where it ends; None:
     none."""
-    found = {_crossing(c, c.axis if isinstance(c, Crossover) else "") for check in checks if isinstance(check, Check)
-             for c in check.crossings}
+    found = {_crossing(c) for check in checks if isinstance(check, Check) for c in check.crossings}
     return None if not found else "; ".join(
         f"{claim} of {op} along {axes} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
         for op, claim, axes, end in sorted(found, key=str))

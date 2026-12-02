@@ -1043,11 +1043,11 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
     from it, whatever reaches it (an open lr's row or not); a base failure stays, and so does a past failure on a row
     the base sweep decided: the cell fails on both. A past row measured but not read (`Check.unresolved`) beside a
     decided base row is returned beside it, the base row judged. A past row failing with units unread replaces
-    nothing: its failure sits beside the crossed base row, whose loss stays."""
+    nothing: its failure sits beside the crossed base row, whose loss stays. One the base sweep lacks is kept, unread."""
     def check(quantity, measured, undetermined=None, unresolved=frozenset()):
         return Check(quantity, "w", -1.0, measured, 0.01, 8, undetermined=undetermined, unresolved=unresolved)
     keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w"), ("decay", "w"),
-            ("grad", "w"), ("param", "w"), ("eps", "w")]
+            ("grad", "w"), ("param", "w"), ("eps", "w"), ("forward", "w")]
     refuted = Check("grad", "w", math.nan, -0.3, 0.01, 8, undetermined="refuted alignment", refuted="refuted alignment")
     base = {keys[0]: check("update", 0.0, "w's lr is open"), keys[1]: check("delta", 0.0), keys[2]: check("own", -1.0),
             keys[4]: check("damped", -1.0), keys[5]: check("decay", 0.0, "measured across a crossover"),
@@ -1058,7 +1058,8 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
              keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF})),
              keys[5]: check("decay", -1.0), keys[6]: check("grad", -1.0),
              keys[7]: replace(check("param", -1.0), unmeasured="units unread"),
-             keys[8]: replace(check("eps", 0.0), unmeasured="some units unread")}
+             keys[8]: replace(check("eps", 0.0), unmeasured="some units unread"),
+             keys[9]: replace(check("forward", -1.0), unmeasured="units unread")}
     here, there = object(), object()        # each row's `_Shifts`, at its sweep's ratios
     found, moved, lost = _merged_rows(keys, base, here, (later, there), ERROR_RATE)
     # decay: no open lr reaches it; grad: refuted in the first sweep, kept; param: the second's verdict unmeasured;
@@ -1067,13 +1068,14 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
     assert _outcome(later[keys[8]], ERROR_RATE) is Outcome.FAILED
     assert [(k, c, s) for k, c, s in found] == [(keys[0], later[keys[0]], there), (keys[1], base[keys[1]], here),
                                                 (keys[2], base[keys[2]], here), (keys[2], later[keys[2]], there),
-                                                (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there),
+                                                (keys[3], later[keys[3]], there), (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there),
                                                 (keys[6], refuted, here), (keys[7], base[keys[7]], here),
-                                                (keys[8], base[keys[8]], here), (keys[8], later[keys[8]], there)]
+                                                (keys[8], base[keys[8]], here), (keys[8], later[keys[8]], there),
+                                                (keys[9], later[keys[9]], there)]
     cell = _cell("w", "lr", keys[:4], found[:4], ERROR_RATE, {keys[3]: "its step is unread"})
     assert cell.status is Outcome.FAILED and str(base[keys[1]]) in cell.reason and str(later[keys[2]]) in cell.reason
     assert _merged_rows(keys, base, here, None, ERROR_RATE) == (
-        [(k, base[k], here) for k in (*keys[:3], *keys[4:])], [], [])
+        [(k, base[k], here) for k in (*keys[:3], *keys[4:9])], [], [])
 
 
 def test_a_row_refuting_its_premise_fails_its_cell():
