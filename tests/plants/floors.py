@@ -130,6 +130,11 @@ def _dropout(training: bool) -> list[dict]:
     return _configuration(fx.symbolic_trace(lambda x: F.dropout(x, 0.1, training=training)))
 
 
+def _dropout_module(training: bool) -> list[dict]:
+    """The `_configuration` of a dropout module in mode ``training``."""
+    return _configuration(fx.symbolic_trace(torch.nn.Sequential(torch.nn.Dropout(0.1))).train(training))
+
+
 def _loss(function) -> list[dict]:
     """The `_configuration` of ``function`` (a loss taking a ``target`` argument) of two inputs."""
     return _configuration(fx.symbolic_trace(lambda x, y: function(x, y)))
@@ -195,9 +200,13 @@ PLANTS = {
                                                    raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
                                                    [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None)),
-                                                    (_loss(F.l1_loss), _loss(F.mse_loss)),
-                                                    (_dropout(True), _dropout(False))],
-                                                   raises=UnsupportedMeasurementError),
+                                                    (_loss(F.l1_loss), _loss(F.mse_loss))],
+                                                   raises=UnsupportedMeasurementError)
+    # a mask may switch off between modes, never on: as a function's argument or a module's flag
+    + guards(_checked_mode, (_dropout(False), _dropout(True)), [(_dropout(True), _dropout(False))],
+             raises=UnsupportedMeasurementError)
+    + guards(_checked_mode, (_dropout_module(False), _dropout_module(True)),
+             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
                                                                    raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),

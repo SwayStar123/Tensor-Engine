@@ -2319,8 +2319,7 @@ class _Ellipsis(_LatentModule):
 
 @pytest.mark.parametrize("build", [_Ellipsis, _Dropped], ids=["ellipsis", "dropout_off_in_eval"])
 def test_an_eval_mode_forward_unchanged_but_for_a_dropped_mask_measures_the_divisors_rows(build):
-    """Controls: an ellipsis index (compared by value), and a dropout masking in training only (its flag switching
-    off), leave the eval-mode forward the one the frontend checked: the divisor's rows are read."""
+    """Controls: an ellipsis index, and a dropout masking in training only, leave the checked forward: rows are read."""
     from tensor_engine.validate import divisor_rows
     reading = divisor_rows(_module_at_base(build))
     assert reading.held and not reading.unmeasured, reading.unmeasured
@@ -2333,9 +2332,8 @@ def test_an_eval_mode_forward_unchanged_but_for_a_dropped_mask_measures_the_divi
                                             (lambda width=32: _Dropped(width, True), "training True, checked False")],
                          ids=["causal_flag", "leaf_eps", "leaf_class", "dropout_on_in_eval"])
 def test_a_flag_or_module_attribute_eval_mode_changes_leaves_the_rows_unmeasured(build, changed):
-    """A causal mask dropped in eval mode ahead of the latent norm, the norm module's eps set by its parent's ``train``,
-    a module swapped at the same path, or a dropout masking only in eval mode changes the forward the frontend
-    checked: the divisor's rows, and a use's gradient, are unread, naming the change."""
+    """A flag, a leaf's eps or class, or a mask switched on in eval mode changes the checked forward: the divisor's
+    rows and a use's gradient are unread, naming the change."""
     from tensor_engine.validate import divisor_rows
     module = _module_at_base(build)
     reading = divisor_rows(module)
