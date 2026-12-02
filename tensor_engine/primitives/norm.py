@@ -1182,15 +1182,16 @@ def reduction_count(op, ctx) -> int:
 
 
 def backward_entries(op, graph) -> bool:
-    """Room for a passed gradient: three entries when centred, two otherwise (or a growing statistic); one fewer on the
-    floor-bound branch, where the radial part is only damped (claims.NORM_FLOOR_BACKWARD). A fixed group of undeclared
-    extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
+    """Room for a passed gradient: three entries when centred, two otherwise (or a growing statistic); two for the
+    centred norm on the floor-bound branch, where the radial part is only damped (claims.CENTRED_NORM_FLOOR_BACKWARD;
+    an uncentred norm's floor backward reads none). A fixed group of undeclared extent is read as having them, a stated
+    premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     over = op.attrs["over"]
     if over.size.powers:
         # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
     entries = _fixed_entries(op, graph)
-    needed = (3 if op.attrs["norm_kind"] == "layer" else 2) - floor_bound(op)
+    needed = (2 if floor_bound(op) else 3) if op.attrs["norm_kind"] == "layer" else 2
     return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
 
 

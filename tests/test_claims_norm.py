@@ -8,7 +8,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, rules
-from tensor_engine.assumptions import BOUNDED_RADIAL_SHARE, BroadcastMean
+from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BroadcastMean
 from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD,
                                   L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD, NORM_FLOOR_CHANGE,
                                   NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
@@ -201,19 +201,19 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
 MU, DX = Mono.of(width=-1), Mono.of(width=F(-1, 2))     # DX: the change stays below the saturating output scale
 
 
-def _l2_gain_graph(base_factor):
-    """An l2 norm with a gain whose input is scaled by a fixed multiplier of base value ``base_factor``."""
+def _gain_graph(kind, base_factor):
+    """A ``kind`` norm with a gain whose input is scaled by a fixed multiplier of base value ``base_factor``."""
     g = Graph()
     h = g.scale(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1, base_size=32), "W_in"), Mono(), "small",
                 base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "l2_norm", kind="l2"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(h, f"{kind}_norm", kind=kind), g.dim("out"), "W_out"))
     return g
 
 
 def _floor_ops():
     """`floor_bound_graph`'s norms (rms and layer with a gain, l2 without) and an l2 norm with a gain, all reading the
     floor-bound branch."""
-    ops = [op for g in (floor_bound_graph(), _l2_gain_graph(1e-8)) for op in g.ops if op.kind == "norm"]
+    ops = [op for g in (floor_bound_graph(), _gain_graph("l2", 1e-8)) for op in g.ops if op.kind == "norm"]
     assert {(op.attrs["norm_kind"], op.param is not None) for op in ops} == {
         ("rms", True), ("l2", False), ("layer", True), ("l2", True)} and all(map(floor_bound, ops))
     return ops
@@ -257,16 +257,19 @@ def test_claim_exponent_equals_rule_floor_entries():
         assert rules.param_activation(op, [X], broadcast_mean(A, op)) == _gain_gradient(op, entries)
 
 
-def _floor_op(kind):
-    return next(op for op in _floor_ops() if op.attrs["norm_kind"] == kind)
+def _floor_op(kind, gained=None):
+    return next(op for op in _floor_ops() if op.attrs["norm_kind"] == kind
+                and (gained is None or (op.param is not None) == gained))
 
 
 def test_norm_floor_output_claim_drives_the_rule(monkeypatch):
-    op = _floor_op("rms")
+    """The forward and the gain's own step (rms and the l2 arm, mu + x) move with the claim's x coefficient."""
     patch_claim(monkeypatch, rules, "NORM_FLOOR_OUTPUT",
                 _with_terms(NORM_FLOOR_OUTPUT, ((("gain", F(1)), ("x", F(2))),)))
-    assert rules.forward(op, [X], _gain(op), _Ctx()) == [SIGMA + X * 2]
-    assert rules.delta(op, [X], [DX], _step(op), _Ctx()) == [SIGMA + DX, MU + X * 2]
+    for op in (_floor_op("rms"), _floor_op("l2", gained=True)):
+        assert rules.forward(op, [X], _gain(op), _Ctx()) == [SIGMA + X * 2]
+        assert rules.delta(op, [X], [DX], _step(op), _Ctx())[-1] == MU + X * 2
+    assert rules.delta(_floor_op("rms"), [X], [DX], _step(_floor_op("rms")), _Ctx()) == [SIGMA + DX, MU + X * 2]
 
 
 def test_norm_floor_change_claim_drives_the_rule(monkeypatch):
@@ -280,7 +283,7 @@ def test_norm_floor_backward_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "NORM_FLOOR_BACKWARD",
                 _with_terms(NORM_FLOOR_BACKWARD, ((("g", F(2)), ("gain", F(1))),)))
     assert rules.backward(_floor_op("rms"), [X], G, _gain(_floor_op("rms")), None, A) == [G * 2 + SIGMA]
-    assert rules.backward(_floor_op("l2"), [X], G, None, None, A) == [G * 2]
+    assert rules.backward(_floor_op("l2", gained=False), [X], G, None, None, A) == [G * 2]
 
 
 def test_centred_norm_floor_backward_claim_drives_the_rule(monkeypatch):
@@ -298,6 +301,11 @@ def test_norm_floor_entries_claim_drives_the_rule(monkeypatch):
 
 
 def test_the_floor_bound_branch_states_no_radial_share():
-    """Below eps the backward is two-sided with no radial share (norm_floor_backward); above it the share is stated."""
-    assert BOUNDED_RADIAL_SHARE not in derive_for(_l2_gain_graph(1e-8), ADAM).stated
-    assert BOUNDED_RADIAL_SHARE in derive_for(_l2_gain_graph(1.0), ADAM).stated
+    """Below eps the backward is two-sided with no radial share (norm_floor_backward); above it the share is stated.
+    The centred norm states its centred share on both branches (centred_norm_floor_backward is conditional on it)."""
+    for kind in ("rms", "l2"):
+        assert BOUNDED_RADIAL_SHARE not in derive_for(_gain_graph(kind, 1e-8), ADAM).stated
+        assert BOUNDED_RADIAL_SHARE in derive_for(_gain_graph(kind, 1.0), ADAM).stated
+    for base_factor in (1e-8, 1.0):
+        stated = derive_for(_gain_graph("layer", base_factor), ADAM).stated
+        assert BOUNDED_CENTRED_SHARE in stated and BOUNDED_RADIAL_SHARE not in stated

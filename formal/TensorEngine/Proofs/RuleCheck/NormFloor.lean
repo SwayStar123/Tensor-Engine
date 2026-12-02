@@ -137,7 +137,8 @@ theorem delta_norm_floor_run (op : OpInfo) (hk : op.kind = "norm") (hfb : op.flo
     (`hrel1`: qrel ≤ K1 qg qdx, g the gain's squared entries, dx the input change's mean square, centred for a layer
     norm) or the saturated bound (`hrel2`: qrel ≤ K2 qg qsh, `qsh` the l2 conversion's square, 1 for rms and layer),
     plus the gain's own step, claims.NORM_FLOOR_OUTPUT with the step as its gain (`hown`: qown ≤ K3 qm qx). Unlike
-    the eps-free branch it needs no lower bound on the input. Not a zero gain or an absent input change. -/
+    the eps-free branch it needs no lower bound on the input. Not a zero gain or an absent input change. Not wired
+    into a `DeltaHyp` / ChannelBridge constructor: graph-level soundness of a floor-bound norm's change is open. -/
 theorem delta_norm_floor_sound (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = true)
     (hzg : op.zeroGain = false) (sh : Exp) (hl2 : l2Shift op = pure sh) (p : Option ParamScales) (σ : Exp)
     (hσ : p.elim (some Exp.one) (·.sigma) = some σ) (x : Exp) (xr : List Exp) (d : Exp) (dr : List (Option Exp))

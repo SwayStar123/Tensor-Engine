@@ -245,7 +245,8 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
 
 
 /-- `param_activation_norm_sound` on the floor-bound branch: the normalised entries are claims.NORM_FLOOR_ENTRIES's
-    x / sqrt(eps), of the input's scale (`hqx`, the input's mean square; centred for a layer norm). -/
+    x / sqrt(eps), of the input's scale (`hqx`, the input's mean square; centred for a layer norm). Not wired into
+    the graph-level bridge: graph-level soundness of a floor-bound norm's gain gradient is open. -/
 theorem param_activation_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
     (hfb : op.floorBound = true) (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
     (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)

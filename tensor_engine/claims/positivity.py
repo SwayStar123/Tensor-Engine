@@ -204,7 +204,8 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: the eps-free branch's gain, attained row by row with constant 1/2 on rows with ms >= eps; "
+               "two). Exponent: the eps-free branch's gain, attained row by row with constant 1/2 on rows with "
+               "ms >= eps; "
                "over the rows' law where E min(1, ms / eps) is of the order 1 (kappa width-uniform; "
                "`assumptions.floor_attained`, stated per op). Rows below eps are the floor-bound branch's, which "
                "reads `norm_floor_output` instead. The "
@@ -656,12 +657,12 @@ def _renormalised_inputs(op, init) -> bool:
 # op of its kind (and activation) meets its structural conditions.
 def _backward_entries(op, init) -> bool:
     """The norm passes some direction: span{1, y} (centred, n >= 3) or span{y} (n >= 2) is not everything; on the
-    floor-bound branch, where y is only damped, span{1} (n >= 2) or nothing."""
+    floor-bound branch, where y is only damped, the centred norm's span{1} (n >= 2)."""
     from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
     return backward_entries(op, init.graph)
 
 
-# a norm's backward roles on its floor-bound branch (`norm.FLOOR_BOUND`); there an rms or l2 norm passes over one entry
+# a norm's floor-bound backward roles (`norm.FLOOR_BOUND`); an rms or l2 norm passes there over any entry count
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
