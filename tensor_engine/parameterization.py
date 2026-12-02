@@ -38,7 +38,7 @@ from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps
                     steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
-from .verification import Verification, statuses
+from .verification import Reads, Verification, statuses
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -47,6 +47,9 @@ class Gauge:
     """Where scale sits between a stored weight and its forward multiplier (`MultiplierFree`, `UnitInit`)."""
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
+    # its rendered coefficients whose value reads the solve's scales: hand-declared for the class's own `multiplier`
+    # (`solve_reads`), executed by the probe of `tests/test_verification.py`
+    reads_solve = ("multiplier", "init_std")
 
     def multiplier(self, r: ParamResult) -> Mono:
         raise NotImplementedError
@@ -56,6 +59,7 @@ class MultiplierFree(Gauge):
     """All width dependence in init std and learning rate; multipliers are 1 (muP Table 3 style,
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
+    reads_solve = ("init_std",)     # the multiplier is ONE for every solution
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE
@@ -66,6 +70,7 @@ class UnitInit(Gauge):
     base gain and unit scaling's op constants (`UNIT_BASE_RATIOS`)."""
     name = "unit"
     unit = True
+    reads_solve = ("multiplier",)   # a nonzero init is sigma - sigma = ONE for every solution
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE if r.sigma is None else r.sigma
@@ -297,6 +302,7 @@ class Rule:
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
 PRODUCT_COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay")
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+GAUGED = ("multiplier", "init_std")     # the coefficients a gauge renders (`Gauge.reads_solve`)
 
 
 def unit_rules(rules: Mapping[str, Rule]) -> bool:
@@ -410,8 +416,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
-    for name, found in statuses(d, rules, read).items():
+        sized, rules, reads = _rendered(d, optimizer, gauge, training, decay_radius, run)
+    for name, found in statuses(sized, rules, read, reads).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
@@ -424,7 +430,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,
+              run) -> tuple[Derivation, dict[str, Rule], dict[str, dict[str, Reads]]]:
+    """``d`` sized for ``optimizer`` (`eps_sized_for`), the rules rendered from it, and by rule and coefficient what
+    its value reads (`verification.Reads`)."""
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -435,7 +444,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
-    rules = {}
+    rules, reads = {}, {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
@@ -460,6 +469,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
+        reads[name] = dict.fromkeys(COEFFICIENTS, Reads(stated=rules[name].assumes))     # charged in full
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
@@ -471,6 +481,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
+            reads[name] = _gauged(gauge, d.unstepped.get(name, ()))
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -532,6 +543,14 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                     "weight"),)
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
+        common = exchanges + (() if extra is None else extra.assumes + per_token + transfer)   # every scheduled one
+        # a step's size: lr's effect rests on the decayed radius (the gradient scale) and the selections' eps reads
+        under = tuple(s for tail in selections.get(name, ()) for s in tail.under)
+        step = common + unit_base + decay + decay_box + under
+        clock = Reads(stated=common) if extra is not None else Reads(False, False, common)     # unscheduled: ONE
+        reads[name] = {**_gauged(gauge, exchanges + unit_base), "lr": Reads(stated=step),
+                       "eps": Reads(stated=step + onset_eps), "weight_decay": Reads(stated=step),
+                       "one_minus_beta1": clock, "one_minus_beta2": clock}
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
                            decided=decided,
@@ -551,7 +570,24 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
                            decay_reading=reading,
                            decay_readings=alternatives)
-    return {name: rules[name] for name in d.source.params if name in rules}
+    return d, {name: rules[name] for name in d.source.params if name in rules}, reads
+
+
+def solve_reads(gauge: Gauge) -> tuple[str, ...]:
+    """``gauge``'s `Gauge.reads_solve` where the class declaring it defines the `multiplier` it renders by; else every
+    coefficient a gauge renders (a subclass overriding the multiplier is charged in full)."""
+    mro = type(gauge).__mro__
+    declared = next(k for k in mro if "reads_solve" in vars(k))
+    return declared.reads_solve if declared is next(k for k in mro if "multiplier" in vars(k)) else GAUGED
+
+
+def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:
+    """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``."""
+    found, reads = {}, solve_reads(gauge)
+    for c in GAUGED:
+        solve = c in reads
+        found[c] = Reads(solve, solve, stated)
+    return found
 
 
 def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:

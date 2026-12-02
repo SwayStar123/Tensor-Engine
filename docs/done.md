@@ -3,6 +3,12 @@
   released jointly (never singly) while an exact certificate (`parametric.NarrowingCertificate`, re-checked by
   `verify_narrowing`) shows every failure world keeps the coefficient's value and the derivation's existence. P412's
   small LPs are executed tests (two copies of x ≤ 1 under a cap, both stream variants, dual-support unsoundness).
+- **A coefficient's status in two parts (O32, 2026-12-02).** `Verification.exists` (shared: the solve's claims,
+  assumptions, pruning premises (`Derivation.unstepped`) and issues; LP rows carry no provenance, so none is narrowed)
+  and `Verification.value` (what the rendered value reads: the solve where it does, `solve_reads`, scheduled 1 - beta
+  clocks included; render-only assumptions only where they act, e.g. decay on the step fields, not on init or
+  multiplier). `load_rules` checks the parts' consistency, not their attribution. Dense Llama: value given success 39
+  proved (the MultiplierFree multipliers), 234 stated; overall still 273 stated.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

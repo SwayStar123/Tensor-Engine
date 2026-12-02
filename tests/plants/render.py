@@ -18,11 +18,11 @@ from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
-from tensor_engine.rules_data import LINKS, _load_verification, base_gains
+from tensor_engine.rules_data import PART, _load_part, _load_verification, _require_charged, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.verification import Level, failed
-from tests.plants import Plant
+from tensor_engine.verification import Level, Part, Verification, failed
+from tests.plants import Plant, guards
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -214,7 +214,22 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    lambda data, p: p["entries"]["lr"]["value"]["stated"].append("ghost assumption"),
+    lambda data, p: _unverified(data),
+    # a factor whose value part is not the derivation's existence part
+    lambda data, p: data["factors"].update({"f": {"expression": {"kind": "mono", "exponents": {}}, "premises": [],
+                                                  "level": "stated", "value": EMPTY,
+                                                  "verification": {"misses": []}}}),
 )
+
+
+def _unverified(data):
+    """``data`` with its existence part and every value part emptied and each level raised to match."""
+    data["exists"] = EMPTY
+    for parameter in data["parameters"].values():
+        for entry in parameter["entries"].values():
+            if "value" in entry:
+                entry.update(value=EMPTY, level="proved")
 
 
 def _loaded(damage=lambda data, p: None):
@@ -233,10 +248,19 @@ def _gains(drop: str | None):
     return base_gains(graph, {dim.name: 8 for dim in graph.dims.values() if dim.name != drop})
 
 
-def _verification(level: str, undetermined: bool = False, **found):
-    """A coefficient's loaded verification at ``level`` with the links ``found`` (each a list of names)."""
-    links = {link: [] for link in LINKS} | found
-    return _load_verification(level, links, "fc1.weight", undetermined=undetermined)
+EMPTY = dict.fromkeys(PART, [])
+
+
+def _verification(level: str, undetermined: bool = False, misses=(), **value):
+    """A coefficient's loaded verification at ``level`` with ``misses`` and the value links ``value`` (each a list of
+    names), its existence resting on nothing."""
+    return _load_verification(level, {"misses": list(misses)}, EMPTY | value, Part(), "fc1.weight",
+                              undetermined=undetermined)
+
+
+def _charged(rests_on=("a",), solve=Part(stated=("lp",)), value=("a",)):
+    """`_require_charged` of a parameter resting on ``rests_on`` whose one coefficient's value part names ``value``."""
+    return _require_charged("fc1.weight", set(rests_on), solve, [Verification(Level.STATED, Part(stated=value), solve)])
 
 
 PLANTS = {
@@ -272,10 +296,15 @@ PLANTS = {
               clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,
               silent=lambda v: v.level is Level.PROVED),
         *(Plant(fault=fault, clean=lambda: _verification("proved"), raises=ValueError) for fault in (
-            lambda: _load_verification("proved", {link: [] for link in LINKS[1:]}, "fc1.weight"),
+            lambda: _load_verification("proved", {}, EMPTY, Part(), "fc1.weight"),
+            lambda: _verification("proved", stated=["an assumption"]),
             lambda: _verification("bogus"),
             lambda: _verification("proved", misses=["planted miss"]),
             lambda: _verification("proved", undetermined=True)))),
+    "tensor_engine.rules_data:_load_part": guards(_load_part, (EMPTY, "exists"), (
+        (EMPTY | {"stated": "a"}, "exists"), ({"stated": []}, "exists"), (None, "exists"))),
+    "tensor_engine.rules_data:_require_charged": tuple(Plant(fault, _charged, raises=ValueError) for fault in (
+        lambda: _charged(value=()), lambda: _charged(value=("a", "elsewhere")))),
     "tensor_engine.rules_data:base_gains": Plant(
         fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }
