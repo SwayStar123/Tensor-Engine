@@ -1667,6 +1667,33 @@ def test_module_conformance_carries_the_sinkhorn_logit_bound_into_its_gate(logit
                         for bounded, located in seen)
 
 
+@pytest.mark.parametrize("plant", ["none", "multiplied", "unit gauge"])
+def test_a_module_whose_certificate_is_not_its_forward_gives_no_tail_bound(plant, monkeypatch):
+    """The module's check graph certifies its stored parameters unmultiplied: a multiplier on the mixing's projection
+    at the base build (planted: 2) leaves the certificate off the module's forward, unmeasured; a unit gauge this
+    module's base build cannot set up (no init moment for its correlated mix) is unmeasured with that refusal."""
+    from tensor_engine import UnitInit
+    from tensor_engine.validate import sinkhorn_logit_bound
+
+    def build(width, depth):
+        return _MixedStreams(width, depth, 0.01)
+
+    def example(model):
+        return (torch.randint(0, 64, (2, 8)),)
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM, *((UnitInit(),) if plant == "unit gauge" else ()))
+    if plant == "multiplied":
+        monkeypatch.setattr(traced, "parameter_multipliers", lambda *args, **kwargs: {"blocks.0.hc.fn.weight": 2.0})
+    found = sinkhorn_logit_bound(UserModule(build, example, traced, d, rules, seq_len=8))
+    expected = {"multiplied": "the module multiplies it by 2", "unit gauge": "the base build is not set up"}
+    if plant == "none":
+        assert found.confirmed
+    else:
+        assert not found.margins and expected[plant] in found.unmeasured["sinkhorn"]
+
+
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_a_refuted_premise_survives_a_gradient_reread(gradient_scale):
     """`_premised(1e-5)` at either gradient scale (the other one rederives the gradient rows): q's premised location

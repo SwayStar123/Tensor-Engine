@@ -4084,28 +4084,37 @@ class UserModule:
             return "no seq_len: the positions a certificate composes at are not given"
         device = torch.device(self.device)
         with _held_multipliers(), torch.random.fork_rng(devices=[device.index or 0] if device.type == "cuda" else []):
-            model, _ = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
-                                    self.rules, dict(self.traced.bases), self.device, self.init_law)
+            try:
+                model, _ = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                        self.rules, dict(self.traced.bases), self.device, self.init_law, self.seq_len)
+            except DerivationError as error:
+                return f"the base build is not set up: {error}"
             return certify_module(self.traced, model, dict(self.traced.bases), self.seq_len)
 
     @cached_property
-    def _init_plan(self) -> dict[str, tuple[str, object]]:
+    def _init_plan(self) -> dict[str, tuple[str, object, float | None]]:
         """Each module parameter name's (kind, value) in the init plan the base build is initialised by
-        (`Traced.init_plan`, by its leaf's first name); ("unplanned", None): a leaf it leaves as built."""
-        model = self._build()
+        (`Traced.init_plan`, by its leaf's first name; ("unplanned", None): a leaf it leaves as built) and its
+        non-unit multiplier there (`Traced.parameter_multipliers`; None: unit)."""
+        model, bases = self._build(), dict(self.traced.bases)
         named = parameters(model)
         plan = {name: (kind, value) for name, kind, value in
-                self.traced.init_plan(model, self.rules, dict(self.traced.bases), self.init_law)}
+                self.traced.init_plan(model, self.rules, bases, self.init_law)}
+        multipliers = self.traced.parameter_multipliers(model, self.rules, self.traced.ratios(bases), self.derivation,
+                                                        self.seq_len, self.init_law)
         first = {id(p): name for name, p in unique(named).items()}
-        return {name: plan.get(first[id(p)], ("unplanned", None)) for name, p in named.items()}
+        return {name: (*plan.get(first[id(p)], ("unplanned", None)), multipliers.get(name))
+                for name, p in named.items()}
 
     def init_std(self, built, key: str, op) -> float | None | str:
         """As `ShippedModel.init_std`, from the init plan's entries of the module parameters loaded into ``key``
-        (`frontend.check_names`; the check graph reads them unmultiplied)."""
+        (`frontend.check_names`), which the check graph reads unmultiplied: a multiplied one is refused."""
         kinds = {self._init_plan[name] for name in check_names(self.traced, self._init_plan, key)}
         if len(kinds) != 1:
             return f"its module parameters start differently: {sorted(map(str, kinds))}"
-        ((kind, value),) = kinds
+        ((kind, value, multiplier),) = kinds
+        if multiplier is not None:
+            return f"the module multiplies it by {multiplier:g}, which the certificate's check graph does not read"
         if kind in ("zero", "const"):
             return None
         if kind == "normal":
