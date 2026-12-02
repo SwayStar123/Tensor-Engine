@@ -710,7 +710,7 @@ def _linear(g, x, members):
     return g.linear(x, members, "W")
 
 
-WIDE = {"vocab": 64, "source": 32, "members": 32, "h": 2, "a": 4, "b": 4, "grp": 2}
+REFUSAL_BASE = {"vocab": 64, "source": 32, "members": 32, "h": 2, "a": 4, "b": 4, "grp": 2}
 
 
 class Refusal(NamedTuple):
@@ -719,14 +719,14 @@ class Refusal(NamedTuple):
     message: str
     optimizer: object = ADAM
     axis: str = "width"
-    base: dict = WIDE
+    base: dict = REFUSAL_BASE
     ratios: tuple = (1, 2, 4)
     softmax: str = "p"
 
 
 OWN_STEP_REFUSALS = {
     "one member at some sizes": Refusal(lambda: own_step_router(_linear), "one member at 1 of its sizes",
-                                        axis="experts", base={**WIDE, "members": 2}, ratios=(0.5, 1, 2)),
+                                        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
     "logits not one matrix use": Refusal(
         lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x"),
     "logits read by a second softmax": Refusal(lambda: own_step_router(_linear, _second_softmax),
