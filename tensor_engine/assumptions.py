@@ -1377,8 +1377,8 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
 
 RUN_WITHIN_STEPS = Stated(
     "run within its declared steps",
-    "The run takes at most its declared D/B steps. The executed count times each rendered beta gap is at most "
-    "the reference step budget times its corresponding reference gap, as required by adam_horizon_bound."
+    "The run takes at most its declared target step budget. That budget times each rendered beta gap is at most "
+    "the exact reference count times its corresponding reference gap, as required by adam_horizon_bound."
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(

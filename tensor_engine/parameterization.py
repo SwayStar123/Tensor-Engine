@@ -388,7 +388,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
         base_betas: Base group betas that `param_groups` renders from, for the guarded moving-beta step bound.
-        base_eps: Base group eps that `param_groups` renders from, for deciding that bound where `schedule` allows.
+        base_eps: Base group eps that `param_groups` renders from. The bound needs positive finite eps at selection.
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,

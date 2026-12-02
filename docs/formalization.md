@@ -2450,9 +2450,12 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
-    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
-    step clock from betas in [½, 1));
+    proved); `moving-beta step bound` outside the Adam cases selected by `parameterize(base_betas=, base_eps=)`.
+    From zero moments at constant rendered coefficients and positive finite eps, one moving clock gives
+    `adam_clock_bound` for ordered betas with nonincreasing K, or `adam_direction_bound` for equal betas in [0, 1).
+    For reversed betas in [½, 1) on B/D, `adam_horizon_bound` requires both budgets and checks the target budget
+    times each rendered gap against the exact reference count times its gap. Decided rules still state
+    `representable second moment` and, for the horizon, `run within its declared steps`;
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
@@ -3069,6 +3072,3 @@ Spike done 2026-10-04 (findings "Noise-scale claim ... (PR #3)", part E; done.md
 machine** (its `dynlibs` C library needs a `cc` that Lake finds); it needs Linux / WSL: re-run the spike there with
 `lake build NN`, which may also hit `warningAsError` deprecations on v4.34.1. First step stated: a scratch-directory
 spike checking that FloatLib (then TorchLean) builds as a dependency of `formal/` on this machine.
-
-**Moving-beta follow-up (2026-12-02).** `parameterize(base_betas=, base_eps=)` now selects the guarded Adam bound.
-Rendering checks the rounded coefficients and declared horizon. Numerical accuracy remains stated.

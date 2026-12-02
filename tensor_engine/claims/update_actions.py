@@ -154,8 +154,8 @@ ADAM_DIRECTION_BOUND = Claim(
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.moving_beta_bound` selects (e) at ordered betas on one clock and positive eps. "
-             "Rendering preserves its bound"),
+    used_by=("`sde.moving_beta_bound` selects this claim at ordered betas on one clock and positive eps. "
+             "Rendering compares the fixed-pair bounds in (c)"),
     statement=("Adam's real-arithmetic direction with per-step betas a_i, b_i, one entry, every gradient sequence, "
                "eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` equals `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
@@ -171,7 +171,8 @@ ADAM_CLOCK_BOUND = Claim(
                "schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). "
                "(f) Refutations: the box as first posed (k+ < 2, k+ h0 < 1, h0 <= 1) contains the unbounded pair "
                "(1/2, 1/4); a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 exceeds every M before its "
-               "switch. Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons."),
+               "switch. Not covered: kappa in (1, 2) toward larger h, stochastic moment or expectation bounds, "
+               "bounded horizons."),
     terms=(),
     lean_identity="""
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
@@ -213,7 +214,7 @@ ADAM_HORIZON_BOUND = Claim(
     name="adam_horizon_bound",
     discharges=("moving-beta step bound",),
     used_by=("`sde.moving_beta_bound` selects (b) at reversed betas in [1/2, 1) on B/D and positive eps. "
-             "Rendering checks declared step budgets"),
+             "Rendering checks target executed steps against the exact reference count and both beta gaps"),
     statement=("Adam's real-arithmetic direction (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
                "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "
@@ -255,7 +256,7 @@ ADEMAMIX_SLOW_MOMENT = Claim(
                "kappa) - h))); mu kappa >= 2 leaves it unbounded. (c) A history whose latest gradient is the largest "
                "keeps it at most (1 - b)^(-1/2). (d) a^2 < b, c^2 < b: |step| <= sqrt K(a, b) + alpha sqrt K(c, b); at "
                "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. Not covered: the "
-               "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients."),
+               "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic moment or expectation bounds."),
     terms=(),
     lean_identity="""
 (∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t

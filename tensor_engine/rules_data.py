@@ -8,7 +8,7 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import (DESIDERATA, INPUT_TYPES, MOVING_BETA_STEP_BOUND, Assumptions, Beta, Decided, Propagation,
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation,
                           Stated, supplied)
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
@@ -125,19 +125,21 @@ def _load_stated(item, where: str) -> Stated:
     return decided
 
 
+_DECIDED_RECORDS = {record.name: record for record in (MovingBetaBound,)}
+
+
 def _decided(item: Decided) -> dict:
-    if isinstance(item, MovingBetaBound):
-        return {"name": item.name, "claim": item.claim, "base_betas": list(item.base_betas), "base_eps": item.base_eps}
-    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+    values = {f.name: getattr(item, f.name) for f in fields(item) if f.init}
+    return {"name": item.name, **{key: list(value) if isinstance(value, tuple) else value
+                                  for key, value in values.items()}}
 
 
 def _load_decided(item, where: str) -> Decided:
-    if isinstance(item, Mapping):
-        if item.get("name") == MOVING_BETA_STEP_BOUND.name:
-            if set(item) == {"name", "claim", "base_betas", "base_eps"}:
-                return MovingBetaBound(item["claim"], tuple(item["base_betas"]), item["base_eps"])
-        elif set(item) == {"name", "outcome", "reason"}:
-            return Decided(**item)
+    if isinstance(item, Mapping) and isinstance(item.get("name"), str):
+        record = _DECIDED_RECORDS.get(item["name"], Decided)
+        keys = {f.name for f in fields(record) if f.init}
+        if set(item) == keys | {"name"}:
+            return record(**{key: _tuples(item[key]) for key in keys})
     raise ValueError(f"{where}: invalid decided obligation")
 
 

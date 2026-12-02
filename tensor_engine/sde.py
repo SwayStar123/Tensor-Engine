@@ -1071,7 +1071,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
-    ``betas``, ``eps``: the param group's base values.
+    ``betas``, ``eps``: the group's base values, also read by filter and response checks.
     ``bound_coefficients``: override ``(betas, eps)`` for the moving-beta direction bound alone.
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.

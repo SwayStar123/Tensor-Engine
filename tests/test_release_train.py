@@ -537,8 +537,9 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     )
     assert train_main(path) == 0
     start = _records(tmp_path, cfg.name, "start")[0]
-    logged = {group["name"]: group for group in start["engine"]["groups"]}
-    model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
+    logged = {group["name"]: group for group in start["engine"]["pre_load_groups"]}
+    _, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
+    assert {group["betas"] for group in info["pre_load_groups"]} == {(0.95, 0.975)}
     ratios = info["traced"].ratios(target_scale(cfg))
     for name in ("blocks.0.mixer.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)

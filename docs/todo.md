@@ -174,7 +174,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-    `parameterize(base_betas=, base_eps=)` decides the moving-beta step bound for Adam at guarded clocks and coefficients (`adam_clock_bound`, `adam_direction_bound`, `adam_horizon_bound`).
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
@@ -946,6 +945,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
   - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
     though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
+  - Moving-beta bounds (P45, task 114d): discharge the stated AdEMAMix slow-moment bound and add Lean differentials
+    for the Python-checked `adamDirS`, `ademamixDir` and `slowDir`. Open in Lean: κ in (1, 2) as h → 0, the R8
+    horizon certificate, the R6 AdEMAMix warmup refutation, and P47's stochastic L^p bound.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
     EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected

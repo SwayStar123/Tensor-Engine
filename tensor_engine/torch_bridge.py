@@ -62,8 +62,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     run chose (`decay_reading.DecayRun`): base lr, weight decay and steps must be that run's, and the sizes within the
     reading's range; and to transfer an eps resting on a located selection tail across moving counts
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
-    this build's) gives them as run). A decided Adam horizon checks the gaps against these budgets when both
-    are known. A lone count gives both budgets at unchanged D/B.
+    this build's) gives them as run). A decided Adam horizon requires both budgets and uses a Run's unrounded D/B
+    for the reference. A lone count gives both budgets at unchanged D/B.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
@@ -153,14 +153,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: rendered clocks and coefficients do not select {bound.claim}")
             if not 0 < torch.tensor(rendered_eps, dtype=torch.float64, device="cpu").to(p.dtype).item() < float("inf"):
                 raise DerivationError(f"{name}: moving-beta step bound needs positive finite eps in {p.dtype}")
-            # The ordered bound squared is gap1 / gap2. The horizon bound increases in both c_i.
-            ref1, ref2 = (1 - Fraction(b) for b in bound.base_betas)
-            gap1, gap2 = (1 - Fraction(b) for b in betas)
-            if bound.claim == ADAM_CLOCK_BOUND.name and gap1 * ref2 > ref1 * gap2:
+            if bound.claim == ADAM_CLOCK_BOUND.name and _adam_clock_k(betas) > _adam_clock_k(bound.base_betas):
                 raise DerivationError(f"{name}: rendered betas raise the moving-beta step bound")
-            if bound.claim == ADAM_HORIZON_BOUND.name and (budgets := _horizon_steps(base_steps, ratios)) is not None:
-                base, target = budgets
-                if target * gap1 > base * ref1 or target * gap2 > base * ref2:
+            if bound.claim == ADAM_HORIZON_BOUND.name:
+                base, target = _horizon_steps(base_steps, ratios)
+                if any(target * (1 - Fraction(b)) > base * (1 - Fraction(ref))
+                       for b, ref in zip(betas, bound.base_betas)):
                     raise DerivationError(f"{name}: rendered beta gaps exceed the moving-beta horizon budget")
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
@@ -196,21 +194,32 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     return groups
 
 
-def _horizon_steps(base_steps, ratios) -> tuple[int, int] | None:
-    """The declared base and target step budgets on D/B, when both are known."""
-    if base_steps is None:
-        return None
-    transfer = Fraction(ratios["tokens"]) / Fraction(ratios["batch"])
-    if isinstance(base_steps, Run):
-        base, target = base_steps.steps(), base_steps.steps(transfer)
-    elif isinstance(base_steps, tuple):
+def _adam_clock_k(betas: tuple[float, float]) -> Fraction:
+    """The sharp squared all-count bound of `adam_clock_bound` (c) at an ordered fixed pair."""
+    a, b = map(Fraction, betas)
+    return (1 - a) ** 2 * b / ((1 - b) * (b - a ** 2))
+
+
+def _horizon_steps(base_steps, ratios) -> tuple[Fraction, int]:
+    """The exact reference count and the target's declared executed step budget."""
+    if isinstance(base_steps, tuple):
         base, target = map(Fraction, base_steps)
+    elif base_steps is None:
+        base = target = None
     else:
-        base = Fraction(base_steps)
-        target = base if transfer == 1 else None
-    if any(t <= 0 or t != int(t) for t in (base, target) if t is not None):
-        raise DerivationError(f"moving-beta step bound needs positive whole step counts, got {base}, {target}")
-    return None if target is None else (int(base), int(target))
+        transfer = Fraction(ratios["tokens"]) / Fraction(ratios["batch"])
+        if isinstance(base_steps, Run):
+            base, target = Fraction(base_steps.quotient), base_steps.steps(transfer)
+        else:
+            base = Fraction(base_steps)
+            target = base if transfer == 1 else None
+    if target is None:
+        raise DerivationError("a decided moving-beta horizon needs base and target step budgets: pass base_steps "
+                              "(a Run or a pair), or parameterize without base values to keep the premise stated")
+    if base <= 0 or (not isinstance(base_steps, Run) and base.denominator != 1) or target <= 0 or target != int(target):
+        raise DerivationError(f"moving-beta step bound needs positive budgets and whole executed counts, "
+                              f"got {base}, {target}")
+    return base, int(target)
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:

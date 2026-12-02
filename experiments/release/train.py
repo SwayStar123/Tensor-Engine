@@ -544,7 +544,7 @@ def main(path):
                 "world": world,
                 "parallel_runtime": cfg.parallel if world > 1 else "single",
                 "engine": {
-                    key: info[key] for key in ("stated", "groups") if key in info
+                    key: info[key] for key in ("stated", "pre_load_groups") if key in info
                 },
                 "resumed_from": start_step or None,
                 "slurm_job_id": os.environ.get("SLURM_JOB_ID"),

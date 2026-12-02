@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -74,7 +75,7 @@ def _ranged(optimizer):
 
 
 HORIZON_BOUND = MovingBetaBound(ADAM_HORIZON_BOUND.name, (0.9, 0.85), 1e-8)
-ORDERED_BOUND = MovingBetaBound(ADAM_CLOCK_BOUND.name, (0.75, 0.875), 1e-8)
+ORDERED_BOUND = MovingBetaBound(ADAM_CLOCK_BOUND.name, (0.5, 0.5 + 2.0 ** -10), 1e-8)
 
 
 def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
@@ -84,7 +85,7 @@ def _clocked(rule_change: dict | None = None, *, bound=HORIZON_BOUND, **change):
     coefficients = HORIZON_BOUND if bound is None else bound
     call = {"ratios": {"width": 2, "batch": 1, "tokens": 1},
             "base_eps": coefficients.base_eps, "base_betas": coefficients.base_betas,
-            "optimizer": HORIZON, "graph": graph} | change
+            "optimizer": HORIZON, "graph": graph, "base_steps": 4} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
 
@@ -114,7 +115,8 @@ GROUP_FAULTS = {
              "ratios": {"width": 2, "batch": 1, "tokens": 2}}, ValueError),
     "an eps below the dtype range": ({}, {"bound": replace(HORIZON_BOUND, base_eps=1e-50)}, DerivationError),
     "a larger rounded bound": (
-        {}, {"bound": ORDERED_BOUND, "ratios": {"width": 2, "batch": 1, "tokens": 3}}, DerivationError),
+        {}, {"bound": ORDERED_BOUND, "ratios": {"width": 2, "batch": 1, "tokens": Fraction(2**53, 3)}},
+        DerivationError),
     "an exceeded step budget": ({}, {"base_steps": (4, 5)}, DerivationError),
 }
 
@@ -268,6 +270,8 @@ PLANTS = {
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.torch_bridge:_horizon_steps": (
         Plant(lambda: _horizon_steps(0, {"batch": 1, "tokens": 1}),
+              lambda: _horizon_steps((4, 5), {}), raises=DerivationError),
+        Plant(lambda: _horizon_steps(None, {}),
               lambda: _horizon_steps(4, {"batch": 1, "tokens": 1}), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),

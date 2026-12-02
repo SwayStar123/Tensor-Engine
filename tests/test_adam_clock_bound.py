@@ -93,7 +93,8 @@ def test_changed_clock_can_render_an_unbounded_pair(batch):
     def fixed_beta1(scale, ratios, name):
         return Mono() if name.endswith(".one_minus_beta1") else scale
 
-    assert _render_input_group(model, betas, eps)["betas"] == (betas if batch == 1 else (0.0, 0.5))
+    if batch == 1:
+        assert _render_input_group(model, betas, eps)["betas"] == betas
     with pytest.raises(DerivationError, match="do not select adam_clock_bound"):
         _render_input_group(model, betas, eps, moving=fixed_beta1)
     control = _mlp_model(None, eps, ratios={"batch": batch})
@@ -110,21 +111,42 @@ def test_horizon_refuses_effective_clocks_off_the_step_clock():
     def other_clock(scale, ratios, name):
         return H / 2 if ".one_minus_beta" in name else scale
 
-    assert _render_input_group(model, betas, eps)["betas"] == betas
+    assert _render_input_group(model, betas, eps, base_steps=4)["betas"] == betas
     with pytest.raises(DerivationError, match="do not select adam_horizon_bound"):
-        _render_input_group(model, betas, eps, moving=other_clock)
+        _render_input_group(model, betas, eps, base_steps=4, moving=other_clock)
 
 
 @pytest.mark.parametrize("betas, tokens, message", [
-    ((0.75, 0.875), 3, "rendered betas raise"),
     ((0.5, math.nextafter(0.5, 1.0)), 2, "do not select adam_clock_bound"),
     ((0.75, 0.5), Fraction(1, 2), "do not select adam_horizon_bound"),
 ])
-def test_rendered_pair_must_preserve_the_claim_and_bound(betas, tokens, message):
+def test_rendered_pair_must_preserve_the_claim(betas, tokens, message):
     eps = 1e-8
-    assert _render_input_group(_mlp_model(betas, eps), betas, eps)["betas"] == betas
+    assert _render_input_group(_mlp_model(betas, eps), betas, eps, base_steps=4)["betas"] == betas
     with pytest.raises(DerivationError, match=message):
-        _render_input_group(_mlp_model(betas, eps, ratios={"tokens": tokens}), betas, eps)
+        _render_input_group(_mlp_model(betas, eps, ratios={"tokens": tokens}), betas, eps, base_steps=(4, 2))
+
+
+def test_rounding_can_raise_the_fixed_pair_bound():
+    q = Fraction(1, 2**53)
+    betas, eps = (0.5, 0.5 + 2.0 ** -10), 1e-8
+    ratios = {"tokens": 1 / (3 * q)}
+    group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
+    rendered = tuple(map(Fraction, group["betas"]))
+    assert rendered == (1 - 2 * q, 1 - q)
+    assert _K(*rendered) > _K(*map(Fraction, betas))
+    with pytest.raises(DerivationError, match="rendered betas raise"):
+        _render_input_group(_mlp_model(betas, eps, ratios=ratios), betas, eps)
+
+
+def test_a_faster_ordered_clock_can_exceed_the_reference_bound():
+    betas, eps = (0.75, 0.875), 1e-8
+    ratios = {"batch": 4}
+    group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
+    assert group["betas"] == (0.0, 0.5)
+    assert _last_direction(group, [0, 1]) > math.sqrt(_K(*betas))
+    with pytest.raises(DerivationError, match="rendered betas raise"):
+        _render_input_group(_mlp_model(betas, eps, ratios=ratios), betas, eps)
 
 
 @pytest.mark.parametrize("betas", [(0.75, 0.5), (0.875, 0.75)])
@@ -132,22 +154,61 @@ def test_declared_horizon_checks_each_rounded_gap(betas):
     eps = 1e-8
     model = _mlp_model(betas, eps, ratios={"tokens": 3})
     assert RUN_WITHIN_STEPS in model.rules["W_in"].assumes
-    _render_input_group(model, betas, eps)
     _render_input_group(model, betas, eps, base_steps=(4, 11))
     with pytest.raises(DerivationError, match="gaps exceed"):
         _render_input_group(model, betas, eps, base_steps=Run(Fraction(4), math.floor))
+
+
+def test_decided_horizon_requires_both_step_budgets():
+    betas, eps = (0.75, 0.5), 1e-8
+    ratios = {"tokens": 2}
+    model = _mlp_model(betas, eps, ratios=ratios)
+    for base in (None, 1):
+        with pytest.raises(DerivationError, match="pass base_steps.*parameterize without base values"):
+            _render_input_group(model, betas, eps, base_steps=base)
+    with pytest.raises(DerivationError, match="gaps exceed"):
+        _render_input_group(model, betas, eps, base_steps=(1, 3))
+    group = _render_input_group(_mlp_model(None, eps, ratios=ratios), betas, eps)
+    assert group["betas"] == (0.875, 0.75)
+    steps = Run(Fraction(7, 4), math.floor).steps(Fraction(2))
+    assert steps * (1 - group["betas"][1]) == 1.5 * (1 - betas[1])
+    a, b = group["betas"]
+    assert _last_direction(group, [1, 0, 0]) == pytest.approx(
+        a ** 2 / (1 + a + a ** 2) / (b / math.sqrt(1 + b + b ** 2) + group["eps"]))
+
+
+@pytest.mark.parametrize("quotient, transfer, steps", [(Fraction(7, 4), 2, 3), (Fraction(9, 2), 3, 13)])
+def test_floor_horizon_uses_the_exact_reference_count(quotient, transfer, steps):
+    betas, eps = (0.75, 0.5), 1e-8
+    model = _mlp_model(betas, eps, ratios={"tokens": transfer})
+    run = Run(quotient, math.floor)
+    assert run.steps(Fraction(transfer)) == steps
+    group = _render_input_group(model, betas, eps, base_steps=run)
+    assert all(steps * (1 - Fraction(b)) <= quotient * (1 - Fraction(ref)) for b, ref in zip(group["betas"], betas))
+    with pytest.raises(DerivationError, match="gaps exceed"):
+        _render_input_group(model, betas, eps, base_steps=(run.steps(), steps))
+
+
+def test_ceil_horizon_can_exceed_the_exact_reference_budget():
+    betas, eps = (0.75, 0.5), 1e-8
+    model = _mlp_model(betas, eps, ratios={"tokens": 2})
+    run = Run(Fraction(7, 4), math.ceil)
+    assert _render_input_group(model, betas, eps, base_steps=(run.steps(), run.steps(Fraction(2))))["betas"] == (
+        0.875, 0.75)
+    with pytest.raises(DerivationError, match="gaps exceed"):
+        _render_input_group(model, betas, eps, base_steps=run)
 
 
 def test_edited_record_must_select_its_claim_at_the_reference():
     betas, eps = (0.75, 0.5), 1e-8
     model = _mlp_model(betas, eps, ratios={"tokens": 2})
     rule = model.rules["W_in"]
-    assert _render_input_group(model, betas, eps)["betas"] == (0.875, 0.75)
+    assert _render_input_group(model, betas, eps, base_steps=(4, 8))["betas"] == (0.875, 0.75)
     record = _decided(next(o for o in rule.decided if isinstance(o, MovingBetaBound)))
     record["base_betas"] = [0.75, 0.375]
     model.rules["W_in"] = replace(rule, decided=(_load_decided(record, "W_in"),))
     with pytest.raises(ValueError, match="does not match its base coefficients"):
-        _render_input_group(model, tuple(record["base_betas"]), eps)
+        _render_input_group(model, tuple(record["base_betas"]), eps, base_steps=(4, 8))
 
 
 @pytest.mark.parametrize("stock", [False, True])

@@ -134,7 +134,7 @@ def make_groups(cfg, model, info):
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
-    info["groups"] = [
+    info["pre_load_groups"] = [
         {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
     ]
