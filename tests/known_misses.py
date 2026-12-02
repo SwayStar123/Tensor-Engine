@@ -51,8 +51,11 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
-          "lead)")
+_ALPHA_POST = ("the first step reads m at init (n^-1/2): m dalpha leads alpha0 dm at alpha0 = 0.01; alpha's lr n^0 is "
+               "derived under sign-coherent steps (cumulative movement Theta(t lr)) and confirmed over 30 steps, the "
+               "step-one check compares trained-scale exponents (todo O21)")
+_ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is the input's n^-1/2 change; the others "
+              "not separated (findings 2026-12-01)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
@@ -635,10 +638,13 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
+          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA_PRE),
+          ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA_POST),
+          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA_PRE),
+          ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA_POST),
+          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA_POST),
+          ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
+          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",

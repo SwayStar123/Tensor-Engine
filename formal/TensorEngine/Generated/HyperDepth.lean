@@ -61,4 +61,32 @@ def sinkhorn_stack_consensus_identity : Prop :=
         (DM * α / g) * (HyperDepth.frob (HyperDepth.dev (X 0)) +
           L * (hγ * W0 + Real.sqrt n * Real.sqrt d * (4 * Real.exp (8 * H) * eps * R))))
 
+/-- The executed Sinkhorn's row sums (`torch_ops.sinkhorn`: softmax + eps, column step, iters - 1 (row, column) rounds, + eps in each denominator) under |Z| <= H with 4 exp(8 H) eps <= 1. Softmax + eps entries' cross ratios are at most exp(4 H), so the projective diameter of the kernel, and of every diagonal scaling of it, is Delta <= 4 H and positive maps by it contract Hilbert's metric d by q = tanh(H) (Birkhoff 1957, Bushell 1973). With D_t = d(row sums after round t, 1) (D_0: after the initial column step), D_0 <= 4 H q (the kernel's rows sum alike, its column sums lie within exp(+-2 H)), and each round gives D_(t+1) <= q (q D_t + g) + g, g = log(1 + eps / m), m = 1 / (4 exp(8 H)) (SINKHORN_EXECUTED's pre-step floor: a step's +eps moves its scaling by at most that factor, and adding a constant to a positive vector never increases its distance to 1). Proved here: that recursion gives D_t <= q^(2 t) D_0 + g (1 - q^(2 t)) / (1 - q) (t = iters - 1 for the executed op); and positive r with every ratio r_i / r_j <= exp(d) and sum in [(1 - e) n, n] (the final column sums, e = eps / (m + eps)) has 1 - e <= exp(d) r_j and r_j <= exp(d), so every row sum lies within delta = max(exp(d) - 1, 1 - (1 - e) exp(-d)) of 1.
+    Used by: primitives.sinkhorn.retention_terms, the row sums' defect delta it returns. -/
+def sinkhorn_row_defect_identity : Prop :=
+  (∀ (q g D0 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → D 0 ≤ D0 →
+      (∀ t, D (t + 1) ≤ q * (q * D t + g) + g) →
+      ∀ t, D t ≤ q ^ (2 * t) * D0 + g * (1 - q ^ (2 * t)) / (1 - q)) ∧
+    (∀ (n : ℕ) (r : Fin n → ℝ) (d e : ℝ), 0 < n →
+      (∀ i j, r i ≤ Real.exp d * r j) → (1 - e) * n ≤ ∑ i, r i → ∑ i, r i ≤ n →
+      ∀ j, 1 - e ≤ Real.exp d * r j ∧ r j ≤ Real.exp d)
+
+/-- One block Y_k = sum_j M_jk X_j + s c_k b of streams X = 1 mu^T + D (S = ||D||_F^2) mixed by the executed Sinkhorn under |Z| <= H: its row sums are within delta of 1 (SINKHORN_ROW_DEFECT), its column sums in [1 - e, 1), n times its least entry alpha >= m (SINKHORN_EXECUTED), so M^T = (alpha / n) J + N with N >= 0 and the centring P has ||P M^T P|| <= sqrt(||N||_1 ||N||_inf) <= tau = sqrt((1 - m) (1 + delta - m)). The mean reads the row sums: mean Y = r_bar mu + (1/n) (r - r_bar 1)^T D and ||r - r_bar 1|| <= ||r - 1|| <= sqrt(n) delta, so ||mean Y|| >= (1 - delta) ||mu|| - delta sqrt(S / n); ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S). A write b odd in a fresh draw that X, M and c are not computed from, with c_k >= 0 (sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2), adds W to E||mean||^2 and at most n (n - 1) W to E S. Proved here: (1 - phi) a^2 - (1/phi - 1) b^2 <= y^2 for y >= a - b, y >= 0 (stated times phi); with E S <= K E||mu||^2, K >= n (n - 1), and (1 + theta) tau^2 K + (1 + 1/theta) n e^2 <= K rho, rho = (1 - phi) (1 - delta)^2 - (1/phi - 1) delta^2 K / n, the block keeps E||mean||^2 >= rho times its input's and E S <= K E||mean||^2, so over L blocks from exact copies (S = 0, the base case) it keeps rho^L; and at K = n x^2, phi = delta x / (1 - delta), theta = e / (tau x) (delta, e, tau > 0) with tau + e / x <= 1 - delta - delta x those hypotheses hold and rho = (1 - delta - delta x)^2, the engine's closed form at x = sqrt(n - 1).
+    Used by: primitives.sinkhorn.mean_retention, the per-block share rho it returns. -/
+def stream_mean_retention_identity : Prop :=
+  (∀ (a b φ y : ℝ), 0 ≤ a → 0 ≤ b → 0 < φ → φ ≤ 1 → a - b ≤ y → 0 ≤ y →
+      φ * ((1 - φ) * a ^ 2) - (1 - φ) * b ^ 2 ≤ φ * y ^ 2) ∧
+    (∀ (n K τ e δ φ θ ρ a s a' s' W : ℝ), 1 ≤ n → 0 < φ → φ ≤ 1 → 0 < θ → 0 ≤ a → 0 ≤ W →
+      n * (n - 1) ≤ K → s ≤ K * a →
+      ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * K / n) →
+      (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * s ≤ a' →
+      s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s →
+      (1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2 ≤ K * ρ →
+      ρ * a ≤ a' + W ∧ s' + n * (n - 1) * W ≤ K * (a' + W)) ∧
+    (∀ (n δ e τ x φ θ : ℝ), 1 ≤ n → 0 < δ → 0 < e → 0 < τ → 0 < x → 0 < 1 - δ - δ * x →
+      τ + e / x ≤ 1 - δ - δ * x → φ = δ * x / (1 - δ) → θ = e / (τ * x) →
+      0 < φ ∧ φ ≤ 1 ∧ 0 < θ ∧
+        (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * (n * x ^ 2) / n) = (1 - δ - δ * x) ^ 2 ∧
+        (1 + θ) * τ ^ 2 * (n * x ^ 2) + (1 + 1 / θ) * n * e ^ 2 ≤ n * x ^ 2 * (1 - δ - δ * x) ^ 2)
+
 end TensorEngine

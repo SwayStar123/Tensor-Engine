@@ -58,6 +58,36 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    "matrix size"),)
 
 
+def retention_terms(n: int, eps: float, iters: int, h: float) -> tuple[float, float, float] | None:
+    """Under every logit within +-h, with n streams: (e, delta, tau), the final column sums' defect (in [1 - e, 1)),
+    the row sums' (within delta of 1, claims.SINKHORN_ROW_DEFECT) and the bound on ||P M^T P|| over the centred
+    vectors (claims.STREAM_MEAN_RETENTION); None where 4 exp(8 h) eps > 1."""
+    m = 1 / (4 * math.exp(8 * h))           # SINKHORN_EXECUTED: the pre-step sums' floor and n times the least entry
+    if eps > m:
+        return None
+    e, g, lam = eps / (m + eps), math.log1p(eps / m), math.tanh(h)
+    # the row sums' Hilbert distance to 1 after the initial column step and iters - 1 rounds
+    decay = lam ** (2 * (iters - 1))
+    d = decay * lam * 4 * h + g * (1 - decay) / (1 - lam)
+    delta = max(math.expm1(d), 1 - (1 - e) * math.exp(-d))
+    return e, delta, math.sqrt((1 - m) * (1 + delta - m))
+
+
+@functools.cache
+def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
+    """A lower bound rho on one block's factor on a copy-started stream's mean square, E||mean Y||^2 >= rho
+    E||mean X||^2, when every logit is within +-h, with n streams (claims.STREAM_MEAN_RETENTION at K = n (n - 1), one K
+    for every mixing of a stream so blocks compose, phi and theta its `closed_form`); None where `retention_terms` has
+    none, a defect is zero (eps = 0: no positive theta attains the closed form) or the invariant fails."""
+    found = retention_terms(n, eps, iters, h)
+    if found is None or 0 in found[:2]:
+        return None
+    e, delta, tau = found
+    x = math.sqrt(n - 1)                    # sqrt(K / n)
+    root = 1 - delta - delta * x
+    return root * root if root > 0 and tau + e / x <= root else None
+
+
 SINKHORN_QUADRATURE = Stated(
     "sinkhorn first-step quadrature",
     "the executed Sinkhorn's moments at init and those of its Jacobian are expectations over the logits' law: i.i.d. "
@@ -209,13 +239,14 @@ class Sinkhorn(Primitive):
                 "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         rows = op.attrs["rows"]
+        retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
-                               None)
+                               None, retention=retention)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect)
+        return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect, retention=retention)
 
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:

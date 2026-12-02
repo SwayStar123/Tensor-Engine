@@ -1,15 +1,37 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, Base, BaseValue, Dependence, InitRows, KeepsStreamMoment,
-                   Primitive, Sums, centred_write, own_first, rescaled, same_axes)
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled, same_axes)
 from .base import ForwardSum
+
+
+KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
+
+
+def _largest_bound(rhos: tuple, blocks: int) -> float | None:
+    """The largest h found by bisection (from below: it holds there) with prod_i rho_i(h)^blocks >= `KEPT_SHARE`
+    (rho_i None: no share holds); None where even h = 0 keeps less."""
+    def holds(h):
+        found = [rho(h) for rho in rhos]
+        return None not in found and math.prod(found) ** blocks >= KEPT_SHARE
+    if not holds(0.0):
+        return None
+    low, high = 0.0, 1.0
+    while holds(high):
+        low, high = high, 2 * high
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low
 
 
 class Stream(InitRows, BaseValue, Primitive):
@@ -63,16 +85,41 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
-        induction over the layers each typical layer's is; centred where its start and every write are."""
+        induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
+        keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
+        quantity by h (`premised_retention`: each keeps the spread invariant, whose base case is a start of exact
+        copies along the share's axis), over the base build's L blocks the product of rho_i(h)^L is at least
+        `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound sqrt(KEPT_SHARE) times the start's,
+        `PREMISED` on |quantity| <= H* (`Premise`); with no base block count, none."""
+        from .. import copies
         from . import of
-        start = bases[0]
-        if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
+        if graph is None or bases[0] is None:
             return None
         updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
-        if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
+        rules = [of(o) if isinstance(of(o), KeepsStreamMoment) else None for o in updates]
+        base = bases[0]
+        for o, rule in zip(updates, rules):
+            base = None if rule is None or base is None else rule.keeps_stream_moment(o, base)
+        if base is not None:
+            return base._replace(side=AT_LEAST, lower=None) if base.side in (EXACT, AT_LEAST) else None
+        shares, base = [], bases[0]
+        for o, rule in zip(updates, rules):
+            share = None if rule is None else rule.premised_retention(o, base)
+            if share is None:
+                return None
+            shares.append(share)
+            base = share.kept
+        start = op.inputs[0]
+        exact = copies.exact_axes(graph).get(start.name, frozenset())
+        blocks = graph.base_depths.get(op.output.name)
+        if blocks is None or any(start.dims.index(s.axis) not in exact for s in shares):
             return None
-        centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
-        return Base(start.value, AT_LEAST, centred=centred)
+        bound = _largest_bound(tuple(s.rho for s in shares), blocks)
+        if bound is None:
+            return None
+        lower = base.value * math.sqrt(KEPT_SHARE)
+        return Base(lower, PREMISED, lower, mean_over=base.mean_over,
+                    premises=frozenset(Premise(s.check, s.source, bound) for s in shares))
 
     def stream_depth(self, op):
         return op.attrs["depth"]

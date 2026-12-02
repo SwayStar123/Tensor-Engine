@@ -2290,3 +2290,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
+  rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
+  keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
+- **O26a, executed Sinkhorn (2026-12-01).** A copy-started mHC stream keeps sqrt(1/2) of its start's RMS under every
+  logit within a derived H* (claims.SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION; `validate.sinkhorn_logit_range`);
+  `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
+- **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
+  block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).

@@ -46,7 +46,8 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK,
+                          SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -64,13 +65,14 @@ from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks, onset,
-                    zero_init_params)
+from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
+                    null_changes, onset, zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
+from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps,
+                              weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import eps_selections, selects_every_member
 from .rules import reselects, update_gains
@@ -623,6 +625,40 @@ def _null_flags(d: Derivation, step: int) -> dict[tuple[str, str], tuple[bool, .
             if any(found.layers) and not all(found.layers)}
 
 
+def _change_rms(key, changes: list, flags) -> tuple[float, int] | None:
+    """A change row's RMS over its live blocks (``changes``: one per block, in block order; ``flags``:
+    `onset.null_changes`, a null block's change the propagated one alone, not the typical layer's) and their count;
+    None where no executed block is live."""
+    if key not in flags:
+        return _rms(changes), len(changes)
+    null = flags[key]
+    live = [_rms([x]) ** 2 for b, x in enumerate(changes) if not null[min(b, len(null) - 1)]]
+    return (math.sqrt(float(np.mean(live))), len(live)) if live else None
+
+
+def _slices_unrecorded(stepper, positions: Mapping, changed_null: dict, residues: dict) -> frozenset[str]:
+    """The row slices of ``changed_null`` whose gradient the training backward the step is built from does not record;
+    every other slice's null blocks go into ``residues`` (checked to cancel, `_cancellations`). A slice whose every
+    block is null has no live scale to check against, and the rows resting on it have no live block (`_change_rms`)."""
+    found = {key: _recorded_values(stepper, key[1], *positions[key[1]]) for key in changed_null if key[0] == "grad"}
+    missing = frozenset(key[1] for key, xs in found.items() if any(x.grad is None for x in xs))
+    for key, xs in found.items():
+        if key[1] not in missing and not all(changed_null[key][min(b, len(changed_null[key]) - 1)]
+                                             for b in range(len(xs))):
+            _live_blocks(key, {b: _rms([x.grad], [x]) ** 2 for b, x in enumerate(xs)}, changed_null, residues)
+    return missing
+
+
+def _without_slices(changed_null: dict, rests: Mapping[str, frozenset[str]], missing: frozenset[str], why: str,
+                    unchecked: dict) -> dict:
+    """``changed_null`` without the ``missing`` row slices and the change rows resting on any of them, each of which
+    goes into ``unchecked`` with ``why`` (its null blocks cannot be left out); other rows keep theirs."""
+    lost = {("delta", t) for t, slices in rests.items() if slices & missing} & set(changed_null)
+    unchecked.update(dict.fromkeys(lost, f"some executed block's change is the propagated one alone, and {why}"))
+    return {key: null for key, null in changed_null.items()
+            if key not in lost and not (key[0] == "grad" and key[1] in missing)}
+
+
 def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> list[float]:
     """The mean squares of ``key``'s live blocks, in block order (``by_block``: block -> mean square; ``flags``:
     `_null_flags`); each null block's RMS relative to theirs goes into ``residues`` under (*key, block), the largest.
@@ -710,12 +746,16 @@ def _cancellations(residues: dict, seeds: tuple[int, ...], run: tuple[str, tuple
         return earlier
     torch.set_default_dtype(torch.float64)
     try:
-        return rerun().nulls
+        found = rerun().nulls
     except RuntimeError as error:       # e.g. a module fixing a float32 dtype
         raise UnsupportedMeasurementError(f"null blocks {sorted(residues)}: their float64 cancellation check does "
                                           f"not run: {error}") from error
     finally:
         torch.set_default_dtype(dtype)
+    if unread := sorted(set(residues) - set(found.residues)):
+        raise UnsupportedMeasurementError(f"null blocks {unread}: left out in float32, but the float64 rerun records "
+                                          "no cancellation of them")
+    return found
 
 
 def _change(after, before) -> torch.Tensor:
@@ -1929,9 +1969,9 @@ def _floored(graph) -> frozenset[str]:
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
-    """``d`` with the measured runs' evidence (`Executed`): a premised location whose floored sources had a row at or
-    below eps is unknown; an underived one whose divisor stayed on its branch at every run is read as outside the
-    measured sizes."""
+    """``d`` with the measured runs' evidence (`Executed`): a premised location is unknown unless its every premised
+    source is a floored divisor whose rows stayed above eps (the runs read no other premise); an underived one whose
+    divisor stayed on its branch at every run is read as outside the measured sizes."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
     crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
@@ -2953,6 +2993,14 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     unverified = _unverified_rows(d, unverified)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+    # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
+    # here, no whole-matrix manifold); each row slice they rest on is checked to cancel there (``residues``)
+    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
+        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else ({}, {}))
+    changed_null = _without_slices(changed_null, rests, frozenset(
+        key[1] for key in changed_null if key[0] == "grad" and (key[1] not in positions or key in traced.unobservable)),
+        "a row slice it rests on is not recorded", unchecked)
+    slices_read = set()         # the slices a pass has left null blocks out on (every later pass must read them too)
     earliest = earliest_on(gradient_reading(d, gradient_scale, True)[0], axis, ratios)       # measured at init
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
@@ -3031,6 +3079,13 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
                         if steps == 1:      # the rows the update is built from: the training forward's (dropout)
+                            missing = _slices_unrecorded(stepper, positions, changed_null, residues)
+                            if missing & slices_read:
+                                raise ValueError(f"row slices {sorted(missing & slices_read)}: their training "
+                                                 "gradient recorded at an earlier pass is missing at this one")
+                            changed_null = _without_slices(changed_null, rests, missing, "a row slice it rests on "
+                                                           "records no training gradient", unchecked)
+                            slices_read |= {key[1] for key in changed_null if key[0] == "grad"}
                             _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
                                 stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
                                 _built_size(traced, model, scale))
@@ -3151,7 +3206,13 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
-                            change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
+                            changes = [_change(x, y) for x, y in zip(xs, before[name])]
+                            pooled_change = _change_rms(("delta", name), changes, changed_null)
+                            if pooled_change is None:
+                                unchecked["delta", name] = ("every executed block's change is the propagated one alone "
+                                                            "(`onset.null_changes`), not a typical layer's")
+                                continue
+                            change, count = pooled_change
                             # one block: the row is the literal start alone, unmoved for good or (onset) at step 1
                             still = ("no stepped parameter computes it" if name in fixed else
                                      "onset predicts it at the first step" if steps == 1 and zero("delta", name)
@@ -3163,7 +3224,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                 literal_zeros["delta", name] = still
                                 continue
                             acc.setdefault(("delta", name), []).append(change)
-                            pooled.setdefault(("delta", name), set()).add((ratio, len(xs)))
+                            pooled.setdefault(("delta", name), set()).add((ratio, count))
             out[ratio] = {key: tuple(v) for key, v in _limiting_units(acc, ratio, units_unread).items()}
     finally:
         _MULTIPLIERS.clear()
@@ -4038,9 +4099,10 @@ class ShippedModel:
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
-    def dim_size(self, d) -> int:
-        """Dim ``d``'s size at the base build the checks execute."""
-        return self._base_build()[0][d.name]
+    def dim_size(self, d) -> int | None:
+        """Dim ``d``'s size at the base build the checks execute (None: there is no base build)."""
+        found = self._base_build()
+        return None if isinstance(found, str) else found[0][d.name]
 
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
@@ -4495,21 +4557,75 @@ floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
 def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
-    """The floored divisors whose crossover location rests on `assumptions.floor_rows_above_eps`, with the floored
-    norms upstream it is about (`primitives.base.floored_sources`)."""
+    """The floored divisors whose crossover location rests on premised base values (`assumptions.lower_premise`), with
+    the ops those premises are about (`primitives.base.lower_premises`)."""
+    return {op: [d.graph.tensors[p.source].producer for p in premises] for op, premises in _premised(d).items()}
+
+
+def _premised(d: Derivation) -> dict[Op, list[Premise]]:
+    """Per floored divisor whose crossover location is premised, its premises (`primitives.base.lower_premises`)."""
     ops = {op.output.name: op for op in d.graph.ops}
-    return {ops[c.tensor]: floored_sources(ops[c.tensor]) for cs in d.crossovers.values() for c in cs if c.premised}
+    return {ops[c.tensor]: sorted(lower_premises(ops[c.tensor], d.graph))
+            for cs in d.crossovers.values() for c in cs if c.premised}
 
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
     one its run executes (`executed_eps`: a default one at the executed dtype's), at least 1: every row above both."""
-    sources = {op for found in premised_locations(model.derivation).values() for op in found}
+    graph = model.derivation.graph
+    sources = {graph.tensors[p.source].producer for found in _premised(model.derivation).values() for p in found
+               if p.check == FLOOR_ROWS_CHECK}
     return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 
 
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
+
+
+def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.sinkhorn_logits_bounded` checked on the base build, which the premise is about (the base value it
+    places a location from is the base build's): per Sinkhorn it names, each seed's ratio of its derived bound H* to
+    the largest executed |logit| (inf for zero logits), at least 1: every logit within H*. Unmeasured: one ``model``
+    executes at another build (a scaling dim off its declared base size, or none declared, or other than its stream's
+    base block count), or whose inputs
+    as executed are no evidence about the user's data (`model.undeclared`). A non-finite logit raises."""
+    graph = model.derivation.graph
+    bounds = {graph.tensors[p.source].producer: p.bound for found in _premised(model.derivation).values() for p in found
+              if p.check == SINKHORN_RANGE_CHECK}
+    moving = [d for d in graph.dims.values() if d.size.powers]
+    sizes = {d.name: model.dim_size(d) for d in moving}
+    off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]
+    why = ("no base build: a dim without a base size" if None in sizes.values() else
+           f"not the base build: {', '.join(off)} off a declared base size")
+    unmeasured = {op.output.name: why for op in bounds if off}
+    unmeasured |= {op.output.name: why for op in bounds if (why := model.undeclared(op)) is not None}
+    ops = [op for op in bounds if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        executed = model.executions(ops, seed)
+        for op in ops:
+            if isinstance(found := executed[op], str):
+                unmeasured.setdefault(op.output.name, found)
+                continue
+            if len(found) != (blocks := _base_blocks(graph, op)):
+                unmeasured.setdefault(op.output.name, f"not the base build: {len(found)} blocks, not {blocks}")
+                continue
+            for xs, *_ in found:
+                largest = xs[0].abs().max().item()
+                if not math.isfinite(largest):
+                    raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
+                margins[op.output.name].append(bounds[op] / largest if largest else math.inf)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
+
+
+def _base_blocks(graph, op) -> int | None:
+    """``op``'s executions at the base build: its stream updates' base block counts summed (None: one undeclared)."""
+    found = [graph.base_depths.get(graph.stream_of(o.output).name) for o in graph.ops
+             if op.output in o.inputs and of(o).stream_role == "update"]
+    return None if None in found else sum(found)
+
+
+sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
 def param_uses(graph, name: str) -> list:

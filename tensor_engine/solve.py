@@ -72,8 +72,8 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
-                              backward_cuts, loss_key_count, pairwise_contractions,
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
+                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -92,7 +92,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
-                          beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps, held, joint_rule,
+                          beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
@@ -8260,12 +8260,14 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
-        if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
-            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+        if side not in sides:       # no bound on the side read: a lower one under its inputs' premises
+            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [premised_base(t, graph) for t in op.inputs])
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
-                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+                found = lower_premises(op, graph)
+                assert found, f"{op.output.name}: a premised reading reaches its side resting on no premise"
+                premise = tuple(lower_premise(check, op.output.name, sorted(p for p in found if p.check == check))
+                                for check in sorted({p.check for p in found}))
         known = side in sides
 
         def record(axis, order, leading, dropped, holds):

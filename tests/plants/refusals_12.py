@@ -81,6 +81,11 @@ def _cancelled(dtype: torch.dtype, residue: float, rerun=raiser(RuntimeError("a 
         torch.set_default_dtype(before)
 
 
+def _unchecked_rerun():
+    """A float64 rerun that records no cancellation (its slice gradient lost)."""
+    return SimpleNamespace(nulls=V.NullCheck())
+
+
 @cache
 def _zero_readout():
     return derive(mlp_zero_readout())
@@ -207,7 +212,7 @@ PLANTS = {
         lambda by_block, null: V._live_blocks(KEY, by_block, {KEY: null}, {}), ({0: 1.0, 1: 4.0}, (True, False)),
         [({0: math.nan, 1: 4.0}, (True, False)), ({0: 1.0, 1: 4.0}, (True, True))], (U, ValueError)),
     "tensor_engine.validate:_cancellations": guards(_cancelled, (torch.float64, 0.0), {
-        (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U}),
+        (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U, (torch.float32, 1.0, _unchecked_rerun): U}),
     "tensor_engine.validate:_init_unread": (
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
