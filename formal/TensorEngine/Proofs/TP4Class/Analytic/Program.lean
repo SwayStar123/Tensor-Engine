@@ -1953,13 +1953,13 @@ private theorem initTestMean (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ 
   have hint (n : ℕ) : Integrable (Q n) (drawLaw k d n) := by
     apply ((hmp n).integrable_comp (hm n).aestronglyMeasurable).1
     have hv (i : Fin n) : Integrable (fun z => f (D.row n z i)) (D.law n) :=
-      ProgramsModes.initialRows_integrable P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f Cf pf htest n i
+      ProgramsModes.initialRows_integrable P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f ⟨Cf, pf, htest⟩ n i
     have hav : Integrable (D.average f n) (D.law n) := (integrable_finsetSum _ fun i _ => hv i).div_const _
     rw [show Q n ∘ drop n = D.average f n from funext fun z => (he n z).symm]
     exact hav
   refine ⟨D.expectation f, hm, hint, ?_⟩
   have hpow : ProgramsModes.MeanPower D.law (D.average f) (D.expectation f) 1 :=
-    ProgramsModes.initialAverage_powerMeans P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f Cf pf htest 1 le_rfl
+    ProgramsModes.initialAverage_powerMeans P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f ⟨Cf, pf, htest⟩ 1 le_rfl
   apply hpow.2.congr
   intro n
   simp only [pow_one, he]

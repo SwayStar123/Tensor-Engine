@@ -474,7 +474,7 @@ theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {�
 include P hρ hn in
 /-- Along a positive real-ratio path, a small polynomial cutoff gives P68's summable deviations. -/
 theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAverages := by
-  intro f Lf pf hf
+  rintro f ⟨Lf, pf, hf⟩
   obtain ⟨a, R, J, ha, hJ, hbal, htail⟩ := classReads_localization P hρ hn
   obtain ⟨H, e, hlip⟩ := classAverage_local_lipschitz P c R J hJ f Lf pf hf
   -- Reserve one factor of the cutoff to absorb the fixed Lipschitz constant.
@@ -520,15 +520,15 @@ include P hρ hn in
 /-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
 theorem vardim_modes_reindex.{u} (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
     RowModel.MeanModes.{u} (classRowModel S T c ρ (n ∘ s)) := by
-  apply (classRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
-    (classRows_symmetric c P) (classRows_integrable c P)
-  intro f Lf pf hf r hr
-  exact MeanPower.reindex (classAverage_powerMeans c P hρ hn f Lf pf hf r hr) hs
+  apply (classRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (plTests_testClass _)
+    (((widths_of_ratio hρ hn).1 c).comp hs) (classRows_symmetric c P) (classRows_integrable c P)
+  intro f hf r hr
+  exact MeanPower.reindex (classAverage_powerMeans c P hρ hn f hf r hr) hs
 
 include P hρ hn in
 /-- Linear width growth in the experiment index gives moving-field a.s. convergence by P68 (27). -/
 theorem vardim_modes.{u} (c : C) : RowModel.Modes.{u} (classRowModel S T c ρ n) :=
-  (classRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
+  (classRowModel S T c ρ n).modes_of_estimates (plTests_testClass _) ((widths_of_ratio hρ hn).1 c)
     (classRows_symmetric c P) (classRows_integrable c P)
     (classAverage_powerMeans c P hρ hn) (classAverage_complete P hρ hn c)
 
@@ -559,7 +559,7 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
         ht.const_mul (show |(0 : ℝ)| ≤ 1 by norm_num)
   have hlim : Continuous (S.realRow ρ T c) := continuous_pi fun t => (hH t).continuous T
   refine ⟨hm, hlim.measurable, ?_, ?_⟩
-  · intro f Lf pf hf
+  · rintro f ⟨Lf, pf, hf⟩
     -- The tested prefix is square-integrable even when the hat covariance is singular.
     have htest := PrefixPL.comp hH hK hf.abs_const (abs_nonneg Lf) (le_refl |f 0|)
     exact (htest.memLp_gaussian (ProbabilityTheory.multivariateGaussian 0
@@ -590,13 +590,13 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
 include hρ hn in
 private theorem historyAverage_powerMeans (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).PowerMeans :=
-  fun f _ _ hf r hr => (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).2.2 r hr
+  fun f ⟨_, _, hf⟩ r hr => (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).2.2 r hr
 
 include hρ hn in
 /-- Project away the zero moments in the equivalent feedback program (P71 Theorem 1). -/
 theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).CompleteAverages := by
-  intro f Lf pf hf
+  rintro f ⟨Lf, pf, hf⟩
   let D := historyRowModel S T c ρ n
   let E := classRowModel S.dropMoments T c ρ n
   let g := fun v : Fin (T + T) → ℝ => f fun t => v (Fin.natAdd T t)
@@ -614,7 +614,7 @@ theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
       _ = _ := congrArg (fun G : Fin T → ℕ → ℝ => empiricalAverage S (n m) G c f)
         (execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl)
   have hrate : CvI InvSqRate (fun m => law S (n m)) (E.average g) (E.expectation g) :=
-    classAverage_complete Q.dropMoments hρ hn c g |Lf| pf hg
+    classAverage_complete Q.dropMoments hρ hn c g ⟨|Lf|, pf, hg⟩
   rw [havg] at hrate
   -- The rate and the moment-free master theorem give probability limits of the same average.
   have hproj : CvP (fun m => law S (n m)) (D.average f) (E.expectation g) :=
@@ -627,15 +627,15 @@ include hρ hn in
 /-- TP3 [X:11-32], [X:103-116] on a reindexed moment-free profile, including repeated widths. -/
 theorem vardim_moment_free_modes_reindex.{u} (Q : PLProgram S T L p) (c : C) {s : ℕ → ℕ}
     (hs : Tendsto s atTop atTop) : RowModel.MeanModes.{u} (historyRowModel S T c ρ (n ∘ s)) := by
-  apply (historyRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
-    (historyRows_symmetric Q c) (historyRows_integrable Q c)
-  intro f Lf pf hf r hr
-  exact MeanPower.reindex (historyAverage_powerMeans hρ hn Q c f Lf pf hf r hr) hs
+  apply (historyRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (plTests_testClass _)
+    (((widths_of_ratio hρ hn).1 c).comp hs) (historyRows_symmetric Q c) (historyRows_integrable Q c)
+  intro f hf r hr
+  exact MeanPower.reindex (historyAverage_powerMeans hρ hn Q c f hf r hr) hs
 
 include hρ hn in
 /-- The moving-field a.s. upgrade for the moment-free program uses the rate in the experiment index. -/
 theorem vardim_moment_free_modes.{u} (Q : PLProgram S T L p) (c : C) : RowModel.Modes.{u} (historyRowModel S T c ρ n) :=
-  (historyRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
+  (historyRowModel S T c ρ n).modes_of_estimates (plTests_testClass _) ((widths_of_ratio hρ hn).1 c)
     (historyRows_symmetric Q c) (historyRows_integrable Q c) (historyAverage_powerMeans hρ hn Q c)
     (historyAverage_complete hρ hn Q c)
 

@@ -1,6 +1,7 @@
 /- Mean estimates and TP3's PL modes for the executed rows of square moment-free NETSOR⊤. -/
 import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.ProgramsModes.ClassRows
+import TensorEngine.Proofs.ProgramsModes.Exchange
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -66,10 +67,10 @@ lemma measurable_phi (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschi
 /-- The one-class seed equivalence transfers integrability at every width. -/
 lemma integrable_row (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) :
     (momentFreeRowModel mat tr σ φ K).IntegrableRows := by
-  intro f L p hf n i
+  rintro f ⟨L, p, hf⟩ n i
   let S := uSpec mat tr σ φ
   obtain ⟨Lφ, pφ, Q⟩ := plProgram mat tr σ φ K hφ
-  have hi := historyRows_integrable (ρ := fun _ => 1) (n := wd) Q () f L p hf n i
+  have hi := historyRows_integrable (ρ := fun _ => 1) (n := wd) Q () f ⟨L, p, hf⟩ n i
   change Integrable (fun W => f (history S () (execute S (wd n) W K) i)) (law S (wd n)) at hi
   apply ((toIdx_measurePreserving S n).integrable_comp_emb (toIdx_measurableEmbedding S n)
     (g := fun Ws => f (gvarsT mat tr σ φ n K Ws i))).mp
@@ -82,28 +83,16 @@ theorem netsor_general_modes.{u} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ :
   let D := momentFreeRowModel mat tr σ φ K
   have hrow (n : ℕ) : Measurable (gvarsT mat tr σ φ n K) :=
     measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) (measurable_phi hφ) (n := n) K
-  refine D.modes_of_estimates tendsto_id ?_ (integrable_row (mat := mat) (tr := tr) (σ := σ) hφ) ?_ ?_
-  · refine ⟨hrow, (continuous_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K)).measurable, ?_, ?_⟩
-    · intro f L p hf
-      obtain ⟨_, _, hz⟩ := (locPL_comp_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K) hf).pl_at
-      exact integrable_stdPi_of_growth hz.continuous.aestronglyMeasurable hz.growth
-    · intro n
-      -- Expose the executed row law so the permutation is indexed by Fin n.
-      change Blocks.Exchangeable ((matsLaw M n).map (gvarsT mat tr σ φ n K))
-      intro π
-      let perm (x : Fin n → Fin K → ℝ) (i : Fin n) := x (π i)
-      have hπ : Measurable perm :=
-        measurable_pi_iff.2 fun i => measurable_pi_apply (π i)
-      -- Compose the two pushforwards to apply the permutation law on matrix seeds.
-      calc
-        ((matsLaw M n).map (gvarsT mat tr σ φ n K)).map perm
-            = (matsLaw M n).map (perm ∘ gvarsT mat tr σ φ n K) :=
-          Measure.map_map (μ := matsLaw M n) hπ (hrow n)
-        _ = (matsLaw M n).map (gvarsT mat tr σ φ n K) :=
-          rows_exchangeable mat tr σ φ (measurable_phi hφ) π K
-  · intro f L p hf
+  refine D.modes_of_estimates (plTests_testClass _) tendsto_id ?_
+    (integrable_row (mat := mat) (tr := tr) (σ := σ) hφ) ?_ ?_
+  · refine ⟨hrow, (continuous_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K)).measurable, ?_,
+      fun n => gvarsT_exchangeable mat tr σ φ (measurable_phi hφ) n K⟩
+    rintro f ⟨L, p, hf⟩
+    obtain ⟨_, _, hz⟩ := (locPL_comp_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K) hf).pl_at
+    exact integrable_stdPi_of_growth hz.continuous.aestronglyMeasurable hz.growth
+  · rintro f ⟨L, p, hf⟩
     exact (master_lr (mat := mat) (tr := tr) (σ := σ) hφ hf).2
-  · intro f L p hf
+  · rintro f ⟨L, p, hf⟩
     exact (ProgramsAS.netsor_general_master_as.{u} mat tr σ φ hφ K f L p hf).1
 
 end TensorEngine.ProgramsModes

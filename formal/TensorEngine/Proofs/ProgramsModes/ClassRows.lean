@@ -55,7 +55,7 @@ theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
   refine ⟨hrow, ?_, ?_, ?_⟩
   · have hz : Continuous (A.realRow ρ T c) := continuous_pi fun t => (hX t).continuous T
     exact ((Fin.continuous_append T T).comp ((continuous_const (y := μ)).prodMk hz)).measurable
-  · intro f Lf pf hf
+  · rintro f ⟨Lf, pf, hf⟩
     -- Fix the scalar block of the test before composing with the Gaussian hats.
     let g (v u : Fin T → ℝ) := f (Fin.append v u)
     have hg := pseudoLipschitz_freeze (f := g) (L := |Lf|) (p := pf)
@@ -183,7 +183,7 @@ theorem classRows_test_growth (N : C → ℕ) (i : Fin (N c)) : RowModel.ForPL f
 
 /-- Gaussian moments integrate the fixed-width envelope even when another class is empty. -/
 theorem classRows_integrable : (classRowModel S T c ρ n).IntegrableRows := by
-  intro f Lf pf hf m i
+  rintro f ⟨Lf, pf, hf⟩ m i
   obtain ⟨H, q, hg⟩ := classRows_test_growth c P (n m) i f Lf pf hf
   let e := MeasurableEquiv.toLp 2 (WIdx S (n m) → ℝ)
   have henv := Identify.integrable_one_add_norm_pow (stdGaussian (EuclideanSpace ℝ (WIdx S (n m)))) q
@@ -198,14 +198,14 @@ omit P in
 /-- Dropping unused moment maps preserves every finite-width vector read. -/
 theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).IntegrableRows := by
-  intro f Lf pf hf m i
+  rintro f ⟨Lf, pf, hf⟩ m i
   let g : (Fin (T + T) → ℝ) → ℝ := fun v => f (fun t => v (Fin.natAdd T t))
   have hg : Limits.PseudoLipschitz g |Lf| pf :=
     pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg Lf)
   -- Dropping the moment maps leaves the seed indices and Gaussian law definitionally equal.
   have h : Integrable (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i))
       (law S (n m)) :=
-    classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments g |Lf| pf hg m i
+    classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments g ⟨|Lf|, pf, hg⟩ m i
   have htest : (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i)) =
       (fun W : WIdx S (n m) → ℝ => f (history S c (execute S (n m) W T) i)) := by
     funext W
@@ -379,7 +379,7 @@ theorem classAverage_moments : RowModel.ForPL fun f =>
 theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
   let D := classRowModel S T c ρ n
   haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
-  intro f Lf pf hf r hr
+  rintro f ⟨Lf, pf, hf⟩ r hr
   obtain ⟨H, hH⟩ := classAverage_moments c P hρ hn f Lf pf hf (2 * r)
   have h := classRows_symmetric (ρ := ρ) (n := n) c P
   have hm (m : ℕ) := D.measurable_average hf.continuous.measurable m (h.measurable_row m)
