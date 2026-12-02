@@ -485,8 +485,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation, scales) for read_in in read_at.values()
-                   for graph, derivation, scales, read in read_in if claim.name in read
+            ops = [(graph, op, derivation, scales) for runs_read in read_at.values()
+                   for graph, derivation, scales, read in runs_read if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):

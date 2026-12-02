@@ -20,7 +20,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, aligned_sum, claim, common_part, semantics, trained_common)
+                        Scale, aligned_sum, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,

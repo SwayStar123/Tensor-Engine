@@ -61,12 +61,13 @@ theorem run_ite_pure {α : Type} (c : Prop) [Decidable c] (x y : α) (s : Effect
     StateT.run (if c then pure x else pure y : RuleM α) s = pure ((if c then x else y), s) := by
   split_ifs <;> rfl
 
-/-- The three-way aligned condition as `backward` evaluates it, nested (`cond3`) or with the middle test bound. -/
+/-- The three-way aligned condition as `backward` evaluates it, nested. -/
 theorem cond3 (c1 c2 c3 : Bool) :
     (if c1 = true then if c2 = true then pure c3 else pure false else pure false : RuleM Bool)
       = pure (c1 && c2 && c3) := by
   cases c1 <;> cases c2 <;> cases c3 <;> rfl
 
+/-- `cond3` with the middle test bound, as the training arm evaluates it. -/
 theorem cond3' (c1 c2 c3 : Bool) :
     (if c1 = true then (do
       let l ← (if c2 = true then pure c3 else pure false : RuleM Bool)

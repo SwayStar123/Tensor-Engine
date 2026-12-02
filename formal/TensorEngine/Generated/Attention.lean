@@ -124,7 +124,7 @@ def contract_backward_keys_identity : Prop :=
       (∑ k, dS q k * μ k c) ^ 2 ≤ (∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2
 
 /-- Exponent reading of `contract_backward_keys_identity` (coefficients generated from the engine).
-    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) reading takes as dS completely aligned with the operand (an upper bound by Cauchy-Schwarz, attained under this assumption) -/
+    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) reading takes as dS completely aligned with the operand: an upper bound by Cauchy-Schwarz, attained under that alignment -/
 def contract_backward_keys_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
@@ -147,7 +147,7 @@ def contract_backward_queries_identity : Prop :=
       (∑ q, dS q k * μ q c) ^ 2 ≤ (∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2
 
 /-- Exponent reading of `contract_backward_queries_identity` (coefficients generated from the engine).
-    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) reading takes as dS completely aligned with the operand (an upper bound by Cauchy-Schwarz, attained under this assumption) -/
+    Conditional: a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated content (the init reading's beta); keys and values from one width-D input add T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), off under gradient_scale=INIT by (T_eff / D)^1/2 once T_eff > D: SGD lr overstated, Adam / Muon eps understated; in training the two are correlated, which the aligned (training) reading takes as dS completely aligned with the operand: an upper bound by Cauchy-Schwarz, attained under that alignment -/
 def contract_backward_queries_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
@@ -178,7 +178,7 @@ def contract_backward_keys_aligned_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2))
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
 
-/-- The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc) for any score gradient and any queries, no law assumed. With V_k the queries that see key k (dS_qk = 0 off V_k; causal: q >= k, `contract_backward_keys_aligned`'s last conjuncts): db_kc^2 <= factor^2 (sum_{q in V_k} dS_qk^2)(sum_{q in V_k} a_qc^2), with equality for queries proportional to the column on V_k. Summed: if the queries seeing any one key have sum of squares at most E, sum_kc db_kc^2 <= factor^2 (sum_k sum_{q in V_k} dS_qk^2) E: exponent grad + factor + count + operand as `contract_backward_keys_aligned`, count the queries that see a key. Under the causal mask the visible dS are not flat (column k holds entries of order 1 / (k + 1)): the summed form reads their mean square, a log factor above the flat one. `contract_backward_queries` is the incoherent reading.
+/-- The keys' gradient as executed (`Ops.contractBackB`: db_kc = sum_q (dS_qk * factor) a_qc) for any score gradient and any queries, no law assumed. With V_k the queries that see key k (dS_qk = 0 off V_k; causal: q >= k, `contract_backward_keys_aligned`'s last conjuncts): db_kc^2 <= factor^2 (sum_{q in V_k} dS_qk^2)(sum_{q in V_k} a_qc^2), with equality for queries proportional to the column on V_k. Summed: if the queries seeing any one key have sum of squares at most E, sum_kc db_kc^2 <= factor^2 (sum_k sum_{q in V_k} dS_qk^2) E: exponent grad + factor + count + operand as `contract_backward_keys_aligned`, count the queries that see a key. Under the causal mask the visible dS are not flat (column k holds entries of order up to 1 / (k + 1)): the summed form reads their mean square, a log factor above the flat one. `contract_backward_queries` is the incoherent reading.
     Used by: rules.backward (contract: gradient to the second input, its sum over the queries read aligned).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_queries_aligned_identity : Prop :=

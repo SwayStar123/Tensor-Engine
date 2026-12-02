@@ -358,7 +358,7 @@ CONTRACT_BACKWARD_QUERIES_ALIGNED = Claim(
                "column on V_k. Summed: if the queries seeing any one key have sum of squares at most E, "
                "sum_kc db_kc^2 <= factor^2 (sum_k sum_{q in V_k} dS_qk^2) E: exponent grad + factor + count + "
                "operand as `contract_backward_keys_aligned`, count the queries that see a key. Under the causal "
-               "mask the visible dS are not flat (column k holds entries of order 1 / (k + 1)): the summed form "
+               "mask the visible dS are not flat (column k holds entries of order up to 1 / (k + 1)): the summed form "
                "reads their mean square, a log factor above the flat one. `contract_backward_queries` is the "
                "incoherent reading."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("operand", F(1))),),
