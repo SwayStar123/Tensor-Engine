@@ -3,8 +3,6 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
-import multiprocessing
-import os
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -36,7 +34,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
-from tests.test_own_rows import Unrebuilt
+from tests.test_own_rows import FORKS, failing_fork, reading
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -309,33 +307,18 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
-def _own_rows(row: str, does: str):
-    """`_own_rows` over rows a, b, c in two forked workers, row ``row`` raising (``does`` "raises") or returning what
-    does not unpickle here ("unrebuilt"), or the second fork failing ("unforked"); with "reads" every row returns its
-    name."""
-    def own_row(name, *args):
-        if name == row and does == "raises":
-            raise ValueError(f"planted: row {name} raises")
-        return Unrebuilt(1, 2) if name == row and does == "unrebuilt" else name
-    start, started = multiprocessing.context.ForkProcess.start, []
-
-    def start_one(process):
-        started.append(process)
-        if does == "unforked" and len(started) == 2:
-            raise OSError(12, "planted: cannot allocate memory")
-        return start(process)
-    with (mock.patch.object(validate, "_own_row", own_row), mock.patch.object(validate, "_forks_fitting", lambda: 2),
-          mock.patch.object(os, "sched_getaffinity", lambda pid: {0, 1}, create=True),
-          mock.patch.object(multiprocessing.context.ForkProcess, "start", start_one)):
-        return validate._own_rows(["a", "b", "c"])
+def _read_ahead(*names: str, fork_fails: int = 0):
+    """`_own_rows` over ``names`` in two workers (`tests.test_own_rows.reading`), fork ``fork_fails`` failing."""
+    with reading([]), failing_fork(fork_fails) if fork_fails else nullcontext():
+        return validate._own_rows(list(names))
 
 
 OWN_ROWS = {"tensor_engine.validate:_own_rows": (
-                Plant(lambda: _own_rows("b", "raises"), lambda: _own_rows("b", "reads"), raises=ValueError),
-                Plant(lambda: _own_rows("b", "unforked"), lambda: _own_rows("b", "reads"), raises=OSError)),
+                Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
+                Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
+                      raises=OSError)),
             "tensor_engine.validate:_own_rows.<locals>.received": Plant(
-                lambda: _own_rows("b", "unrebuilt"), lambda: _own_rows("b", "reads"), raises=RuntimeError)}
-FORKS = "fork" in multiprocessing.get_all_start_methods()
+                lambda: _read_ahead("a", "unrebuilt"), lambda: _read_ahead("a", "b"), raises=RuntimeError)}
 
 
 PLANTS = {
