@@ -40,10 +40,12 @@ CLAIMS = frozenset({"sign_update_coherence"})   # the claims whose every reading
 
 @dataclass(frozen=True)
 class AxisLPs:
-    """One axis's LPs (the order's, then the desiderata's where the build has desiderata) and its solve."""
+    """One axis's LPs (the order's, then the desiderata's where the build has desiderata), its solve, and by tag the
+    quantity it shifts (`premise_tags.read`'s key)."""
     traced: solve.TracedAxis
     lps: tuple[TaggedLP, ...]
     index: dict[Var, int]
+    quantities: dict[str, tuple]
 
 
 def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[str], str]:
@@ -81,6 +83,9 @@ def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[s
                                  f"({', '.join(map(str, sorted(values)))}), and a failure world may take either")
     if tags := sorted(tag for tag in kept if tag.startswith(FORMAL)):
         return frozenset(), f"whole solve: test B keeps {', '.join(tags[:3])}{' ...' * (len(tags) > 3)}"
+    stated = {s.name for s in d.stated} | {s.name for found in d.param_stated.values() for s in found}
+    if unstated := sorted(kept - stated):
+        return frozenset(), f"whole solve: the release rests on {', '.join(unstated)}, which the derivation does not state"
     return frozenset(SIGN_PREMISES), f"released by test B on {', '.join(a.traced.axis for a in found)}"
 
 
@@ -98,6 +103,8 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
     graph, a = traced.inputs[:2]
     if not d.settled:
         return "the derivation did not settle"
+    if not traced.axes:
+        return "the solve has no scaling axis"
     if not {s.name for s in d.stated} & set(SIGN_PREMISES):
         return f"no premise of {', '.join(SIGN_PREMISES)} is stated"
     if why := _decided_on_values(d, traced):
@@ -128,7 +135,7 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         lps = _axis_lps(traced, rows, (stability + mandatory, enforced), axis, found.readings)
         if isinstance(lps, str):
             return f"{axis.axis}: {lps}"
-        out.append(AxisLPs(axis, lps, index))
+        out.append(AxisLPs(axis, lps, index, {tag: key for key, tag in tags.items()}))
     return out
 
 
@@ -149,10 +156,9 @@ def _decided_on_values(d, traced: solve.Traced) -> str:
                  if getattr(r, kind) is not None and any(
                      getattr(r, kind).get(axis.axis) != axis.solution[Var(kind, name)] for axis in traced.axes)]:
         return f"the rules are not the final solve's ({', '.join(moved[:3])})"
-    variables = {id(op): [v for v in vs if v in traced.order]
-                 for op, vs in solve._objective_segments(graph, traced.inputs[3], frozenset())}
-    for level in graph.canonical_classes():
-        if len(ops := [op for tied in level for op in tied if variables.get(id(op))]) > 1:
+    segments = solve._objective_segments(graph, traced.inputs[3], frozenset())
+    for _, ops in solve.ordered_levels(graph, segments, traced.order)[1]:
+        if len(ops) > 1:
             return (f"the depth of {', '.join(op.output.name for op in ops[:3])} could be ordered otherwise "
                     "(`solve._order_choices` decides on values)")
     return ""
@@ -189,6 +195,7 @@ def _shadow(traced: solve.Traced, a, tags):
                 var.reset(token)
     if found.stray:
         return f"untraced readings: {'; '.join(found.stray[:3])}"
+    # counts, not identities: `rules.update_gains` is the claim's one reader and passes each reading once
     if found.observed != found.passed:
         return f"{found.observed} readings of {sorted(CLAIMS)} but {found.passed} through `premise_tags.read`"
     rows, desired = built

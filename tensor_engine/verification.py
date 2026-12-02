@@ -151,8 +151,11 @@ def _value(d, shared: Part, reads: Reads, rendering: tuple[str, ...]) -> Part:
     computation, and its rendering's own assumptions."""
     from .tagged_solve import released     # cycle: tagged_solve imports solve, which imports this module's users
     solve = shared if reads.solve else Part()
-    freed, note = (frozenset(), "") if not reads.solve else (frozenset(), f"whole solve: {reads.form}") if isinstance(
-        reads.form, str) else released(d, reads.form)
+    freed, note = frozenset(), ""
+    if reads.solve and isinstance(reads.form, str):
+        note = f"whole solve: {reads.form}"
+    elif reads.solve:
+        freed, note = released(d, reads.form)
     claims = rendering if reads.solve or reads.rendering else ()
     return Part(tuple(dict.fromkeys((*solve.uncredited, *claims))),
                 tuple(dict.fromkeys((*(s for s in solve.stated if s not in freed), *(s.name for s in reads.stated)))),

@@ -2342,8 +2342,7 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
     rules); else, as where the read counts decide, the order is a selection, stated on the derivation and on each
     parameter's rule. ``levels``: the depths to check (`_level_key` -> their trading groups, which are not searched
     again; None: every depth, searched); each group checked is added to `_exchanged_levels`."""
-    live = set(order)
-    of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
+    of_op, levels_ops = ordered_levels(graph, segments, order)
     found = _Choices()
 
     def tail(ops: list[Op]) -> tuple[list[Var], dict[str, dict[Var, Fraction]]]:
@@ -2475,11 +2474,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
                            f"({why})"), params(ops))
 
     remembered, whole = _exchanged_levels(), found
-    for level in graph.canonical_classes():
+    for level, ops in levels_ops:
         key = _level_key(level)
         if levels is not None and key not in levels:
             continue
-        ops = [op for tied in level for op in tied if of_op[id(op)]]
         found, checked = _Choices(), set()      # the level's, kept only if all of it concludes
         try:
             lowered = below(ops) if levels is None and len(ops) > 1 else []
@@ -2514,6 +2512,15 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             remembered.setdefault(key, set()).update(checked)
         whole.merge(found)
     return whole
+
+
+def ordered_levels(graph: Graph, segments: list[tuple[Op, list[Var]]], order) -> tuple[dict, list]:
+    """By op its variables in ``order`` (``segments``: `_objective_segments`), and each depth of
+    `Graph.canonical_classes` with its ops that have one: a depth of more than one is where `_order_choices` checks
+    whether the order decides the rules."""
+    live = set(order)
+    of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
+    return of_op, [(level, [op for tied in level for op in tied if of_op[id(op)]]) for level in graph.canonical_classes()]
 
 
 def _automorphism(graph: Graph, a: str, b: str) -> dict[str, str] | None:

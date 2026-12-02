@@ -1,17 +1,20 @@
 """The final solve as tagged LPs (`tensor_engine.tagged_solve`): the shadow build is the solve's LP with each sign
-gain's exact shift, every release survives a re-derivation at its contract's vertices, and a premise whose failure
-moves a coefficient stays charged."""
+gain's exact shift, every released coefficient renders alike at every vertex of its tags' box, and a premise whose
+failure moves a coefficient stays charged."""
+import itertools
 import math
 import statistics
+from contextlib import contextmanager
 from fractions import Fraction
 from types import SimpleNamespace
 
 import torch
 
-from tensor_engine import ADAM, Graph, MultiplierFree, derive_for, parameterize, solve, tagged_solve, torch_ops
+from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_for, parameterize, premise_tags, solve,
+                           tagged_solve, torch_ops)
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims.core import shifted
-from tensor_engine.exponents import Var, mono_max
+from tensor_engine.exponents import Mono, Var, mono_max
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE
 from tensor_engine.premise_tags import axis_pair
@@ -90,7 +93,8 @@ def test_an_untagged_gain_reading_refuses(monkeypatch):
 
 
 def vertex(end: str):
-    """Every whole sign gain at its contract's ``end`` ([fan_in / 2, fan_in]); a part shifted alike."""
+    """Every whole sign gain at its contract's ``end`` ([fan_in / 2, fan_in]), backward readings included; a part
+    shifted alike."""
     def shift(claim, inputs, terms):
         if claim.name != "sign_update_coherence":
             return terms
@@ -99,20 +103,70 @@ def vertex(end: str):
     return shift
 
 
-def test_a_released_coefficient_stays_at_every_contract_vertex_and_the_lr_moves():
-    for depth in (1, 2, 3):
-        d = derive_for(wide(depth), ADAM, NO_DESIDERATA)
-        released = {(name, kind) for name in d.params for kind in ("sigma", "mu")
-                    if tagged_solve.released(d, form(kind, name))[0]}
-        assert depth == 3 or released
-        for end in ("lo", "hi"):
-            with shifted(vertex(end)):
-                moved = derive_for(wide(depth), ADAM, NO_DESIDERATA)
-            for name, kind in released:
-                assert getattr(moved.params[name], kind) == getattr(d.params[name], kind), (depth, end, name, kind)
-        with shifted(vertex("lo")):
-            low = derive_for(wide(depth), ADAM, NO_DESIDERATA)
-        assert low.params["W_out"].mu != d.params["W_out"].mu and ("W_out", "mu") not in released
+@contextmanager
+def world(theta: dict[str, Fraction]):
+    """The failure world shifting the whole sign gain read at each op by ``theta`` (along width) in forward and change
+    readings, backward readings nominal: the shadow's model (`premise_tags.STRUCTURAL`). A `tagging` block names the
+    rule call each reading is made in."""
+    def shift(claim, inputs, terms):
+        use = premise_tags._USE.get()
+        if claim.name != "sign_update_coherence" or use is None or use[1] == premise_tags.STRUCTURAL:
+            return terms
+        return [term + Mono.of(width=theta.get(use[0], 0)) for term in terms]
+    with premise_tags.tagging(tagged_solve.CLAIMS), shifted(shift):
+        yield
+
+
+def mixed(sgd: str):
+    """``sgd`` on SGD, every other parameter on Adam."""
+    return Assignment([(lambda p, geometry: p.name == sgd, SGD, None), (lambda p, geometry: True, ADAM, None)], "mix")
+
+
+def vertices(d) -> list[dict[str, Fraction]]:
+    """Every vertex of the box the released tags' contracts span, by the op each tag's quantity is read at (one
+    quantity per op here)."""
+    (axis,) = tagged_solve.tagged_lps(d)
+    (lp,) = axis.lps
+    ends = {axis.quantities[tag][0]: (c.lo, c.hi) for tag, c in lp.contracts.items()}
+    assert len(ends) == len(lp.contracts)
+    return [dict(zip(ends, corner)) for corner in itertools.product(*ends.values())]
+
+
+def rendered(d, optimizer) -> dict:
+    return parameterize(d, optimizer, MultiplierFree())
+
+
+def test_a_released_coefficient_renders_alike_at_every_box_vertex():
+    """Each coefficient test B releases, rendered, is the same at every vertex of the released tags' box (backward
+    readings nominal), on Adam and on a mixed SGD / Adam assignment; W_out's lr, kept, moves at one."""
+    for depth, optimizer in ((1, ADAM), (2, ADAM), (3, ADAM), (2, mixed("W0")), (2, mixed("W1"))):
+        d = derive_for(wide(depth), optimizer, NO_DESIDERATA)
+        rules = rendered(d, optimizer)
+        released = [(name, c) for name, rule in rules.items() for c, v in rule.verification.items()
+                    if v.value.narrowed[:1] == ("released by test B on width",)]
+        assert depth == 3 or released, depth
+        moved = set()
+        for theta in vertices(d):
+            with world(theta):
+                at = derive_for(wide(depth), optimizer, NO_DESIDERATA)
+            found = rendered(at, optimizer)
+            assert all(getattr(found[name], c) == getattr(rules[name], c) for name, c in released), (depth, theta)
+            moved |= {(name, c) for name in rules for c in ("init_std", "lr")
+                      if getattr(found[name], c) != getattr(rules[name], c)}
+        assert ("W_out", "lr") in moved and not moved & set(released), (depth, moved)
+
+
+def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
+    """Regression: SGD's lr is mu minus its gradient's peak, which the backward pass reads off the downstream sign
+    gains: its form reads `grad_peak`, so it keeps every LP premise, and the low end of W_out's gain moves it."""
+    for depth, sgd in ((1, "W0"), (2, "W1")):
+        d = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
+        rule = rendered(d, mixed(sgd))[sgd]
+        assert rule.verification["lr"].value.narrowed == ("whole solve: it reads the grad_peak",)
+        assert COHERENCE in rule.verification["lr"].value.stated
+        with world({"W_out": Fraction(-1, 2)}):
+            low = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
+        assert rendered(low, mixed(sgd))[sgd].lr != rule.lr, depth
 
 
 def test_the_value_part_drops_only_released_premises_and_says_why():

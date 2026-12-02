@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from fractions import Fraction
 
@@ -34,6 +34,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
+from .tagged_solve import FORMAL
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
@@ -581,7 +582,7 @@ def solve_reads(gauge: Gauge) -> tuple[str, ...]:
     """``gauge``'s `reads_solve` where it is a probed gauge (`PROBED_GAUGES`) rendering by its class's own
     `multiplier`; else (any other gauge, a subclass, an instance's override) every coefficient a gauge renders."""
     kind = type(gauge)
-    own = vars(kind)["multiplier"] if kind in PROBED_GAUGES else None
+    own = kind.__dict__.get("multiplier") if kind in PROBED_GAUGES else None
     bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
     return kind.reads_solve if own is not None and bound is own else GAUGED
 
@@ -598,24 +599,34 @@ def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult) -> dict[st
     return found
 
 
-PROBES = (("sigma", "§d sigma"), ("mu", "§d mu"), ("grad", "§d grad"), ("eps_gradient", "§d eps gradient"))
+SOLVED = ("sigma", "mu")     # the `ParamResult` fields the LP solves, as its variables' kinds
 
 
 def _solve_form(r: ParamResult, value) -> tuple[tuple[Var, Fraction], ...] | str:
-    """``value(r)`` as a form over the LP's sigma and mu of ``r``'s parameter (`verification.Reads.form`): each field
-    probed on a swept axis of its own, so a branch on one refuses and a gradient's power shows; else why none."""
-    probed = replace(r, **{f: getattr(r, f) + Mono.of(**{axis: 1}) for f, axis in PROBES if getattr(r, f) is not None})
+    """``value(r)`` as a form over the LP's sigma and mu of ``r``'s parameter (`verification.Reads.form`): every scale
+    of ``r`` (each field, each entry of a tuple field) probed on a swept axis of its own, so a branch on one refuses and
+    a power of any but `SOLVED` (a gradient, an evaluated scale) shows; else why none."""
+    probes, changes = {}, {}
+    for f in fields(r):
+        value_of = getattr(r, f.name)
+        scales = value_of if isinstance(value_of, tuple) else (value_of,)
+        if not all(isinstance(x, Mono | Envelope) for x in scales) or not scales:
+            continue
+        axes = [f"{FORMAL}d {f.name}" + (f" {i}" if isinstance(value_of, tuple) else "") for i in range(len(scales))]
+        probes.update(dict.fromkeys(axes, f.name))
+        moved = tuple(x + Mono.of(**{axis: 1}) for x, axis in zip(scales, axes))
+        changes[f.name] = moved if isinstance(value_of, tuple) else moved[0]
     try:
-        with swept(axis for _, axis in PROBES):
-            out = value(probed)
+        with swept(probes):
+            out = value(replace(r, **changes))
     except NotUniform as error:
         return f"its rendering branches on the solve ({error})"
     if not is_mono(out):
         return f"its rendering is no monomial ({out})"
     powers = dict(out.powers)
-    if read := [f for f, axis in PROBES[2:] if powers.get(axis)]:
+    if read := sorted({probes[axis] for axis in probes if powers.get(axis) and probes[axis] not in SOLVED}):
         return f"it reads the {' and '.join(read)}"
-    return tuple((Var(f, r.param.name), powers[axis]) for f, axis in PROBES[:2] if powers.get(axis))
+    return tuple((Var(f, r.param.name), powers[axis]) for axis, f in probes.items() if f in SOLVED and powers.get(axis))
 
 
 def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:

@@ -7,12 +7,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 With each whole sign gain carried into the rows on formal axes (`tagged_solve`, contract [½n, n] per axis), test B
 releases coherence and declared P_eff from upstream init_std and lr on width-output MLPs without desiderata (wide1 and
-wide2: 3 of 14 / 21 coefficients). A re-derivation at both contract ends moves none of them, and at the low end moves
-the kept lr by the gain's fall (an executed planted law, mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2).
-Everything else refuses: the zoo MLPs' desiderata read a derived built share; dense Llama's attention depth could be
-ordered otherwise (behind it 100 `Frozen` rows, 2^7 case-split worlds, 30 gain quantities); DeepSeek-V4.1 has residual
-streams (290 frozen rows, 2^26 worlds, its width desiderata rejected). No level moves: the existence part keeps every
-premise.
+wide2: 3 of 14 / 21 coefficients; with W0 on SGD, 2 of 20). Re-derived at every vertex of the released tags' box
+(backward readings nominal, the shadow's model), none renders differently, while the kept lr moves by the gain's fall
+(an executed planted law, mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2). An SGD lr is mu minus its gradient's
+peak, which the backward pass reads off the gains: every non-LP field is probed, so it keeps the solve. Everything else
+refuses: the zoo MLPs' desiderata read a derived built share; dense Llama's attention depth could be ordered otherwise
+(behind it 100 `Frozen` rows, 2^7 case-split worlds, 30 gain quantities); DeepSeek-V4.1 has residual streams (290 frozen
+rows, 2^26 worlds, its width desiderata rejected); Kimi K3 has residual streams too (depth_stack). No level moves: the
+existence part keeps every premise.
 
 ## 2026-12-02 — Narrowing frees no release coefficient: LP rows carry no premise, and most contracts are one-sided
 

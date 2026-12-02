@@ -1,6 +1,7 @@
-"""Premise tags: in a shadow build (`tagged_solve`), each forward or change reading of a quantity a premise
-sizes is shifted by formal axes of its own (one pair per physical quantity: the op, the reading's inputs and part),
-so every LP row carries its exact shift coefficient. Outside a `tagging` block every call here is the identity."""
+"""Premise tags: in a shadow build (`tagged_solve`), each forward or change reading of a quantity a premise sizes is
+shifted by a pair of formal axes per key (the op, the reading's inputs and part: at one op an update's action on its
+tested input, its grown part's on the change and the grown forward read one gain and share it), so every LP row carries
+its exact shift coefficient. Outside a `tagging` block every call here is the identity."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -11,7 +12,10 @@ from functools import wraps
 
 from .exponents import Mono, Scale
 
-STRUCTURAL = "backward"     # a phase whose readings feed only zero patterns and claim typing (`solve.unattained_paths`)
+# a phase whose readings stay untagged: in a build they feed only zero patterns and claim typing
+# (`solve.unattained_paths`), elsewhere the gradients, which no released form reads (`parameterization._solve_form`
+# refuses one that does): sound only so
+STRUCTURAL = "backward"
 
 
 @dataclass(frozen=True)
@@ -38,7 +42,7 @@ class Tagging:
     claims: frozenset[str]
     axes: dict | None = None
     readings: dict = field(default_factory=dict)     # tag -> `Reading`
-    keys: dict = field(default_factory=dict)         # key -> `Reading` (the first pass's)
+    keys: list = field(default_factory=list)         # the quantities' keys the first pass read, in order
     observed: int = 0       # readings of ``claims``
     passed: int = 0         # readings through `read`
     stray: list[str] = field(default_factory=list)  # readings at no rule call, or of a key the first pass missed
@@ -99,7 +103,8 @@ def read(key: tuple, terms: list, failure: Failure) -> list:
         return terms
     full = (use[0], *key)
     if found.axes is None:
-        found.keys[full] = Reading(failure, tuple(terms))
+        if full not in found.keys:
+            found.keys.append(full)
         return terms
     tag = found.axes.get(full)
     if tag is None:
