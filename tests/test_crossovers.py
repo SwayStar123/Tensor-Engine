@@ -140,15 +140,22 @@ def test_an_unknown_base_leaves_the_crossover_unknown():
 
 
 def test_a_claim_argument_read_by_counts_of_different_bases_is_unknown():
-    """Two counts reading one argument with different base values leave it unknown in either order; with one base
-    they read that count; none reading it is unknown."""
-    claim, size = SIGN_UPDATE_COHERENCE, Mono.of(width=1)
-    a, b = (BaseCount("positions", f"count {base}", size, base) for base in (8.0, 16.0))
-    for counts in ((a, b), (b, a)):
-        assert crossover_module._read(claim, "positions", size, counts).base is None
-    assert crossover_module._read(claim, "positions", size, (a, replace(a, what="again"))) is a
-    for counts in ((), (replace(a, input="fan_in"),), (replace(a, size=Mono.of(width=2)),)):
-        assert crossover_module._read(claim, "positions", size, counts).base is None
+    """Two counts reading one argument with different base values leave the crossover unknown in either order
+    (`crossovers`, through `_read`); a repeat of one base reads that count, as one count alone does; none reading it
+    (absent, another input, another size) leaves it unknown."""
+    experts = Mono.of(experts=1)
+    reads = [(ROUTED_EFFECTIVE_POSITIONS, (("positions", Mono()), ("top", Mono()), ("members", experts)))]
+    rest = (BaseCount("top", "selected", Mono(), 2), BaseCount("members", "members", experts, 8))
+    a, b = (BaseCount("positions", f"uses {base}", Mono(), base, bound=True) for base in (64, 32))
+    for positions in ((a, b), (b, a)):
+        (c,) = crossovers("W", "delta", reads, (*positions, *rest))
+        assert c.crossover is None and c.base[0].base is None, positions
+    for positions in ((a,), (a, replace(a, what="again"))):
+        (c,) = crossovers("W", "delta", reads, (*positions, *rest))
+        assert c.crossover == pytest.approx(16) and c.base[0] is a, positions
+    for positions in ((), (replace(a, input="fan_in"),), (replace(a, size=Mono.of(width=-1)),)):    # none reads it
+        (c,) = crossovers("W", "delta", reads, (*positions, *rest))
+        assert c.crossover is None and c.base[0].base is None, positions
 
 
 @pytest.mark.parametrize("optimizer, uses", [(SGD, 200), (ADAM, 1)])

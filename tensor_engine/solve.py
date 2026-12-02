@@ -561,7 +561,7 @@ class Derivation(DesiderataReport):
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
         (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
         hold, so it bounds nothing over them. A law's location is its build's (`Crossover.held`): the measurement is
-        taken to hold that build (`validate._evidenced` reads it unknown at another)."""
+        taken to hold that build (`validate._held_located` reads it unknown at another)."""
         lowest, widest = min(ratios), max(ratios)
         along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}

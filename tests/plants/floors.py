@@ -4,17 +4,20 @@ from __future__ import annotations
 from functools import cache
 
 import torch
+import torch.nn.functional as F
+from torch import fx
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import floor_attained
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, UserModule, divisor_rows, floor_branch, upstream_floor_rows
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, divisor_rows, floor_branch,
+                                   upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -116,6 +119,11 @@ def _divisor_rows(latent_eps: float | None, ratio: int):
     return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
 
 
+def _norm(eps: float | None, shift: bool = False) -> fx.GraphModule:
+    """A functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation more)."""
+    return fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps))
+
+
 def _scaled_at(scale: dict) -> dict:
     """`UserModule._at` of `_LatentModule` at ``scale`` (an axis its builder does not take: refused)."""
     build, example, traced, d, rules = eps._latent_traced(None)
@@ -167,6 +175,9 @@ PLANTS = {
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
+    "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
+                                                   [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None))],
+                                                   raises=UnsupportedMeasurementError),
     "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),

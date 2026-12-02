@@ -5,6 +5,7 @@ tests (`replica_conformance`)."""
 import hashlib
 import os
 import pickle
+from pathlib import Path
 
 import torch
 
@@ -65,23 +66,42 @@ def counted(model: str) -> dict:
     return finite_width.counted(derivation, {axis: ratios[0] for axis, ratios in DEPTH.items()})
 
 
-# the runner's declared memory in GB (default: the 16 GB train VM) and the widest second-sweep ratio measured to fit
-# it: ratios 4 .. 16 peak at 12.2 GB (DeepSeek-V4.1) and 12.7 GB (Kimi K3); 64 GB runs any (8 .. 32: ~38 GB, by
-# extrapolation)
+# the runner's declared memory in GB (default: the 16 GB train VM), the widest second-sweep ratio it builds, and the GB
+# that needs: ratios 4 .. 16 peak at 12.2 GB (DeepSeek-V4.1) and 12.7 GB (Kimi K3); 8 .. 32 ~38 GB (extrapolated)
+# plus four coverage workers at 2-3 GB each
 MEMORY_GB = "TENSOR_ENGINE_RUNNER_MEMORY_GB"
-WIDEST = {16: 16.0, 64: None}
+WIDEST = {16: (16.0, 13), 64: (None, 50)}
+# each cgroup hierarchy's memory limit file under /sys/fs/cgroup: v2 (pure, or hybrid's "unified"), v1's controller
+CGROUP_LIMITS = {"": ("memory.max", ("", "unified")), "memory": ("memory.limit_in_bytes", ("memory",))}
+
+
+def memory_gb(root: Path = Path("/")) -> float:
+    """The memory this process may use, in GB: the least of physical memory and every cgroup limit on its path
+    (`CGROUP_LIMITS`, ancestors included, read under ``root``)."""
+    limits = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
+    membership = root / "proc/self/cgroup"
+    for line in membership.read_text().splitlines() if membership.exists() else ():
+        _, controllers, path = line.split(":", 2)
+        for controller in set(controllers.split(",")) & CGROUP_LIMITS.keys():
+            name, mounts = CGROUP_LIMITS[controller]
+            for top in (root / "sys/fs/cgroup" / mount for mount in mounts):
+                group = top / path.lstrip("/")
+                limits += [int(text) for d in (group, *group.parents) if d.is_relative_to(top)
+                           and (f := d / name).is_file() and (text := f.read_text().strip()) != "max"]
+    return min(limits) / 1e9
 
 
 def past_widest() -> float | None:
     """The widest second-sweep ratio the runner's declared memory (`MEMORY_GB`) builds (`WIDEST`; None: any), refused
-    above the machine's own."""
+    where this process may use less than it needs (`memory_gb`)."""
     declared_gb = float(os.environ.get(MEMORY_GB, "16"))
-    if declared_gb > (machine := os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30):
-        raise ValueError(f"{MEMORY_GB}={declared_gb:g}: above this machine's {machine:.1f} GB")
     if not (fits := [gb for gb in WIDEST if gb <= declared_gb]):
         raise ValueError(f"{MEMORY_GB}={declared_gb:g}: below every runner the replica measurement is sized for "
                          f"({sorted(WIDEST)} GB)")
-    return WIDEST[max(fits)]
+    widest, needs = WIDEST[max(fits)]
+    if (usable := memory_gb()) < needs:
+        raise ValueError(f"{MEMORY_GB}={declared_gb:g}: its sweep needs {needs} GB, this process may use {usable:.1f}")
+    return widest
 
 
 def build_conformance(capability: str, model: str, widest: float | None) -> bytes:

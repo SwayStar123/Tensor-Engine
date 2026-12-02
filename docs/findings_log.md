@@ -34,7 +34,7 @@ whatever the keys' correlation (across sources or uses), the sources' RMS and th
 - **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
   last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (sign reads' counts at the held
   axes, caps checked there), `EffectivePositions.built` / `Crossover.held` (builds holding another ratio read the
-  location unknown, `validate._evidenced`). The meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a
+  location unknown, `validate._held_located`). The meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a
   build is after it from the upper end, never before it.
 - **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
   limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids

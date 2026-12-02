@@ -69,7 +69,7 @@ class Crossover:
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``held``: the build its law's counts were read at
-    (`EffectivePositions.built`): the span is that build's, unknown at another (`validate._evidenced`)."""
+    (`EffectivePositions.built`): the span is that build's, unknown at another (`validate._held_located`)."""
     tensor: str
     quantity: str
     axis: str

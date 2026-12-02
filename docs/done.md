@@ -2302,3 +2302,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`effective_positions.mixture`, `Primitive.positions_law`, `finite_width.counted` at the build's depth): its meeting
   is placed, a build after it from the upper end and never before it; executed on a traced stack (findings
   2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.

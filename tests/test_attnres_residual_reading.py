@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
+from tensor_engine import ADAM, Mono, MultiplierFree, derive_for, parameterize, trace
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
@@ -262,11 +262,11 @@ def test_a_pseudo_query_not_read_by_one_normaliser_has_no_law(through):
 
 def test_a_reads_bound_is_its_builds_and_unknown_at_another():
     """The bound moves with the stack's depth, so its law records the build it was read at
-    (`EffectivePositions.built`), its crossovers carry it and `report` says it: builds holding the depth there keep
-    the location (though the read also moves along the held depth), builds holding another read it unknown
-    (`validate._evidenced`), never judged against the declared build's span."""
+    (`EffectivePositions.built`), its crossovers carry it and `report` says it. One rule reads it at the measured
+    builds (`validate._held_located`): held at the law's depth the location is kept, though its count moves along the
+    held depth (the law read it there; a base count's would be unknown); held at another depth it is unknown."""
     from tensor_engine import finite_width
-    from tensor_engine.validate import Executed, _evidenced
+    from tensor_engine.validate import Executed, _evidenced, _held_located
     d = _derived(True)
     final = _reads(d)[-1]
     counted = finite_width.counted(d, {"depth": 2})
@@ -278,13 +278,12 @@ def test_a_reads_bound_is_its_builds_and_unknown_at_another():
     (norm,) = (op for op in d.graph.ops if final.output in op.inputs)
     (behind,) = _step_one(declared, norm.output.name, final)
     assert behind.held == (("depth", 2.0),)
-    twin = replace(declared, crossovers={**declared.crossovers, ("delta", "held-axis twin"): (
-        replace(behind.unlocated(), axis="depth", held=()),)})     # the read's claim moving along depth too
     for held, located in (({"depth": 2.0}, True), ({"depth": 4.0}, False), ({}, False)):
-        for derivation in (declared, twin):
-            (found,) = _step_one(_evidenced(derivation, Executed((0.0,), None, True, held=held)), norm.output.name,
-                                 final)
-            assert (found.crossover == behind.crossover) if located else found.crossover is None, held
+        (found,) = _step_one(_evidenced(declared, Executed((0.0,), None, True, held=held)), norm.output.name, final)
+        assert (found.crossover == behind.crossover) if located else found.crossover is None, held
+    along = replace(behind, base=tuple(replace(b, size=b.size + Mono.of(depth=1)) for b in behind.base))
+    assert _held_located(along, {"depth": 2.0}) is along                            # its law read the count there
+    assert _held_located(replace(along, held=()), {"depth": 2.0}).crossover is None     # a base count's: unknown
 
 
 def test_a_reads_undetermined_own_row_does_not_hide_its_meeting_from_the_second_sweep():

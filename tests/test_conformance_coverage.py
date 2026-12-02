@@ -21,7 +21,7 @@ from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _Shifts, coverage, identified)
+                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _outcome, _Shifts, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS, format_table
@@ -944,19 +944,79 @@ def test_the_second_sweep_starts_past_every_meeting_its_first_crosses():
     assert _past_sweep([], "width", DEFAULT_RATIOS, base, {}, None) is None
 
 
-def test_a_location_moving_along_a_held_axis_is_unknown_at_the_held_build():
-    """A crossover whose op and claim also move along an axis the builds held off its base (`Executed.held`) has its
-    base-count location along the measured axis read unknown (`_evidenced`), so its rows stay crossed; held at its
-    base, it keeps its location."""
-    from tensor_engine.validate import Executed, _evidenced
-    _, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
-    c = next(c for cs in d.crossovers.values() for c in cs if c.axis == "width" and c.crossover is not None)
-    moving = replace(d, crossovers={**d.crossovers, ("delta", "held-axis twin"): (replace(c, axis="depth"),)})
-    for ratio, known in ((2.0, False), (1.0, True)):
-        read = _evidenced(moving, Executed((0.0,), None, True, held={"depth": ratio}))
-        located = [x.crossover for cs in read.crossovers.values() for x in cs
-                   if (x.tensor, x.claim, x.axis) == (c.tensor, c.claim, "width")]
-        assert located and all((x is not None) is known for x in located), ratio
+def _routed():
+    """`test_routing`'s tied router at top 1 (its expert's eps operand leaves a selection tail), measured at batch 1."""
+    from tests.test_routing import _tied_router
+    graph = validate.at_measurement(_tied_router(cut=False, top=1), {"d": 16, "experts": 8, "top": 1}, {}, batch=1,
+                                    seq=8)
+    return derive_for(graph, ADAM)
+
+
+def test_the_held_build_decides_a_routed_damped_rows_selection_tail():
+    """A routed member's eps tail is located from its counts (c = P k / N, `route.SelectionTail`): along experts, the
+    damped row's crossings (`damped_crossings`, what its row reads) hold the batch at the build's held ratio. At the
+    base batch the sweep leaves the tail's region; at a batch held far past it the run stays inside, so the row is
+    not crossed there. A crossover located from a count moving along a held axis is unknown there
+    (`_held_located`), kept at its base."""
+    from tensor_engine.primitives.route import SelectionTail
+    from tensor_engine.validate import _held_located, damped_crossings
+    d = _routed()
+    tails = {b: [c for c in damped_crossings(d, "expert", ADAM, "experts", (1.0, 2.0), 1, {"batch": b, "tokens": b})
+                 if isinstance(c, SelectionTail)] for b in (1.0, 2.0 ** 14)}
+    assert len(tails[1.0]) == 1 and tails[2.0 ** 14] == [], tails
+    _, declared_d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    c = next(c for cs in declared_d.crossovers.values() for c in cs if c.crossover is not None and c.base)
+    moving = replace(c, base=(replace(c.base[0], size=c.base[0].size + Mono.of(depth=1)), *c.base[1:]))
+    assert _held_located(moving, {"depth": 2.0}).crossover is None
+    assert _held_located(moving, {"depth": 1.0}) is moving and _held_located(c, {"depth": 2.0}) is c
+
+
+def test_a_selection_tail_is_an_unplaceable_crossing():
+    """A routed damped row's selection tail (no claim, no single axis, no meeting) is carried by the planner as a
+    meeting of unknown end (`_past_sweep`: alone, no second sweep) and named by the report (`_unplaced`)."""
+    from tensor_engine.primitives.route import SelectionTail
+    from tensor_engine.validate import DEFAULT_RATIOS, _past_sweep, _unplaced, damped_crossings
+    (tail,) = (c for c in damped_crossings(_routed(), "expert", ADAM, "experts", (1.0, 2.0), 1)
+               if isinstance(c, SelectionTail))
+    row = Check("damped", "expert", math.nan, math.nan, undetermined="crossed", crossings=(tail,))
+    assert _past_sweep([row], "experts", DEFAULT_RATIOS, 8.0, {}, None) is None
+    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    rows = [*_crossed(d, DEFAULT_RATIOS), row]
+    sweep = _past_sweep(rows, "width", DEFAULT_RATIOS, traced.bases["width"], {}, None)
+    assert sweep.ratios is not None and ("expert", "selection tail", None) in sweep.meetings
+    assert "selection tail of expert along " in _unplaced([row]) and "at an unknown ratio" in _unplaced([row])
+
+
+def test_a_depth_stack_measured_along_width_reads_its_locations_at_the_held_depth(monkeypatch):
+    """End to end: traced at one block, a depth stack is measured along width at two (a one-block stack has no
+    in-stack update), the depth held off its base (`Executed.held`), so each depth read's width split, located from
+    its sources (a count along depth), is unknown there (`_held_located`): its base location is not the build's."""
+    from tests.test_attnres_residual_reading import BATCH, SEQ, VOCAB, Net
+    seen = []
+    original = validate._held_located
+
+    def spy(c, held):
+        out = original(c, held)
+        seen.append((c.tensor, c.claim, c.axis, dict(held), out.crossover))
+        return out
+    monkeypatch.setattr(validate, "_held_located", spy)
+
+    def build(width, depth):
+        return Net(width, depth, True)
+
+    def example(m):
+        return (torch.randint(0, VOCAB, (BATCH, SEQ)),)
+    torch.manual_seed(0)
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    validate.module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, seeds=2, axes=("width",),
+                                ratios={"width": validate.DEFAULT_RATIOS, "depth": (2.0, 4.0, 8.0)},
+                                allow_unobservable=True)
+    split = {(held.get("depth"), at) for tensor, claim, axis, held, at in seen
+             if tensor.startswith("depth_read") and claim == "propagation_split" and axis == "width"}
+    assert split == {(2.0, None)}, split
+    assert 0.0625 in {c.crossover for cs in d.crossovers.values() for c in cs if c.tensor.startswith("depth_read")
+                      and c.claim == "propagation_split" and c.axis == "width"}          # located at the base
 
 
 def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep():
@@ -1003,32 +1063,40 @@ def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_sta
     """`coverage._merged_rows`: a row undetermined or unread in the base sweep and decided in the past sweep is read
     from it, whatever reaches it (an open lr's row or not); a base failure stays, and so does a past failure on a row
     the base sweep decided: the cell fails on both. A past row measured but not read (`Check.unresolved`) beside a
-    decided base row is returned beside it, the base row judged."""
+    decided base row is returned beside it, the base row judged. A past row failing with units unread replaces
+    nothing: its failure sits beside the crossed base row, whose loss stays. One the base sweep lacks is kept, unread."""
     def check(quantity, measured, undetermined=None, unresolved=frozenset()):
         return Check(quantity, "w", -1.0, measured, 0.01, 8, undetermined=undetermined, unresolved=unresolved)
     keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w"), ("decay", "w"),
-            ("grad", "w"), ("param", "w")]
+            ("grad", "w"), ("param", "w"), ("eps", "w"), ("forward", "w")]
     refuted = Check("grad", "w", math.nan, -0.3, 0.01, 8, undetermined="refuted alignment", refuted="refuted alignment")
     base = {keys[0]: check("update", 0.0, "w's lr is open"), keys[1]: check("delta", 0.0), keys[2]: check("own", -1.0),
             keys[4]: check("damped", -1.0), keys[5]: check("decay", 0.0, "measured across a crossover"),
-            keys[6]: refuted, keys[7]: check("param", 0.0, "measured across a crossover")}
+            keys[6]: refuted, keys[7]: check("param", 0.0, "measured across a crossover"),
+            keys[8]: check("eps", math.nan, "measured across a crossover", frozenset({validate.Unresolved.CROSSOVER}))}
     later = {keys[0]: check("update", -1.0), keys[1]: check("delta", -1.0), keys[2]: check("own", 0.0),
              keys[3]: check("step", 0.0, "w's lr is open"),
              keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF})),
              keys[5]: check("decay", -1.0), keys[6]: check("grad", -1.0),
-             keys[7]: replace(check("param", -1.0), unmeasured="units unread")}
+             keys[7]: replace(check("param", -1.0), unmeasured="units unread"),
+             keys[8]: replace(check("eps", 0.0), unmeasured="some units unread"),
+             keys[9]: replace(check("forward", -1.0), unmeasured="units unread")}
     here, there = object(), object()        # each row's `_Shifts`, at its sweep's ratios
     found, moved, lost = _merged_rows(keys, base, here, (later, there), ERROR_RATE)
-    # decay: no open lr reaches it; grad: refuted in the first sweep, kept; param: the second's verdict unmeasured
+    # decay: no open lr reaches it; grad: refuted in the first sweep, kept; param: the second's verdict unmeasured;
+    # eps: the second fails with units unread, beside the crossed first
     assert moved == [keys[0], keys[5]] and lost == [later[keys[4]]]
+    assert _outcome(later[keys[8]], ERROR_RATE) is Outcome.FAILED
     assert [(k, c, s) for k, c, s in found] == [(keys[0], later[keys[0]], there), (keys[1], base[keys[1]], here),
                                                 (keys[2], base[keys[2]], here), (keys[2], later[keys[2]], there),
-                                                (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there),
-                                                (keys[6], refuted, here), (keys[7], base[keys[7]], here)]
+                                                (keys[3], later[keys[3]], there), (keys[4], base[keys[4]], here), (keys[5], later[keys[5]], there),
+                                                (keys[6], refuted, here), (keys[7], base[keys[7]], here),
+                                                (keys[8], base[keys[8]], here), (keys[8], later[keys[8]], there),
+                                                (keys[9], later[keys[9]], there)]
     cell = _cell("w", "lr", keys[:4], found[:4], ERROR_RATE, {keys[3]: "its step is unread"})
     assert cell.status is Outcome.FAILED and str(base[keys[1]]) in cell.reason and str(later[keys[2]]) in cell.reason
     assert _merged_rows(keys, base, here, None, ERROR_RATE) == (
-        [(k, base[k], here) for k in (*keys[:3], *keys[4:])], [], [])
+        [(k, base[k], here) for k in (*keys[:3], *keys[4:9])], [], [])
 
 
 def test_a_row_refuting_its_premise_fails_its_cell():
