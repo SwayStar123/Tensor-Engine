@@ -112,7 +112,6 @@ ACT_GELU_EXACT = Claim(
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
     bounds=Bounds.UPPER,
-    terms_kind="bound",
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
              "O(1))"),
     statement=("Real tanh, SiLU, exact GELU, ReLU6 and hardswish have whole-tensor output mean square at most "
@@ -175,7 +174,6 @@ ACT_SIGMOID_FORWARD = Claim(
 ACT_HARDSIGMOID_FORWARD = Claim(
     name="act_hardsigmoid_forward",
     bounds=Bounds.UPPER,
-    terms_kind="bound",
     used_by="rules.forward (act, hardsigmoid: a bounded output has exponent at most zero)",
     statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= "
                "hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward "
@@ -577,7 +575,6 @@ ACT_BACKWARD_CONSTANTS = (
 ACT_BACKWARD = Claim(
     name="act_backward",
     bounds=Bounds.UPPER,
-    terms_kind="bound",
     used_by="rules.backward (act: the input gradient's scale is bounded by the output gradient's)",
     statement=("The real `Ops.<act>Vjp` maps use the registered kink choices and multiply the cotangent entrywise. "
                "For every input and cotangent, ms(vjp) <= c^2 ms(dy), with c = `backward_<activation>` and "
@@ -649,7 +646,6 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
-    terms_kind="bound",
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("For the listed real activations and any x and d, ms(act(x + d) - act(x)) <= c^2 ms(d), with "

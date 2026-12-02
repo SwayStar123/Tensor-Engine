@@ -881,6 +881,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "normalisation execution floor": "conditional numerical assumption — epsilon supplies a positive executed floor",
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
@@ -903,6 +904,7 @@ ASSUMPTION_DISPOSITIONS = {
                                    "a constant, and the executed activation retains a fixed share of its energy"),
     "attained activation VJP": "the executed VJP retains a fixed share of every realized cotangent's energy",
     "attained activation forward": "the executed output retains a fixed share of the realized forward energy reading",
+    "activation execution arithmetic": "conditional numerical assumption — finite, uniformly bounded relative RMS errors",
     "ReLU6 forward energy": "entries in (0, 6] carry a fixed share of realized input energy",
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "

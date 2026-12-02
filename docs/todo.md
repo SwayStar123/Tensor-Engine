@@ -174,6 +174,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+    - Activation upper claims: credit once every reader consumes typed readings; open readers:
+      - MF2 `forward_read` can omit the divisor premise for a ReLU6 zero row that normalizes to NaN.
+      - MF3 `path_change` reads an order-zero update bound as exact for an SGD step of size 1/N.
+      - MF4 Adam's shortcut and `damping` miss order −1 concat columns behind an order-zero gradient.
+      - MF5 TP comparison flags an order −1 ReLU RMS below an order-zero upper bound.
+
+      Fixed-scale replay optimization is deferred.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

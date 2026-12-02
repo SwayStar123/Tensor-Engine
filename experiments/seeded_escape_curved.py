@@ -36,6 +36,7 @@ from experiments.exact_arithmetic import stochastic_round
 from experiments.seeded_escape_shipped import LOG_ABS_NORMAL, mean, shuffled_reductions
 from tensor_engine import SGD, Graph, derive_for
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.errors import DerivationError
 from tensor_engine.parameterization import parameterize
 from tensor_engine.seeded import (blocks, escape_steps, momentum_log_growth, reduction_seed,
                                   stochastic_rounding_seed)
@@ -296,8 +297,12 @@ def main():
     for fn in ("relu", "tanh", "gelu"):
         graph, d = derived(fn)
         engine_seed = reduction_seed(graph, "W_1", "W_2")
-        print(f"\n== {fn}: engine blocks (cross, curvature) {[str(m) for m in blocks(d, SGD, 'W_1', 'W_2')]}, "
-              f"reduction seed u {engine_seed}")
+        try:
+            block_orders = ", ".join(str(r.value) if r is not None else "none"
+                                     for r in blocks(d, SGD, "W_1", "W_2"))
+        except DerivationError as error:
+            block_orders = str(error)
+        print(f"\n== {fn}: engine blocks (cross, curvature) {block_orders}, reduction seed u {engine_seed}")
         anchor = None
         for width in args.widths:
             seeds = _saddles(fn, width, range(args.seeds))

@@ -59,18 +59,11 @@ def _pair_scaling(op: str) -> str:
 ACT_TANH_LOWER = Claim(
     name="act_tanh_lower",
     used_by="coefficient certificates (`act_gaussian_brackets`, moment tanhSq)",
-    statement=("Real tanh (`Ops.tanhAct`). (1) Any law (a probability space, "
-               "X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) "
-               "with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). "
-               "Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m "
-               "integrates to exactly that bound (the best bound from m and M alone, attained by a two-point law). "
-               "(2) Gaussian z ~ N(0, v): v / (1 + 3v) <= E[tanh(z)^2] <= 1 - 1/sqrt(1 + 2v) (upper: "
-               "tanh^2 <= 1 - exp(-z^2) and E exp(-z^2) = 1/sqrt(1 + 2v)), hence (1/4) min(v, 1) <= E[tanh(z)^2] "
-               "(<= min(v, 1), `act_gaussian_moments`). Exponent reading: for an input of exponent x <= 0 "
-               "(v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between "
-               "(1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates "
-               "(Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's "
-               "law at init (the GP limit, `mlp_limit`). A realized tensor needs its own energy bound."),
+    statement=("For real tanh (`Ops.tanhAct`) on a probability space with X in L^4, write m = E[X^2] and M = E[X^4]. "
+               "Then m^2 <= (m + M) E[tanh(X)^2]. For z ~ N(0, v), the output mean square lies between "
+               "v / (1 + 3v) and 1 - 1/sqrt(1 + 2v), and is at least min(v, 1) / 4. For N >= 1 and x <= 0, "
+               "v = N^(2x) gives output RMS of order N^x. Unit variance is a nonzero witness. "
+               "The Gaussian premise can fail at init and in training. A realized tensor needs its own energy bound."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("min_coef", F(1, 4)),),
     lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ), MemLp X 4 →

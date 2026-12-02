@@ -17,11 +17,12 @@ from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.onset import orders
 from tensor_engine.primitives import of
+from tensor_engine.primitives.norm import NORM_EXECUTION_FLOOR
 from tensor_engine.readings import reading
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import Estimate, evaluate
+from tensor_engine.solve import Estimate, evaluate, path_change
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.slope_null import SETS, Mean, log_slope
+from tests.slope_null import SETS, Mean, expected_miss, log_slope
 
 WIDTHS = (64, 256, 1024)
 SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
@@ -339,6 +340,45 @@ def test_relu6_whole_tensor_attainment_does_not_supply_a_row_divisor(eps):
             assert "each executed reduction group's denominator" in premise.statement
 
 
+@pytest.mark.parametrize(("dtype", "eps", "finite"), [
+    (torch.float16, 1e-12, False),
+    (torch.float64, 1e-12, True),
+    (torch.float64, 0.0, False),
+])
+def test_relu6_zero_row_reads_the_executed_divisor(dtype, eps, finite):
+    x = torch.tensor([[1., 1.], [-1., -1.]], dtype=dtype)
+    a = torch_ops.act(x, "relu6")
+    assert a.square().sum() == x.square().sum() / 2
+    y = torch_ops.norm(a, (-1,), eps=eps).detach()
+    v = torch.ones(1, 2, dtype=dtype, requires_grad=True)
+    (dv,) = torch.autograd.grad(torch_ops.linear(y, v, 1, 1)[1].sum(), v)
+    assert y[0].isfinite().all()
+    if finite:
+        assert y[1].count_nonzero() == dv.count_nonzero() == 0
+    else:
+        assert y[1].isnan().all() and dv.isnan().all()
+
+    g = Graph()
+    a = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu6", "a")
+    y = g.norm(a, "rms", gain=False, eps=eps)
+    g.loss(g.linear(g.stop_gradient(y), g.dim("out"), "V"))
+    d = derive_for(g, SGD)
+    missed = []
+    for result in d, evaluate(g, d.scales, d.assumptions, d.evaluated_factors):
+        assert RELU6_FORWARD_ENERGY in result.forward_read(a.name).stated
+        if eps:
+            assert NORM_EXECUTION_FLOOR in result.gradient_read("V").stated
+        else:
+            (premise,) = [s for s in result.stated if s.name == "attained divisors"]
+            read = result.forward_read(y.name)
+            if read.status == "exact" and premise not in read.stated:
+                missed.append(read.status)
+            else:
+                assert read.status == "undetermined" or premise in read.stated
+    if not eps:
+        expected_miss(missed, "MF2: typed forward loses the executed row-divisor premise")
+
+
 def test_detached_relu_readout_gradient_inherits_its_upper_only_activation():
     for n in WIDTHS:
         x = torch.cat((-torch.ones(n // 2), torch.full((n // 2,), 1 / n))).double()
@@ -446,6 +486,12 @@ def test_fixed_scale_cache_preserves_upper_update_and_growth():
         assert result.gradient_read("U").status == "exact"
         for read in (result.change_read(h.name), result.gradient_read("V")):
             assert read.value == zero and read.status == "upper_bound" and premise in read.stated
+    path = path_change(weak, "U", [])[h.name]
+    assert path.value == zero
+    missed = path.status == "exact" and premise not in path.stated
+    assert missed or (path.status == "upper_bound" and premise in path.stated)
+    expected_miss(["exact order zero without the supplied premise"] if missed else [],
+                  "MF3: path_change drops the supplied upper update reading")
 
 
 def test_precision_keeps_capped_writer_update_and_weight_open():
@@ -575,6 +621,70 @@ def test_adam_undamped_shortcut_reads_the_weaker_projection_slice():
     run = orders(d, ADAM)
     update = run.estimate("update", "U", 1)
     assert update.status == "undetermined" and EPS_DAMPED_ONSET in update.stated
+
+
+def _relu_weak_columns(n):
+    x = torch.cat((-torch.ones(n // 2, dtype=torch.float64), torch.full((n // 2,), 1 / n, dtype=torch.float64)))
+    return torch_ops.act(x, "relu")
+
+
+def test_adam_damping_reads_the_weaker_concat_columns():
+    from tensor_engine.onset import _damps_nothing
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    g = Graph()
+    left, right = (g.dim(name, width=1, base_size=16) for name in ("left", "right"))
+    strong = g.input("strong", left, encoding="dense")
+    active = g.act(g.input("weak", right, encoding="dense"), "relu")
+    joined = g.concat([strong, active], (g.dim("joined", width=1, base_size=32),), "joined")
+    g.loss(g.linear(joined, g.dim("out", base_size=1), "V"))
+    d = derive_for(g, ADAM)
+    r = d.params["V"]
+    transform = ADAM.transform_for(r.param, r.geometry)
+    for n in (16, 256):
+        weak = _relu_weak_columns(n)
+        x = torch.cat((torch.ones_like(weak), weak))
+        v = torch.zeros(1, 2 * n, dtype=x.dtype, requires_grad=True)
+        (dv,) = torch.autograd.grad(torch_ops.linear(x, v, 1, 1).sum(), v)
+        torch.testing.assert_close(dv[0, :n], torch.ones_like(weak))
+        torch.testing.assert_close(dv[0, n:], weak)
+        v.grad = dv
+        opt = EngineOptimizer([{"params": [v], "optimizer": ADAM, "transform": transform,
+                                "lr": 1.0, "eps": 1.0, "betas": (0.9, 0.99)}])
+        opt.step()
+        torch.testing.assert_close(v[0, :n], torch.full_like(weak, -1 / 2))
+        torch.testing.assert_close(v[0, n:3 * n // 2], torch.zeros_like(weak[:n // 2]))
+        torch.testing.assert_close(v[0, 3 * n // 2:], torch.full_like(weak[n // 2:], -1 / (n + 1)))
+    assert r.eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["V"]
+    shortcut = _damps_nothing(d, ADAM, orders(d, ADAM, damping=False))
+    update = damping(d, ADAM, steps=1).update("V", 1)
+    missed = ["undamped shortcut"] if shortcut else []
+    if update is not None and update.status == "exact":
+        missed.append("exact damping report")
+    else:
+        assert update is None or update.status in ("undetermined", "upper_bound")
+    expected_miss(missed, "MF4: damping does not use concat-column evidence")
+
+
+def test_tp_forward_comparison_accepts_a_smaller_relu_order():
+    from tensor_engine.onset import init_forward
+    from tensor_engine.tp.compare import scalar_exp, verdicts
+
+    for n in (16, 256):
+        rms = _relu_weak_columns(n).square().mean().sqrt().item()
+        assert n * rms == pytest.approx(1 / math.sqrt(2))
+    g = Graph()
+    a = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu", "a")
+    g.loss(g.linear(a, g.dim("out", base_size=1), "V"))
+    d = derive_for(g, SGD)
+    assert d.forward_read(a.name).status == "upper_bound"
+    nominal = scalar_exp(init_forward(d)[a.name])
+    assert nominal == 0
+    rows = [("forward", a.name, 0, Fraction(-1), 1 / math.sqrt(2))]
+    (row,) = verdicts(rows, {("forward", a.name): nominal})
+    missed = row.verdict == "TP smaller" and row.kind == "real"
+    assert missed or row.kind == "agree"
+    expected_miss([row.verdict] if missed else [], "MF5: TP comparison treats the init forward upper bound as exact")
 
 
 def test_fixed_scale_divisor_audit_reuses_forward_evidence(monkeypatch):
@@ -739,6 +849,15 @@ def test_identity_change_and_backward_are_exact_on_nonzero_witnesses():
     assert table["act", "delta", "act_identity_change", 0, "identity: dx0"] == (
         "conditional", ATTAINED_ACT_CHANGE.name)
     assert table["act", "backward", "act_identity_backward", 0, "identity: in0: g"] == ("exact", "")
+
+
+def test_identity_copies_a_rounded_endpoint_without_realizing_the_proposed_change():
+    x = torch.ones(1, dtype=torch.float32, requires_grad=True)
+    dx = torch.full_like(x, 2.0 ** -40)
+    y = torch_ops.act(x, "identity")
+    assert dx.count_nonzero() == 1 and torch.equal(torch_ops.act(x + dx, "identity"), y)
+    (passed,) = torch.autograd.grad(y, x, dx)
+    assert torch.equal(passed, dx)
 
 
 def test_endpoint_slopes_do_not_witness_the_abs_secant():

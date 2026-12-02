@@ -353,7 +353,11 @@ def test_moment_only_bounds_on_non_gaussian_laws():
                 assert (m - M / R ** 2) / (1 + math.exp(R)) ** 2 <= np.mean(silu ** 2) + 1e-15
                 gelu = xs * _phi_cdf(xs)                         # act_gelu_lower (2)
                 assert (m - M / R ** 2) * _phi_cdf(-R) ** 2 <= np.mean(gelu ** 2) + 1e-15
-    # the tanh bound is tight for a two-point law at small scale (the extremal law of the moment problem)
+    # When m = M = 1, X² = 1 almost surely and the executed moment is strictly above the bound.
+    x = torch.tensor([-1.0, 1.0], dtype=torch.float64)
+    assert x.square().mean() == x.pow(4).mean() == 1
+    assert torch_ops.act(x, "tanh").square().mean() > 1 / 2
+    # At small scale the two-point moment approaches the bound.
     c = 0.05
     m, M = c ** 2, c ** 4
     assert np.tanh(c) ** 2 == pytest.approx(m ** 2 / (m + M), rel=1e-3)

@@ -2065,8 +2065,8 @@ ATTAINED_ACT_CHANGE = Stated(
     "changes, the own aggregate and the full change, the executed activation change keeps a fixed positive fraction "
     "of that input change's squared energy. Each input aggregate read at the largest witnessed part also keeps a "
     "fixed positive fraction of that part's energy. Both fractions are uniform along the scaling axes.",
-    consequence=("act_change_attainment",),
-    special_cases=("act_identity_change", "act_leaky_relu_change_lower", "act_bounded_decay_change_lower",
+    consequence=("act_change_attainment", "act_identity_change"),
+    special_cases=("act_leaky_relu_change_lower", "act_bounded_decay_change_lower",
                    "act_exp_lipschitz", "act_exp_subgaussian_change"), state_read=True)
 
 ATTAINED_ACT_VJP = Stated(

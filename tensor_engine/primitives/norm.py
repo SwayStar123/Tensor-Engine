@@ -47,6 +47,11 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
     "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
     "relative error q E m / (eps + f) they add is within that Jensen gap")
+NORM_EXECUTION_FLOOR = Stated(
+    "normalisation execution floor",
+    "At every read state and partial endpoint, epsilon supplies each executed reduction group a finite floor "
+    "at least a fixed positive multiple of the declared floor. The reduction dtype can round epsilon to zero.",
+    state_read=True)
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -207,6 +212,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     builders = ("norm",)
 
     def divisor_groups_attained(self, op, read, operand):
+        # The declared floor is positive in execution under NORM_EXECUTION_FLOOR.
         if self.floored(op) and (floor_bound(op) or (operand.value + read.gain).le(ONE)):
             return True
         over, layout = op.attrs["over"], op.inputs[read.input_index].physical_layout
@@ -247,7 +253,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def own_stated(self, op, assumptions=None):
         centred = op.attrs["norm_kind"] == "layer"     # its backward also annihilates the constant exactly
         return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                + ((NORM_EXECUTION_FLOOR,) if self.floored(op) else ()))
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
