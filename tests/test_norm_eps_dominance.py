@@ -2616,6 +2616,51 @@ def test_a_location_resting_on_an_unread_sinkhorn_premise_is_read_by_the_runs_as
         assert read.crossover <= ratio if read.holds == "above" else read.crossover >= ratio
 
 
+def _clipped_to_a_floor_premise():
+    """kv, a norm of a stream reading c_norm (an L2 norm premised on h's floored rows), located only by c_norm's end:
+    a location resting on h's rows by inheritance, none of its own."""
+    g = Graph()
+    d_in, n = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1)
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False)
+    c = g.norm(g.linear(h, n, "W_q"), "c_norm", eps=P402_EPS, kind="l2", gain=False)
+    dm = g.dim("dm", base_size=8, width=1)
+    stream = g.stream(g.linear(g.input("t", g.dim("v", base_size=64)), dm, "embed"), "stream", depth=Mono.of(depth=1))
+    g.base_depths["stream"] = 2
+    kv = g.norm(g.scale(g.residual(stream, g.linear(c, dm, "Wb"), "r"), Mono.of(width=-1), "s2"), "kv", eps=P402_EPS)
+    g.loss(g.linear(kv, g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def test_a_refuted_inherited_floor_premise_is_not_held_over():
+    """kv's location rests on h's rows only through c_norm's end (Codex on #568): runs refuting h's rows leave it
+    unknown even with kv's own rows on its branch at every run; never held outside the measured sizes."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.parameterization import inherited_premises
+    from tensor_engine.validate import Executed, _evidenced
+    d = _clipped_to_a_floor_premise()
+
+    def kv(found):
+        return [c for cs in found.crossovers.values() for c in cs
+                if c.claim == FLOORED_DIVISOR and c.quantity == "forward" and c.tensor == "kv"]
+    assert kv(d) and all(c.crossover is not None for c in kv(d))
+    assert all({p.source for p in inherited_premises(d)[c]} == {"h"} for c in kv(d))
+    runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=frozenset())
+    assert all(c.crossover is None for c in kv(_evidenced(d, runs)))
+
+
+def test_a_divisor_is_on_its_branch_only_where_every_row_is():
+    """One row far above eps lifts the mean moment over it while every other row sits below (Codex on #568): the
+    mean reads the eps-free branch, but the rows do not show it, so the divisor is a stray, never held over."""
+    from tensor_engine.validate import _evidence
+    g = Graph()
+    x = g.input("x", g.dim("hidden", base_size=16, width=1))
+    g.loss(g.linear(g.norm(x, "n", eps=1e-2, gain=False), g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    rows = torch.full((1, 8, 16), 1e-3, dtype=torch.float64)
+    rows[0, 0] = 10.0       # rows of (batch, position): one at moment 100, seven at 1e-6, all against eps 1e-2
+    off, below, unread, strays = _evidence(g, {"x": [rows]})
+    assert not off and "n" in below and "n" in strays and not unread
+
+
 def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):
     """One Sinkhorn may carry premises of different bounds (a mixing shared by streams of different base depths): the
     check reads its margin against the smallest, never the last one sorted (break-it on the chained stream rule)."""
