@@ -35,7 +35,7 @@ PLANTS = {
                                                       (F(1),), [(F(2),)]),
     "tensor_engine.gaussian_forms:certified_corr": guards(certified_corr, (RELU, 1.0, 0.5), [(RELU, 1.0, 1.5)]),
     "tensor_engine.scalar_integrals:determined": guards(
-        lambda radius: determined(arb(1.5, radius)), (2.0 ** -54,), [(2.0 ** -52,)], DerivationError),
+        lambda radius: determined(arb(1.5, radius), "a planted ball"), (2.0 ** -54,), [(2.0 ** -52,)], DerivationError),
     "tensor_engine.scalar_integrals:interpolation_root": guards(interpolation_root, (0.5, 1.0, 1.0),
                                                                 [(-0.5, 1.0, 1.0), (0.5, -1.0, 1.0)]),
 }

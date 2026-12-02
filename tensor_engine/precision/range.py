@@ -472,28 +472,51 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
 # ----- block scaling (MX) ----------------------------------------------------------------------
 
 def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
-    """Gaussian block rates from binade CDF differences; omitted E8M0 tails total at most 2e-15."""
+    """Gaussian block rates, in arb: with the block maximum M in the binade [a, b) (its shared scale fixed there) and F
+    the CDF of |x|, an entry beyond the scaled threshold T has probability (F(b) - F(T))+ F(b)^(k-1)
+    - (F(a) - F(T))+ F(a)^(k-1), one below it min(F(b), F(T)) F(b)^(k-1) - min(F(a), F(T)) F(a)^(k-1). Each fraction
+    also holds [0, the probability of a shared exponent outside E8M0] (at most F(2^low)^k + k (1 - F(2^high))), and is
+    refused where its enclosure does not determine it to the float spacing of a probability's scale, 1
+    (`scalar_integrals.determined`): its readers compare it with event frequencies, resolved far coarser."""
+    from flint import arb, ctx, fmpq
+
+    from ..scalar_integrals import PRECISION, determined
     if not rms > 0:
         raise ValueError("block RMS must be positive")
     k, e = fmt.block, fmt.element
     low = fmt.scale_min_exponent + e.emax
     high = fmt.scale_max_exponent + e.emax + 1
+    with ctx.workprec(PRECISION):
+        unit = arb(rms) * arb(2).sqrt()
 
-    def cdf(t):
-        return math.erf(t / rms / math.sqrt(2))
+        def tail(x):
+            return (x / unit).erfc()                    # 1 - F(x)
 
-    missing = cdf(2.0 ** low) ** k + k * math.erfc(2.0 ** high / rms / math.sqrt(2))
-    if missing > 2e-15:
-        raise DerivationError(f"rms {rms:g}: shared exponents outside E8M0 have probability bound {missing:g} "
-                              "exceeding 2e-15")
-    overflow, subnormal, flush = [], [], []
-    for exponent in range(low, high):
-        left, right = cdf(2.0 ** exponent), cdf(2.0 ** (exponent + 1))
-        scale = 2.0 ** (exponent - e.emax)
-        threshold = cdf(scale * float(e.overflow))
-        overflow.append(max(right - threshold, 0) * right ** (k - 1)
-                        - max(left - threshold, 0) * left ** (k - 1))
-        for boundary, terms in ((e.normal, subnormal), (e.flush, flush)):
-            threshold = cdf(scale * float(boundary))
-            terms.append(min(right, threshold) * right ** (k - 1) - min(left, threshold) * left ** (k - 1))
-    return Fractions(math.fsum(overflow), math.fsum(subnormal), math.fsum(flush))
+        def log(x):                                     # log F(x), from its tail where F is near 1
+            t = tail(x)
+            return (-t).log1p() if t < 0.5 else (x / unit).erf().log()
+
+        def difference(first, second):                  # exp(first) - exp(second), without cancelling
+            return second.exp() * (first - second).expm1()
+
+        def ratio(threshold):
+            return arb(fmpq(threshold.numerator, threshold.denominator))
+        missing = (k * log(arb(2) ** low)).exp() + k * tail(arb(2) ** high)
+        overflow, subnormal, flush = arb(0), arb(0), arb(0)
+        for exponent in range(low, high):
+            left, right, scale = arb(2) ** exponent, arb(2) ** (exponent + 1), arb(2) ** (exponent - e.emax)
+            threshold = scale * ratio(e.overflow)
+            for end, sign in ((right, 1), (left, -1)):
+                if end > threshold:
+                    overflow += sign * (tail(threshold) - tail(end)) * ((k - 1) * log(end)).exp()
+            below = []
+            for boundary in (e.normal, e.flush):        # min(F(end), F(T)) F(end)^(k-1), right minus left
+                threshold = scale * ratio(boundary)
+                right_log, left_log = (log(end if end <= threshold else threshold) + (k - 1) * log(end) for end in (right, left))
+                below.append(difference(right_log, left_log))
+            subnormal += below[0]
+            flush += below[1]
+        spread = arb(0).union(missing)
+        return Fractions(*(determined(f + spread, f"rms {rms:g}: a block fraction with shared exponents outside E8M0 "
+                                                  f"of probability up to {missing}", 1.0)
+                           for f in (overflow, subnormal, flush)))
