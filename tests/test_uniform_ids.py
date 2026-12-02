@@ -18,6 +18,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _cantelli, _collision_tail, _p_value,
                                     collision_p_value, uniform_ids)
+from tests import bands
 from tests.derivation_grid import BASE
 
 TRIALS = 1000
@@ -140,13 +141,13 @@ def test_a_huge_vocabulary_is_exact_and_an_infinite_one_refused(size):
 
 
 def test_the_collision_test_fires_on_uniform_ids_at_its_exact_level():
-    """Independent uniform draws at the operating point (48 ids over 64): the false-fire rate is within three binomial
-    sds of the test's exact level, the tail at the least count whose tail is at most the level."""
+    """Independent uniform draws at the operating point (48 ids over 64): the false-fire rate is within its binomial
+    band (`bands.z`) of the test's exact level, the tail at the least count whose tail is at most the level."""
     groups = [(VOCAB, Fraction(1, VOCAB))]
     level = next(t for c in itertools.count(1) if (t := _collision_tail(48, c, groups)) <= Fraction(ERROR_RATE))
     rng = np.random.default_rng(1)
     fired = sum(collision_p_value(rng.integers(0, VOCAB, 48), VOCAB) <= ERROR_RATE for _ in range(TRIALS))
-    assert abs(fired / TRIALS - level) <= 3 * math.sqrt(level * (1 - level) / TRIALS)
+    assert abs(fired / TRIALS - level) <= bands.z() * math.sqrt(level * (1 - level) / TRIALS)
 
 
 def test_the_collision_test_fires_on_skewed_ids():

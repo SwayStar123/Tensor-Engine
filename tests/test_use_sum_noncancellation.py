@@ -21,6 +21,7 @@ from tensor_engine.param_geometry import sequence_uses
 from tensor_engine.solve import _grows_per_example, _use_counts
 from tensor_engine.validate import (ERROR_RATE, SIGN_BLOCKS, ShippedModel, UserModule, _sign_flip_brackets,
                                     _unit_axes, _unit_cotangents, coherence_p_values, use_sum_noncancellation)
+from tests import bands
 
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
@@ -115,15 +116,16 @@ def test_the_shipped_p_values_have_exact_level_over_the_full_sign_orbit(vectors,
 
 def test_the_sign_flip_null_fires_at_the_level_at_the_operating_point():
     """12 examples of 16 units under the null, refined at the level: the false confirmation (aligned tail) and false
-    refutation (cancelling tail) rates are each within three binomial sds of the level, the exact level of the full
-    sign-flip test there (no ties: its orbit has 2**180 values) up to a bracket still straddling it at the finest
-    bins, which only lowers the rate."""
+    refutation (cancelling tail) rates are each within their binomial band (`bands.z`) of the level, the exact level
+    of the full sign-flip test there (no ties: its orbit has 2**180 values) up to a bracket still straddling it at the
+    finest bins, which only lowers the rate."""
     rng = np.random.default_rng(1)
     found = [coherence_p_values(_grams(rng), ERROR_RATE) for _ in range(TRIALS)]
     assert {p.method for pair in found for p in pair} <= {"bound on the sign-flip tail over every unit sign",
                                                           "exact sign-flip tail over every unit sign"}
     rates = np.sum(np.array(found) <= ERROR_RATE, axis=0) / TRIALS
-    assert all(abs(rate - ERROR_RATE) <= 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS) for rate in rates), rates
+    assert all(abs(rate - ERROR_RATE) <= bands.z(2) * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+               for rate in rates), rates
 
 
 def test_a_shared_part_a_fraction_of_one_units_is_detected():
