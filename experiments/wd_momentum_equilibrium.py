@@ -3,19 +3,20 @@
 The shipped `EngineOptimizer` (Adam, Muon; non-sphere group with weight_decay) on pure-noise gradients, or on the
 gradient of a scale-invariant loss (orthogonal to W). Reports mean |W|^2 after burn-in divided by the per-step
 reading eta^2 U_step^2 / (1 - a^2), a = 1 - eta wd, next to the theory's factor K_a = 1 + 2 sum_d a^d rho_d, with
-rho_d from the engine's own momentum filter and correlation map
-(`step_correlation.decay_correlation_factor`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
+rho_d from the engine's momentum filter and a stated or experiment-measured direction map. Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
 
     python -m experiments.wd_momentum_equilibrium
 """
 from pathlib import Path
 import statistics as st
 import sys
+from types import SimpleNamespace
 
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
+from experiments.step_correlation import MeasuredMap
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -35,10 +36,16 @@ def make_optimizer(W, direction, beta):
 
 
 def predicted_factor(direction, beta):
-    """K_a from the engine's description of the executed step (theory only)."""
+    """Stated-map K_a, with experiment-side sampling for stateless directions."""
     W = torch.nn.Parameter(torch.empty(ROWS, COLS))
     group = make_optimizer(W, direction, beta).param_groups[0]
-    return decay_correlation_factor(group["transform"], group["betas"], A, ROWS, COLS)
+    transform = group["transform"]
+    step = transform.stateless_step()
+    correlation = (transform.correlation_map(ROWS, COLS) if step is None else
+                   MeasuredMap(step, ROWS, COLS, lambda rho: rho).refine(1e-3))
+    described = SimpleNamespace(momentum_filter=transform.momentum_filter,
+                                correlation_map=lambda rows, cols: correlation)
+    return decay_correlation_factor(described, group["betas"], A, ROWS, COLS)
 
 
 def run(direction, beta, mode, seed):
