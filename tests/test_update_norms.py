@@ -197,7 +197,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     gradient = torch.randn(members, rows, cols, generator=gen)
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
+    optimizer = EngineOptimizer([{"optimizer": Chain(UnitRMS(gamma=gamma)), "betas": (0.9, 0.99),
         "params": [weight], "lr": 1.0, "eps": DEFAULT_EPS, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
@@ -275,7 +275,7 @@ def test_a_normalised_step_is_exactly_degree_zero_down_to_tiny_gradients(transfo
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
+    opt = EngineOptimizer([{"optimizer": Chain(UnitRMS()), "betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
                            "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
@@ -628,7 +628,7 @@ def _op(m):
 def _adamuon_steps(grads):
     """The executed AdaMuon's steps at lr 1, the engine's eps and betas, in the gradients' dtype."""
     p = torch.nn.Parameter(torch.zeros(grads[0].shape, dtype=grads[0].dtype))
-    optimizer = EngineOptimizer([{"params": [p], "transform": ADAMUON.transform, "lr": 1.0, "betas": DEFAULT_BETAS,
+    optimizer = EngineOptimizer([{"optimizer": ADAMUON, "params": [p], "transform": ADAMUON.transform, "lr": 1.0, "betas": DEFAULT_BETAS,
                                   "eps": DEFAULT_EPS, "step": "raw"}])
     steps = []
     for g in grads:
@@ -897,17 +897,19 @@ NORMUON_AUTO = NORMUON.with_settings(rank="auto")
 def _momentum_checks(chain, act, **kwargs):
     """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
     exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`), and the damped
-    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise)."""
+    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise) or on an upper-only gradient."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
+    from tensor_engine.validate import UPPER_ONLY_EPS, at_measurement, conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
                          seeds=MOMENTUM_SEEDS, step=4, **kwargs)
-    assert measured(checks) == expected_quantities(zoo_mlp(act=act))
+    assert measured(checks) == expected_quantities(zoo_mlp(act=act), first_pass=False)     # measured past a step
     crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
         "width", MOMENTUM_RATIOS, step=4)
     undetermined = [c for c in checks if c.undetermined is not None]
     assert {(c.quantity, c.name) for c in undetermined if c.quantity != "damped"} == set(crossed)
-    assert all(" under [" in c.undetermined for c in undetermined if c.quantity == "damped")
+    # a damped row is open across its eps's crossover (naming its premise) or where an upper-only gradient sizes its eps
+    assert all(" under [" in c.undetermined or c.undetermined.startswith(UPPER_ONLY_EPS)
+               for c in undetermined if c.quantity == "damped")
     return [c for c in checks if c.undetermined is None]
 
 

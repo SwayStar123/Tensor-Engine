@@ -16,6 +16,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
+from tensor_engine.calculus import transform_named, Chain
 from experiments.step_correlation import MeasuredMap
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.torch_optim import EngineOptimizer
@@ -29,7 +30,7 @@ SEEDS = (0, 1, 2)
 
 def make_optimizer(W, direction, beta):
     betas = (0.9, 0.99) if direction == "muon" else (beta, 0.99)       # Muon takes beta as its momentum
-    group = dict(params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12, betas=betas)
+    group = dict(optimizer=Chain(transform_named(direction)), params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12, betas=betas)
     if direction == "muon":
         return EngineOptimizer([group], momentum=beta)
     return EngineOptimizer([group])

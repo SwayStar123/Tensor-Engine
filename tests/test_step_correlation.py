@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import newton_schulz, step_correlation
-from tensor_engine.calculus import transform_named
+from tensor_engine.calculus import Chain, transform_named
 from tensor_engine.dual import Dual
 from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
@@ -91,7 +91,7 @@ def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, l
     gen = torch.Generator().manual_seed(seed)
     # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
                            "betas": betas, "eps": DEFAULT_EPS}], momentum=None)
     steps_taken = torch.empty((steps - burn, w.numel()), dtype=w.dtype)
     for t in range(steps):

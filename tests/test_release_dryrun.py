@@ -47,33 +47,38 @@ def test_download_selects_files_and_tokenized_shards_verify(dry):
 
 def test_every_arm_and_architecture_finishes(dry):
     root, report = dry
+    smoke = [c for c in sweep.diagnostic_phase(root, "smoke") if c["ckpt_minutes"] != sweep.DRY_TIMER]
     finished = {}
-    for path in (root / "runs").glob("smoke-*/final.json"):
-        final = json.loads(path.read_text())
+    for config in smoke:
+        final = json.loads((root / "runs" / config["name"] / "final.json").read_text())
         finished[(final["arch"], final["arm"], final["width"])] = (final["finished"], final["steps"])
-    for arch in ("llama", "deepseek"):
-        for arm in ("sp", "mup", "engine"):
-            assert finished[(arch, arm, 64)] == (True, dryrun.STEPS)
-    assert all(codes == [0] for name, codes in report["exits"].items() if name.startswith("smoke-"))
+        assert report["exits"][config["name"]] == [0]
+    assert finished == {(arch, arm, 64): (True, sweep.DRY_STEPS)
+                        for arch in ("llama", "deepseek") for arm in ("sp", "mup", "engine")}
 
 
 def test_stop_resume_is_bitwise_and_passes_gate_1a3(dry):
     root, report = dry
-    for arch in ("llama", "deepseek"):
-        for mode in ("det", "bf16"):
-            stopped = f"gpuresume-{arch}-{mode}-stop"
-            assert report["exits"][stopped] == [3, 0]
-            full = dryrun.records(root, f"gpuresume-{arch}-{mode}-full")
-            assert full and dryrun.records(root, stopped) == full
+    pairs = {}
+    for config in sweep.diagnostic_phase(root, "gpuresume"):
+        pairs.setdefault((config["arch"], config["deterministic"]), {})[bool(config["stop_at_step"])] = config["name"]
+    assert set(pairs) == {(arch, det) for arch in ("llama", "deepseek") for det in (True, False)}
+    for pair in pairs.values():
+        stopped, uninterrupted = pair[True], pair[False]
+        assert report["exits"][stopped] == [3, 0]
+        full = dryrun.records(root, uninterrupted)
+        assert full and dryrun.records(root, stopped) == full
     assert report["gates"]["1a"]["1a.3 GPU resume"] == "PASS"
 
 
 def test_hard_kill_resume_equals_the_uninterrupted_run(dry):
     root, report = dry
-    for arch in ("llama", "deepseek"):
-        assert report["exits"][f"dryrun-kill-{arch}"] == [dryrun.KILLED, 0]
-        killed = dryrun.records(root, f"dryrun-kill-{arch}")
-        config = json.loads((root / "runs" / f"dryrun-kill-{arch}" / "config.json").read_text())
+    kills = [c for c in sweep.diagnostic_phase(root, "smoke") if c["ckpt_minutes"] == sweep.DRY_TIMER and c["arm"] == "sp"]
+    assert sorted(c["arch"] for c in kills) == ["deepseek", "llama"]
+    for name in (c["name"] for c in kills):
+        assert report["exits"][name] == [dryrun.KILLED, 0]
+        killed = dryrun.records(root, name)
+        config = json.loads((root / "runs" / name / "config.json").read_text())
         timer = {"name": None, "ckpt_minutes": None}
         (twin,) = [    # the uninterrupted twin differs only in name and timer
             path.parent.name for path in (root / "runs").glob("*/config.json")
@@ -94,7 +99,7 @@ def test_collect_reports_every_gate_with_its_status(dry):
     root, report = dry
     assert report["gates"]["1a"] == {
         "1a.1 coordinates": "MISSING",    # coord.py is too slow on CPU at its widths
-        "1a.2 tiny landscape": "MISSING",    # one curve per architecture of the 126-run matrix
+        "1a.2 tiny landscape": "MISSING",    # three points of one curve per architecture
         "1a.3 GPU resume": "PASS",
     }
     assert report["gates"]["1b"] == dict.fromkeys(
@@ -103,7 +108,7 @@ def test_collect_reports_every_gate_with_its_status(dry):
     assert report["gates"]["2"] == dict.fromkeys(
         ("2.1 width transfer", "2.2 parity", "2.3 transfer", "2.4 beta control", "2.5 stability"), "MISSING"
     )
-    planned = {row["name"] for row in sweep.generate("small", "smoke", "tiny", root / "absent")}
+    planned = {row["name"] for row in sweep.diagnostic_phase(root, "tiny")}
     curves = {name: codes for name, codes in report["exits"].items() if name in planned}
     assert len(curves) == 2 * dryrun.TINY_LRS and all(codes == [0] for codes in curves.values())
     output = root / "collect" / "1a"
@@ -113,6 +118,22 @@ def test_collect_reports_every_gate_with_its_status(dry):
         assert (root / "collect" / f"{stage}.tar.gz").exists()
 
 
+def test_only_a_root_the_dry_run_marked_shrinks_its_stage_1a_runs(tmp_path):
+    """An unmarked root registers its configs unchanged; a marker the dry run did not write for that root (a stray file,
+    a copied directory's) raises rather than shrink a real root's runs."""
+    configs = {"run": object()}
+    phase = next(iter(sweep.DIAGNOSTIC_PHASES["smoke"]))
+    assert sweep.at_root(tmp_path, "variant", phase, configs) is configs
+    (tmp_path / sweep.DRYRUN).touch()
+    with pytest.raises(ValueError, match="was not written by a dry run"):
+        sweep.at_root(tmp_path, "variant", phase, configs)
+    (tmp_path / "elsewhere").mkdir()
+    sweep.mark_dry(tmp_path / "elsewhere")
+    (tmp_path / sweep.DRYRUN).write_text((tmp_path / "elsewhere" / sweep.DRYRUN).read_text())     # a copied marker
+    with pytest.raises(ValueError, match="was not written by a dry run"):
+        sweep.at_root(tmp_path, "variant", phase, configs)
+
+
 def test_a_dry_run_root_is_cleared_for_a_rerun_but_a_foreign_directory_is_refused(tmp_path):
     root = tmp_path / "root"
     dryrun._fresh_root(root)
@@ -120,7 +141,7 @@ def test_a_dry_run_root_is_cleared_for_a_rerun_but_a_foreign_directory_is_refuse
     (root / "source" / "file").write_text("x")
     (root / "dryrun.json").write_text("{}")
     dryrun._fresh_root(root)
-    assert [path.name for path in root.iterdir()] == [dryrun.MARKER]
+    assert [path.name for path in root.iterdir()] == [sweep.DRYRUN]
     foreign = tmp_path / "foreign"
     foreign.mkdir()
     (foreign / "keep.txt").write_text("mine")

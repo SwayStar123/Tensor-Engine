@@ -14,8 +14,9 @@ from fractions import Fraction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
+from tensor_engine.primitives.base import key_axis
 
-from .graphs import ACTIVATIONS, DimRef, Recipe, Value, Writer, consumes, replay, tied
+from .graphs import ACTIVATIONS, DimRef, Recipe, Value, Writer, built, consumes, replay, tied
 from .shrink import kept, signatures
 
 MAX_EXPONENT = 2        # the most width growth a tensor or a weight may carry, so execution stays cheap
@@ -311,11 +312,18 @@ class _Soup:
             self.stream_read(h)
             branch = self.block_body(h)
             self.pool = outer
-            if branch is None:
+            if branch is None or self.keys_differ(h, branch):
                 return None
             h = _T(self.w("residual", h.v, branch.v, self.w.name("res"), scale=scale, free_axes=("depth",)), x.dims)
         self.tie = self.tie or self.p(0.8)
         return self.add(h.v, h.dims)
+
+    def keys_differ(self, *ts: _T) -> bool:
+        """Whether one of ``ts`` has a key axis another lacks (`key_axis`, on the steps so far): a residual refuses
+        it."""
+        _, values = built(Recipe(tuple(self.w.dims), tuple(self.w.steps)))
+        axes = {key_axis(values[t.v.index]) for t in ts}
+        return None not in axes and len(axes) > 1
 
     def stream_read(self, h: _T) -> None:
         if self.p(0.7):

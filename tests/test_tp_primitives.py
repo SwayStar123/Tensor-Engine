@@ -18,6 +18,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
@@ -343,7 +344,7 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
         biased = g.score_bias(biased, "again", rows, ((1, 1, 0), (-1, 0, 1), (0, 1, 1)),
                               (heads,) if per_head else (), param_name="table")
     p = g.softmax(biased, "probabilities", mask="none")
-    g.loss(g.reshape(g.attend(p, v, "attended"), (classes,), "logits"))
+    g.loss(g.reshape(g.attend(p, v, "attended"), (classes,), "logits"), CROSS_ENTROPY)
     base = {"heads": 2, "channel": 2, "classes": 4, "rows": 3}
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
@@ -402,7 +403,7 @@ def test_depth_tied_score_table_is_one_parameter_read_by_every_block(optimizer):
     biased = g.score_bias(scores, "biased", rows, ((0, -1, 1), (1, 0, 1), (2, 1, 0)), (heads,), zero_init=False,
                           param_name="rel")
     attended = g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge")
-    g.loss(g.linear(g.residual(h, g.linear(attended, d, "W_o"), "res"), classes, "W_out"))
+    g.loss(g.linear(g.residual(h, g.linear(attended, d, "W_o"), "res"), classes, "W_out"), CROSS_ENTROPY)
     g.tie_depth("rel")
     derivation = derive_for(g, optimizer)
     base = {"feats": 4, "d_model": 4, "heads": 2, "head_dim": 2, "rows": 3, "classes": 3}
@@ -570,7 +571,7 @@ def test_position_reduce_downstream_growing_matrix_forward_backward(keepdim):
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     averaged = g.position_reduce(h, "mean", keepdim=keepdim)
     h = g.linear(averaged, width, "W_hidden")
-    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     derivation = derive_for(g, SGD)
     model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 4, "width": 4, "out": 3}, virtual=4, sample=16, seed=0)
@@ -613,7 +614,7 @@ def test_position_reduce_removed_axis_limit_matches_finite_width():
     averaged = g.position_reduce(h, "mean", axes=(0, 2), keepdim=False)
     hidden = g.linear(averaged, width, "W_hidden")
     activated = g.act(hidden, "relu", "relu")
-    g.loss(g.linear(activated, g.dim("out"), "W_out"))
+    g.loss(g.linear(activated, g.dim("out"), "W_out"), CROSS_ENTROPY)
     tokens = torch.zeros(2, 1, dtype=torch.long)
     targets = torch.tensor([0, 1])
     inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
@@ -635,7 +636,7 @@ def test_zero_limit_has_exact_values_and_backward_runs():
     width = g.dim("width", width=1)
     source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     zero = g.zero(source, "zero")
-    g.loss(g.linear(g.add(source, zero, "out"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.add(source, zero, "out"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     derivation = derive_for(g, SGD)
     model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 4, "width": 4, "classes": 3}, virtual=4, sample=16, seed=0)
@@ -874,7 +875,7 @@ def test_layout_preserving_chain_keeps_noncanonical_axes_and_vjp():
     stopped = graph.stop_gradient(scaled, "stopped")
     residual = graph.residual(stream, scaled, "residual", scale=ONE)
     output = graph.linear(residual, graph.dim("classes"), "head")
-    graph.loss(output)
+    graph.loss(output, CROSS_ENTROPY)
     for tensor in (stream, normalised, gained, activated, product, summed, scaled, stopped, residual):
         assert tensor.physical_layout == source.physical_layout
     derivation = derive_for(graph, SGD)
@@ -1105,12 +1106,18 @@ def test_ready_copy_deviation_orders_are_reported():
     smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
                                          "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
                for step in (1, 2)]
-    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1), ("C@n", 1)}     # the orders read before the refusal
-    assert deviations == [("copies@n", 1, None, None, "open (limit refused): agree"),
-                          ("copies@n", 2, None, None, "open (limit refused): agree"),
-                          ("stream@n", 2, Fraction(0), None, "open (limit refused): TP smaller"),
-                          *((name, step, Fraction(0), Fraction(-1, 2) if (name, step) in read else None,
-                             "open (limit refused): TP smaller") for name, step in smaller)]
+    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1)}     # the orders read before the refusal
+    # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
+    # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
+    noise = ("C@n", 1)
+    assert {row[3] for row in deviations if row[:2] == noise} <= {Fraction(-1, 2), None}
+    assert [row[:3] + row[4:] if row[:2] == noise else row for row in deviations] == [
+        ("copies@n", 1, None, None, "open (limit refused): agree"),
+        ("copies@n", 2, None, None, "open (limit refused): agree"),
+        ("stream@n", 2, Fraction(0), None, "open (limit refused): TP smaller"),
+        *((name, step, Fraction(0), *(() if (name, step) == noise else
+                                      (Fraction(-1, 2) if (name, step) in read else None,)),
+           "open (limit refused): TP smaller") for name, step in smaller)]
 
 
 def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
@@ -1511,7 +1518,7 @@ def _gdn_head(eps: float) -> Graph:
     beta, decay = (g.act(g.linear(h, (heads,), f"W_{n}"), "sigmoid", name=n) for n in ("beta", "decay"))
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "v"), decay, beta, "o")
     g.loss(g.linear(g.reshape(g.norm(o, "on", gain=False, over=(dv,), eps=eps), (g.dim("hv", width=1),), "merge"),
-                    g.dim("out"), "W_out"))
+                    g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1931,7 +1938,7 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
     for node in (scaled, shifted):
         node.producer.attrs.update(buffer="table", table_selection=selection)
     scaled.producer.attrs["table_divide"] = True
-    graph.loss(graph.linear(shifted, graph.dim("out"), "readout"))
+    graph.loss(graph.linear(shifted, graph.dim("out"), "readout"), CROSS_ENTROPY)
     base = {"in": 4, "hidden": 6, "out": 3}
     buffers = {"omega": torch.tensor([0.8, 0.3, 0.02], dtype=torch.float64),
                "table": torch.linspace(0.4, 1.7, 36, dtype=torch.float64).reshape(6, 6)}
@@ -1985,7 +1992,8 @@ def test_traced_position_table_offset_limit(optimizer):
         def forward(self, tokens):
             return self.out(self.embed(tokens)) + self.table
 
-    traced = trace(Biased, lambda _m: (torch.randint(0, 16, (2, 8)),), (8, 16), {"tokens": "BT"})
+    traced = trace(Biased, lambda _m: (torch.randint(0, 16, (2, 8)),), (8, 16), {"tokens": "BT"},
+                   objective=CROSS_ENTROPY)
     (offset,) = [op for op in traced.graph.ops if op.kind == "offset"]
     assert torch.tensor(offset.attrs["table_value"]).shape == (1, 8, 16)
     tokens, targets, _ = data(positions=8)
@@ -2244,7 +2252,7 @@ def _feature_reduce_graph(act):
         hidden = g.act(hidden, act, "act")
     for operation in ("mean", "sum"):
         reduced = g.feature_reduce(hidden, width, one, operation, operation, (2,), True)
-        g.loss(g.linear(reduced, out, f"W_{operation}"))
+        g.loss(g.linear(reduced, out, f"W_{operation}"), CROSS_ENTROPY)
     return g
 
 
@@ -2308,7 +2316,7 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
         logits = g.add(logits, g.linear(r, out, "W_rout"), "logits")
     if branch == "regroup and a weight onto b":
         logits = g.add(logits, g.linear(g.linear(x, b, "W_b"), out, "W_bout"), "both")
-    g.loss(logits)
+    g.loss(logits, CROSS_ENTROPY)
     base = {"in": 16, "a": 8, "b": 8, "one": 1, "out": 8}
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
     cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, limit_seeds=8, finite_seeds=16)
@@ -2801,7 +2809,7 @@ def test_position_reduce_limit():
     out = graph.dim("out")
     for operation in ("mean", "sum"):
         reduced = graph.position_reduce(hidden, operation, keepdim=True, operation=operation)
-        graph.loss(graph.linear(reduced, out, f"W_{operation}"))
+        graph.loss(graph.linear(reduced, out, f"W_{operation}"), CROSS_ENTROPY)
 
     tokens, targets, inputs = data(positions=3, dense=8)
     cmp = limit_vs_finite(graph, SGD, {"in": 16, "width": 16, "out": 8},
@@ -3367,7 +3375,7 @@ def pairwise_view_graph(kind: str) -> Graph:
         scores = g.expand(scores, (heads,), "repeated", new=())
         v = g.expand(v, (heads, head_dim), "values", new=())
     out = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(g.reshape(out, (d,), "merge"), classes, "W_o"))
+    g.loss(g.linear(g.reshape(out, (d,), "merge"), classes, "W_o"), CROSS_ENTROPY)
     return g
 
 
@@ -3513,7 +3521,7 @@ def _alibi_attention(family=None):
     family = family or AlibiSlopes(("tokens", 1))
     scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family, physical_rank=4)
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"))
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"), CROSS_ENTROPY)
     return g
 
 

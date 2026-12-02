@@ -15,6 +15,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
+from tensor_engine.calculus import with_settings
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_correlation import step_gram
 from experiments.step_correlation import MeasuredMap
@@ -22,7 +23,9 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 GRAPH = mlp(biases=False)
-DERIVATION = derive_for(GRAPH, MUON)
+BASE_BETAS = (0.9, 0.99)
+RUN = MUON.with_settings(momentum=BASE_BETAS[0])     # Muon's fixed momentum at the base beta1, derived for as run
+DERIVATION = derive_for(GRAPH, RUN)
 BASE = {"in": 16, "hidden": 16, "out": 16}
 BASE_BATCH = 4
 BASE_TOKENS = 512
@@ -56,11 +59,11 @@ class ExecutedCondition:
 def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> ExecutedCondition:
     if tokens % batch:
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
-    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
+    rules = parameterize(DERIVATION, RUN, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY,
-                          base_betas=(0.9, 0.99))
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=RUN, base_weight_decay=BASE_WEIGHT_DECAY,
+                          base_betas=BASE_BETAS)
     selected = []
     for group in groups:
         parameter = group["params"][0]
@@ -73,13 +76,19 @@ def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> Executed
             selected.append(group)
     if len(selected) != 1:
         raise ValueError(f"experiment restriction: expected one 2-D post-filter matrix group, found {[group['name'] for group in selected]}")
-    group = selected[0]
-    if old_beta_rule:
-        # The earlier rule: 1 - beta1 scales with SDE time, (batch / base batch) / (tokens / base tokens).
-        one_minus_beta1 = (1 - group["betas"][0]) * (batch / BASE_BATCH) * (BASE_TOKENS / tokens)
-        group["betas"] = (1 - one_minus_beta1, group["betas"][1])
-    optimizer = EngineOptimizer([group], momentum=group["betas"][0])
+    group = old_beta_rule_group(selected[0], batch, tokens) if old_beta_rule else selected[0]
+    optimizer = EngineOptimizer([group])
     return ExecutedCondition(group["params"][0], optimizer.param_groups[0], optimizer)
+
+
+def old_beta_rule_group(group: dict, batch: int, tokens: int) -> dict:
+    """A control: ``group`` run on purpose at the earlier rule, 1 - beta1 scaled with SDE time ((batch / base batch) /
+    (tokens / base tokens)), as its beta1 and Muon's momentum. Not the derived rules, so it carries no contract."""
+    beta1 = 1 - (1 - group["betas"][0]) * (batch / BASE_BATCH) * (BASE_TOKENS / tokens)
+    transform = with_settings(group["transform"], momentum=beta1)
+    rest = {key: value for key, value in group.items() if key != "contract"}
+    return {**rest, "betas": (beta1, group["betas"][1]), "transform": transform,
+            "optimizer": RUN.with_settings(momentum=beta1)}
 
 
 def noise_with_decay_run(seed: int, batch: int, tokens: int, old_beta_rule: bool = False) -> float:

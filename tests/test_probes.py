@@ -9,7 +9,7 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.validate import ERROR_RATE
 from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
-from tensor_engine.calculus import Elementwise, Identity, transform_named
+from tensor_engine.calculus import MUON, SGD, Chain, Elementwise, Identity, transform_named
 from tensor_engine.probes import (
     attention_effective_keys,
     capture_gradients,
@@ -22,6 +22,7 @@ from tensor_engine.probes import (
 )
 from tensor_engine.torch_optim import EngineOptimizer
 from tests import bands
+from tensor_engine import ADAM
 
 
 def _z(comparisons: int) -> float:
@@ -143,7 +144,7 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     torch.manual_seed(0)
     model = nn.Linear(4, 3, bias=False).double()
     weight = model.weight
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [weight], "lr": 0.1, "direction": "adam"}])
+    optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [weight], "lr": 0.1, "direction": "adam"}])
     for _ in range(5):
         weight.grad = torch.randn_like(weight)
         optimizer.step()
@@ -163,7 +164,7 @@ def test_sgd_transform_and_torch_sgd_are_euclidean():
     reference = gradient_noise_scale(model, gradients)["all"]
     sgd = torch.optim.SGD(model.parameters(), lr=0.1)
     assert gradient_noise_scale(model, gradients, sgd)["0"].noise == pytest.approx(reference.noise)
-    group = [{"params": [model.weight], "direction": "sgd"}]
+    group = [{"optimizer": SGD, "params": [model.weight], "direction": "sgd"}]
     assert gradient_noise_scale(model, gradients, group)["0"].noise == pytest.approx(reference.noise)
 
 
@@ -171,7 +172,7 @@ def test_sgd_transform_and_torch_sgd_are_euclidean():
 def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
     model = nn.Linear(2, 2, bias=False)
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}, {model.weight: -torch.eye(2)}]
-    group = {"params": [model.weight], "transform": transform_named(direction)}
+    group = {"optimizer": Chain(transform_named(direction)), "params": [model.weight], "transform": transform_named(direction)}
     with pytest.raises(UnsupportedMeasurementError, match="not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, [group])
     # a caller may choose the metric explicitly
@@ -181,7 +182,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
 
 def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    optimizer = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
     with pytest.raises(UnsupportedMeasurementError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)
