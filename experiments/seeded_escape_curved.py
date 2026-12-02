@@ -296,7 +296,7 @@ def main():
     for fn in ("relu", "tanh", "gelu"):
         graph, d = derived(fn)
         engine_seed = reduction_seed(graph, "W_1", "W_2")
-        print(f"\n== {fn}: engine blocks (cross, curvature) {[str(m) for m in blocks(d, SGD, 'W_1', 'W_2')[:2]]}, "
+        print(f"\n== {fn}: engine blocks (cross, curvature) {[str(m) for m in blocks(d, SGD, 'W_1', 'W_2')]}, "
               f"reduction seed u {engine_seed}")
         anchor = None
         for width in args.widths:

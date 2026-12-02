@@ -1451,7 +1451,6 @@ class BuiltPart:
     capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
     bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
     truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
-    stated: tuple = ()      # what the sweeps it was read off rest on (`solve.swept_premises`)
     # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
     # (no built part, or no change)
     share: Scale | None = field(init=False)
@@ -1597,9 +1596,8 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
-    settled, premises = ctx.settled, solve.swept_premises(ctx)
-    # scaled scales -> the sweep's settledness, changes, bounds, premises and logs, or its refusal (its other inputs are
-    # this call's)
+    settled = ctx.settled
+    # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
@@ -1614,8 +1612,7 @@ def built_parts(d) -> list[BuiltPart]:
             continue
 
         def at_bound(error):     # this use alone is read at the bound
-            return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error),
-                             stated=premises)
+            return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error))
         try:
             seeds = {}
             for v in graph.ops:
@@ -1646,7 +1643,7 @@ def built_parts(d) -> list[BuiltPart]:
                 if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
                     raise swept[key].with_traceback(None)
                 if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
-                    swept[key][4].replay()
+                    swept[key][3].replay()
                 else:
                     try:
                         with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
@@ -1655,15 +1652,15 @@ def built_parts(d) -> list[BuiltPart]:
                     except (ScaleTooComplex, SearchExhausted) as error:
                         swept[key] = error
                         raise
-                    swept[key] = built_ctx.settled, built_change, tuple(raised), solve.swept_premises(built_ctx), logs
-                return swept[key][:4], scaled[1]
+                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs
+                return swept[key][:3], scaled[1]
 
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
                 parts.append(at_bound(refused))
                 continue
             try:
-                ((built_settled, built_change, bounds, built_premises), truncated), refused, budget = _coarsened(
+                ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
                     scaled_updates, built_sweep, unscaled, start, refused)
             except (ScaleTooComplex, SearchExhausted) as error:
                 ceilings[use.output.name] = 0, error
@@ -1673,16 +1670,14 @@ def built_parts(d) -> list[BuiltPart]:
                 ceilings[use.output.name] = budget, refused
                 truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
-            forward, forward_settled, forward_bounds, forward_premises = _built_through_opposite_uses(d, use, ctx, fwd,
-                                                                                                     change)
+            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
         except (ScaleTooComplex, SearchExhausted) as error:
             parts.append(at_bound(error))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_settled and forward_settled,
-                               bounded=bounds + forward_bounds, truncated=tuple(truncated),
-                               stated=tuple(dict.fromkeys((*premises, *built_premises, *forward_premises)))))
+                               bounded=bounds + forward_bounds, truncated=tuple(truncated)))
     return parts
 
 
@@ -1749,10 +1744,9 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     return bound
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...], tuple]:
+def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
-    whether that evaluation settled, where it is an upper bound (`BuiltPart.bounded`) and what it rests on
-    (`solve.swept_premises`).
+    whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
     A use v of the same weight in the opposite orientation (W^T z where ``use`` applies W) rotates every change of its
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
@@ -1775,11 +1769,11 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if size is not None:
             injected[v.output] = size
     if not injected:
-        return None, True, (), ()
+        return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
     with fixpoint.bounded() as raised:
         swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
-    return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised), solve.swept_premises(swept)
+    return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
 # how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
@@ -1800,8 +1794,7 @@ def derive_propagation(d) -> Propagation:
     whole change built (0) for every use not listed. A share read at an upper bound (one note per cause, the reads of
     `UPPER_BOUND_READS`) is sound but its maximality unchecked: a `Checked.BOUNDED` note in
     ``d.joint_optimality_unchecked``, owned by `share_owners`. A use whose own evaluation outgrows the scale cap is read
-    as the whole change built and recorded in ``d.capped_shares`` (its note: `capped_share`, where it is pinned). A
-    share read off a sweep resting on a premise (`BuiltPart.stated`) states it in ``d.stated`` and for its owners."""
+    as the whole change built and recorded in ``d.capped_shares`` (its note: `capped_share`, where it is pinned)."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
@@ -1816,11 +1809,6 @@ def derive_propagation(d) -> Propagation:
                       * bool(p.truncated)
                       + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
                       * (p.exceeds is not None))
-            if p.stated:
-                owners = share_owners(d.graph, p.use)
-                d.stated = tuple(dict.fromkeys((*d.stated, *p.stated)))
-                d.param_stated = {**d.param_stated, **{o: tuple(dict.fromkeys((*d.param_stated.get(o, ()), *p.stated)))
-                                                       for o in owners}}
         else:
             shares[p.use] = ONE
             causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]

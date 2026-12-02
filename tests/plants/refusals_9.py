@@ -131,17 +131,6 @@ def _blocks_with(name: str, value):
         return _blocks()
 
 
-def _coupling(premised: bool):
-    """`seeded.coupling` of the chain, its blocks resting on `solve.JOINT_ROUNDS` if ``premised``."""
-    real = seeded.blocks
-
-    def blocks(*args):
-        cross, diagonal, premises = real(*args)
-        return cross, diagonal, (solve.JOINT_ROUNDS,) if premised else premises
-    with mock.patch.object(seeded, "blocks", blocks):
-        return seeded.coupling(_chain_derived(), SGD, "W_1", "W_2")
-
-
 def _escape(rule: str | None = None, value=True):
     """`escape_scaling` on the chain with W_1's rule's ``rule`` replaced by ``value``."""
     d = _chain_derived()
@@ -189,8 +178,7 @@ SEEDED = {
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
-        (lambda: _blocks_with("state", ({}, {}, {}, {}, ())), DerivationError)),
-    "tensor_engine.seeded:coupling": Plant(lambda: _coupling(True), lambda: _coupling(False), raises=DerivationError),
+        (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [

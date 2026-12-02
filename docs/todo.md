@@ -234,11 +234,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     refused reads mixed (only a derived divergence is hopped), which leaves the mHC conformance graph's W_res
     deviation reach undetermined. A mutual wait is solved by enforcement (`fixpoint._enforced`), refused where an
     enforced reading has no scale on every ray (it diverges or jumps off its cell, or its own solve is refused); its
-    rule is not in Lean. A free pass
-    has no size bound (a pathological map can be slow, not wrong). A joint solve of the rounds rests on
-    `solve.JOINT_ROUNDS` (both nested least fixed points monotone in what they read: unproved; its falsifiers are
-    checked), carried to every reading (`solve.swept_premises`). No real graph past the old free-pass budget is known
-    (seams; multi_stream cut to one round).
+    rule is not in Lean. A free pass has no size bound (a pathological map can be slow, not wrong). Copy rounds that
+    do not settle are solved with the whole round as the sweep (no premise); a round whose own loops need an exact
+    solve is not extractable and is refused (nested extraction would decide it). No real graph past the old free-pass
+    budget is known (seams).
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source

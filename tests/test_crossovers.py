@@ -378,7 +378,7 @@ def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, hop
     d = derive_for(head(), ADAM)
     c = next(iter(d.crossovers["delta", "head"]))
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
-    assert solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)[:2] == (None, {why: kind})
+    assert solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe) == (None, {why: kind})
     reached = d.crossover_reach("width")
     assert bool(hops) == (kind == solve.DIVERGES)
     if hop == "grown":
@@ -428,7 +428,7 @@ def test_a_raised_probe_the_solve_refuses_reaches_its_rows_mixed_unhopped(monkey
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: pytest.fail("hopped a probe the solve refused"))
     d, reached = _stream_derivation()
     c, probe = _mhc_raise(d)
-    rows, unreached, _ = solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)
+    rows, unreached = solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)
     (why,) = unreached
     assert rows is None and unreached[why] == solve.REFUSED
     assert why.startswith("copy deviations along n are refused: the sweep's map is not extractable at the delta rule "
@@ -447,7 +447,7 @@ def test_hops_of_a_raise_lifting_a_gain_one_cycle_read_its_rise_per_hop():
     d = _shared_stream()
     c, probe = _mhc_raise(d)
     along = provenance.along_ray(d, {"width": 1})
-    base, _, _ = solve._probed_rows(along, None)
+    base, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
     assert {("delta", "res"), ("delta", "collapse")} <= grew
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
