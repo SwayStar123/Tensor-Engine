@@ -195,6 +195,13 @@ def _averages(resolved: bool):
 LEAST = {"s": {"a": Mono(), "b": Mono.of(width=-1)}}
 
 
+def _rounds(*streams, first=None) -> list:
+    """`solve._sweep`'s observed rounds: one flow tensor's deviation ``first`` at exact copies, then rounds of
+    deviation ONE (parts ONE) with a stream's change each of ``streams``."""
+    return [{"t": {"n": first}}, *({"streams": {"s": {"c": s}}, "deviations": {"t": {"n": ONE}},
+                                    "parts": {"t": {"n": {"init": ONE, "trained": ONE}}}} for s in streams)]
+
+
 @cache
 def _adam_transformer():
     return derive_for(transformer(), ADAM)
@@ -343,6 +350,10 @@ SOLVE = {
         Plant(lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono.of(width=1), "b": Mono.of(width=-1)}}, True),
               lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono.of(width=-1), "b": Mono.of(width=-1)}},
                                                   True), raises=RuntimeError)),
+    "tensor_engine.solve:_unrisen": (
+        Plant(lambda: solve._unrisen(_rounds(Mono.of(width=2), Mono.of(width=1))),
+              lambda: solve._unrisen(_rounds(Mono.of(width=1), Mono.of(width=2)))),
+        Plant(lambda: solve._unrisen(_rounds(ONE, first=Mono.of(width=1))), lambda: solve._unrisen(_rounds(ONE)))),
     "tensor_engine.solve:eps_mismatch": (
         Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
