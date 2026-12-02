@@ -1,21 +1,20 @@
 """Exact moments of softmax rows under the score-row law: ``gaussian`` keys with i.i.d. N(0, sigma^2) scores, ``constant``
 keys of score 0 and an optional sink logit, weights q_i = e^s_i / Z over the row's sum of exponentials Z (the sink's
-weight dropped from the row), each moment with a certified error bound; and the expectations of polynomials in the
-row's weighted power sums, which reduce to them.
+weight dropped from the row), each enclosed in a certified interval; and the expectations of polynomials in the row's
+weighted power sums, which reduce to them.
 
 Route (the Gamma identity): 1 / Z^m = Gamma(m)^-1 int t^(m-1) e^(-tZ) dt factorises over the keys, and completing the
-square gives E[x^l e^(-tx)] = e^(l^2 sigma^2 / 2) F(log t + l sigma^2) for x = e^(sigma z), F(v) = E exp(-e^(v + sigma z)),
-z standard normal. With t = e^u, K = constant + e^sink, m = Sum l_i + e and r distinct Gaussian keys,
+square gives phi_l(t) = E[x^l e^(-tx)] = e^(l^2 sigma^2 / 2) F(log t + l sigma^2) for x = e^(sigma z), F(v) = E exp(-e^(v +
+sigma z)), z standard normal. With t = e^u, K = constant + e^sink, m = Sum l_i + e and r distinct Gaussian keys,
 
-    E[prod_i q_i^l_i Z^-e] = Gamma(m)^-1 e^(sigma^2 Sum l_i^2 / 2) int e^(m u - K e^u) prod_i F(u + l_i sigma^2) F(u)^(G - r) du.
+    E[prod_i q_i^l_i Z^-e] = Gamma(m)^-1 int e^(m u - K e^u) prod_i phi_l_i(e^u) F(u)^(G - r) du.
 
-Every integral is a trapezoid sum on R, certified by Trefethen & Weideman (SIAM Review 56, 2014), Thm 5.1: for f
-analytic in the strip |Im x| < d, decaying in it, with int |f(x + iy)| dx <= M for |y| < d, |T_h - I| <= 2M / (e^(2 pi d / h)
-- 1). Each strip majorant (`_tilted`, `_complement`, `moment`) is relative to the integral itself. The nodes left out
-are bounded under tangent lines of the log-concave integrands (Prekopa: F, 1 - F and the outer integrand are
-log-concave), the outer ones under closed-form majorants. Roundoff is an a-priori allowance inside every bound: the
-standard model (Higham, Accuracy and Stability of Numerical Algorithms, 2002, ch. 2-4) with each of numpy's exp, log,
-expm1 and log1p within `ULPS` ulps, and (n - 1) u Sum x for any summation order of n non-negative terms."""
+Every integral is a trapezoid sum on R, bounded by Trefethen & Weideman (SIAM Review 56, 2014), Thm 5.1: for f analytic
+in the strip |Im x| < d, decaying in it, with int |f(x + iy)| dx <= M for |y| < d, |T_h - I| <= 2M / (e^(2 pi d / h) -
+1). Each strip majorant (`_tilted`, `_complement`, `moment`) is M <= rho I, so I lies in [T / (1 + s), T / (1 - s)], s =
+2 rho / (e^(2 pi d / h) - 1). The nodes left out are bounded under tangent lines of the log-concave integrands (Prekopa:
+phi_l, 1 - F and the outer integrand are log-concave), the outer ones under closed-form majorants. Everything is
+evaluated in outward-rounded interval arithmetic (`float_intervals`), so each moment's interval encloses it."""
 from __future__ import annotations
 
 import itertools
@@ -25,31 +24,41 @@ from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
-from scipy.special import log_ndtr
 
 from .errors import QuadratureRefused
+from .float_intervals import PI, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up
 
-UNIT = np.finfo(float).eps / 2      # unit roundoff
-ULPS = 4                            # the allowance's premise: numpy's exp, log, expm1, log1p within 4 ulps
-TOLERANCE = 1e-10                   # the largest relative bound a reading returns; above it the reading refuses
+TOLERANCE = 1e-10                   # the largest relative half-width a reading returns; above it the reading refuses
 STEP = 1 / 8                        # the outer lattice's step in u = log t
-INNER = 1e-15                       # each inner integral's target relative discretisation error
-TAIL = 1e-17                        # each truncation's target relative error
-MAX_NODES = 1 << 14                 # the most nodes of one inner integral before refusing
-MAX_RMS = 64.0                      # the largest score RMS tried (beyond, the inner steps exceed `MAX_NODES` anyway)
-_LOG_ROOT_2PI = 0.5 * math.log(2 * math.pi)
+INNER = 1e-15                       # each inner integral's target relative discretisation bound
+TAIL = 1e-17                        # each truncation's target relative bound
+NODES = 48                          # an inner integral's nodes on each side of its centre, doubled until its tails fit
+MAX_NODES = 1 << 13                 # the most nodes on each side before refusing
+MAX_RMS = 64.0                      # the largest score RMS tried
+LOG_ROOT_2PI = (Box.of(2.0) * PI).log() * 0.5
+ONE_MINUS_E = 1.0 - Box.of(-1.0).exp()
 
 
 @dataclass(frozen=True)
 class Certified:
-    """A value and a bound on its distance from the exact one."""
-    value: float
-    bound: float
+    """An interval [lo, hi] enclosing an exact value (outward-rounded interval arithmetic end to end)."""
+    lo: float
+    hi: float
+
+    @property
+    def value(self) -> float:
+        return float(self.lo / 2 + self.hi / 2)
+
+    @property
+    def bound(self) -> float:
+        """A bound on the exact value's distance from `value`."""
+        return 0.0 if self.lo == self.hi else float(max(up(self.hi - self.value), up(self.value - self.lo)))
 
     def checked(self, what: str) -> float:
-        """The value, refused when its bound exceeds `TOLERANCE` of it."""
+        """`value`, refused when `bound` exceeds `TOLERANCE` of it."""
         if not self.bound <= TOLERANCE * abs(self.value):
-            raise QuadratureRefused(f"{what}: certified bound {self.bound:.3g} exceeds {TOLERANCE:g} of {self.value:.6g}")
+            raise QuadratureRefused(f"{what}: certified half-width {self.bound:.3g} exceeds {TOLERANCE:g} of "
+                                    f"{self.value:.6g}")
         return self.value
 
 
@@ -64,168 +73,178 @@ class Row:
 
     @property
     def mass(self) -> float:
-        """K: the constant keys' and the sink's part of Z."""
+        """K, the constant keys' and the sink's part of Z, to float precision (the enclosure reads `sink_weight`)."""
         return self.constant + (0.0 if self.sink is None else math.exp(self.sink))
 
+    def sink_weight(self) -> Box:
+        """e^sink enclosed (0 without a sink)."""
+        return Box.of(0.0) if self.sink is None else Box.of(self.sink).exp()
 
-# ----- the inner integrals: log F and its log-error -------------------------------------------------------------------
+
+# ----- the inner integrals: log phi_l and log F, enclosed --------------------------------------------------------------
 
 def _omega(log_x: np.ndarray) -> np.ndarray:
-    """Lambert W(e^log_x) by Newton on w + log w = log_x; only a tilt, so any positive value keeps the bounds valid."""
+    """Lambert W(e^log_x) by Newton on w + log w = log_x; only a tilt or tangent point, so any positive value keeps the
+    enclosures valid."""
     w = np.where(log_x > 1, log_x - np.log(np.maximum(log_x, 1.0)), np.exp(np.minimum(log_x, 1.0)))
     for _ in range(12):
         w = np.maximum(w * (1 + log_x - np.log(w)) / (1 + w), 1e-300)
     return w
 
 
-def _strip_step(log_ratio, half_width: float) -> tuple[float, float]:
-    """(d, h): a strip half-width d < ``half_width`` and the largest step h with 2 e^R / (e^(2 pi d / h) - 1) <= `INNER`,
-    R = ``log_ratio(d)``."""
-    steps = [(d, 2 * math.pi * d / (log_ratio(d) + math.log(2 / INNER + 1))) for d in half_width * np.linspace(0.05, 0.95, 19)]
-    return max(steps, key=lambda step: step[1])
+def _relative_strip(log_ratio: Box, d, h) -> Box:
+    """2 e^R / (e^(2 pi d / h) - 1), enclosed."""
+    return 2.0 * log_ratio.exp() / ((Box.of(2.0 * np.asarray(d)) * PI / h).exp() - 1.0)
 
 
-def _strip_error(log_ratio, d: float, h: float):
-    """2 e^R / (e^(2 pi d / h) - 1), R = ``log_ratio``."""
-    return 2 * np.exp(log_ratio - 2 * math.pi * d / h) / -math.expm1(-2 * math.pi * d / h)
+def _tail(log_end: Box, slope: np.ndarray, h) -> np.ndarray:
+    """An upper bound on log Sum_{k >= 1} f(x_end + k h) for f log-concave with log f(x_end) in ``log_end`` and log-slope at
+    most ``slope`` there (away from the kept nodes): under the tangent line, a geometric sum; inf unless ``slope`` < 0."""
+    step = Box.of(np.minimum(slope, -1e-300)) * h
+    found = Box(log_end.hi, log_end.hi) + step - one_minus_exp(-step).log()
+    return np.where(slope < 0, found.hi, np.inf)
 
 
-def _tail(log_end, slope, h: float):
-    """Log of a bound on Sum_{k >= 1} f(x_end + k h) for f log-concave with log f(x_end) = ``log_end`` and log-slope
-    ``slope`` there (both away from the kept nodes): the tangent line's geometric sum, inf unless ``slope`` < 0."""
-    slope = np.asarray(slope) * (1 - 1e-9)        # toward 0: a larger bound, covering the slope's roundoff
-    with np.errstate(over="ignore", divide="ignore"):
-        log_sum = log_end + slope * h - np.log(-np.expm1(np.minimum(slope, -1e-300) * h))
-    return np.where(slope < 0, log_sum, np.inf)
+def _log_sum(a, b) -> np.ndarray:
+    """An upper bound on log(e^a + e^b): max + log(1 + e^(min - max)), enclosed (inf where either is)."""
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    top, low = np.maximum(a, b), np.minimum(a, b)
+    finite = np.isfinite(top) & (low > -np.inf)
+    top_, low_ = np.where(finite, top, 0.0), np.where(finite, low, 0.0)
+    found = (Box.of(top_) + (1.0 + (Box.of(low_) - top_).exp()).log()).hi
+    return np.where(finite, found, top)
 
 
-def _positive_sum(x, axis=-1):
-    """(Sum x along ``axis``, its roundoff bound) for x >= 0: (n - 1) u Sum x over the n terms above 1e-20 of the largest,
-    the rest summed apart (an addition of a zero is exact, so a term's error compounds once per inexact addition)."""
-    big = x > 1e-20 * x.max(axis=axis, keepdims=True)
-    large, small = np.where(big, x, 0.0).sum(axis=axis), np.where(big, 0.0, x).sum(axis=axis)
-    count = big.sum(axis=axis)
-    return large + small, UNIT * ((count + 1) * large + (x.shape[axis] + 1) * small)
+def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[Box, bool]:
+    """(log of the integral, whether the left-out nodes are within `TAIL` of the sum) from the kept nodes' trapezoid sum
+    (terms e^log_terms, rows along axis 0), the left-out nodes' log bound and the strip bound: [T / (1 + s), (T + h
+    outside) / (1 - s)], scaled by each row's largest term."""
+    top = np.max(log_terms.hi, axis=-1)
+    total = positive_sum((log_terms - top[..., None]).exp()) * h
+    outside = up((Box.of(log_outside) - top).exp().hi * h)
+    s = strip.hi
+    if not np.all(s < 1):
+        raise QuadratureRefused("softmax moments: a strip bound of 1 or more")
+    scaled = Box(np.maximum(down(total.lo / up(1.0 + s)), 0.0), up(up(total.hi + outside) / down(1.0 - s)))
+    return scaled.log() + top, bool(np.all(outside <= TAIL * total.lo))
 
 
-def _sum(log_terms, rel, h: float, outside, strip, floor):
-    """(log of h Sum e^log_terms, its log-error) for an integral with lower bound e^``floor``: ``rel`` each term's relative
-    error, ``outside`` the log of the left-out nodes' sum and ``strip`` the discretisation's relative bound."""
-    top = log_terms.max(axis=-1, keepdims=True)
-    x = np.exp(log_terms - top)
-    total, summed = _positive_sum(x)
-    roundoff = ((x * rel).sum(axis=-1) * (1 + 1e-6) + summed) / total
-    log_sum = top[..., 0] + np.log(total) + math.log(h)
-    error = roundoff + h * np.exp(outside - floor) + strip
-    with np.errstate(divide="ignore", invalid="ignore"):
-        log_error = np.where(error < 0.5, -np.log1p(-error), np.inf)
-    return log_sum, log_error + ULPS * UNIT * (2 + np.abs(log_sum) + np.abs(top[..., 0]))
+def _nodes(centre: np.ndarray, h: np.ndarray, count: int) -> Box:
+    """The exact nodes centre + k h, |k| <= count, enclosed (rows along axis 0)."""
+    k = np.arange(-count, count + 1, dtype=float)
+    return Box.of(centre[:, None]) + Box.of(k) * Box.of(h[:, None])
 
 
-def _tilted(sigma: float, u: np.ndarray, l: int, reach: float = 10.0):
-    """(log phi_l(e^u), log-error), phi_l(t) = E[x^l e^(-tx)] = E exp(l sigma z - e^(u + sigma z)). Shifting z = w + c:
-    phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)), a = c - l sigma, y = u + sigma c, the shift
-    near the Jensen optimum of F(u + l sigma^2) = e^(-l^2 sigma^2 / 2) phi_l. Strip: |integrand(w + i d)| integrates to
-    e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2 + b (sigma^2/2 - log cos sigma d) + (a + sigma b)^2 / 2, b =
-    e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log b),
-    and J >= e^-b by Jensen."""
-    pull = l * sigma
-    c = pull - _omega(2 * math.log(sigma) + u + l * sigma ** 2 + sigma ** 2 / 2) / sigma
-    a, y = c - pull, u + sigma * c
-    b = np.exp(y + sigma ** 2 / 2)
-    shift = (a + sigma * b) ** 2 / 2
+def _tilted(sigma: float, u: np.ndarray, l: int) -> Box:
+    """log phi_l(e^u) enclosed. Shifting z = w + c: phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)),
+    a = c - l sigma, y = u + sigma c, the shift c near the Jensen optimum. Strip: |integrand(w + i d)| integrates to
+    e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2 + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2,
+    b = e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log
+    b), cos x >= 1 - x^2/2, and J >= e^-b by Jensen."""
+    s_box = Box.of(sigma)
+    pull = Box.of(float(l)) * sigma
+    c = l * sigma - _omega(2 * math.log(sigma) + u + l * sigma ** 2 + sigma ** 2 / 2) / sigma
+    a, y = Box.of(c) - pull, Box.of(u) + s_box * c
+    half_var = s_box.square() * 0.5
+    b = (y + half_var).exp()
+    shift = (a + s_box * b).square() * 0.5
+    # the strip half-width and step per row, chosen in floats (any choice is valid)
+    theta = np.linspace(0.05, 1.35, 27)
+    d = np.minimum(theta / sigma, 12.0)
+    b_f, shift_f = b.hi[:, None], shift.hi[:, None]
+    ratio = d * d / 2 + b_f * (sigma ** 2 / 2 - np.log1p(-(sigma * d) ** 2 / 2)) + shift_f
+    steps = 2 * math.pi * d / (ratio + math.log(2 / INNER + 1))
+    best = np.argmax(steps, axis=1)
+    d, h = d[best], steps[np.arange(len(best)), best]
+    log_ratio = Box.of(d * d) * 0.5 + b * (half_var - (1.0 - (s_box * d).square() * 0.5).log()) + shift
+    strip = _relative_strip(log_ratio, d, h)
+    centre = np.zeros_like(u)
+    for _ in range(30):                     # the integrand's mode: -w - a - sigma e^(y + sigma w) = 0, decreasing in w
+        grow = np.exp(np.minimum(y.hi + sigma * centre, 700.0))
+        centre = centre + (-centre - a.hi - sigma * grow) / (1 + sigma * sigma * grow)
+    count = NODES
+    while True:
+        w = _nodes(centre, h, count)
+        a_, y_ = a[:, None], y[:, None]
+        grow = (y_ + s_box * w).exp()
+        log_terms = -(w.square() * 0.5) - a_ * w - grow - LOG_ROOT_2PI
+        slope = -w - a_ - s_box * grow
+        outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h), _tail(log_terms[:, -1], slope[:, -1].hi, h))
+        log_j, fits = _enclosed(log_terms, h, outside, strip)
+        if fits:
+            return log_j + Box.of(c) * (pull - Box.of(c) * 0.5)
+        count *= 2
+        if count > MAX_NODES:
+            raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond {MAX_NODES} nodes")
 
-    def log_ratio(d):
-        return d * d / 2 + b * (sigma ** 2 / 2 - math.log(math.cos(sigma * d))) + shift
-    d, h = _strip_step(lambda d: float(log_ratio(d).max()), min(math.pi / (2 * sigma), 12.0))
-    w = np.arange(math.floor(-reach / h), math.ceil((sigma / 2 + reach) / h) + 1) * h
-    if len(w) > MAX_NODES:
-        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: {len(w)} inner nodes (step {h:.3g})")
-    a_, y_ = a[:, None], y[:, None]
-    grow = np.exp(y_ + sigma * w)
-    log_terms = -w * w / 2 - a_ * w - grow - _LOG_ROOT_2PI
-    # the exponent's rounding (a's and y's, each part's, then the sum's), then exp's
-    rel = (ULPS + 4 + 5 * w * w / 2 + np.abs(w) * (4 * np.abs(a_) + pull + np.abs(c[:, None]))
-           + grow * (7 + ULPS + np.abs(y_) + 2 * np.abs(sigma * w) + sigma * np.abs(c[:, None]))) * UNIT
-    slope = -w - a_ - sigma * grow
-    outside = np.logaddexp(_tail(log_terms[:, 0], -slope[:, 0], h), _tail(log_terms[:, -1], slope[:, -1], h))
-    if not np.all(outside + math.log(h) <= math.log(TAIL) - b):
-        if reach < 40:
-            return _tilted(sigma, u, l, 2 * reach)
-        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond reach {reach:g}")
-    log_j, error = _sum(log_terms, rel, h, outside, _strip_error(log_ratio(d), d, h), -b)
-    prefactor = c * (pull - c / 2)
-    return log_j + prefactor, error + ULPS * UNIT * (2 + np.abs(log_j) + np.abs(prefactor) + 2 * np.abs(c) * (pull + np.abs(c)))
 
-
-def _log_capped(u: np.ndarray, sigma: float, cap: float) -> np.ndarray:
-    """log E min(cap, e^(u + sigma z))."""
-    zc = (math.log(cap) - u) / sigma
-    return np.logaddexp(u + sigma ** 2 / 2 + log_ndtr(zc - sigma), math.log(cap) + log_ndtr(-zc))
-
-
-def _complement(sigma: float, u: np.ndarray, reach: float = 10.0):
-    """(log(1 - F(u)), log-error): 1 - F = E[-expm1(-e^(u + sigma z))]. Strip: |1 - e^-c| <= min(|c|, 2) for Re c >= 0, so
-    |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u + sigma z)); 1 - F >= (1 - 1/e) E min(1, e^(u + sigma z))."""
-    floor = math.log(-math.expm1(-1.0)) + _log_capped(u, sigma, 1.0)
-    ratio = _log_capped(u, sigma, 2.0) - floor
-    d, h = _strip_step(lambda d: d * d / 2 + float(ratio.max()), min(math.pi / (2 * sigma), 12.0))
-    z = np.arange(math.floor(-reach / h), math.ceil((sigma + reach) / h) + 1) * h
-    if len(z) > MAX_NODES:
-        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: {len(z)} inner nodes (step {h:.3g})")
-    s = u[:, None] + sigma * z
-    grow = np.exp(s)
-    log_terms = np.log(-np.expm1(-grow)) - z * z / 2 - _LOG_ROOT_2PI
-    # s's rounding moves -expm1(-e^s) by at most its relative size (d log(1 - e^-y) / d log y <= 1)
-    rel = (3 * ULPS + 4 + 2 * (np.abs(s) + np.abs(sigma * z)) + 3 * z * z / 2) * UNIT
-    with np.errstate(over="ignore"):
-        slope = -z + sigma * np.where(grow > 1e-8, grow / np.expm1(grow), 1 - grow / 2)
-    outside = np.logaddexp(_tail(log_terms[:, 0], -slope[:, 0], h), _tail(log_terms[:, -1], slope[:, -1], h))
-    if not np.all(outside + math.log(h) <= math.log(TAIL) + floor):
-        if reach < 40:
-            return _complement(sigma, u, 2 * reach)
-        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond reach {reach:g}")
-    return _sum(log_terms, rel, h, outside, _strip_error(d * d / 2 + ratio, d, h), floor)
+def _complement(sigma: float, u: np.ndarray) -> Box:
+    """log(1 - F(u)) = E[1 - exp(-e^(u + sigma z))] enclosed. Strip: |1 - e^-c| <= min(|c|, 2) for Re c >= 0 (|sigma d| < pi/2),
+    so |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u + sigma z)) <= rho (1 - F), rho = 2 e^(d^2/2) / (1 -
+    1/e), as 1 - e^-y >= (1 - 1/e) min(1, y)."""
+    s_box = Box.of(sigma)
+    candidates = np.minimum(np.linspace(0.05, 0.95, 19) * math.pi / (2 * sigma), 12.0)
+    steps = 2 * math.pi * candidates / (candidates ** 2 / 2 + math.log(4 / 0.632) + math.log(2 / INNER + 1))
+    d, h = float(candidates[np.argmax(steps)]), float(steps.max())
+    log_ratio = Box.of(d * d / 2) + (Box.of(2.0) / ONE_MINUS_E).log()
+    strip = _relative_strip(log_ratio, d, h)
+    centre = np.full_like(u, sigma)
+    for _ in range(30):                     # the mode: -z + sigma g(e^(u + sigma z)) = 0, g(x) = x / (e^x - 1)
+        x = np.exp(np.minimum(u + sigma * centre, 700.0))
+        with np.errstate(over="ignore"):
+            g = np.where(x > 1e-8, x / np.expm1(x), 1 - x / 2)
+        centre = centre + (-centre + sigma * g) / (1 + sigma * sigma * g)
+    count = NODES
+    while True:
+        z = _nodes(centre, np.full_like(u, h), count)
+        grow = (Box.of(u[:, None]) + s_box * z).exp()
+        rest = one_minus_exp(grow)
+        log_terms = rest.log() - z.square() * 0.5 - LOG_ROOT_2PI
+        # d log f / dz = -z + sigma x / (e^x - 1), e^x - 1 = (1 - e^-x) e^x
+        slope = -z + s_box * grow / (rest * grow.exp())
+        outside = _log_sum(_tail(log_terms[:, 0], (-slope[:, 0]).hi, h), _tail(log_terms[:, -1], slope[:, -1].hi, h))
+        log_q, fits = _enclosed(log_terms, h, outside, strip)
+        if fits:
+            return log_q
+        count *= 2
+        if count > MAX_NODES:
+            raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: inner tails beyond {MAX_NODES} nodes")
 
 
 class _Lattice:
-    """log phi_l(e^u) at u = k `STEP` per power l >= 1 and log F(u) for the other keys' power (l = 0, through 1 - F where
-    that bounds it closer), with log-errors, over lattice indices k, extended on demand: one per score RMS."""
+    """log phi_l(e^u) at u = k `STEP` per power l >= 1 and log F(u) for the other keys' power (l = 0, through log(1 - q)
+    where q = 1 - F is small), enclosed, over lattice indices k, extended on demand: one per score RMS."""
 
     def __init__(self, sigma: float):
         self.sigma = sigma
         self.parts: dict = {}
 
-    def _compute(self, l: int, ks: np.ndarray):
+    def _compute(self, l: int, ks: np.ndarray) -> Box:
         u = ks * STEP
-        log_f, f_error = _tilted(self.sigma, u, l)
+        found = _tilted(self.sigma, u, l)
         if l:
-            return log_f, f_error
-        log_q, q_error = _complement(self.sigma, u)
-        q = np.exp(log_q)
-        upper = q * np.exp(q_error)
-        # |log(1 - q') - log(1 - q)| <= |q' - q| / (1 - max(q, q'))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            via_q = np.where(upper < 1, upper * np.expm1(q_error) / (1 - upper), np.inf)
-        log_q_f = np.log1p(-np.minimum(q, 0.5))
-        via_q = via_q + ULPS * UNIT * np.abs(log_q_f)
-        use_q = (q <= 0.5) & (via_q < f_error)
-        return np.where(use_q, log_q_f, log_f), np.where(use_q, via_q, f_error)
+            return found
+        q = _complement(self.sigma, u).exp()
+        small = q.hi <= LOG1P_REACH
+        via_q = log_one_minus(Box(np.where(small, q.lo, 0.0), np.where(small, q.hi, 0.0)))
+        return Box(np.where(small, np.maximum(via_q.lo, found.lo), found.lo),
+                   np.where(small, np.minimum(via_q.hi, found.hi), found.hi))
 
-    def read(self, l: int, lo: int, hi: int):
-        """(log values, log-errors) at lattice indices lo..hi."""
+    def read(self, l: int, lo: int, hi: int) -> Box:
+        """The enclosures at lattice indices lo..hi."""
         if l not in self.parts:
-            self.parts[l] = (lo, *self._compute(l, np.arange(lo, hi + 1)))
-        start, values, errors = self.parts[l]
-        end = start + len(values) - 1
+            self.parts[l] = (lo, self._compute(l, np.arange(lo, hi + 1)))
+        start, values = self.parts[l]
+        end = start + len(values.lo) - 1
         if lo < start or hi > end:
-            below = self._compute(l, np.arange(lo, start)) if lo < start else (values[:0], errors[:0])
-            above = self._compute(l, np.arange(end + 1, hi + 1)) if hi > end else (values[:0], errors[:0])
+            pieces = [self._compute(l, np.arange(lo, start))] if lo < start else []
+            pieces.append(values)
+            if hi > end:
+                pieces.append(self._compute(l, np.arange(end + 1, hi + 1)))
             start = min(lo, start)
-            values = np.concatenate([below[0], values, above[0]])
-            errors = np.concatenate([below[1], errors, above[1]])
-            self.parts[l] = (start, values, errors)
-        return values[lo - start:hi - start + 1], errors[lo - start:hi - start + 1]
+            values = Box(np.concatenate([p.lo for p in pieces]), np.concatenate([p.hi for p in pieces]))
+            self.parts[l] = (start, values)
+        return values[lo - start:hi - start + 1]
 
 
 @lru_cache(maxsize=None)
@@ -235,95 +254,97 @@ def _lattice(sigma: float) -> _Lattice:
 
 # ----- the outer integral ---------------------------------------------------------------------------------------------
 
-def _upper_log_f(v: float, sigma: float) -> tuple[float, float]:
-    """(a bound on log F at v, its slope -b): F(v') <= exp(-b (1 + v' - log b) + sigma^2 b^2 / 2) for every v' (the tangent
-    e^s >= b (1 + s - log b)), b optimal at v."""
+def _upper_log_f(v: float, sigma: float) -> tuple[Box, float]:
+    """(an enclosure of a bound on log F at v, its slope -b): F(v') <= exp(-b (1 + v' - log b) + sigma^2 b^2 / 2) for every
+    v' (the tangent e^s >= b (1 + s - log b)), b a float near v's optimum."""
     b = float(_omega(np.array(2 * math.log(sigma) + v))) / sigma ** 2
-    return -b * (1 + v - math.log(b)) + sigma ** 2 * b * b / 2, -b
+    log_b = Box.of(b).log()
+    return -(Box.of(b) * (1.0 + Box.of(v) - log_b)) + Box.of(sigma).square() * (b * b / 2), -b
+
+
+def _closed(row: Row, m: int) -> Certified:
+    """(G + K)^-m: every weight fixed at 1 / (G + K)."""
+    weight = 1.0 / (Box.of(float(row.gaussian + row.constant)) + row.sink_weight())
+    value = Box.of(1.0)
+    for _ in range(m):
+        value = value * weight
+    return Certified(float(value.lo), float(value.hi))
 
 
 @lru_cache(maxsize=None)
 def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
     """E[q_1^l_1 ... q_r^l_r Z^-e] over r distinct Gaussian keys (``powers`` = l, each >= 1; 0 if r exceeds the row's
-    Gaussian keys). Outer strip: |integrand(u + iy)| <= (cos y)^-m integrand(u + log cos y) (|E x^l e^(-tx)| <= E x^l
-    e^(-Re(t) x)), so the discretisation error is at most 2 (cos d)^-m I / (e^(2 pi d / STEP) - 1)."""
+    Gaussian keys), enclosed. Outer strip: |integrand(u + iy)| <= (cos y)^-m integrand(u + log cos y) (|E x^l e^(-tx)|
+    <= E x^l e^(-Re(t) x)), so rho = (cos d)^-m <= (1 - d^2 / 2)^-m."""
     if any(l < 1 for l in powers) or e < 0:
         raise ValueError(f"powers {powers} must be positive and e {e} non-negative")
-    g, sigma, k = row.gaussian, row.score_rms, row.mass
+    g, sigma = row.gaussian, row.score_rms
     m, r = sum(powers) + e, len(powers)
     if not 0 <= sigma < math.inf:
         raise ValueError(f"score RMS {sigma} must be finite and non-negative")
-    if g + k == 0:
+    if g + row.mass == 0:
         raise ValueError("a row of no key and no sink has no weights")
     if r > g:
         return Certified(0.0, 0.0)
-    if m == 0:
-        return Certified(1.0, 0.0)
-    if sigma == 0 or g == 0:            # every weight fixed: 1 / Z = 1 / (G + K)
-        return Certified(float((g + k) ** -m), (m + 1) * UNIT * (g + k) ** -m)
-    if g == 1 and k == 0 and e == 0:    # the lone key's weight is 1
-        return Certified(1.0, 0.0)
-    if sigma > MAX_RMS:
-        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}: beyond the quadrature's reach {MAX_RMS:g}")
+    if m == 0 or g == 1 and row.mass == 0 and e == 0:      # the lone key's weight is 1
+        return Certified(1.0, 1.0)
+    if sigma == 0 or g == 0:
+        return _closed(row, m)
+    if sigma > MAX_RMS or m > 18:
+        raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}, degree {m}: beyond the quadrature's reach")
     n = g - r
     lattice = _lattice(sigma)
-    constant = -math.lgamma(m)
+    mass = Box.of(float(row.constant)) + row.sink_weight()
+    constant = -Box.of(float(math.factorial(m - 1))).log()           # -log Gamma(m), (m - 1)! exact below 2^53
 
-    def logs(lo, hi):
-        u = np.arange(lo, hi + 1) * STEP
-        mass = k * np.exp(u)
-        value, error, size = constant + m * u - mass, np.zeros_like(u), abs(constant) + np.abs(m * u) + mass
-        for l, count in ((l, powers.count(l)) for l in sorted(set(powers))):
-            part, part_error = lattice.read(l, lo, hi)
-            value, error, size = value + count * part, error + count * part_error, size + count * np.abs(part)
-        if n:
-            part, part_error = lattice.read(0, lo, hi)
-            value, error, size = value + n * part, error + n * part_error, size + n * np.abs(part)
-        return value, error + (ULPS + 2 * (r + 4)) * UNIT * size
+    def logs(lo, hi) -> Box:
+        u = Box.of(np.arange(lo, hi + 1) * STEP)
+        value = constant + u * float(m) - mass * u.exp()
+        for l in sorted(set(powers)):
+            value = value + lattice.read(l, lo, hi) * float(powers.count(l))
+        return value + lattice.read(0, lo, hi) * float(n) if n else value
 
-    def right_tail(hi):
-        """Log of the left-out outer nodes past index hi under a majorant linear in u: a geometric sum."""
+    def right_tail(hi) -> float:
+        """Log of a bound on the outer nodes past index hi, under a majorant linear in u: a geometric sum."""
         u = hi * STEP
-        level, slope = constant + m * u - k * math.exp(u), m - k * math.exp(u)
+        grow = mass * Box.of(u).exp()
+        level, slope = constant + Box.of(u) * float(m) - grow, (float(m) - grow).hi
         for l in powers:
             bound, rate = _upper_log_f(u + l * sigma ** 2, sigma)
-            level, slope = level + l * l * sigma ** 2 / 2 + bound, slope + rate
+            level, slope = level + Box.of(float(l * l)) * Box.of(sigma).square() * 0.5 + bound, up(slope + rate)
         if n:
             bound, rate = _upper_log_f(u, sigma)
-            level, slope = level + n * bound, slope + n * rate
-        return math.log(STEP) + float(_tail(level, slope, STEP))
+            level, slope = level + bound * float(n), up(slope + n * rate)
+        return float(_tail(level, np.array(slope), STEP))
 
-    def left_tail(lo):
-        """Log of the left-out outer nodes before index lo: the integrand is at most e^(constant + m u) prod_i E x^l_i."""
-        return math.log(STEP) + float(_tail(constant + sigma ** 2 * sum(l * l for l in powers) / 2 + m * lo * STEP, -m,
-                                            STEP))
+    def left_tail(lo) -> float:
+        """Log of a bound on the outer nodes before index lo: the integrand is at most e^(constant + m u) prod E x^l."""
+        level = constant + Box.of(float(sum(l * l for l in powers))) * Box.of(sigma).square() * 0.5 \
+            + Box.of(lo * STEP * m)
+        return float(_tail(level, np.array(-float(m)), STEP))
 
-    centre = round(-math.log(g * math.exp(sigma ** 2 / 2) + k) / STEP)
-    lo, hi = centre - 64, centre + 64
+    centre = round(-np.logaddexp(math.log(g) + sigma ** 2 / 2, math.log(row.mass) if row.mass else -np.inf) / STEP)
+    lo, hi = centre - 160, centre + 96
     while True:
-        value, error = logs(lo, hi)
-        floor = math.log(STEP) + float(value.max())        # an estimate of the integral's log, to place the ends
-        if left_tail(lo) > math.log(TAIL) + floor:
+        value = logs(lo, hi)
+        floor = math.log(STEP) + float(value.lo.max())         # a lower estimate of the integral's log, to place ends
+        if left_tail(lo) + math.log(STEP) > math.log(TAIL) + floor:
             lo -= 64
-        elif right_tail(hi) > math.log(TAIL) + floor:
+        elif right_tail(hi) + math.log(STEP) > math.log(TAIL) + floor:
             hi += 64
         else:
             break
         if hi - lo > 1 << 13 or hi * STEP > 700:           # beyond, t = e^u overflows
             raise QuadratureRefused(f"moment {powers, e} of {row}: no decaying majorant of the outer tails")
-    top = float(value.max())
-    x = np.exp(value - top)
-    relative = np.expm1(error) + ULPS * UNIT * (2 + np.abs(value - top))
-    if not np.all(relative < 0.5):
-        raise QuadratureRefused(f"moment {powers, e} of {row}: inner bound {float(relative.max()):.3g}")
-    total, summed = _positive_sum(x)
-    total, summed = STEP * float(total), STEP * float(summed)
-    scale = math.exp(top)
-    known = STEP * float((x * relative / (1 - relative)).sum()) + summed
-    known += math.exp(left_tail(lo) - top) + math.exp(right_tail(hi) - top)
-    strip = min(2 * math.cos(d) ** -m / math.expm1(2 * math.pi * d / STEP) for d in np.linspace(0.05, 1.5, 30))
-    bound = known + strip * (total + known) / (1 - strip) + ULPS * UNIT * total
-    return Certified(total * scale, bound * scale)
+    outside = _log_sum(left_tail(lo), right_tail(hi))
+    d = float(np.linspace(0.05, 1.35, 27)[np.argmin([2 * (1 - x * x / 2) ** -m / math.expm1(2 * math.pi * x / STEP)
+                                                      for x in np.linspace(0.05, 1.35, 27)])])
+    rho = Box.of(1.0)
+    for _ in range(m):
+        rho = rho / (1.0 - Box.of(d * d) * 0.5)
+    strip = _relative_strip(rho.log(), d, STEP)
+    found = _enclosed(value, STEP, outside, strip)[0].exp()
+    return Certified(float(found.lo), float(found.hi))
 
 
 # ----- polynomials in power sums --------------------------------------------------------------------------------------
@@ -381,16 +402,23 @@ def power_sum(k: int, weights=None) -> PowerSums:
 
 
 def _patterns(row: Row, factors) -> dict:
-    """E prod_j P_kj(w_j) as {(Gaussian powers, e): exact coefficient} over `moment`s: each factor (k, Gaussian weights or
-    None for ones, constant part) takes its constant keys (their common weight 1/Z) or its Gaussian ones; the latter
-    expand over partitions pi into distinct keys with D(pi), the sum over distinct keys of prod_blocks prod_j w_j(key),
-    by Moebius inversion of the unconstrained sums N(tau)."""
+    """E prod_j P_kj(w_j) as {(Gaussian powers, e, power of E = e^sink): exact coefficient} over `moment`s: each factor (k,
+    Gaussian weights or None for ones, constant part (rational, multiple of E)) takes its constant keys and sink (their
+    common weight 1/Z) or its Gaussian keys; the latter expand over partitions pi into distinct keys with D(pi), the sum
+    over distinct keys of prod_blocks prod_j w_j(key), by Moebius inversion of the unconstrained sums N(tau)."""
     g = row.gaussian
     found: dict = {}
     for gaussian in itertools.product((False, True), repeat=len(factors)):
         on = tuple(j for j, x in enumerate(gaussian) if x)
-        common = math.prod((factors[j][2] for j, x in enumerate(gaussian) if not x), start=Fraction(1))
-        if common == 0:
+        common = {0: Fraction(1)}               # a polynomial in E
+        for j, x in enumerate(gaussian):
+            if not x:
+                product: dict = {}
+                for p, c in common.items():
+                    for i, f in enumerate(factors[j][2]):       # (rational, multiple of E)
+                        product[p + i] = product.get(p + i, 0) + c * f
+                common = {p: c for p, c in product.items() if c}
+        if not common:
             continue
         e = sum(k for (k, _, _), x in zip(factors, gaussian) if not x)
         for pi in set_partitions(on):
@@ -399,18 +427,21 @@ def _patterns(row: Row, factors) -> dict:
                 return sum(math.prod(w) for w in zip(*weighted)) if weighted else g
             distinct = sum(mobius(tau) * math.prod(unconstrained([pi[i] for i in t]) for t in tau)
                            for tau in set_partitions(tuple(range(len(pi)))))
-            key = (tuple(sorted((sum(factors[j][0] for j in b) for b in pi), reverse=True)), e)
-            found[key] = found.get(key, 0) + common * distinct
+            parts = tuple(sorted((sum(factors[j][0] for j in b) for b in pi), reverse=True))
+            for power, c in common.items():
+                key = (parts, e, power)
+                found[key] = found.get(key, 0) + c * distinct
     return found
 
 
 @lru_cache(maxsize=None)
 def _expected(row: Row, poly: PowerSums) -> Certified:
-    """E ``poly`` over ``row``'s law (the sink's weight is no key's). Each term is first made homogeneous of the top degree
-    D by the factor H^(D - d), H = Sum_i q_i + K / Z = 1, and the coefficients of each moment collected exactly: a
-    polynomial positive on the simplex then reads moments with no cancellation between them."""
+    """E ``poly`` over ``row``'s law (the sink's weight is no key's), enclosed. Each term is first made homogeneous of the
+    top degree D by the factor H^(D - d), H = Sum_i q_i + (C + E) / Z = 1 (E = e^sink), and the coefficients of each
+    moment collected exactly as polynomials in E: a polynomial positive on the simplex then reads moments with little
+    cancellation between them."""
     g, top = row.gaussian, max((sum(k for k, _ in f) for _, f in poly.terms), default=0)
-    one = (1, None, Fraction(row.mass))
+    one = (1, None, (Fraction(row.constant), Fraction(int(row.sink is not None))))
     coefficients: dict = {}
     for coefficient, factors in poly.terms:
         expanded = []
@@ -418,16 +449,18 @@ def _expected(row: Row, poly: PowerSums) -> Certified:
             if w is not None and len(w) != g + row.constant:
                 raise ValueError(f"power sum weights of {len(w)} keys against {g + row.constant}")
             weights = None if w is None else tuple(map(Fraction, w))
-            expanded.append((k, None if w is None else weights[:g], Fraction(row.constant) if w is None
-                             else sum(weights[g:], Fraction(0))))
+            constant = Fraction(row.constant) if w is None else sum(weights[g:], Fraction(0))
+            expanded.append((k, None if w is None else weights[:g], (constant, Fraction(0))))
         degree = sum(k for k, _ in factors)
         for key, value in _patterns(row, (*expanded, *[one] * (top - degree))).items():
             coefficients[key] = coefficients.get(key, 0) + Fraction(coefficient) * value
-    value = bound = scale = 0.0
-    for (parts, e), coefficient in coefficients.items():
+    sink = row.sink_weight()
+    total = Box.of(0.0)
+    for (parts, e, power), coefficient in coefficients.items():
         if coefficient:
-            found, c = moment(row, parts, e), float(coefficient)
-            value += c * found.value
-            bound += abs(c) * found.bound
-            scale += abs(c * found.value)
-    return Certified(value, bound + (len(coefficients) + 2) * UNIT * scale)
+            found = moment(row, parts, e)
+            term = Box.rational(coefficient) * Box(np.array(found.lo), np.array(found.hi))
+            for _ in range(power):
+                term = term * sink
+            total = total + term
+    return Certified(float(total.lo), float(total.hi))

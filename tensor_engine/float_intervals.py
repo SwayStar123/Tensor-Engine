@@ -1,0 +1,241 @@
+"""Outward-rounded float interval arithmetic on numpy arrays. Under IEEE round-to-nearest each +, -, x, / is within half
+an ulp of the exact result (subnormals included; past the largest float it is inf), so one `np.nextafter` step outward
+encloses it. Plain floats and arrays taken as operands are exact values. exp, log and 1 - e^-y are enclosed by series
+with proved remainders evaluated in this arithmetic (directed rounding for series of positive terms), never by libm's
+accuracy; their argument reductions are exact (`np.ldexp`, `np.frexp`, Sterbenz) or enclosed."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+
+import numpy as np
+
+_EXP_TERMS = 18         # e^t = Sum_{j <= 18} t^j / j! + R, 0 <= R <= 2 t^19 / 19! < 2^-86 for 0 <= t <= 0.35
+_ATANH_TERMS = 12       # the atanh series' terms (`_log_point`)
+_LOG1P_TERMS = 14       # the log(1 - q) series' terms (`log_one_minus`)
+LOG1P_REACH = 1 / 16    # the largest q `log_one_minus` takes
+
+
+def down(x):
+    return np.nextafter(x, -np.inf)
+
+
+def up(x):
+    return np.nextafter(x, np.inf)
+
+
+@dataclass(frozen=True)
+class Box:
+    """Arrays lo <= hi enclosing exact real values."""
+    lo: np.ndarray
+    hi: np.ndarray
+
+    @staticmethod
+    def of(x) -> Box:
+        """The exact float(s) ``x``."""
+        x = np.asarray(x, dtype=float)
+        return Box(x, x)
+
+    @staticmethod
+    def rational(q: Fraction) -> Box:
+        """A rational: float() is correctly rounded, so one step either side encloses it."""
+        x = float(q)
+        return Box.of(x) if Fraction(x) == q else Box(down(x), up(x))
+
+    def __add__(self, other) -> Box:
+        other = _box(other)
+        return Box(down(self.lo + other.lo), up(self.hi + other.hi))
+
+    __radd__ = __add__
+
+    def __neg__(self) -> Box:
+        return Box(-self.hi, -self.lo)
+
+    def __sub__(self, other) -> Box:
+        return self + -_box(other)
+
+    def __rsub__(self, other) -> Box:
+        return _box(other) - self
+
+    def __mul__(self, other) -> Box:
+        other = _box(other)
+        with np.errstate(over="ignore"):
+            products = (self.lo * other.lo, self.lo * other.hi, self.hi * other.lo, self.hi * other.hi)
+        return Box(down(np.minimum.reduce(products)), up(np.maximum.reduce(products)))
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other) -> Box:
+        other = _box(other)
+        if not (np.all(other.lo > 0) or np.all(other.hi < 0)):
+            raise ValueError("interval division by an interval that may hold 0")
+        with np.errstate(over="ignore", under="ignore"):
+            quotients = (self.lo / other.lo, self.lo / other.hi, self.hi / other.lo, self.hi / other.hi)
+        return Box(down(np.minimum.reduce(quotients)), up(np.maximum.reduce(quotients)))
+
+    def __rtruediv__(self, other) -> Box:
+        return _box(other) / self
+
+    def __getitem__(self, index) -> Box:
+        return Box(self.lo[index], self.hi[index])
+
+    def square(self) -> Box:
+        """x^2, the tighter enclosure of an interval holding 0."""
+        low = np.where((self.lo <= 0) & (self.hi >= 0), 0.0, np.minimum(self.lo * self.lo, self.hi * self.hi))
+        return Box(np.where(low == 0, 0.0, down(low)), up(np.maximum(self.lo * self.lo, self.hi * self.hi)))
+
+    def exp(self) -> Box:
+        return Box(_exp_point(self.lo, lower=True), _exp_point(self.hi, lower=False))
+
+    def log(self) -> Box:
+        """log on positive values (-inf at a lower end 0)."""
+        if np.any(self.lo < 0):
+            raise ValueError("log of an interval reaching below 0")
+        return Box(_log_point(self.lo, lower=True), _log_point(self.hi, lower=False))
+
+    def width(self) -> np.ndarray:
+        return up(self.hi - self.lo)
+
+
+def _box(x) -> Box:
+    return x if isinstance(x, Box) else Box.of(x)
+
+
+def where(mask, a: Box, b: Box) -> Box:
+    return Box(np.where(mask, a.lo, b.lo), np.where(mask, a.hi, b.hi))
+
+
+def positive_sum(x: Box, axis: int = -1) -> Box:
+    """Sum of non-negative terms along ``axis``: any summation order of n terms is within (n - 1) u Sum x of the exact sum
+    (Higham, Accuracy and Stability of Numerical Algorithms, 2002, eq. 4.4), so fl(Sum lo) and fl(Sum hi) move outward by
+    n u (1 + 1e-6) of themselves, then one step."""
+    if np.any(x.lo < 0):
+        raise ValueError("positive_sum of an interval reaching below 0")
+    n = x.lo.shape[axis]
+    slack = n * np.finfo(float).eps / 2 * (1 + 1e-6)
+    lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
+    return Box(np.maximum(down(lo - up(lo * slack)), 0.0), up(hi + up(hi * slack)))
+
+
+# ----- constants and elementary functions ----------------------------------------------------------------------------
+
+UNIT = np.finfo(float).eps / 2
+LN2 = Box(down(0.6931471805599453), up(0.6931471805599453))     # the correctly rounded literal, one step either side
+PI = Box(down(3.141592653589793), up(3.141592653589793))
+# ln 2 = LN2_HIGH + [LN2_LOW]: LN2_HIGH has 11 trailing zero bits, so k LN2_HIGH is exact for |k| < 2^11
+LN2_HIGH = 0.693147180369123816490
+LN2_LOW = Box(down(1.90821492927058770002e-10), up(1.90821492927058770002e-10))
+
+
+def _positive_series(t: np.ndarray, coefficient, terms: int):
+    """(fl(p), relative error bound) of p(t) = Sum_{j <= terms} t^j / coefficient(j) for t >= 0 and
+    integer-valued coefficients below 2^53, by Horner h <- fl(1 / c_j) + t h: every quantity is non-negative, so each
+    step's two roundings and the reciprocal's multiply by (1 + delta), |delta| <= u, and fl(p) lies within (1 +- u)^(3n +
+    2) of p, n the steps (Higham 2002, sec. 5.1); (3n + 2) u (1 + 1e-6) bounds that for n u < 1e-6."""
+    h = np.full_like(t, 1.0 / coefficient(terms))
+    for j in range(terms - 1, -1, -1):
+        h = 1.0 / coefficient(j) + t * h
+    return h, (3 * terms + 2) * UNIT * (1 + 1e-6)
+
+
+def _exp_positive(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(lower, upper) bounds on e^t for 0 <= t <= 0.35: the Taylor sum to t^18 / 18! (`_positive_series`), plus for the
+    upper bound the Lagrange remainder 2 t^19 / 19! <= 2^-86 (e^t < 2)."""
+    value, slack = _positive_series(t, _FACTORIAL, _EXP_TERMS)
+    return down(value * (1 - slack)), up(up(value * (1 + slack)) + 2.0 ** -86)
+
+
+def _FACTORIAL(j):
+    return float(np.prod(np.arange(1, j + 1), dtype=float))
+
+
+def _reduced(x: np.ndarray) -> tuple[np.ndarray, Box]:
+    """(k, r) with x = k ln 2 + r, |r| <= 0.35 (x - k LN2_HIGH enclosed, k [LN2_LOW] enclosed)."""
+    with np.errstate(invalid="ignore", over="ignore"):
+        k = np.rint(np.clip(np.nan_to_num(x * 1.4426950408889634), -1100, 1100))
+        head = x - k * LN2_HIGH
+    return k, Box(down(head), up(head)) - Box.of(k) * LN2_LOW
+
+
+def _exp_point(x: np.ndarray, lower: bool) -> np.ndarray:
+    """A lower (``lower``) or upper bound on e^x: e^r from `_exp_positive` (1 / e^-r for r < 0), then the exact scaling
+    by 2^k (one step outward covers a subnormal result)."""
+    x = np.asarray(x, dtype=float)
+    k, r = _reduced(x)
+    t = r.lo if lower else r.hi
+    with np.errstate(over="ignore", divide="ignore"):
+        positive = t >= 0
+        small, large = _exp_positive(np.abs(t))
+        magnitude = np.where(positive == lower, small, large)
+        e_r = np.where(positive, magnitude, (down if lower else up)(1.0 / magnitude))
+        value = np.ldexp(e_r, k.astype(int))
+        value = np.maximum(down(value), 0.0) if lower else up(value)      # e^x > 0
+    value = np.where(x <= -746, 0.0 if lower else 5e-324, value)
+    return np.where(x >= 710, np.finfo(float).max if lower else np.inf, value)
+
+
+def _odd(j):
+    return float(2 * j + 1)
+
+
+def _log_point(y: np.ndarray, lower: bool) -> np.ndarray:
+    """A bound on log y, y > 0: y = m 2^e exactly with m in [1/sqrt 2, sqrt 2), log y = e ln 2 + 2 atanh s, s = (m - 1) /
+    (m + 1) bounded by directed division (m - 1 exact, Sterbenz), atanh |s| = |s| Sum_{j <= 12} s^2j / (2j + 1) + R,
+    0 <= R <= |s|^27 / (27 (1 - s^2)) <= 2^-68 |s| for |s| <= 0.172."""
+    y = np.asarray(y, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        m, e = np.frexp(np.where(y > 0, y, 1.0))
+        small = m < 0.7071067811865476
+        m, e = np.where(small, 2 * m, m), np.where(small, e - 1, e).astype(float)
+        num = m - 1.0
+        s_low = down(num / np.where(num >= 0, up(m + 1.0), down(m + 1.0)))
+        s_high = up(num / np.where(num >= 0, down(m + 1.0), up(m + 1.0)))
+        s = s_low if lower else s_high
+        a = np.abs(s)
+        series, slack = _positive_series(a * a, _odd, _ATANH_TERMS)
+        # atanh |s| in [fl(a series)(1 - slack - u), fl(a series)(1 + slack + u)(1 + 2^-68)]
+        core = a * series
+        small_end = down(core * (1 - slack - UNIT))
+        large_end = up(core * (1 + slack + UNIT) * (1 + 2.0 ** -67))
+        # odd: a lower bound of atanh s is the small end for s >= 0, minus the large end for s < 0
+        half = np.where(s >= 0, small_end if lower else large_end, -(large_end if lower else small_end))
+        scaled = Box.of(e) * LN2_HIGH + Box.of(e) * LN2_LOW
+        step = down if lower else up
+        value = step(step(2.0 * half) + (scaled.lo if lower else scaled.hi))
+    value = np.where(y == np.inf, np.inf, value)
+    return np.where(y > 0, value, -np.inf)
+
+
+def _exp_minus_one(t: np.ndarray, lower: bool) -> np.ndarray:
+    """A bound on e^t - 1 = t Sum_{j <= 17} t^j / (j + 1)! + R for 0 <= t <= 0.35, 0 <= R <= 2 t^19 / 19! <= 2^-86 t."""
+    series, slack = _positive_series(t, lambda j: _FACTORIAL(j + 1), _EXP_TERMS - 1)
+    core = t * series
+    return down(core * (1 - slack - UNIT)) if lower else up(core * (1 + slack + UNIT) * (1 + 2.0 ** -85))
+
+
+def one_minus_exp(y: Box) -> Box:
+    """1 - e^-y for y >= 0 (increasing): e^-y (e^y - 1) by the positive series where y <= 0.35, else 1 - e^-y."""
+    def point(v, lower):
+        near = Box(_exp_minus_one(np.minimum(v, 0.35), True), _exp_minus_one(np.minimum(v, 0.35), False)) \
+            * Box.of(-v).exp()
+        far = 1.0 - Box.of(-v).exp()
+        chosen = where(v <= 0.35, near, far)
+        return np.maximum(chosen.lo, 0.0) if lower else chosen.hi
+    return Box(point(np.minimum(y.lo, 1e300), True), point(np.minimum(y.hi, 1e300), False))
+
+
+def _integer(j):
+    return float(j + 1)
+
+
+def log_one_minus(q: Box) -> Box:
+    """log(1 - q) for 0 <= q <= `LOG1P_REACH` (decreasing): -(q Sum_{j <= 13} q^j / (j + 1) + R), 0 <= R <= q^15 / (15 (1 -
+    q)) <= 2^-58 q."""
+    if np.any((q.lo < 0) | (q.hi > LOG1P_REACH)):
+        raise ValueError(f"log_one_minus beyond [0, {LOG1P_REACH}]")
+
+    def series(v, lower):
+        h, slack = _positive_series(v, _integer, _LOG1P_TERMS - 1)
+        core = v * h
+        return down(core * (1 - slack - UNIT)) if lower else up(core * (1 + slack + UNIT) * (1 + 2.0 ** -57))
+    return Box(-series(q.hi, False), -series(q.lo, True))

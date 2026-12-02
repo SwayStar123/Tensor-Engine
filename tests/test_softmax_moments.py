@@ -1,14 +1,16 @@
-"""`softmax_moments`: exact moments of softmax rows under the score-row law, with certified bounds. Exact identities, an
-independent mpmath reference (direct integration over the scores, no Gamma identity) within the certified bound, and
+"""`softmax_moments` and `float_intervals`: exact moments of softmax rows under the score-row law, each enclosed in an
+interval by outward-rounded arithmetic. Exact identities inside the enclosures, an independent mpmath reference
+(direct integration over the scores, no Gamma identity) inside them, planted faults the reference check fires on, and
 high-draw Monte Carlo as a check only."""
 
 import mpmath as mp
 import numpy as np
 import pytest
 
-from tensor_engine import softmax_moments
+from tensor_engine import float_intervals, softmax_moments
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.errors import QuadratureRefused
+from tensor_engine.float_intervals import Box, log_one_minus, one_minus_exp
 from tensor_engine.softmax_moments import TOLERANCE, Certified, Row, moment, power_sum
 from tests import bands
 
@@ -16,31 +18,63 @@ P2, P4 = power_sum(2), power_sum(4)
 ENERGY = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
 
 
-def _identity_bound(row: Row, terms) -> float:
-    """The certified bound of Sum coefficient x moment over ``terms`` (coefficient, `Certified`), with its roundoff."""
-    return sum(abs(c) * m.bound for c, m in terms) + 8 * np.finfo(float).eps * sum(abs(c * m.value) for c, m in terms)
+def _inside(found: Certified, value, error=0) -> bool:
+    """Whether an mpmath ``value`` (its own error estimate ``error``) lies in the enclosure, widened by that error."""
+    return mp.mpf(found.lo) - error <= value <= mp.mpf(found.hi) + error
+
+
+def _box(found: Certified) -> Box:
+    return Box(np.array(found.lo), np.array(found.hi))
+
+
+GRID = np.concatenate([np.linspace(-700, 700, 301), np.linspace(-1, 1, 201), [1e-300, -1e-300, -745.5, 709.5]])
+
+
+def _encloses(function, reference, points) -> bool:
+    """Whether ``function`` (on boxes) encloses the 40-digit ``reference`` at every point."""
+    found = function(Box.of(points))
+    with mp.workdps(40):
+        return all(mp.mpf(lo) <= reference(mp.mpf(x)) <= mp.mpf(hi) for x, lo, hi in zip(points, found.lo, found.hi))
+
+
+ELEMENTARY = [
+    (lambda b: b.exp(), mp.exp, GRID),
+    (lambda b: b.log(), mp.log, np.concatenate([10.0 ** np.linspace(-300, 300, 301), np.linspace(0.5, 2, 201)])),
+    (one_minus_exp, lambda x: -mp.expm1(-x), 10.0 ** np.linspace(-30, 1.5, 301)),
+    (log_one_minus, lambda x: mp.log(1 - x), np.linspace(0, 1 / 16, 101)),
+]
+
+
+@pytest.mark.parametrize("function, reference, points", ELEMENTARY)
+def test_the_elementary_functions_enclose_their_values(function, reference, points):
+    assert _encloses(function, reference, points)
+
+
+def test_the_exponential_enclosure_fires_on_a_truncated_series(monkeypatch):
+    """Planted fault: the Taylor sum cut at t^3 / 3!, its remainder still claimed below 2^-86."""
+    monkeypatch.setattr(float_intervals, "_EXP_TERMS", 3)
+    assert not _encloses(lambda b: b.exp(), mp.exp, GRID)
 
 
 @pytest.mark.parametrize("row", [Row(8, 0, 1.0), Row(4, 2, 1.3, 0.0), Row(8, 1, 3.0), Row(3, 0, 2.0, -1.0),
                                  Row(50_000, 0, 2.0), Row(1, 3, 0.7, 1.5)])
 def test_the_weights_sum_to_one_as_a_moment_identity(row):
-    """G E[q] + (C + e^sink) E[1 / Z] = 1: every weight of the row, the sink's included."""
-    terms = [(row.gaussian, moment(row, (1,))), (row.mass, moment(row, (), 1))]
-    total = sum(c * m.value for c, m in terms)
-    assert abs(total - 1) <= _identity_bound(row, terms)
-    assert all(m.bound <= TOLERANCE * m.value for _, m in terms)
+    """G E[q] + (C + e^sink) E[1 / Z] = 1 (every weight of the row, the sink's included) lies in the enclosure."""
+    mass = Box.of(float(row.constant)) + row.sink_weight()
+    total = _box(moment(row, (1,))) * float(row.gaussian) + mass * _box(moment(row, (), 1))
+    assert total.lo <= 1 <= total.hi
+    assert all(m.bound <= TOLERANCE * m.value for m in (moment(row, (1,)), moment(row, (), 1)))
 
 
 @pytest.mark.parametrize("row", [Row(5, 0, 0.0), Row(3, 2, 0.0, 0.4), Row(0, 4, 1.0, -0.2)])
 def test_fixed_weights_are_the_closed_form(row):
     """Score RMS 0 (or no Gaussian key): every weight is 1 / (G + K), so the moments and power sums are closed forms."""
-    weight = 1 / (row.gaussian + row.mass)
-    for powers, e in (((2,), 0), ((2, 1), 1), ((1, 1, 1), 0), ((), 3)):
-        found = moment(row, powers, e)
-        expected = weight ** (sum(powers) + e) if len(powers) <= row.gaussian else 0.0
-        assert abs(found.value - expected) <= found.bound
-    keys = row.gaussian + row.constant
-    assert P2.expect(row).value == pytest.approx(keys * weight ** 2, rel=1e-15)
+    with mp.workdps(40):
+        weight = 1 / (row.gaussian + row.constant + (mp.exp(mp.mpf(row.sink)) if row.sink is not None else 0))
+        for powers, e in (((2,), 0), ((2, 1), 1), ((1, 1, 1), 0), ((), 3)):
+            expected = weight ** (sum(powers) + e) if len(powers) <= row.gaussian else 0
+            assert _inside(moment(row, powers, e), expected)
+        assert _inside(P2.expect(row), (row.gaussian + row.constant) * weight ** 2)
 
 
 @pytest.mark.parametrize("sigma", [0.3, 1.0, 3.0])
@@ -48,14 +82,14 @@ def test_one_key_alone_has_weight_one(sigma):
     """G = 1 without constant keys or sink: q = 1, so every power of it and every power sum is 1."""
     row = Row(1, 0, sigma)
     for k in (1, 2, 5, 8):
-        assert moment(row, (k,)) == Certified(1.0, 0.0)
-        assert power_sum(k).expect(row).value == 1.0
-    assert ENERGY.expect(row).value == 0.0
+        assert moment(row, (k,)) == Certified(1.0, 1.0)
+        assert _inside(power_sum(k).expect(row), 1) and power_sum(k).expect(row).bound <= 1e-15
+    assert ENERGY.expect(row) == Certified(0.0, 0.0)
 
 
 def _gaussian_mean(f) -> tuple:
-    """(E f(z), mpmath's error estimate) for z standard normal, at 20 digits."""
-    with mp.workdps(20):
+    """(E f(z), mpmath's error estimate) for z standard normal, at 30 digits."""
+    with mp.workdps(30):
         value, error = mp.quad(lambda z: mp.npdf(z) * f(z), [-mp.inf, -4, 0, 4, mp.inf], error=True)
     return value, error
 
@@ -85,29 +119,28 @@ REFERENCES = [
 
 
 @pytest.mark.parametrize("row, powers, e, reference", REFERENCES)
-def test_moments_match_a_direct_high_precision_integral_within_their_bound(row, powers, e, reference):
-    """The moment within its certified bound of a 20-digit integral over the scores directly (no Gamma identity), the
-    bound within `TOLERANCE`."""
-    value, error = reference()
+def test_moments_enclose_a_direct_high_precision_integral(row, powers, e, reference):
+    """A 30-digit integral over the scores directly (no Gamma identity) lies in the moment's enclosure, whose half-width is
+    within `TOLERANCE`."""
     found = moment(row, powers, e)
-    assert abs(found.value - float(value)) <= found.bound + float(error), (found, value)
+    assert _inside(found, *reference()), found
     assert found.bound <= TOLERANCE * found.value
 
 
 @pytest.mark.parametrize("sigma", [1.0, 3.0])
-def test_power_sum_polynomials_match_the_direct_integral_within_their_bound(sigma):
+def test_power_sum_polynomials_enclose_the_direct_integral(sigma):
     """Two keys alone have weights q, 1 - q: the claim's row energy is 4 q^2 (1 - q)^2 and Sum_e w_e^2 = 8 q^4 (1 - q)^4,
     so `expect`'s power-sum expansion (made homogeneous, its moments collected) meets a 1-D integral."""
     squared = P4 - 4 * power_sum(5) + 4 * power_sum(6) + 2 * P2 * P4 - 4 * P2 * power_sum(5) + P2 * P2 * P4
     for poly, scale, power in ((ENERGY, 4, 2), (squared, 8, 4)):
         value, error = _two_keys(sigma, power, power)
         found = poly.expect(Row(2, 0, sigma))
-        assert abs(found.value - scale * float(value)) <= found.bound + scale * float(error)
+        assert _inside(found, scale * value, scale * error)
         assert found.bound <= TOLERANCE * found.value
 
 
 @pytest.mark.slow
-def test_a_two_key_moment_with_a_constant_key_matches_a_direct_2d_integral():
+def test_a_two_key_moment_with_a_constant_key_encloses_a_direct_2d_integral():
     """E[q_1^2 q_2 c] over two Gaussian keys and one constant key: a 2-D 20-digit integral over both scores."""
     sigma = mp.mpf(2)
 
@@ -117,7 +150,7 @@ def test_a_two_key_moment_with_a_constant_key_matches_a_direct_2d_integral():
     with mp.workdps(20):
         value, error = mp.quad(f, [-mp.inf, 0, mp.inf], [-mp.inf, 0, mp.inf], error=True)
     found = moment(Row(2, 1, 2.0), (2, 1), 1)
-    assert abs(found.value - float(value)) <= found.bound + float(error)
+    assert _inside(found, value, error)
     assert found.bound <= TOLERANCE * found.value
 
 
@@ -162,7 +195,7 @@ def test_a_large_vocabulary_mean_square_weight_agrees_with_monte_carlo(sigma):
 
 def test_a_reading_beyond_its_tolerance_or_reach_refuses():
     with pytest.raises(QuadratureRefused, match="exceeds"):
-        Certified(1.0, 1e-6).checked("a moment")
+        Certified(1.0, 1.0 + 2e-6).checked("a moment")
     with pytest.raises(QuadratureRefused, match="reach"):
         moment(Row(4, 0, 100.0), (2,))
     with pytest.raises(ValueError, match="weights of 3 keys"):
@@ -170,25 +203,36 @@ def test_a_reading_beyond_its_tolerance_or_reach_refuses():
 
 
 def _agrees(row, powers, e, reference) -> bool:
-    """The reference comparison's verdict: the moment within its bound of the direct integral."""
-    value, error = reference()
-    found = softmax_moments.moment.__wrapped__(row, powers, e)
-    return abs(found.value - float(value)) <= found.bound + float(error)
+    """The reference check's verdict: the direct integral in the moment's enclosure, computed afresh (no table cached)."""
+    return _inside(softmax_moments.moment.__wrapped__(row, powers, e), *reference())
 
 
-def test_the_reference_comparison_fires_on_a_dropped_sink_mass(monkeypatch):
-    """Planted fault: e^(-tK) without the sink's part of K, the bound unchanged. Clean, the comparison passes."""
+@pytest.fixture
+def fresh(monkeypatch):
+    monkeypatch.setattr(softmax_moments, "_lattice", softmax_moments._Lattice)
+    return monkeypatch
+
+
+def test_the_reference_check_fires_on_a_dropped_sink_mass(fresh):
+    """Planted fault: e^(-tK) without the sink's part of K. Clean, the check passes."""
     case = REFERENCES[2]
     assert _agrees(*case)
-    monkeypatch.setattr(Row, "mass", property(lambda self: float(self.constant)))
+    fresh.setattr(Row, "sink_weight", lambda self: Box.of(0.0))
     assert not _agrees(*case)
 
 
-def test_the_reference_comparison_fires_on_a_coarse_inner_step_with_its_bound_unchanged(monkeypatch):
-    """Planted fault: inner steps sized for a strip error bound of 1, while the bound still claims none."""
+def test_the_reference_check_fires_on_a_coarse_inner_step_with_no_strip_bound(fresh):
+    """Planted fault: inner steps sized for a strip bound of 1, the enclosure claiming no strip error at all."""
     case = REFERENCES[5]
-    monkeypatch.setattr(softmax_moments, "_lattice", softmax_moments._Lattice)        # no table cached across
     assert _agrees(*case)
-    monkeypatch.setattr(softmax_moments, "INNER", 1.0)
-    monkeypatch.setattr(softmax_moments, "_strip_error", lambda log_ratio, d, h: 0.0 * log_ratio)
+    fresh.setattr(softmax_moments, "INNER", 1.0)
+    fresh.setattr(softmax_moments, "_relative_strip", lambda log_ratio, d, h: log_ratio * 0.0)
+    assert not _agrees(*case)
+
+
+def test_the_reference_check_fires_on_a_truncated_exponential_series(fresh):
+    """Planted fault: `float_intervals`' Taylor sum for e^t cut at t^3 / 3!, its remainder still claimed below 2^-86."""
+    case = REFERENCES[0]
+    assert _agrees(*case)
+    fresh.setattr(float_intervals, "_EXP_TERMS", 3)
     assert not _agrees(*case)
