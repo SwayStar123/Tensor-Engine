@@ -1,9 +1,10 @@
-"""A matrix step read in the width limit at its uses: deterministic expectations over the uses' Gaussian vectors.
+"""A matrix step read in the width limit at its uses: deterministic expectations over the uses' vectors.
 
 The summed gradient at unit scale is G = Delta X^T over K uses (`step_constants.gradient_ensemble`): row i of Delta is
-p_i^(1/2) d_i, row j of X is s_j^(1/2) x_j, all independent, d_i ~ N(0, C_d), x_j ~ N(0, C_x). ``spaces`` gives the use
-covariances on their invariant subspaces, ``[(multiplicity, D, S), ...]`` (`use_kernels.Block`: E with multiplicity
-B - 1, E + B F once); ``rows`` = p (m entries), ``cols`` = s (n entries). With C_d^(1/2) C_x^(1/2) = P diag(sigma) Q^T,
+p_i^(1/2) d_i, row j of X is s_j^(1/2) x_j, all independent, d_i ~ N(0, C_d), x_j ~ N(0, C_x) (or a side of one
+magnitude: ``laws``, below). ``spaces`` gives the use covariances on their invariant subspaces, ``[(multiplicity, D,
+S), ...]`` (`use_kernels.Block`: E with multiplicity B - 1, E + B F once); ``rows`` = p (m entries), ``cols`` = s (n
+entries). With C_d^(1/2) C_x^(1/2) = P diag(sigma) Q^T,
 d = C_d^(1/2) P u and x = C_x^(1/2) Q v (u, v standard) make every form diagonal: d . x = Sum sigma_k u_k v_k,
 d^T C_x d = Sum sigma_k^2 u_k^2, x^T C_d x = Sum sigma_k^2 v_k^2, and Sum_use x_use^2 = Sum_kl r_kl v_k v_l with
 r = Q^T C_x Q. Each step below is a function of these forms, so its expectations are those of Gaussian quadratic forms

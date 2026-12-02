@@ -395,10 +395,15 @@ def test_a_rank_one_gradient_is_exact_under_the_norm_motion(sizes):
 
 def test_a_rank_one_gradient_over_a_factor_of_less_than_one_coordinate_is_refused():
     """A factor whose form has effective size 0.04 (a coordinate of multiplicity 0.01 holds it) is no Gamma: the closed
-    form refuses it as the rule does; the same factor at multiplicity 1 (effective size 1.02) reads."""
+    form refuses it as the rule does; the same factor at multiplicity 1 (effective size 1.02) reads its matched Gamma's
+    E sqrt(x)."""
     with pytest.raises(FirstStepRefused, match="effective size 0.0396 < 1"):
         spectral_law(Spectrum.of([1.0]), (Spectrum.of([1.0, 100.0], [1.0, 0.01]),)).sum(np.sqrt, 0.5)
-    spectral_law(Spectrum.of([1.0]), (Spectrum.of([1.0, 100.0]),)).sum(np.sqrt, 0.5)
+    law = spectral_law(Spectrum.of([1.0]), (Spectrum.of([1.0, 100.0]),))
+    (shape,) = law.norms
+    assert shape == pytest.approx(101.0 ** 2 / (2 * 10001.0))
+    root = math.exp(gammaln(shape + 0.5) - gammaln(shape)) / math.sqrt(shape)
+    assert law.sum(np.sqrt, 0.5) == pytest.approx(root, rel=SL.SINGLE)
 
 
 def test_the_rank_one_check_fails_without_the_norm_motion():

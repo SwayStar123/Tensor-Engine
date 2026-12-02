@@ -327,7 +327,7 @@ def test_factored_and_balanced_limits_read_a_constant_magnitude_side(laws):
 
 
 @pytest.mark.parametrize("block, laws", [("rows", CONSTANT_SIGNALS), ("columns", CONSTANT_INPUTS),
-                                         ("entry", CONSTANT_SIGNALS)])
+                                         ("entry", CONSTANT_SIGNALS), ("entry", CONSTANT_INPUTS)])
 def test_post_moment_limit_over_the_polar_factor_reads_a_constant_magnitude_side(block, laws):
     """The polar factor's step over its block's moment on 8 flat uses with one side Rademacher: the gain converges
     as O(K / min(m, n)) at that side's fixed form; planted: the Gaussian reading of it."""
