@@ -163,7 +163,10 @@ def _classify(source: solve.RowSource | None, term: Affine | None,
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        if channel in ("T", "V"):                    # a trained scale, a deviation: the max of its own parts
+        # a trained scale, a deviation, a fully deviating tensor's trained deviation (its own changes,
+        # `solve._deviation_var`): the max of its own parts
+        if channel in ("T", "V") or (channel == "Vt" and kinds <= _CHANGE_KINDS
+                                     and {v.owner for v in _vars(term)} == {owner.rpartition("@")[0]}):
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
@@ -409,7 +412,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
     "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init), not a term of a scale (none cited);
-    "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
+    "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale; V: a
+                   deviation; Vt: a fully deviating tensor's changes);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
