@@ -2,7 +2,7 @@
 where the rule's crossover between them is placed only by a unit constant (`Crossover.unit_located`) and the measured
 own step carries too little of the row's energy, the row is bounded between its exponent and its dropped term's
 (`validate.dropped_term_led`), not judged two-sided at the exponent. On three stacked MoE blocks, whose head reads a
-stream many classes move, as the DeepSeek-V4.1 replica's router does (findings 2026-12-01)."""
+stream many classes move, as the DeepSeek-V4.1 replica's routers do (findings 2026-12-02)."""
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -41,8 +41,8 @@ def _derived():
 
 def _led(planted=None, own: float = 0.36, name: str = FIRST, decided: bool = True):
     """`dropped_term_led` of ``name``'s row of exponent 0 along the width, its own step's RMS ``own`` of the row's 1
-    at every ratio (the replica's router: 0.36), with ``planted`` crossovers of the row (default: the derivation's);
-    ``decided``: whether its own row is."""
+    at every ratio (the replica's decoder routers: 0.33 to 0.44), with ``planted`` crossovers of the row (default: the
+    derivation's); ``decided``: whether its own row is."""
     d = _derived()
     if planted is not None:
         d = SimpleNamespace(graph=d.graph, crossovers_along=lambda axis, step: {("delta", name): tuple(planted)})
@@ -74,10 +74,10 @@ def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_
 
 
 def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
-    """A floored row measured at the replica router's slope (-0.449 +- 0.018, 8 seeds: its input's change leads at
-    the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was, fails it.
-    The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
-    row = replace(_rows()[HEAD], measured=-0.449, se=0.018)
+    """A floored row measured at the replica's decoder routers' slope (-0.454 +- 0.023, 8 seeds: their input's change
+    leads at the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was,
+    fails it. The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
+    row = replace(_rows()[HEAD], measured=-0.454, se=0.023)
     assert gate([row], SMALL_SIZES) == ([], [])
     assert gate([replace(row, bound=None, floor=None)], SMALL_SIZES)[0]
     for measured in (0.45, -0.95):
@@ -85,7 +85,7 @@ def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fa
 
 
 def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():
-    """`dropped_term_led` on the first router's row with planted own steps and reaches: an own step at the replica's
+    """`dropped_term_led` on the first router's row with planted own steps and reaches: an own step at
     0.36 of the row's RMS (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the
     slope within the allowance (share x gap = `SMALL_SIZES`), just less does not; no floor where its own row is
     not decided, or the crossover is located (a derived constant, an upper bound on its place), another op's or

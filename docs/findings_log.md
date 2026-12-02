@@ -28,6 +28,12 @@ split, then measured (`experiments/router_change_terms.py`, 8 seeds, widths 64 .
 - **Planted fault** (`--plant q`: every router's lr x ratio^q). The own term moves by q exactly; W0 dx does not move;
   the total moves by less: dec.0 -0.447 to -0.195 ± 0.036 (q = 1/2) and -0.561 ± 0.041 (q = -1/2). A two-sided
   reading at 0 with the 0.25 allowance fails the derived lr and passes one wrong by n^1/2.
+- **Past the declared meetings** (`--seeds 4 --ratios 8 12 16`; ratio 32 does not fit 16 GB). Predicted before the
+  run from the law (the own term at P_eff 85.6, W0 dx falling like n^-1/2 from its base value): own -0.08, totals
+  -0.10, -0.17, -0.29, -0.35. Measured: own -0.131 ± 0.070, -0.105 ± 0.025, -0.100 ± 0.047, -0.098 ± 0.024 (at
+  width 512: 6.0e-3 .. 6.3e-3 for the law's 6.2e-3); totals -0.145 ± 0.077, -0.198 ± 0.021, -0.239 ± 0.032,
+  -0.339 ± 0.065. W0 dx falls slower than assumed on three routers (-0.22, -0.37, -0.35, -0.53): dx rises there
+  (+0.32 .. +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
 - **Muon** (on paper, the polar step): own^2 = r^2 (n^2 / P_eff + n), r the step's entry RMS, meeting at n = P_eff.
   Measured on the envelope's n^-1 branch only (own within 1-3 % at P_eff 85.6): the rule's branch was not run.
 - **Check.** A parameter use's change row whose own rule holds a crossover placed only by a unit constant
