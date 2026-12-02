@@ -564,9 +564,8 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
-    # whether its rules read the floor-bound branch of its `eps_moment` (`floor_bound`); Top: none reads it, so a
-    # crossover of its moment has no derived far side (`far_side`)
-    floor_branches: bool = False
+    # whether its rules read the floor-bound branch of its `eps_moment` (`floor_bound`)
+    floor_branches: bool = False    # Top: a crossover of its moment then has no derived far side (`far_side`)
 
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
