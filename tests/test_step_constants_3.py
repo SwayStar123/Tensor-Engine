@@ -44,6 +44,7 @@ from tests.step_constants_cases import (
     test_a_lookups_unselected_columns_do_not_step,
     test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
+    test_linear_squared_error_gains_match_the_measured_first_step,
     test_adamuon_refuses_several_uses,
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 

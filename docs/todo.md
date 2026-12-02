@@ -344,6 +344,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
     9.82). Decide the definition, then whether `function_space`'s own term counts tr(M S Gamma S) twice with
     `shared_factor`.
+  - **O32 Gradient independence at a readout whose loss gradient follows its output (2026-12-02).** Under a squared
+    error the loss gradient's prediction part is the readout's own W x, read independent of x: SGD's first-step gain
+    loses (B + 1) y² / (n_in (y² + τ²)) (2.07x at B = 32, n_in = 16; Adam 1.43x; findings 2026-12-02 'The linear
+    squared error's 10x first-step gap was the measurement's'). Derive G = a W X Xᵀ + R Xᵀ's reading for every
+    transform (`Stat.coupled` carries an energy only and refuses non-entrywise steps), or state it with its size;
+    the cross-entropy and hidden-layer analogues are unmeasured.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

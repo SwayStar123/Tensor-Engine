@@ -1,6 +1,7 @@
 """The loss boundary's objective (`objectives.Objective`, `Graph.loss`): its law and its reductions over features,
 positions and batch are derived from a traced objective's ops or declared, bound by every reader, never defaulted."""
 from fractions import Fraction
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -291,7 +292,8 @@ def test_finite_execution_binds_the_law_and_seed():
 
 
 def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
-    """`measure_signals_batched` and `finite_trace` (MSE) run on the mean boundary as the sum's over n / n0 = 4."""
+    """On the mean boundary, `measure_signals_batched` runs the declared loss at the executed counts (the sum's over
+    n = 32, as the first-step constants read it), `finite_trace` the seed relative to the base (over n / n0 = 4)."""
     signals, traces = {}, {}
     targets = torch.randn(2, 1, 32, generator=torch.Generator().manual_seed(1))
     for features in ("mean", "sum"):
@@ -304,10 +306,26 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     assert signals["sum"].keys() == signals["mean"].keys() and any(map(len, signals["sum"].values()))
     for name, layers in signals["sum"].items():
         for mean, total in zip(signals["mean"][name], layers, strict=True):
-            np.testing.assert_allclose(mean, total / 4, rtol=1e-9, atol=0, err_msg=name)
+            np.testing.assert_allclose(mean, total / 32, rtol=1e-9, atol=0, err_msg=name)
     assert traces["sum"]["grads"][0]
     for key, total in traces["sum"]["grads"][0].items():
         torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)
+
+
+def test_the_first_step_pass_runs_the_declared_loss_at_the_executed_counts():
+    """The pass `measure_first_step` steps from (`validate._record_pass`) seeds the logits with torch's own MSELoss
+    gradient, the loss `step_constants` reads (`objectives.at_shape`): the seed relative to the base would be its
+    feature sum at the base, 32 / 4 = 8 times larger here (n / n0 = 4), F = 10 times on a 10-feature readout's base,
+    which put every optimizer's measured first-step gain 10x (SGD's 100x) off its prediction."""
+    model, rows = _models(MSE), 2
+    x = torch.randn(rows, 1, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(3))
+    targets = torch.randn(rows, 1, 32, dtype=torch.float64, generator=torch.Generator().manual_seed(4))
+    model.double()
+    with mock.patch.object(validate, "draw_targets", lambda *args: targets):
+        logits, recorded, t = validate._record_pass(model.graph, model, {"x": x}, batch=rows, seq=1, data=TARGETS)
+    y = logits.detach().requires_grad_()
+    nn.functional.mse_loss(y, targets).backward()
+    torch.testing.assert_close(recorded[t.name][0].grad, y.grad, rtol=1e-12, atol=0)
 
 
 def test_first_step_constants_bind_the_mse_law_in_absolute_counts():

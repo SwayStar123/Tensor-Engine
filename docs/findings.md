@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The linear squared error's 10x first-step gap was the measurement's](findings_log.md#2026-12-02--the-linear-squared-errors-10x-first-step-gap-was-the-measurements)
 - [Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid](findings_log.md#2026-12-02--matrix-optimizer-first-steps-from-deterministic-equivalents-what-moved-and-what-a-draw-hid)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)

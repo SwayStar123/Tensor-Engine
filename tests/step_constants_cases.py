@@ -20,10 +20,11 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
-from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
-                           Mono, derive_for, parameterize)
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, SHAMPOO,
+                           Graph, Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.calculus import Chain
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
 from tensor_engine.primitives import PRIMITIVES
@@ -33,6 +34,7 @@ from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import GAUSSIAN_ROWS, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.update_norms import Balanced
 from scipy import integrate, optimize, stats
 
 from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
@@ -1630,7 +1632,6 @@ def test_transform_first_steps_are_spectral_functions_of_the_law():
 def test_transforms_without_a_first_step_say_why():
     from tensor_engine import use_limit
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
-    from tensor_engine.update_norms import Balanced
     law = _law()
     for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False, rank="one")):
         with pytest.raises(DerivationError):
@@ -1648,9 +1649,7 @@ def test_the_gradient_ensemble_is_stated_where_a_transform_reads_it():
     deterministic equivalent of the gradient's ensemble (Muon's spectrum and mean response; the transforms on a
     Gaussian law: `_ensemble_cases`), not by those with a closed form over the law (Adam's sign step, SGD); Balanced's
     Sinkhorn over this model's several uses of non-Gaussian signals is refused by name."""
-    from tensor_engine.calculus import Chain
     from tensor_engine.step_constants import GRADIENT_ENSEMBLE
-    from tensor_engine.update_norms import Balanced
     base = {"in": 16, "hidden": 16, "out": 16}      # Muon's law fits under ||G||_F from these sizes (`_own_norm`)
     assert GRADIENT_ENSEMBLE in predict(mlp(), MUON, base, {"width": 1.0}, 16, 1).stated
     with pytest.raises(FirstStepRefused, match=PREMISE):
@@ -2259,6 +2258,34 @@ def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimize
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
           {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
+
+
+# ----- a linear readout under torch's MSELoss: Gaussian inputs and targets, so the use-limit steps' Gaussian premise holds -
+
+def linear_squared_error() -> Graph:
+    """x -> W x under the squared error's feature mean (`objectives.MSE`)."""
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"), MSE)
+    return g
+
+
+SINKHORN = Chain(Balanced())
+SQUARED_ERROR_TARGETS = DataLaw(gaussian_target_rms=1.0)
+
+
+@pytest.mark.parametrize("optimizer, tol", [(SGD, 0.30), (ADAM, 0.15), (MUON, 0.15), (SHAMPOO, 0.15), (ADAM_MINI, 0.15),
+                                            (ADAFACTOR, 0.15), (NORMUON, 0.15), (SINKHORN, 0.15)],
+                         ids=lambda case: case.name if hasattr(case, "name") else None)
+@pytest.mark.parametrize("batch", [2, 4, 8])
+def test_linear_squared_error_gains_match_the_measured_first_step(optimizer, tol, batch):
+    """Every step read on several uses' Gaussian ensemble (`use_limit`, `spectral_law`) against the executed step, in the
+    MLP's bands, where their premise holds. The engine reads the loss gradient 2 (y - t) / (F B) independent of the
+    readout's input (gradient independence); the drop is (B + 1) y^2 / (n_in (y^2 + t^2)) of SGD's gain, 2-7% here, and
+    grows with B / n_in (findings 2026-12-02 'The linear squared error's 10x first-step gap was the measurement's')."""
+    base = {"in": 64, "out": 16}
+    sc = predict(linear_squared_error(), optimizer, base, {}, batch, 1, data=SQUARED_ERROR_TARGETS)
+    check(sc, measure(linear_squared_error(), optimizer, base, {}, batch, 1, seeds=100, data=SQUARED_ERROR_TARGETS),
+          {"W"}, tol)
 
 
 def test_adamuon_refuses_several_uses():

@@ -60,7 +60,7 @@ from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
-from .objectives import batch_scale, seed as objective_seed
+from .objectives import at_shape as objective_at_shape, batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -914,18 +914,24 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None) -> torch.Tensor:
+def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None,
+          absolute: bool = False) -> torch.Tensor:
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
     so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
-    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
-    different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`); ``absolute``:
+    times its reductions at the executed counts instead (`objectives.at_shape`, the declared loss itself). Loss inputs
+    of different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
-    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
-                for t, y in zip(graph.loss_inputs, logits))
-    return total / counts.pop()
+    positions = next(iter(counts))
+
+    def seeded(t, y) -> float:
+        if absolute:
+            return objective_at_shape(graph, t, math.prod(y.shape[y.dim() - len(t.dims):]), positions, batch)
+        return _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+    return sum(objective(t, y) * seeded(t, y) for t, y in zip(graph.loss_inputs, logits)) / positions
 
 
 def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
@@ -939,9 +945,10 @@ def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
     return seed.value(ratios)
 
 
-def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None) -> torch.Tensor:
-    """The mean loss (`_mean`) of every loss input's `_objective`."""
-    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None, *,
+              absolute: bool = False) -> torch.Tensor:
+    """The mean loss (`_mean`, ``absolute`` as there) of every loss input's `_objective`."""
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios, absolute)
 
 
 def expected_loss(graph, logits, law: torch.Tensor, batch: int,
@@ -5367,11 +5374,12 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
 
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
-    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
-    (logits, recording, loss input), the recording holding every activation with its gradient."""
+    """One recorded forward and backward pass on random targets (``data``'s laws) of the declared loss at the executed
+    counts (`mean_loss` ``absolute``, as the first-step constants read it): (logits, recording, loss input), the
+    recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(graph, data, logits, batch, seq), batch, model.shape.ratios).backward()
+    mean_loss(graph, [logits], draw_targets(graph, data, logits, batch, seq), batch, absolute=True).backward()
     return logits, rec, t_out
 
 
@@ -5455,7 +5463,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     def loss(params, inputs, targets, probes) -> torch.Tensor:
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return mean_loss(graph, [logits], targets, batch, model.shape.ratios)
+        return mean_loss(graph, [logits], targets, batch, absolute=True)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:
@@ -5505,7 +5513,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
-    `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
+    `EngineOptimizer`), in float64 on the declared loss at the executed counts (`_record_pass`). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
