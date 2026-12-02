@@ -92,8 +92,11 @@ LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and lo
 
 
 def tail_mean(rho: float, c: float) -> float:
-    """E (rho N - c)_+ for a standard Gaussian N, rho > 0."""
+    """E (rho N - c)_+ for a standard Gaussian N, rho > 0; 0, a lower bound, past c / rho = 30 (below 1e-195), where
+    the closed form loses its relative precision in the subnormal range."""
     a = c / rho
+    if a > 30:
+        return 0.0
     return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
 
 
@@ -178,8 +181,8 @@ class Pool(BaseValue, Primitive):
         n = block * (2 if op.attrs["overlap"] else 1)
         if n == 1:
             return bases[0]
-        maps, z = _shared_fresh_maps(op), bases[1]
-        if (maps is None or z is None or z.side not in (EXACT, AT_LEAST) or z.value <= 0 or op.value_mapped
+        maps, (v, z) = _shared_fresh_maps(op), bases[:2]
+        if (maps is None or None in (v, z) or {v.side, z.side} - {EXACT, AT_LEAST} or z.value <= 0 or op.value_mapped
                 or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
             return None
         factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)

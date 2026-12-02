@@ -100,6 +100,7 @@ def test_tail_mean_is_the_gaussian_tail_integral():
     for rho, c in ((0.3, 0.0), (1.0, math.log(2)), (2.5, math.log(8)), (0.7, 3.0), (5.0, 1.0)):
         quad, _ = integrate.quad(lambda x: (rho * x - c) * stats.norm.pdf(x), c / rho, math.inf)
         assert tail_mean(rho, c) == pytest.approx(quad, rel=1e-9)
+    assert tail_mean(0.1, 3.01) == 0.0 < tail_mean(0.1, 2.99)      # past c / rho = 30: 0, below the subnormal noise
 
 
 @pytest.mark.parametrize("ratio,overlap,bias,factors", [(2, False, True, (1, 1)), (4, True, True, (1, 1)),
