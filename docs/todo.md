@@ -236,15 +236,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
-    (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`, findings 2026-12-02); #235's routed draw
-    never reached master. Open: a spectral step's coherence ratio is its mean response alone, a lower bound (0.15-0.95
-    of the closure's, the fluctuation part underived; it was the larger part past min(rows, cols) uses);
-    Sign-then-Newton-Schulz and AdaMuon on several uses, and matrix steps with a population mean, refuse; a post-step
-    moment over Muon reads the fixed-uses limit only (refused past min(rows, cols) uses; +6% at 8 uses on 10 rows);
-    the certified bounds use 6 exact moments (half-width 3-8%; more need a zonal recursion) and cover power
-    statistics only (the quintic's finite-size error is unbounded); the ensemble's Gaussian rows and columns
-    (Adafactor's two listed misses). Unverified: `Coherence.sign_action` against the executed sign step's action on
-    correlated uses (24 vs 10 measured at 8 uses, 64 x 64).
+    (b) Matrix-optimizer first steps: done (`spectral_law`, `use_limit`; findings 2026-12-02; #235's routed draw never
+    reached master). Open: a spectral step's coherence ratio is its mean response alone, a lower bound (0.15-0.95 of
+    the closure's); Sign-then-Newton-Schulz (AdaMuon) on several uses and matrix steps with a population mean
+    refuse; a post-moment over Muon reads the fixed-uses limit only; certified bounds cover power statistics from 6
+    moments (half-width 3-8%), not the quintic; the ensemble's rows and columns are Gaussian (Adafactor's two listed
+    misses). Unverified: `Coherence.sign_action` against the executed sign step on correlated uses (24 vs 10 measured).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).

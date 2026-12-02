@@ -2447,7 +2447,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
     (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
-  - unproved, stated: `readout_coherence`'s
+  - unproved, stated: a spectral step's mean response (`step_constants.mean_response`) and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
     proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
