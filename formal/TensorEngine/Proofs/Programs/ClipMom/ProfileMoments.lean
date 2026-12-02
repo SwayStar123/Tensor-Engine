@@ -71,7 +71,8 @@ theorem ProfileRun.Executes.mean_sq_gap_le {F Y : ProfileRun S N} {T : ℕ} (hx 
     ((measurable_const.add (measurable_opNormMax S N)).pow_const _).const_mul c
   refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal (hpt W)).trans ((lintegral_ofReal_add_le hmeas
     (fun W => mul_nonneg hc (pow_nonneg (by linarith [opNormMax_nonneg S N W]) _)) (fun W => mul_nonneg hc (hZ W))
-    (mul_nonneg hc (by positivity)) (by positivity) (lintegral_ofReal_mul_le hc (lintegral_opNormMax_pow_le N hB hJ hJ1 k))
+    (mul_nonneg hc (by positivity)) (by positivity)
+    (lintegral_ofReal_mul_le hc (lintegral_opNormMax_pow_le N hB hJ hJ1 k))
     (lintegral_ofReal_mul_le hc (lintegral_ofReal_mul_le (by positivity) hQ))).trans_eq ?_)
   rw [← mul_add]
 
@@ -210,7 +211,8 @@ theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} 
     have hsplit : rowNorm (N t) ((S t).inputClass j) (x - y) ≤
         rowNorm (N t) ((S t).inputClass j) (x - z) + rowNorm (N t) ((S t).inputClass j) (z - y) :=
       vn_sub_le (fun i : Fin (N t ((S t).inputClass j)) => x i) (fun i => z i) (fun i => y i)
-    calc _ ≤ (rowNorm (N t) ((S t).inputClass j) (x - z) + Λ * K ^ P * ∑ l ∈ range j, gap l) / Real.sqrt (ν t) :=
+    calc _ ≤ (rowNorm (N t) ((S t).inputClass j) (x - z) + Λ * K ^ P * ∑ l ∈ range j, gap l) /
+          Real.sqrt (ν t) :=
           div_le_div_of_nonneg_right (hsplit.trans (add_le_add le_rfl hlip)) hν.le
       _ = _ := by
           rw [add_div, mul_div_assoc, sum_div]
@@ -253,7 +255,8 @@ theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} 
         _ ≤ R ^ 2 * d * (1 + ∑ b : Fin k, moment b W) :=
             mul_le_mul (mul_le_mul_of_nonneg_left (le_abs_self _) (sq_nonneg R)) (add_le_add le_rfl hprefix)
               (add_nonneg zero_le_one (sum_nonneg fun _ _ => StableDeg.mom_nonneg _ _)) (by positivity)
-    calc (K ^ u) ^ 2 * ∑ j ∈ range (k + 1), τ W j ^ 4 = ∑ j ∈ range (k + 1), (K ^ u) ^ 2 * τ W j ^ 4 := mul_sum _ _ _
+    calc (K ^ u) ^ 2 * ∑ j ∈ range (k + 1), τ W j ^ 4 = ∑ j ∈ range (k + 1), (K ^ u) ^ 2 * τ W j ^ 4 :=
+          mul_sum _ _ _
       _ ≤ ∑ _j ∈ range (k + 1), R ^ 2 * d * (1 + ∑ b : Fin k, moment b W) := sum_le_sum hterm
       _ = _ := by
         rw [sum_const, card_range, nsmul_eq_mul, ← mul_sum]
@@ -281,7 +284,8 @@ theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} 
   have := Kstar_nonneg R ((J : ℝ) + 1)
   calc _ ≤ (1 + Λ) ^ (2 * (k + 1)) * K ^ (P * (2 * (k + 1))) / (2 * K ^ u) *
         ((1 + Kstar R ((J : ℝ) + 1) + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2)) +
-          ((k : ℝ) + 1) ^ 3 * (((k : ℝ) + 1) * R ^ 2 * d * 1 + ∑ b : Fin k, ((k : ℝ) + 1) * R ^ 2 * d * |M b q|)) := by
+          ((k : ℝ) + 1) ^ 3 * (((k : ℝ) + 1) * R ^ 2 * d * 1 +
+            ∑ b : Fin k, ((k : ℝ) + 1) * R ^ 2 * d * |M b q|)) := by
         gcongr
     _ = _ := by
         simp only [profileGapBound, u, pow_add, ← mul_sum]

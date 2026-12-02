@@ -127,7 +127,8 @@ theorem FeedbackPLProgram.gapRec (P : FeedbackPLProgram S T L p) {R ν : ℝ} (h
         ‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖ + Real.sqrt R * lam * (E + Real.sqrt ν * G) := by
       nlinarith [mul_le_mul_of_nonneg_left hn (mul_nonneg hlam hG), mul_le_mul_of_nonneg_left hρ (mul_nonneg hlam hE),
         norm_nonneg (momentDefect S N K W j)]
-    calc _ ≤ (‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖ + Real.sqrt R * lam * (E + Real.sqrt ν * G)) /
+    calc _ ≤ (‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖ +
+          Real.sqrt R * lam * (E + Real.sqrt ν * G)) /
           Real.sqrt ν := div_le_div_of_nonneg_right (h.trans key) hν.le
       _ = _ := by field_simp
   · have h := P.moment_gap_le N hK (hj.trans_lt hk) (hB.pos (S.momentClass j)) W (execute (S.clipped K) N W j)
@@ -142,8 +143,9 @@ theorem FeedbackPLProgram.gapRec (P : FeedbackPLProgram S T L p) {R ν : ℝ} (h
     have hG : 0 ≤ G := sum_nonneg fun l _ => abs_nonneg _
     -- Averaging over the moment class divides by at least `√ν`.
     have hm : Real.sqrt ν ≤ Real.sqrt (N (S.momentClass j)) := Real.sqrt_le_sqrt (hB.lower _)
-    have hd : ‖momentDefect S N K W j‖ / Real.sqrt (N (S.momentClass j)) + lam * (G + E / Real.sqrt (N (S.momentClass j)))
-        ≤ ‖momentDefect S N K W j‖ / Real.sqrt ν + lam * (G + E / Real.sqrt ν) := by
+    have hd : ‖momentDefect S N K W j‖ / Real.sqrt (N (S.momentClass j)) +
+        lam * (G + E / Real.sqrt (N (S.momentClass j))) ≤
+          ‖momentDefect S N K W j‖ / Real.sqrt ν + lam * (G + E / Real.sqrt ν) := by
       gcongr
     calc _ ≤ ‖momentDefect S N K W j‖ / Real.sqrt ν + lam * (G + E / Real.sqrt ν) := h.trans hd
       _ ≤ (‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖) / Real.sqrt ν +
@@ -220,7 +222,8 @@ theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S 
           simp only [A]
           field_simp
   have hQ : ∫⁻ W, ENNReal.ofReal ((K ^ (2 * β)) ^ 2 * ∑ j ∈ range (k + 1),
-      ((‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖) / Real.sqrt ν) ^ 4) ∂law S N ≤ ENNReal.ofReal Q := by
+      ((‖clipDefect S N K W j‖ + ‖momentDefect S N K W j‖) / Real.sqrt ν) ^ 4) ∂law S N ≤
+        ENNReal.ofReal Q := by
     refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal (hdef W)).trans (lintegral_ofReal_mul_le hA ?_)
     have hm (j : ℕ) (hj : j ∈ range (k + 1)) (c : C) : Measurable fun W => defectBudget S N W j c (clipExp p β) :=
       P.measurable_defectBudget N (by have := mem_range.1 hj; omega) c _

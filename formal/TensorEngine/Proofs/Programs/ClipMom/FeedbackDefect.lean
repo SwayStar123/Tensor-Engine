@@ -227,7 +227,8 @@ theorem clipping :
     ∃ Λ d D m, ∀ z : Case, z.run.Clipping z.clippedRun T Λ d D m := by
   obtain ⟨Λ, d, hclip⟩ := clipped_boundedLip (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
   choose D m hd using input_defect (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
-  exact ⟨Λ, d, D, m, fun z => ⟨specRun_executes z.regular z.width, hclip z, fun s K hK k hk W => hd s z K hK k hk W⟩⟩
+  exact ⟨Λ, d, D, m, fun z =>
+    ⟨specRun_executes z.regular z.width, hclip z, fun s K hK k hk W => hd s z K hK k hk W⟩⟩
 
 /-- P71 Lemma 8 gives arbitrary inverse powers of the clipping level in mean for balanced feedback runs. -/
 theorem mean_gap {k : ℕ} (hk : k < T) (e : ℕ) :
