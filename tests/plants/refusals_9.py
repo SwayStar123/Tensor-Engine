@@ -40,7 +40,7 @@ from tensor_engine.primitives.act import Act, input_regime
 from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import (FeatureSoftmax, joint_growth, sharpness_bracket,
-                                                     sharpness_deviation)
+                                                     sharpness_change_deviation, sharpness_deviation)
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -649,6 +649,17 @@ def _input_softmax(ratios):
     return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
 
 
+def _change_sharpness(allowance: float):
+    """`sharpness_change_deviation` of a router whose fan-in grows with the width (its logits' RMS 1 at the base,
+    falling as width^-1/2) over 32 fixed members."""
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members")
+    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed"), CROSS_ENTROPY)
+    return sharpness_change_deviation(g, ADAM, "p", "width", allowance=allowance, ratios=(1, 2, 4), batch=2, seq=16,
+                                      base={"vocab": 64, "source": 32, "members": 32})
+
+
 def _joint_growth(grows: bool):
     """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
     g = Graph()
@@ -728,9 +739,12 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: the correction would read the rounding as sharpness
-    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
-                                                                          lambda: _input_softmax((1, 2, 4)),
-                                                                          raises=DerivationError),
+    "tensor_engine.primitives.feature_softmax:_sharpness_models": Plant(lambda: _input_softmax((1, 1.25, 2)),
+                                                                        lambda: _input_softmax((1, 2, 4)),
+                                                                        raises=DerivationError),
+    # the change factor's slope in [-0.96, 0.15] over (1, 2, 4): beyond 0.1 on both sides, within 0.25 above
+    "tensor_engine.primitives.feature_softmax:sharpness_change_deviation": Plant(
+        lambda: _change_sharpness(0.1), lambda: _change_sharpness(0.25), raises=DerivationError),
     # a slope needs one size and finite RMS per finite ratio, two distinct ratios and a nonzero change (two members)
     "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(
         sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),

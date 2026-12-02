@@ -18,13 +18,14 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
                                                      joint_growth, joint_ray, sharpness_bracket,
-                                                     sharpness_deviation, sharpness_factors)
+                                                     sharpness_change_deviation, sharpness_deviation,
+                                                     sharpness_factors)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, _ratios, _unrefused, at_measurement, conformance,
-                                  expect, fired, gate, measure, off, seed_mean)
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
+                                  seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
@@ -582,29 +583,13 @@ JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -
 JOINT_RAY_SEEDS = 24
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
-SHARP_CHANGE = ("the weights' change's sharpness factor over the members at the logits' predicted RMS: its slope down to "
-                "`sharpness_bracket`'s low end (a model without the self term), not derived")
-
-
-def _change_sharpness(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: int) -> tuple:
-    """Where the change's factor (`sharpness_bracket` over the members and the logits' predicted RMS at each ratio) can
-    fall beyond the allowance, the change's lower side opens, capped at the bracket's low end."""
-    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=seq), optimizer, init_independent_of=("depth",))
-    rules, op = _unrefused(parameterize(d, optimizer)), d.graph.tensors["p"].producer
-    sizes, rms = [], []
-    for r in ratios:
-        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), {}))
-        sizes.append(model.ctx.size(op.attrs["over"]))
-        rms.append(math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[op.inputs[0].name]))))
-    low = sharpness_bracket(sizes, rms, ratios)[0]
-    return (Deviation("delta", "p", UPPER, SHARP_CHANGE, axis=axis, cap=-low),) if low < -SMALL_SIZES else ()
 
 
 @cache
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as
     `solve` samples it, fastest axis at 1) over ``ratios``, by (quantity, name), the forward with its derived
-    `sharpness_deviation` attached, the change with `_change_sharpness`."""
+    `sharpness_deviation` attached, the change its `sharpness_change_deviation`."""
     graph = joint_router()
     if axis == "ray":
         op = graph.tensors["p"].producer
@@ -614,7 +599,7 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
     deviations = (*sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
-                  *_change_sharpness(graph, optimizer, axis, **kwargs))
+                  *sharpness_change_deviation(graph, optimizer, "p", axis, allowance=SMALL_SIZES, **kwargs))
     return {(c.quantity, c.name): c for c in expect(checks, deviations, axis)}
 
 
@@ -623,7 +608,8 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
     (0). The forward, with its derived sharpness offset attached, must pass; the change is gated alone (its lower side
-    open where its sharpness factor can leave the band: `_change_sharpness`), a listed miss xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    open where its sharpness factor can leave the band: `sharpness_change_deviation`), a listed miss xfailing
+    strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -647,6 +633,8 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     either toward a row's closed side."""
     near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
+    change = near["delta", "p"].expected    # the change's factor: `sharpness_bracket` in [-0.96, 0.15] over (1, 2, 4)
+    assert change.side == UPPER and change.cap == pytest.approx(0.96, abs=0.005) and not change.derived, near
     far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows
