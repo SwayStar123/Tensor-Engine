@@ -338,8 +338,8 @@ SOLVER = {
                                                        solve.Infeasible),
     "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
-    "tensor_engine.solve:_fixed_point": guards(_fixed_point, (), [(lambda along, start, ctx: (None, None, None),)],
-                                               RuntimeError),
+    "tensor_engine.solve:_fixed_point": guards(
+        _fixed_point, (), [(lambda along, start, ctx: ({"s": {"c": None}}, {}, ctx, {}),)], RuntimeError),
     "tensor_engine.solve:_solved": (
         Plant(lambda: _solved(OSCILLATING, proof=True), lambda: _solved(MONOTONE, proof=True), raises=NotUniform),
         Plant(lambda: _solved(OSCILLATING), lambda: _solved(MONOTONE),
