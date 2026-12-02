@@ -994,12 +994,10 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 LOSS_GRADIENT_INDEPENDENCE = Stated(
     "loss-gradient independence",
-    "a parameter's gradient Sum_u delta_u x_u is read with delta independent of x and of mean zero given the weights "
-    "(assumption (2)); where the prediction depends on the data at init, so does delta (p - onehot, 2 (y - t); targets "
-    "independent of the inputs, `DataLaw`), and E[delta x^T | W] may be nonzero: a population part dropped unless the "
-    "law models it (`GradientLaw.mean`, at a near-uniform softmax). On a linear squared-error readout of B uses and "
-    "fan-in n_in, SGD's gain is 1 + (B + 1) y^2 / (n_in (y^2 + tau^2)) times the reading (findings 2026-12-02); "
-    "elsewhere its size is not derived (todo O34)")
+    "a parameter's gradient Sum_u delta_u x_u is read with delta centred and independent of x (assumption (2)); where "
+    "the prediction depends on the data at init, so does delta (targets independent of the inputs), and "
+    "E[delta x^T | W] may be nonzero: a population part dropped unless the law models it (`GradientLaw.mean`). Sized "
+    "for SGD on a linear squared-error readout only (findings 2026-12-02, todo O34)")
 
 
 GRADIENT_ENSEMBLE = Stated(
