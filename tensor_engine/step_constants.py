@@ -1012,9 +1012,8 @@ GRADIENT_ENSEMBLE = Stated(
     "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
     "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
     "accuracy (a factored size reads 20% low at m_eff = 2.1). A row, column, entry, factored, Sinkhorn or "
-    "post-moment gain, size and action ratio on dense uses rests on `GAUSSIAN_USES` (the sign step's own action "
-    "ratio, where its inputs contradict it, on `SIGN_ACTION_SUBSTITUTION`); a spectral map and a lookup's rows and "
-    "columns read sums over independent rows, columns or entries as Gaussian; "
+    "post-moment gain, size and action ratio on dense uses rests on `GAUSSIAN_USES`; a spectral map and a lookup's "
+    "rows and columns read sums over independent rows, columns or entries as Gaussian; "
     "the ensemble also misses a scale a row or column shares across uses: on K << rows, cols uses a factored gain "
     "goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
 

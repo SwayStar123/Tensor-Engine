@@ -261,12 +261,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       refusal. Until then no shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture
       refuses; on a linear squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every
       optimizer, Adam included: resolve that scale, then add the fixture).
-    - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at
-      E ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
-      calibrated budget only, which one held-out count exceeds (strict xfail, `tests/test_executed_norm.py`); a
-      derivation stops at the real two-matrix HCIZ integral for rank >= 3 and at a square factor's hard edge
-      (findings 2026-12-02). Derived and not yet in the engine: the count's bound delta^2 r c_a c_b where no factor
-      is square, rank 2 by quadrature, the gain's exact factorisation over the factors' traces.
+    - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
+      ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
+      calibrated budget only, which one held-out count refutes (strict xfail, `tests/test_executed_norm.py`); a
+      derivation stops at the real two-matrix HCIZ integral for rank >= 3 and at a square factor's hard edge (findings
+      2026-12-02). Derived and not yet in the engine: the count's bound delta^2 r c_a c_b where both other sizes are
+      at least r + 2, rank 2 by quadrature, the gain's exact factorisation over the factors' traces. Pass-through
+      rules (bias, dropout, expand, concat, products) still declare a Gaussian E|x| for a stat that declared none, as
+      `scaled` did (latent: none emits kurtosis 1 undeclared).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
       rms, curvature and the greedy lr; an isolated singular value moves at leading order (`ISOLATED_VALUE`).
     - Not enclosed: the Gaussian forms' quadrature (`quadratic_forms`: its bound excludes rounding) and an isolated

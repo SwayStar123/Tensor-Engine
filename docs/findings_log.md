@@ -26,7 +26,8 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16); the worst upper confidence limit there is frozen as the
   budget (1.9%, 2.1%; the rank cap's count 1.6% at the claim's cut, 3.9% at a cut through the bulk), and a held-out
   shape, on its own seed, has to establish it with its own upper limit. 25 of 26 do (the gain on 24 uses of 12 x 16 by
-  0.006%); the count at the claim's cut on 12 uses of 12 x 12 does not (1.72 +- 0.05% against 1.57%, a strict xfail):
+  0.006%, which any re-freeze can flip; three counts trivially, every draw counting every direction); the count at the
+  claim's cut on 12 uses of 12 x 12 refutes it (1.72 +- 0.04%, its lower limit 1.59% above 1.57%; a strict xfail):
   among exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so the budget has no
   coverage over shapes: calibrated, no bound. Where the equivalent holds singular values above ||G||_F (layers of a
   few rows or uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben
@@ -39,13 +40,13 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   its direction, so u_j = s_j^2 / ||G||_F^2 is a function of the two directions and the gain factors as E sqrt(T_a) E
   sqrt(T_b) E[sqrt(S) Sum sqrt(u_j) p(sqrt(u_j))], S = tr(W^_a W^_b). Derived: r = 2, a three-dimensional integral;
   the count at the claim's cut where both other sizes are at least r + 2, r - E count <= delta^2 r c_a c_b with c = (r
-  d - 2) / (d - r - 1) (inverse Wishart means; under 3e-4 of r on the tests' non-square shapes). Not derived for r >=
-  3: the integral over the factors' relative rotation is the real two-matrix Harish-Chandra-Itzykson-Zuber integral,
-  for which we know no closed form (the determinantal Meijer-G kernels are for complex factors); enclosures from the
-  self-normalised moments are 76% wide at 20 moments on 8 x 8 x 8 (the quintic rises over u ~ 1e-6); a Lipschitz bound
-  through S costs sup |t p'(t)| = 8.6 times its spread; and a square factor's count (7.68 of 8 on 8 x 8 x 8) needs the
-  finite-size hard-edge density of a real product. Gain, size and the square shapes' count therefore keep the
-  calibrated budget.
+  d - 2) / (d - r - 1) (inverse Wishart means, loose by about r; 1e-4 to 2e-3 of r on the tests' shapes that meet it).
+  Not derived for r >= 3: the integral over the factors' relative rotation is the real two-matrix
+  Harish-Chandra-Itzykson-Zuber integral, for which we know no closed form (the determinantal Meijer-G kernels are for
+  complex factors); enclosures from the self-normalised moments are 76% wide at 20 moments on 8 x 8 x 8 (the quintic
+  rises over u ~ 1e-6); a Lipschitz bound through S costs sup |t p'(t)| = 8.6 times its spread; and a square factor's
+  count (7.68 of 8 on 8 x 8 x 8) needs the finite-size hard-edge density of a real product. Gain, size and the square
+  shapes' count therefore keep the calibrated budget.
 - **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
   rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.

@@ -94,13 +94,18 @@ def draw(uses: Uses, batch: int, rows: int, rng, variances, law: str = use_limit
 
 
 def zero_denominators(transform, g: np.ndarray) -> np.ndarray:
-    """Where ``transform``'s first step is 0 / 0 at eps = 0: its block's second moment vanishes on g's zero rows (a
-    rows block), zero columns (a columns block) or either (an entry block, and the factored and balanced steps, which
-    divide by both)."""
-    block = getattr(transform, "block", getattr(transform, "moment", None))
-    rows = np.zeros(g.shape[0], bool) if block is SecondMoment.COLUMNS else ~g.any(axis=1)
-    cols = np.zeros(g.shape[1], bool) if block is SecondMoment.ROWS else ~g.any(axis=0)
-    return rows[:, None] | cols[None, :]
+    """Where ``transform``'s first step is 0 / 0 at eps = 0: where the second moment it divides by vanishes. That
+    moment is its numerator's (g; a post-step moment's: its inner's step on g) over an entry, a row or a column
+    (`SecondMoment.mean`), or the factored step's row sum times column sum; a balance divides by none (it leaves zero
+    rows and columns at zero)."""
+    if isinstance(transform, Balanced):
+        return np.zeros(g.shape, bool)
+    post = isinstance(transform, PostSecondMoment)
+    numerator = transform.inner.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0) if post else torch.from_numpy(g)
+    block, square = transform.block if post else transform.moment, numerator.square()
+    if block is SecondMoment.FACTORED:
+        return ((square.sum(1, keepdim=True) * square.sum(0, keepdim=True)) == 0).numpy()
+    return np.broadcast_to((block.mean(square) == 0).numpy(), g.shape)
 
 
 def finite_step(transform, g: np.ndarray, u: np.ndarray) -> np.ndarray:
@@ -110,22 +115,24 @@ def finite_step(transform, g: np.ndarray, u: np.ndarray) -> np.ndarray:
     return np.nan_to_num(u, nan=0.0)
 
 
-def test_finite_step_reads_only_the_blocks_own_zero_denominators():
-    """A columns step divides a column by its own norm: a zero column is 0 / 0, read as 0; a zero row of live columns
-    is 0 over a positive norm, so a NaN there fails, as an infinity does anywhere."""
-    columns = TRANSFORMS["columns"]
-
-    def step(g):
-        return columns.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-    zero_row, zero_column = np.ones((3, 3)), np.ones((3, 3))
-    zero_row[0], zero_column[:, 0] = 0.0, 0.0
-    assert np.array_equal(finite_step(columns, zero_row, step(zero_row)), step(zero_row))
-    assert np.isnan(step(zero_column)[:, 0]).all() and not finite_step(columns, zero_column, step(zero_column))[:, 0].any()
-    for g, bad in ((zero_row, np.nan), (zero_row, np.inf), (zero_column, np.inf)):
-        planted = step(g)
-        planted[0, 0] = bad
-        with pytest.raises(AssertionError):
-            finite_step(columns, g, planted)
+@pytest.mark.parametrize("name", ["rows", "columns", "entry", "factored", "balanced", "polar_rows", "polar_entry",
+                                  "newton_schulz_columns"])
+def test_finite_step_reads_only_the_steps_own_zero_denominators(name):
+    """On a matrix with a zero row, a zero column and a zero entry elsewhere, each step's NaNs lie on its own vanished
+    moments (a columns step's on the zero column, not the zero row; the sign step's on every zero entry; a balance's
+    nowhere) and are read as 0; a NaN planted off them fails, as an infinity does anywhere."""
+    transform = TRANSFORMS[name]
+    g = np.random.default_rng(0).standard_normal((5, 6))
+    g[0], g[:, 0], g[2, 3] = 0.0, 0.0, 0.0
+    u = transform.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+    mask = zero_denominators(transform, g)
+    assert np.array_equal(np.isnan(u), mask) and not finite_step(transform, g, u)[mask].any()
+    for place, bad in ((~mask, np.nan), (~mask, np.inf), (mask, np.inf)):
+        if place.any():
+            planted = u.copy()
+            planted[tuple(np.argwhere(place)[0])] = bad
+            with pytest.raises(AssertionError):
+                finite_step(transform, g, planted)
 
 
 @functools.cache
@@ -399,16 +406,14 @@ def test_action_limits_read_a_constant_magnitude_side(transform, laws):
 
 def test_factored_action_reads_the_signals_form_at_its_law():
     """Adafactor's action moves by about 1% between Rademacher and Gaussian signals (Gaussian inputs, uses of unequal
-    strengths), less than its finite-size gap, so the two are compared at one size: the executed difference against
-    the formulas' (the two gaps cancel to the draws' error here, measured, not derived). Planted: one reading of the
-    signals for both."""
-    m = n = 32
-    constant, gaussian = (executed("factored", m, n, "unequal", 4000, laws=laws)["action"]
-                          for laws in (CONSTANT_SIGNALS, use_limit.BOTH_GAUSSIAN))
-    difference = Estimate(constant.mean - gaussian.mean, math.hypot(constant.se, gaussian.se))
-    read = functools.partial(use_limit.factored_action, spaces("unequal"), *ones(m, n))
-    assert within(difference, read(laws=CONSTANT_SIGNALS) - read())
-    assert not within(difference, 0.0)
+    strengths): from sizes whose finite-size gap is below that, the executed action converges to the reading at the
+    signals' fixed form; planted: their Gaussian reading."""
+    sizes = ((256, 256), (512, 512), (1024, 1024))
+    estimates = [executed("factored", m, n, "unequal", 400, laws=CONSTANT_SIGNALS)["action"] for m, n in sizes]
+    estimates = [(e.mean, e.se) for e in estimates]
+    for read, converges in ((CONSTANT_SIGNALS, True), (use_limit.BOTH_GAUSSIAN, False)):
+        actions = [use_limit.factored_action(spaces("unequal"), *ones(m, n), laws=read) for m, n in sizes]
+        assert _converges(actions, estimates) == converges, read
 
 
 class Unread:

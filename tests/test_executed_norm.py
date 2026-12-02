@@ -6,8 +6,8 @@ cap's count at each delta) the worst upper confidence limit |gap| + z errors ove
 `BUDGETS` / `COUNT_BUDGETS` (seeded draws: `reproduced` to rounding). A held-out shape, on its own seed, has to
 establish it: its own upper confidence limit fits the budget (`inside`); a fault is refuted by a lower limit above it
 (`outside`). The calibration maximum has no coverage over shapes (an exchangeable one exceeds it w.p. 1 / (n + 1)),
-and the count at the claim's delta on (12, 12, 12) does exceed it (`EXCEEDED`, a strict xfail; findings 2026-12-02). A
-rank-one gradient of flat parts is exact: its gap within its sampling error."""
+and the count at the claim's delta on (12, 12, 12) refutes its budget (`EXCEEDED`, a strict xfail; findings
+2026-12-02). A rank-one gradient of flat parts is exact: its gap within its sampling error."""
 from __future__ import annotations
 
 import functools
@@ -43,7 +43,7 @@ CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction cou
 # when the law, the seeds, the quantile or torch's generator changes
 BUDGETS = {"gain": 0.0192843, "size": 0.0205641}
 COUNT_BUDGETS = {None: 0.0157329, 0.15: 0.0391404}
-EXCEEDED = ((12, 12, 12), None)     # the held-out count whose upper confidence limit does not fit its budget
+EXCEEDED = ((12, 12, 12), None)     # the held-out count whose lower confidence limit is above its budget
 FAULT = 1.05                    # planted: a law 5% high on every shape
 PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
 
@@ -92,7 +92,6 @@ class Draws:
     norm: np.ndarray
     expected_norm: float
     fault_gain: np.ndarray
-    fault_square: np.ndarray
     capped_gain: np.ndarray
     capped_square: np.ndarray
 
@@ -103,7 +102,7 @@ def draws(case, held_out: bool = False) -> Draws:
     expected = math.sqrt(gradient_law(*case).grad_f2())
     scale = expected / math.sqrt(rows * cols * uses)
     gen = torch.Generator().manual_seed(((uses * SEED_BASE + rows) * SEED_BASE + cols) * 2 + held_out)
-    columns = {name: np.empty(DRAWS) for name in ("gain", "square", "norm", "fault_gain", "fault_square", "capped_gain", "capped_square")}
+    columns = {name: np.empty(DRAWS) for name in ("gain", "square", "norm", "fault_gain", "capped_gain", "capped_square")}
     s = np.empty((DRAWS, min(case[1:])))
     with np.errstate(all="ignore"):         # the fault's quintic diverges on singular values past ~1.15
         for i in range(DRAWS):
@@ -113,7 +112,7 @@ def draws(case, held_out: bool = False) -> Draws:
             columns["gain"][i], columns["square"][i] = (g * o).sum().item(), (o * o).sum().item()
             s[i] = torch.linalg.svdvals(g).numpy()
             p = SC.ns_iterate(5, s[i] / expected)
-            columns["fault_gain"][i], columns["fault_square"][i] = (s[i] * p).sum(), (p * p).sum()
+            columns["fault_gain"][i] = (s[i] * p).sum()
             p = SC.ns_iterate(5, np.minimum(s[i] / expected, 1.0))
             columns["capped_gain"][i], columns["capped_square"][i] = (s[i] * p).sum(), (p * p).sum()
             columns["norm"][i] = g.norm().item()
@@ -163,7 +162,8 @@ def test_a_law_at_fault_on_every_shape_fails_the_frozen_band_and_its_reproductio
     the fault; frozen, it is not reproduced, and every held-out comparison refutes it."""
     assert not reproduced([muon_comparisons(case, fault=FAULT)[name] for case in CALIBRATION], BUDGETS[name])
     for case in HELD_OUT:
-        assert outside(case, muon_comparisons(case, held_out=True, fault=FAULT)[name], BUDGETS[name]), case
+        comparison = muon_comparisons(case, held_out=True, fault=FAULT)[name]
+        assert outside(case, comparison, BUDGETS[name], tests=len(HELD_OUT)), case
 
 
 @pytest.mark.parametrize("case", [(6, 12, 12), (5, 32, 32), (3, 40, 40)])
@@ -185,15 +185,10 @@ def test_muons_gain_and_size_are_exact_on_a_rank_one_gradient_of_flat_parts(case
 
 @pytest.mark.parametrize("case", [(8, 1, 64), (1, 16, 16), (8, 8, 8), (8, 4, 16)])
 def test_the_equivalents_own_normalisation_is_not_the_executed_one(case):
-    """Planted: the same comparison with the simulation normalised at sqrt(E ||G||_F^2) lies outside the band. The
-    quintic diverges on the draws whose singular value exceeds ~1.15 of it, so the fault's mean is non-finite (outside
-    by definition; on bulk cases only where the draws are few enough to hit it: 1 and 6 of 10000 here): the comparison
-    tells the two normalisations apart on rank one and on a small bulk."""
-    response = SC.muon_spectrum_response(gradient_law(*case))
-    d = draws(case)
-    assert not np.isfinite(d.fault_gain).all()
-    with np.errstate(invalid="ignore"):
-        assert not any(muon_verdicts(inside, case, response, d.fault_gain, d.fault_square)), case
+    """Planted: the simulation normalised at sqrt(E ||G||_F^2) has no finite mean to compare with: the quintic
+    diverges on the draws whose singular value exceeds ~1.15 of it (on bulk cases a few of the 10,000: 1 and 6
+    here, so by the draws' luck; on rank one hundreds)."""
+    assert not np.isfinite(draws(case).fault_gain).all()
 
 
 @pytest.mark.parametrize("case", [(8, 1, 64), (1, 16, 16)])
@@ -248,13 +243,23 @@ def test_the_frozen_count_budgets_are_the_rules_output(delta, monkeypatch):
 
 
 @pytest.mark.parametrize("case, delta", [
-    pytest.param(case, delta, marks=[pytest.mark.xfail(strict=True, reason="above every calibration shape's count gap")]
+    pytest.param(case, delta, marks=[pytest.mark.xfail(strict=True, raises=AssertionError,
+                                                       reason="its lower confidence limit is above the budget")]
                  if (case, delta) == EXCEEDED else []) for delta in CAP_DELTAS for case in CAP_HELD_OUT])
 def test_the_rank_caps_count_is_established_on_held_out_shapes(case, delta, monkeypatch):
     """The law's count against the executed one on a held-out shape: its upper confidence limit fits the frozen
-    budget. `EXCEEDED` does not (1.72 +- 0.05% against 1.57%): the budget is not established there."""
+    budget. `EXCEEDED` refutes it (`test_the_count_budget_is_refuted_on_one_held_out_shape`)."""
     comparison = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
     assert inside(case, comparison, COUNT_BUDGETS[delta], tests=1), comparison
+
+
+def test_the_count_budget_is_refuted_on_one_held_out_shape(monkeypatch):
+    """The count at the claim's delta on 12 uses of 12 x 12 is 1.72 +- 0.04% off, its lower confidence limit (1.59%)
+    above the budget frozen from the calibration shapes (1.57%, set on 16 x 16 x 16): the calibrated budget does not
+    hold there."""
+    case, delta = EXCEEDED
+    comparison = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
+    assert outside(case, comparison, COUNT_BUDGETS[delta], tests=1), comparison
 
 
 @pytest.mark.parametrize("delta", CAP_DELTAS)
@@ -279,7 +284,8 @@ def test_a_count_law_at_fault_on_every_shape_fails_the_frozen_band_and_its_repro
     budget, patched = COUNT_BUDGETS[delta], cap_delta(monkeypatch, delta)
     assert not reproduced([count_comparison(case, patched, fault=FAULT) for case in CAP_GRID], budget)
     for case in CAP_HELD_OUT:
-        assert outside(case, count_comparison(case, patched, held_out=True, fault=FAULT), budget, tests=1), case
+        comparison = count_comparison(case, patched, held_out=True, fault=FAULT)
+        assert outside(case, comparison, budget, tests=len(CAP_HELD_OUT)), case
 
 
 @pytest.mark.parametrize("case", [(12, 12, 12), (24, 24, 24)])
