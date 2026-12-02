@@ -1778,7 +1778,7 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_compressed_block_refuses_scale_rules_for_masked_concat(traced, optimizer):
-    with pytest.raises(DerivationError, match="masked logits have no finite whole-tensor RMS"):
+    with pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
         derive_for(traced.graph, optimizer)
 
 

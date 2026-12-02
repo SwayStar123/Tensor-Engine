@@ -82,7 +82,7 @@ SCALARS = {
         RunCoherence(Fraction(3, 4), Fraction(1)).admit, (8, 4), [(2, 4)]),     # rho_T = 3/4 (2/4)^-1 = 3/2
     "tensor_engine.primitives.expand:check_repeat": guards(
         lambda grown, have, want: check_repeat("expand x", _dims()[grown], _dims()[False], have, want),
-        (False, 2, 4), [(True, None, None), (False, 2, 3)]),
+        (False, 2, 4), [(True, None, None), (False, 2, 3), (False, 0, 4)]),
     "tensor_engine.rules_data:_load_conformance": guards(
         _load_conformance, ([{"axis": "width", "outcome": "passed", "why": "measured"}], "W.lr"),
         [("passed", "W.lr"), ([{"axis": "width", "outcome": "nowhere", "why": "measured"}], "W.lr")]),

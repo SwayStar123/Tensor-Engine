@@ -352,11 +352,11 @@ class Tensor:
         return self.layout
 
     @property
-    def may_hold_masked_logits(self) -> bool:
-        """Whether masked logits can reach this tensor, including through coordinate maps."""
-        from .primitives.base import MASKED, visible_keys
+    def may_be_nonfinite(self) -> bool:
+        """Whether masks or empty softmax rows can make this tensor nonfinite."""
+        from .primitives.base import may_be_nonfinite
 
-        return (restriction := visible_keys(self)) is not None and restriction.hidden == MASKED
+        return may_be_nonfinite(self)
 
     @property
     def size(self) -> Mono:

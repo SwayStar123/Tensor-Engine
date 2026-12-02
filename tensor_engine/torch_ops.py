@@ -447,46 +447,45 @@ class Context:
         """Check an executed axis whose reference count a shape rule reads."""
         if not self.guard_shape_counts:
             return
-        expected = self._declared_extent(op.graph, expr)
-        if expected is None:
-            raise ValueError(f"{op.output.name}: {axis} has no declared reference extent")
+        expected = self._declared_extent(op, axis, expr)
+        if expected <= 0:
+            raise ValueError(f"{op.output.name}: {axis} has nonpositive declared extent {expected}")
         if actual != expected:
             raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
 
-    def _declared_extent(self, graph, expr) -> int | None:
+    def _declared_extent(self, op, axis, expr) -> int:
         """Evaluate a build count. Bare growing axes use a unit reference when none was supplied."""
-        class UnspecifiedExtent(Exception):
-            pass
+        graph = op.graph
+
+        def check_base(base):
+            if base is not None and base <= 0:
+                raise ValueError(f"{op.output.name}: {axis} has nonpositive reference extent {base}")
 
         def scaled(scale, base):
+            check_base(base)
             ratios = {axis: self.ratios.get(axis, 1) for axis in scale.axes}
             return scale.count(ratios, 1 if base is None else base)
 
         def leaf(value):
             if isinstance(value, Dim):
+                check_base(self.base_size(value))
                 return self.size(value)
-            if value == "batch":
-                if self.base_batch is None and not any(axis in self.ratios for axis in graph.batch.axes):
-                    raise UnspecifiedExtent
+            if value == "batch" and (self.base_batch is not None or graph.batch.axes & self.ratios.keys()):
                 return scaled(graph.batch, self.base_batch)
             if value is None:
                 value = graph.seq
-            if is_mono(value):
-                if self.base_seq is None and not value.powers:
-                    raise UnspecifiedExtent
+            if is_mono(value) and (self.base_seq is not None or value.powers):
                 return scaled(value, self.base_seq)
             if isinstance(value, tuple) and value[1:] in self.position_extents:
                 base, scale = self.position_extents[value[1:]]
+                check_base(base)
                 if scale is not None:
                     return self.position_count(value)
                 if all(ratio == 1 for ratio in self.ratios.values()):
                     return base
-            raise UnspecifiedExtent
+            raise ValueError(f"{op.output.name}: {axis} has no declared reference extent")
 
-        try:
-            return count_value(expr, leaf)
-        except UnspecifiedExtent:
-            return None
+        return count_value(expr, leaf)
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

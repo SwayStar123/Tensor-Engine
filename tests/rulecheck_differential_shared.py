@@ -733,6 +733,7 @@ def _op_fields(op, a: Assumptions) -> dict:
     if op.kind == "concat":
         from tensor_engine.primitives.concat import concat_counts
 
+        # Lean resolves the whole count from these executed part counts.
         counts = concat_counts(op)
         f.update(insizes=_l(counts.parts), concat_slice_counts=str(int(counts.slice)),
                  concat_gain_counts=_l(counts.gain_counts))
@@ -1938,6 +1939,31 @@ def test_lean_reads_the_concat_slice_and_scatter_arms():
 
 
 @requires_lean
+def test_lean_consumes_resolved_concat_counts():
+    from tests.test_first_step_concat_slice import concat_count_graph
+
+    op = concat_count_graph("positions").loss_inputs[0].producer
+    width = Mono.of(width=1)
+    args = op, [-width, ONE], [-width, ONE], ONE, None, None, None, Assumptions(), "shared"
+    plants = (("forward", "insizes", _l((width, width))),
+              ("delta", "insizes", _l((width, width))),
+              ("backward", "concat_slice_counts", "1"),
+              ("backward", "concat_gain_counts", _l((ONE, ONE))))
+    queries, mutated = {}, {}
+    for direction, field, value in plants:
+        query, expected = _call({direction: getattr(rules, direction)}, direction, *args)
+        assert expected != ERROR
+        queries[query] = expected
+        fields = _call_fields(direction, *args)
+        assert fields[field] != value
+        mutated[_query(direction, {**fields, field: value})] = field, expected
+    for (field, expected), answer in zip(mutated.values(), _run_lean(list(mutated)), strict=True):
+        assert answer.startswith("ok "), answer
+        assert _parse_answer(answer) != expected, (field, answer)
+    assert not (mismatches := _mismatches(queries)), "\n".join(mismatches)
+
+
+@requires_lean
 def test_lean_takes_the_floor_bound_arms_python_takes():
     """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
     sent as 0 fails."""
@@ -2938,19 +2964,19 @@ def _attribute_accesses(active_reads):
     descriptor is installed on every graph class so a test's own ``attrs`` owner is tracked too) while
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
+    from tensor_engine.primitives import concat
+
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
     collision = overlap_module.mean_collision
 
-    def unrecorded(flag):
-        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
-        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_takes_the_repeated_selection_arms_python_takes`)
-        def read(env):
+    def unrecorded(compute):
+        # Derived fields are witnessed by protocol mutations. The Python-only RMS guard has execution controls.
+        def read(*args):
             saved, active_reads[0] = active_reads[0], None
             try:
-                with outside():     # nor its branches: they compute the field's value, which the query carries
-                    return flag(env)
+                with outside():
+                    return compute(*args)
             finally:
                 active_reads[0] = saved
         return read
@@ -2971,6 +2997,8 @@ def _attribute_accesses(active_reads):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         for name in ("scatter_output_size", "scatter_input_size"):
             patch.setitem(vocabulary.VARS, name, unrecorded(vocabulary.VARS[name]))
+        patch.setattr(concat, "concat_counts", unrecorded(concat.concat_counts))
+        patch.setattr(RuleSet, "rms_refusal", unrecorded(RuleSet.rms_refusal))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 

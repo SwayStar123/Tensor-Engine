@@ -513,8 +513,8 @@ class RuleSet:
     finite_rms_inputs: bool = False
 
     def rms_refusal(self, op) -> str | None:
-        if self.finite_rms_inputs and any(t.may_hold_masked_logits for t in op.inputs):
-            return f"{op.kind} {op.output.name}: masked logits have no finite whole-tensor RMS reading"
+        if self.finite_rms_inputs and any(t.may_be_nonfinite for t in op.inputs):
+            return f"{op.kind} {op.output.name}: input may be nonfinite, so it has no finite whole-tensor RMS reading"
         return None
 
     def __post_init__(self):

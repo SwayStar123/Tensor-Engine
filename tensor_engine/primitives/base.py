@@ -1096,6 +1096,8 @@ class Primitive:
         Top: the key restriction after the op is underived."""
         return None
 
+    nan_on_empty_rows = False
+
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
@@ -2172,7 +2174,7 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
     return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
 
 
-_VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+_KEY_STATE: contextvars.ContextVar = contextvars.ContextVar("key_state", default=None)
 
 
 def shown_values(weights) -> Map:
@@ -2189,12 +2191,21 @@ def emptied_rows(op: Op) -> bool:
 
 
 def visible_keys(t) -> KeyRestriction | None:
-    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
-    evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
+    """A pairwise tensor's key restriction from its producer, or None."""
+    return _key_state(t)[0]
+
+
+def may_be_nonfinite(t: Tensor) -> bool:
+    shown, may_nan = _key_state(t)
+    return may_nan or (shown is not None and shown.hidden == MASKED)
+
+
+def _key_state(t) -> tuple[KeyRestriction | None, bool]:
+    """Key restriction and possible NaNs, in one upstream walk that evaluates each producer once."""
     from . import of
     if t.producer is None:
-        return None
-    memo = _VISIBLE.get()
+        return None, False
+    memo = _KEY_STATE.get()
     if memo is not None:
         return memo[id(t.producer)]
     memo, order, seen, stack = {}, [], set(), [(t.producer, False)]
@@ -2206,12 +2217,17 @@ def visible_keys(t) -> KeyRestriction | None:
             seen.add(id(op))
             stack.append((op, True))
             stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
-    token = _VISIBLE.set(memo)
+    token = _KEY_STATE.set(memo)
     try:
         for op in order:
-            memo[id(op)] = of(op).visible_keys(op)
+            primitive = of(op)
+            may_nan = any(_key_state(x)[1] for x in op.inputs)
+            if primitive.nan_on_empty_rows:
+                scores = visible_keys(op.inputs[0])
+                may_nan = may_nan or (scores is not None and scores.hidden == MASKED and scores.empty)
+            memo[id(op)] = primitive.visible_keys(op), may_nan
     finally:
-        _VISIBLE.reset(token)
+        _KEY_STATE.reset(token)
     return memo[id(t.producer)]
 
 
@@ -2430,9 +2446,9 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
+def union_restrictions(parts: list[KeyRestriction], hidden: str, *, same_rows: bool = True) -> KeyRestriction:
     """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+    (and queries) as the largest part, to leading order. With disjoint rows, any part can contribute an empty row."""
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
@@ -2440,7 +2456,8 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
+    empty = all if same_rows else any
+    return KeyRestriction(union, hidden, empty=empty(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):
@@ -2540,9 +2557,8 @@ def contracted_pairs(t) -> PairCounts | None:
 
 
 def unmasked(t: Tensor) -> bool:
-    """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
-    exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""
-    return not t.may_hold_masked_logits
+    """Whether masks and empty softmax rows leave the logits finite."""
+    return not t.may_be_nonfinite
 
 
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:

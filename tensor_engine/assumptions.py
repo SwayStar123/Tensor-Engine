@@ -844,7 +844,7 @@ CONCAT_SLICE_COUNTS = Stated(
 CONCAT_SCATTER_COUNTS = Stated(
     "concat scatter counts",
     "For each part, the executed maximum copy multiplicity times the whole output count divided by the original "
-    "part count is bounded by the power read as its concat gain count across the scaling family.",
+    "part count is bounded by a uniform positive constant times the power read as its concat gain count.",
     consequence=("concat_backward_scatter",),
 )
 

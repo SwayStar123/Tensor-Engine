@@ -143,6 +143,8 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
+    nan_on_empty_rows = True
+
     def visible_keys(self, op):
         # its weights are spread over these pairs (an attend sums over them)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))

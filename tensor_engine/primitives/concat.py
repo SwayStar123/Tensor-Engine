@@ -218,7 +218,11 @@ class Concat(Gather, Primitive):
         if along == "positions" and all(r.hidden == hidden for r in restricted):
             plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
             if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden)
+                parts = restricted + [KeyRestriction(pairs, MASKED) for pairs in plain]
+                geometry = concat_layout(op)
+                joins_keys = (geometry is not None and len(geometry[0][0]) == 3 + len(op.output.dims)
+                              and geometry[1] == 2)
+                return union_restrictions(parts, hidden, same_rows=joins_keys)
             if hidden == ZERO:
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
@@ -330,6 +334,10 @@ class Concat(Gather, Primitive):
         if any(tuple(value.shape[lead:]) != tuple(ctx.size(dim) for dim in tensor.dims)
                for tensor, value in zip(op.inputs, xs)):
             raise ValueError(f"{op.output.name}: concat feature extents differ from the build")
+        joined = attr_axes(self, op, None, "axis")[0]
+        for tensor, value in zip(op.inputs, xs):
+            dim = tensor.dims[joined]
+            ctx.check_extent(op, dim.name, dim, value.shape[lead + joined])
         rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
         if geometry is not None:
             prefixes, broadcast, fibres = geometry
@@ -345,7 +353,7 @@ class Concat(Gather, Primitive):
         elif any(x.shape[:lead] != rows for x in xs):
             raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
         xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
-        return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+        return torch.cat(xs, dim=lead + joined)
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole

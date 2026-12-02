@@ -43,7 +43,7 @@ from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, same_axes)
+                   key_position_count, own_first, visible_counts, same_axes, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -446,7 +446,13 @@ def shows_every_row(op) -> bool:
     over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
     through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
     joined or shifted on the way, a blocks or top-k mask) may show a row none."""
-    return op.attrs["mode"] == "window" and _own_pairs(op.inputs[0])
+    if op.attrs["mode"] != "window":
+        return False
+    count = op.attrs["count"]
+    scores = op.inputs[0]
+    shown = visible_keys(scores)
+    return (not isinstance(count, int) or count > 0) and _own_pairs(scores) and (
+        shown is None or shown.hidden != MASKED or not shown.empty)
 
 
 def _own_pairs(t) -> bool:

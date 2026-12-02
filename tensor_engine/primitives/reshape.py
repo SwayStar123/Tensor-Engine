@@ -574,8 +574,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):
+        value = xs[0]
+        if ctx.guard_shape_counts and value.numel() == 0:
+            raise ValueError(f"{op.output.name}: reshape RMS requires a nonempty input")
         if op.attrs.get("physical_identity"):
-            return xs[0]
+            return value
         sizes = [ctx.size(d) for d in op.output.dims]
         if "order" in op.attrs:
             return xs[0].permute(op.attrs["order"])
@@ -598,7 +601,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 raise ValueError(
                     f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
             return xs[0].reshape(*shape)
-        value = xs[0]
         select = op.attrs.get("select")
         if ctx.guard_shape_counts and select and "physical_index" not in op.attrs:
             lead = value.ndim - len(op.inputs[0].dims)
@@ -631,6 +633,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             kept[axis] = index
             value = value[tuple(kept)]
         if "position_index" in op.attrs or select:
+            if ctx.guard_shape_counts and value.numel() == 0:
+                raise ValueError(f"{op.output.name}: reshape RMS requires a nonempty output")
             shape = (*value.shape[:value.ndim - len(op.inputs[0].dims)], *sizes)
             if math.prod(shape) != value.numel():
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
@@ -647,7 +651,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def validate_shape(self, op, ctx):
         if selects_entries(op) and "physical_index" not in op.attrs:
             for k, (lo, hi) in (op.attrs.get("select") or {}).items():
-                if _crop_count(ctx.size(op.inputs[0].dims[k]), lo, hi) <= 0:
+                dim = op.inputs[0].dims[k]
+                size = ctx.size(dim)
+                ctx.check_extent(op, f"cropped feature axis {k}", dim, size)
+                if _crop_count(size, lo, hi) <= 0:
                     raise ValueError(f"{op.output.name}: feature crop selects no entries")
 
     def predict(self, op, xs, ctx):

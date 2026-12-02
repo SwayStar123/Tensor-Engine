@@ -37,7 +37,7 @@ from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives import expand
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.concat import Concat
+from tensor_engine.primitives.concat import Concat, concat_counts
 from tensor_engine.primitives.expand import Expand
 from tensor_engine.primitives.softmax import ScoreRows
 from tensor_engine import roles
@@ -45,6 +45,7 @@ from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
 from tensor_engine.step_constants import Stat
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
 from tensor_engine.tp.series import Floor, Origin, Scalar, Series, Term
@@ -540,6 +541,37 @@ def _concat_shape(**sizes):
     return Concat().validate_shape(op, SimpleNamespace(size=lambda d: (FEATURE_SIZES | sizes)[d.name]))
 
 
+def _concat_geometry(case):
+    graph = Graph(seq=ONE)
+    d = graph.dim("d", base_size=1)
+    parts = [graph.input(name, d, encoding="dense") for name in ("a", "b")]
+    if case in ("unrecorded", "unrecorded_broadcast"):
+        parts[0].layout = None
+    elif case == "recorded_broadcast":
+        parts[0].layout = ("batch", 1, d)
+    elif case == "unknown_extent":
+        parts[0].layout = ("batch", ("input", "a", 1), d)
+    if case in ("rank", "unrecorded", "feature_axis", "unknown_extent"):
+        axis = 2 if case == "feature_axis" else 1
+        op = graph.concat(parts, (d,), "joined", along="positions", physical_axis=axis).producer
+    else:
+        both = graph.dim("both", base_size=2)
+        op = graph.concat(parts, (both,), "joined").producer
+    return graph, op
+
+
+def _run_concat(case):
+    graph, op = _concat_geometry(case)
+    shapes = {"empty": (1, 0, 1), "rank": (2, 1), "feature_extent": (1, 2, 2),
+              "unrecorded_broadcast": (1, 1, 1)}
+    model = GraphModel(graph, None, {}, Shape({"d": 1, "both": 2}, {}, {}, base_seq=2, base_batch=1))
+    return model.execute(op, [torch.ones(shapes.get(case, (1, 2, 1))), torch.ones(1, 2, 1)], 0)
+
+
+def _count_concat(case):
+    return concat_counts(_concat_geometry(case)[1])
+
+
 def _physical(index: int):
     return _physical_layout_cases()[index][1]
 
@@ -576,6 +608,13 @@ CONCAT = {
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:Concat.validate_shape": Plant(lambda: _concat_shape(both=10), _concat_shape,
                                                                    raises=ValueError),
+    "tensor_engine.primitives.concat:Concat.run": guards(
+        _run_concat, ("clean",), [(case,) for case in
+                                 ("empty", "rank", "feature_extent", "recorded_broadcast", "unrecorded_broadcast")]),
+    "tensor_engine.primitives.concat:_concat_counts": guards(
+        _count_concat, ("clean",), [("unrecorded",), ("feature_axis",)], DerivationError),
+    "tensor_engine.primitives.concat:_concat_counts.<locals>.scale": guards(
+        _count_concat, ("clean",), [("unknown_extent",)], DerivationError),
     "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
