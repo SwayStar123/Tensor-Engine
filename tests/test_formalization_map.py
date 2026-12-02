@@ -206,6 +206,8 @@ def test_a_declared_exact_term_must_conclude_exactly(tmp_path, monkeypatch):
     dump.write_text(f"requested-root {root}\nconclusion {root} LE.le\n", encoding="utf-8")
     with pytest.raises(SystemExit, match=claim.name):
         fm.check_sides(dump)
+    with pytest.raises(SystemExit, match="exact_terms facts"):
+        fm.report(dump)
     dump.write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="stale dump"):
         fm.check_sides(dump)

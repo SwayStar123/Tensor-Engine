@@ -385,8 +385,10 @@ class Claim:
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
     read as exact on one side only); ``exact_terms``: an UPPER claim's declared two-sided terms, each proved by a fact
-    ``exact_term_<i>`` (trusted like ``bounds``: only its conclusion's head is checked), opting it into per-term credit
-    against the attainment tables (`formalization_map._sides_proved`; None: per claim); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    ``exact_term_<i>`` (trusted like ``bounds``: only its conclusion's head is checked). Declared, the claim keeps its
+    bridge when every term the attainment tables read as attained (exact, lower or conditional) is among them
+    (`formalization_map._sides_proved`; None: the per-claim rule); a crossover's reading of the terms is not checked.
+    ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
