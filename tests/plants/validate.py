@@ -34,7 +34,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
-from tests.test_own_rows import FORKS, failing_fork, reading
+from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, reading
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -316,12 +316,13 @@ def _read_ahead(*names: str, fork_fails: int = 0):
 OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                 Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
                 Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
-                      raises=OSError)),
-            "tensor_engine.validate:_own_rows.<locals>.received": Plant(
-                lambda: _read_ahead("a", "unrebuilt"), lambda: _read_ahead("a", "b"), raises=RuntimeError)}
+                      raises=OSError))}
 
 
 PLANTS = {
+    "tensor_engine.validate:_decoded": Plant(
+        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
+        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
     "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
