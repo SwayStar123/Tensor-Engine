@@ -76,6 +76,10 @@ MOE_GAUGES = [
 QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projection's scale cancels in its norm
     ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
+# Qwen3's per-head q / k norm gains are shared across the heads: their gradient sums the heads' terms, whose coherent
+# part (`gain_param_gradient`'s first term) is an upper bound only, n^1/2 above the witnessed noise term (OLMoE's norms
+# span the whole width: no copies)
+QK_NORM_ONE_SIDED = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq"))
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
@@ -106,16 +110,18 @@ def undetermined(dense, members):
 
 
 STARVED = "falls as experts^-1, and these rules do not follow it: `training=` leaves their lr, weight_decay undetermined"
-RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-               ("starved", EXPERTS, STARVED), HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
-               *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
+def raw_experts(*one_sided):
+    return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
+            ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+            *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
-NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-                      *undetermined(DENSE, (*EXPERTS, ROUTER))]
+def normalized_experts(*one_sided):
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+            *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -179,12 +185,12 @@ EXPECTED = {
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": RAW_EXPERTS,
-    "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
-    "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
+    "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
+    "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
+    "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
     "hf_glm4_moe": GLM_FINDINGS,

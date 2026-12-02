@@ -676,10 +676,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:
-  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
-    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
-    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
-    `test_engine_arm_executes_every_lint_fix[deepseek]`;
   - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
     L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
   - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` cite no rule term. Not #484:
@@ -688,9 +684,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
-    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
-    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
-    have a lower bound or a conditional premise (the noise-fires control stays).
+    undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
+    strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
+  - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
+    alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
+    reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper
+    only). Witness: `_stacked_moe(squashed=True)`'s second tanh read (its experts' silu change a Lipschitz bound),
+    `test_a_partly_witnessed_read_is_no_stability_conflict` (strict xfail). Such a row should be open, not a conflict.
+  - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
+    coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose

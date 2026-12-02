@@ -24,7 +24,7 @@ from functools import cache, lru_cache
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import Stated
+from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import is_envelope, is_mono
 from ..graph import Dim, Graph, Tensor
@@ -35,14 +35,6 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
-
-SPREAD_MEMBERS = Stated(
-    "spread feature softmax",
-    "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
-    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
-    "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
-    "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`)")
 
 OVER = Var("over_size")
 
