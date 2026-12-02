@@ -5095,6 +5095,34 @@
   "fast": 5.8,
   "slow": 28.3
  },
+ "tests/test_fixed_memory_optimum.py": {
+  "fast": {
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[fixed_batch-0]": 11.6,
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[ray:1:1-0]": 13.9,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_batch-0]": 17.3,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_tokens-0]": 6.4,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_tokens-0]": 32.2,
+   "test_the_default_preset_is_placed_in_a_regime_where_its_filter_is_clear_of_the_crossing[quad0-False]": 0.1,
+   "test_the_default_preset_is_placed_in_a_regime_where_its_filter_is_clear_of_the_crossing[quad1-True]": 0.1,
+   "test_the_engine_puts_each_setup_in_its_regime_with_its_own_exponent[fixed_batch]": 0.3,
+   "test_the_engine_puts_each_setup_in_its_regime_with_its_own_exponent[fixed_tokens]": 0.4
+  },
+  "slow": {
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[fixed_batch-1]": 11.6,
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[fixed_batch-2]": 11.0,
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[ray:1:1-1]": 13.6,
+   "test_mean_dominated_muon_converges_along_a_doubling_ladder_and_planted_faults_do_not[ray:1:1-2]": 13.9,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_batch-1]": 16.7,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_batch-2]": 16.9,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_tokens-1]": 6.3,
+   "test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss[fixed_tokens-2]": 6.6,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_batch-0]": 51.9,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_batch-1]": 50.1,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_batch-2]": 49.9,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_tokens-1]": 19.1,
+   "test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults_are_flagged[fixed_tokens-2]": 19.5
+  }
+ },
  "tests/test_fixpoint.py": {
   "fast": 29.6
  },

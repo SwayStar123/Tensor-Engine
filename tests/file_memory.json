@@ -230,6 +230,7 @@
  "tests/test_first_step_pool.py": 3.4,
  "tests/test_first_step_reading.py": 1.2,
  "tests/test_first_step_softmaxes.py": 5.3,
+ "tests/test_fixed_memory_optimum.py": 0.8,
  "tests/test_fixpoint.py": 1.5,
  "tests/test_fixpoint_cells.py": 1.7,
  "tests/test_float_decisions_coefficients.py": 1.1,
