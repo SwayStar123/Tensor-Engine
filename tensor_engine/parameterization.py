@@ -34,6 +34,8 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
+from .primitives import of
+from .primitives.base import floored_sources
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient, structure_mismatch)
@@ -88,15 +90,11 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's crossover (`solve._eps_crossovers`; along a chain, `far_side.Chain`), or a selection's
-    region its eps operand reads its base regime in (`route.eps_selections`), whose far side holds sizes the branch its
-    rule reads does not: ``side`` it ("past": the branch ends there; "below": an onset the branch holds only above;
-    "selection": outside ``tail``), where ``branch`` holds, a rule's ``fields`` are undetermined (``why``: why its far
-    side is not derived) and the fields in ``beyond`` take the far side's coefficients (`far_side`); a field in neither
-    keeps its coefficient there. ``orders``: the moment's (the selected count's) order along each axis it moves on, so
-    a joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose rows its location assumes
-    above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not
-    derived."""
+    """A floored divisor's crossover (`far_side.Chain`) or a selection's region (`route.eps_selections`): ``side`` it
+    ("past", "below" an onset, "selection": outside ``tail``), where ``branch`` holds, ``fields`` are undetermined
+    (``why``) and ``beyond`` holds the far side's coefficients; other fields keep theirs. ``orders``: the moment's
+    order per axis (a joint move read along ``axis``); ``premise``: the upstream floored norms its location assumes
+    above eps (`assumptions.floor_rows_above_eps`)."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -171,8 +169,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         for c in d.crossovers.get(key, ()):
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    from .primitives import of
-    from .primitives.base import floored_sources
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -235,31 +231,58 @@ Values = Callable[[Derivation], tuple[Mapping[str, Mapping], Mapping[str, tuple[
 
 def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], base: Mapping[str, Mapping],
                values: Values) -> dict[str, tuple[PastCrossover, ...]]:
-    """``entries`` (by rule or factor) with each floored divisor's crossover read against the far side along its axis
-    (`far_side.chain`): a field a regime past it changes carries that regime's coefficient (``beyond``), one it keeps
-    carries nothing; where the chain stops, every field resting on a crossover still ahead (the last derived regime's
-    own entries, or the base's) is undetermined with why from where it stops; a recorded crossover no regime flips (its
-    moment turned away first) gates nothing. ``base``: by key, each field's coefficient; ``values``: the same and the
-    entries in a far regime's derivation (raising `DerivationError` where none is rendered). Costs nothing without a
-    divisor's crossover."""
+    """``entries`` (by key) read against `far_side.chain`: a field a regime changes takes its coefficient (``beyond``);
+    where the chain stops, every field on a crossover still ahead is undetermined from there, and past a regime with a
+    crossover on another axis the base neither records nor reaches along it, every field. ``base`` and
+    ``values(far)``: by key, each field's coefficient (and a far regime's entries)."""
     out = {key: [p for p in found if p.tail is not None] for key, found in entries.items()}
+    recorded = {key: {(p.tensor, p.axis, p.side) for p in found} for key, found in entries.items()}
+    rendered: dict[int, tuple | str] = {}      # one render per far derivation, across the axes
     for axis, side in sorted({(p.axis, p.side) for found in entries.values() for p in found if p.tail is None}):
         chain = far_side.chain(d, axis, side)
-        why, at, before, last = chain.why, chain.at, base, None
+        why, at, ahead, before, last, declared = chain.why, chain.at, chain.ahead, base, None, set()
         for regime in chain.regimes:
-            try:
-                after, found = values(regime.derivation)
-            except DerivationError as error:
-                why, at = f"the far side renders no coefficients: {error}", regime.at
+            declared |= {name for name, _ in regime.flipped}     # their own crossings back are the base's
+            if id(regime.derivation) not in rendered:
+                try:
+                    rendered[id(regime.derivation)] = values(regime.derivation)
+                except DerivationError as error:
+                    rendered[id(regime.derivation)] = f"the far side renders no coefficients: {error}"
+            if isinstance(found := rendered[id(regime.derivation)], str):
+                why, at, ahead = found, regime.at, regime.ahead
                 break
+            after, found = found
             for key in out:
                 out[key] += _changed(regime, axis, side, before.get(key), after.get(key))
+                fresh = [p for p in found.get(key, ()) if _unreached(d, p, axis, declared, recorded[key])]
+                out[key] += _unrecorded(regime, axis, side, after.get(key) or before.get(key) or {}, fresh)
             before, last = after, (regime, found)
         stopped = entries if last is None else last[1]
         for key in out:
-            out[key] += [_stopped(p, last, why, at) for p in stopped.get(key, ())
-                         if p.tail is None and (p.axis, p.side) == (axis, side) and why is not None]
+            out[key] += [_stopped(p, last, why, at) for p in stopped.get(key, ()) if p.tail is None
+                         and (p.axis, p.side) == (axis, side) and why is not None and p.tensor in ahead]
     return {key: tuple(found) for key, found in out.items()}
+
+
+def _unreached(d: Derivation, p: PastCrossover, axis: str, declared: set, recorded: set) -> bool:
+    """Whether ``p``, a far regime's entry, crosses on another axis than ``axis`` where no base entry (``recorded``)
+    nor chain from the base along that axis reaches (``declared``: the regime's flips, whose crossings back are the
+    base's)."""
+    return (p.tail is None and p.axis != axis and p.tensor not in declared
+            and (p.tensor, p.axis, p.side) not in recorded
+            and p.tensor not in far_side.chain(d, p.axis, p.side).reached)
+
+
+def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping,
+                found: list[PastCrossover]) -> list[PastCrossover]:
+    """Past ``regime``, every field undetermined where its own entries ``found`` hold crossovers on other axes than
+    ``axis`` that the base's do not (their chains start from the base's)."""
+    if not found or not fields:
+        return []
+    tensor, branch = regime.flipped[0]
+    crossings = ", ".join(f"{p.tensor} along {p.axis} ({p.side})" for p in found)
+    return [PastCrossover(tuple(fields), tensor, axis, side, regime.at, branch, regime.orders[tensor], regime.premise,
+                          why=f"past it the far side crosses where the base records no crossover: {crossings}")]
 
 
 def _stopped(p: PastCrossover, last, why: str, at: float | None) -> PastCrossover:

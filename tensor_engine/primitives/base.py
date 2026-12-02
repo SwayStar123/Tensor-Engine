@@ -1821,10 +1821,10 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
     if found is None or not found[0].axes:
         return None
-    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
-                     for name, base in bases.items())
     if "branch" in op.attrs:
         return declared_branch(op.output.name, op.attrs["branch"])
+    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
+                     for name, base in bases.items())
     eps = default_eps(op) if found[2] != UNIT else None
     default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
     return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")

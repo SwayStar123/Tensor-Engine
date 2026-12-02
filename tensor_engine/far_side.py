@@ -1,15 +1,12 @@
 """The far side of floored divisors' crossovers along one axis: the regimes their moments move into, each derived with
 the crossing divisors' branches declared (`primitives.base.floor_bound`) and kept only where it is self-consistent.
 
-What the far side rests on (`assumptions.FAR_SIDE_CONTINUATION`): moving along the axis, the first divisor to meet
-its epsilon is the one with the earliest location (several at one location flip together); past it its moment lies on
-the other side, so that branch is the one read. Its coefficients are the solver's lexicographically maximal solve with
-that branch declared; the branch condition is verified on that solve (`inconsistency`), not imposed. Where it is slack,
-that solve is also the maximal one constrained to the branch, so it is the unique consistent maximal solution there
-(unique as the solver's maximal point is). Where it binds, a constrained solve exists but gives up a desideratum (the
-moment pinned at eps, or the change held below maximal update), and the near side does not continue into it at
-comparable base constants: reported not derived. Continuity places the next crossing: each moment, at its value at the
-regime's start, moves at its order in the new regime.
+What it rests on (`assumptions.FAR_SIDE_CONTINUATION`): moving along the axis, the divisor with the earliest location
+flips first (several at one location together), and the branch its moment moves into is read. Its coefficients are the
+solver's lexicographically maximal solve with that branch declared; the branch condition is checked on it
+(`inconsistency`), not imposed. Where the condition is slack, that solve is the maximal one constrained to the branch,
+unique as the solver's maximal point is; where it binds, the far side is reported not derived. A later crossing is
+placed by continuity: each moment, at its value at the regime's start, moves at its order in the new regime.
 """
 from __future__ import annotations
 
@@ -31,33 +28,41 @@ class Regime:
     """The regime starting where the divisors ``flipped`` (output name, the branch they move into) change branch, at
     ratio ``at`` to the base build along the chain's axis (None: not located; a located one rests on the floored rows
     ``premise`` names being above eps, `assumptions.floor_rows_above_eps`), derived with those branches declared;
-    ``orders``: each flipped moment's orders in the regime before, by axis."""
+    ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: the divisors crossing there."""
     flipped: tuple[tuple[str, str], ...]
     at: float | None
     premise: tuple[str, ...]
     orders: dict[str, tuple[tuple[str, Fraction], ...]]
     derivation: Derivation
+    ahead: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Chain:
     """The regimes beyond the base one along ``axis`` on ``side`` (`SIDES`), in order; ``why``: why the next one,
     through the crossovers of ``pending``, is not derived (None: no divisor crosses past the last), from ``at`` (ratio
-    to the base build: their location, or the last regime's start where none is derived)."""
+    to the base build: their location, or the last regime's start where none is derived); ``ahead``: every divisor
+    crossing past the last regime (a moment zero, or an eps of 0, crosses at no ratio)."""
     axis: str
     side: str
     regimes: tuple[Regime, ...]
     pending: tuple[str, ...] = ()
     why: str | None = None
     at: float | None = None
+    ahead: tuple[str, ...] = ()
+
+    @property
+    def reached(self) -> frozenset[str]:
+        """The divisors this chain flips or stops at."""
+        return frozenset(name for r in self.regimes for name, _ in r.flipped) | set(self.ahead)
 
 
 def chain(d: Derivation, axis: str, side: str) -> Chain:
     """``d``'s regimes along ``axis`` on ``side``, memoised on ``d`` (each costs one derivation)."""
     key = (axis, side)
-    if key not in d.far_memo:
-        d.far_memo[key] = _chain(d, axis, side)
-    return d.far_memo[key]
+    if key not in d.far_chains:
+        d.far_chains[key] = _chain(d, axis, side)
+    return d.far_chains[key]
 
 
 def _chain(d: Derivation, axis: str, side: str) -> Chain:
@@ -75,13 +80,14 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
                     if _ends(current, name, reading[0], step) and (reading[1] is None or 0 < reading[1] < math.inf)}
         if not crossing:
             return Chain(axis, side, tuple(regimes))
+        ahead = tuple(sorted(crossing))
         found = {name: _location(terms[name], start, order, known and start is not None, step)
                  for name, (order, _, known, _) in crossing.items()}
         unlocated = sorted(name for name in crossing if found[name] is None)
         if unlocated and len(crossing) > 1:
-            return Chain(axis, side, tuple(regimes), tuple(sorted(crossing)),
+            return Chain(axis, side, tuple(regimes), ahead,
                          f"{len(crossing)} divisors cross along {axis}, {', '.join(unlocated)} at no derived "
-                         f"location: the order of their crossings is not derived{_from(regimes, start)}", start)
+                         f"location: the order of their crossings is not derived{_from(regimes, start)}", start, ahead)
         early = (min if step > 0 else max)(found[name] for name in crossing) if not unlocated else None
         flipping = sorted(name for name in crossing if found[name] == early)
         # conservative: both ends are rounded toward the base, so an exact tie with the start can read as late
@@ -89,25 +95,26 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         if late:
             return Chain(axis, side, tuple(regimes), tuple(flipping),
                          f"{', '.join(late)}: located at {early:g}x along {axis}, beyond the regime's start "
-                         f"({start:g}x), which may then lie off its branch{_from(regimes, start)}", start)
+                         f"({start:g}x), which may then lie off its branch{_from(regimes, start)}", start, ahead)
         at = early if early is not None else start         # where a stop below gates from
         ops = {op.output.name: op for op in current.graph.ops}
         ruleless = [name for name in flipping if not primitives.of(ops[name]).floor_branches]
         if ruleless:
             return Chain(axis, side, tuple(regimes), tuple(flipping),
-                         f"{', '.join(ruleless)}: its rules read no floor-bound branch, so no far side is derived", at)
+                         f"{', '.join(ruleless)}: its rules read no floor-bound branch, so no far side is derived", at,
+                         ahead)
         flips = tuple((name, EPS_FREE if floor_bound(ops[name]) else EPS_DOMINATED) for name in flipping)
         declared = {**declared, **dict(flips)}
         if frozenset(declared.items()) in seen:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle", at)
+            return Chain(axis, side, tuple(regimes), tuple(flipping), f"the regimes along {axis} cycle", at, ahead)
         seen.add(frozenset(declared.items()))
         far = _derived(d, declared)
         why = far if isinstance(far, str) else inconsistency(far, sorted(declared), axis, side)
         if why is not None:
-            return Chain(axis, side, tuple(regimes), tuple(flipping), why, at)
+            return Chain(axis, side, tuple(regimes), tuple(flipping), why, at, ahead)
         premise = tuple(dict.fromkeys(premise + tuple(s for name in flipping for s in crossing[name][3])))
         orders = {name: _orders(current, ops[name]) for name in flipping}
-        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far))
+        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far, ahead))
         for name, (order, *_) in readings.items():     # each moment moves at its order up to the new start
             if terms[name] is not None and early is not None and start is not None:
                 terms[name] += [(Fraction(early), -order), (Fraction(start), order)]
@@ -160,8 +167,8 @@ def _derived(d: Derivation, declared: dict[str, str]) -> Derivation | str:
     """``d``'s source with the branches ``declared``, derived as ``d`` was (its public entry, optimizer, assumptions
     and arguments), memoised on ``d`` by the declaration; a str: why not."""
     key = frozenset(declared.items())
-    if key in d.far_memo:
-        return d.far_memo[key]
+    if key in d.far_derived:
+        return d.far_derived[key]
     if d.derived_by is None:
         found = "the derivation records no derive call to re-run (`Derivation.derived_by`)"
     else:
@@ -175,7 +182,7 @@ def _derived(d: Derivation, declared: dict[str, str]) -> Derivation | str:
                      else derive(graph, assumptions, *d.derived_with, optimizer=optimizer))
         except DerivationError as error:
             found = f"the far side's derivation fails: {error}"
-    d.far_memo[key] = found
+    d.far_derived[key] = found
     return found
 
 

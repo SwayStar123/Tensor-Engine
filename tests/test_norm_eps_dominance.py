@@ -15,9 +15,9 @@ from torch import nn
 import torch.nn.functional as F
 
 from tensor_engine.codegen import generate
-from tensor_engine.parameterization import coefficient_premises, factor_branches
+from tensor_engine.parameterization import COMPARED, coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
+from tensor_engine import ADAM, LION, SGD, derive, derive_for, far_side, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -767,21 +767,18 @@ def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
 def far_values(rule) -> dict:
     """``rule``'s coefficients past its crossovers: the far side's where it differs (`PastCrossover.beyond`), else its
     own."""
-    from tensor_engine.parameterization import COMPARED
     beyond = {name: value for p in rule.past_crossover for name, value in p.beyond}
     return {name: beyond.get(name, getattr(rule, name)) for name in COMPARED}
 
 
 def _far_rules(d, axis: str, side: str) -> dict:
     """The rules of ``d``'s one regime along ``axis`` on ``side`` (`far_side.chain`)."""
-    from tensor_engine import far_side
     (regime,) = far_side.chain(d, axis, side).regimes
     return parameterize(regime.derivation, ADAM)
 
 
 def _continues(rules, far) -> bool:
     """Whether every rule past its crossovers reads the far side's coefficients."""
-    from tensor_engine.parameterization import COMPARED
     return all(far_values(rule) == {name: getattr(far[rule.param], name) for name in COMPARED}
                for rule in rules.values())
 
@@ -1470,7 +1467,6 @@ def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_o
         (past,) = rule.past_crossover
         assert (past.side, past.branch, past.at) == ("below", "eps-dominated", pytest.approx(100))
         assert set(past.fields) >= {"init_std", "lr"} and "may then lie off its branch" in past.why
-    from tensor_engine.parameterization import COMPARED
     built = derive_for(_onset_l2(32), ADAM)
     declared, far = parameterize(built, ADAM), _far_rules(built, "width", "past")
     differ = {name: {f for f in COMPARED if getattr(rule, f) != getattr(far[name], f)}

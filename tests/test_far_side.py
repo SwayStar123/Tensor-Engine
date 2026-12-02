@@ -13,10 +13,11 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, _changed, factor_branches, format_table,
-                                            require_branch)
+from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued,
+                                            factor_branches, format_table, require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.solve import floor_reading
+from tensor_engine.validate import SMALL_SIZES, engine_slope, off
 from tests.derivation_grid import GRAPHS
 from tests.test_norm_eps_dominance import P402_EPS, SEEDS, _conformance, _gelu_feed, _scaled_mlp, far_values
 
@@ -68,7 +69,6 @@ def test_past_bs_crossover_the_eps_dominated_exponents_hold_on_the_shipped_path(
     row is derived (none undetermined by a floored divisor: its executed rows stay on the declared branch) and passes
     its calibrated band, while the near side's gain-gradient exponent is off there (the base graph's own rows past
     100x: `test_norm_eps_dominance`)."""
-    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
     d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
     (regime,) = far_side.chain(d, "width", "past").regimes
     past_widths = (256, 512, 1024)
@@ -215,3 +215,56 @@ def test_a_coefficient_one_side_does_not_derive_is_undetermined_without_raising(
         (p,) = _changed(regime, "width", "past", before, after)
         assert p.fields == ("lr", "eps") and not p.beyond and p.why == f"the {side} derives no such coefficient"
     assert _changed(regime, "width", "past", None, None) == []
+
+
+def _declared_chain(branches: dict[str, str]):
+    g = _chain_graph()
+    for op in g.ops:
+        if op.output.name in branches:
+            op.attrs["branch"] = branches[op.output.name]
+    return derive_for(g, ADAM)
+
+
+def test_every_declared_divisor_is_checked_not_only_the_just_flipped(monkeypatch):
+    """n1 declared eps-free on its falling moment (its branch ends at once) under a consistent n2: checking n2 alone
+    passes, checking both names n1; along the chain, the second regime's check receives both declared names."""
+    d = _declared_chain({"n1": EPS_FREE, "n2": EPS_DOMINATED})
+    assert far_side.inconsistency(d, ["n2"], "width", "past") is None
+    assert far_side.inconsistency(d, ["n1", "n2"], "width", "past").startswith("n1: on its eps-free branch")
+    seen = []
+
+    def recorded(far, names, axis, side):
+        seen.append(names)
+        return None
+
+    monkeypatch.setattr(far_side, "inconsistency", recorded)
+    far_side.chain(derive_for(_chain_graph(), ADAM), "width", "past")
+    assert seen == [["n1"], ["n1", "n2"]]
+
+
+def _base_entry() -> PastCrossover:
+    return PastCrossover(("lr",), "norm", "width", "past", 100.0, EPS_FREE, (("width", Fraction(-2)),))
+
+
+def test_a_far_regimes_crossover_on_an_axis_the_base_does_not_reach_gates_every_field():
+    """Past B's crossover a far regime recording a crossover along heads that neither the base's entries nor a chain
+    from the base along heads reaches: every field of that key is undetermined past the regime's start, naming it; one
+    the base records gates nothing."""
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    lr = {"k": {"lr": Mono()}}
+    elsewhere = PastCrossover(("lr",), "n9", "heads", "past", 5.0, EPS_FREE, (("heads", Fraction(-1)),))
+    (p,) = _continued(d, {"k": (_base_entry(),)}, lr, lambda far: (lr, {"k": (elsewhere,)}))["k"]
+    assert (p.fields, p.tensor, p.axis, p.beyond) == (("lr",), "norm", "width", ())
+    assert p.at == pytest.approx(100) and p.why.endswith("n9 along heads (past)")
+    known = (_base_entry(), elsewhere)
+    assert _continued(d, {"k": known}, lr, lambda far: (lr, {"k": (elsewhere,)}))["k"] == ()
+
+
+def test_a_far_side_that_renders_no_coefficients_leaves_the_base_entries_undetermined():
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+
+    def fails(far):
+        raise DerivationError("planted")
+
+    (p,) = _continued(d, {"k": (_base_entry(),)}, {"k": {"lr": Mono()}}, fails)["k"]
+    assert p.fields == ("lr",) and p.why == "the far side renders no coefficients: planted"

@@ -14,9 +14,10 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.model_zoo.models import readout_into_stack
-from tensor_engine.primitives.base import EPS_DOMINATED, floor_certificate, other_eps
+from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE, floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
+from tests.test_far_side import _declared_chain
 from tests.plants import Plant, guards
 
 NOT_CHECKS = {
@@ -94,7 +95,11 @@ def _b():
 
 def _inconsistency(case: str):
     """`far_side.inconsistency` on B's far side (clean), on an eps-dominated branch declared on an L2 norm's growing
-    moment, and on `readout_into_stack`'s far side, whose trained moment leaves its branch."""
+    moment, on `readout_into_stack`'s far side, whose trained moment leaves its branch, and on a chain whose earlier
+    declared divisor is inconsistent (``earlier`` names it, ``later`` only the consistent one)."""
+    if case in ("earlier", "later"):
+        d = _declared_chain({"n1": EPS_FREE, "n2": EPS_DOMINATED})
+        return far_side.inconsistency(d, ["n1", "n2"] if case == "earlier" else ["n2"], "width", "past")
     if case == "clean":
         (regime,) = far_side.chain(_b(), "width", "past").regimes
         return far_side.inconsistency(regime.derivation, ["norm"], "width", "past")
@@ -172,7 +177,8 @@ PLANTS = {
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(lambda: _declared(1e-1), lambda: _declared(1e-4))),
     "tensor_engine.far_side:inconsistency": (Plant(lambda: _inconsistency("grows"), lambda: _inconsistency("clean")),
-                                             Plant(lambda: _inconsistency("trained"), lambda: _inconsistency("clean"))),
+                                             Plant(lambda: _inconsistency("trained"), lambda: _inconsistency("clean")),
+                                             Plant(lambda: _inconsistency("earlier"), lambda: _inconsistency("later"))),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),

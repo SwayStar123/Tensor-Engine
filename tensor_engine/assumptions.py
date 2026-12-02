@@ -169,7 +169,8 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"floor_branch": ("floored divisor base branch", "floored divisor declared branch"), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor base branch", "floored divisor declared branch"),
+          "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
@@ -1949,11 +1950,12 @@ FAR_SIDE_CONTINUATION = Stated(
     "floored divisor far side",
     "past a floored divisor's crossover its branch is the one its moment moved into, and the coefficients are that "
     "branch's own maximal solve (the branch declared, every other input the same), checked self-consistent there (its "
-    "moment's init and trained orders keep to it). Its base constants are assumed to be the near side's coefficients "
-    "at the crossover; the O(1) of the transition is left open, and nothing applies the far side's coefficients "
-    "(`require_branch` refuses them past the crossover). Another consistent solution can exist, the near branch with "
-    "its moment held on its side by rescaling other weights; it is not the continuation of the near side's "
-    "coefficients.")
+    "moment's init order keeps to the branch, and on the eps-dominated one its trained order too; on the eps-free one "
+    "a change only adds to the moment). Its base constants are assumed to be the near side's coefficients at the "
+    "crossover, the O(1) of the transition taken as 1; a later crossing in a chain is placed with it at 1, so its "
+    "location is assumed likewise. Nothing applies the far side's coefficients (`require_branch` refuses them past the "
+    "crossover). Another consistent solution may exist (the near branch with its moment held on its side by "
+    "rescaling other weights); it is not read.")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).
