@@ -71,6 +71,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
                            beside, floor_attained, floor_branch)
 from ..capture import Law
+from ..counts import position_scale
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
@@ -1056,13 +1057,12 @@ class Primitive:
         """How ``op``'s own mask narrows the pairs of the contraction behind its logits, ``own`` counts: `HIDES_PAIRS`
         where it shows its readers fewer of them (the default: a normaliser says where it does not), `SHORT_ROWS` where
         some rows normalise over fewer keys than the ``own.keys`` its backward rule divides the cotangent by, else None
-        (`softmax.causal_narrows`)."""
+        (`softmax.causal_narrows`).
+        Top: pairs hidden, `whole_pairs` then holds for no reader."""
         return HIDES_PAIRS
 
-    def positions_match(self, graph: Graph, op: Op) -> bool:
-        """Whether ``op``'s declared position counts are its operands' exact derived ones (`counts.position_scale`) on
-        ``graph``'s scales: what its builder recorded as ``positions_match``, for `rematch`."""
-        raise NotImplementedError(f"{self.kind} records no positions_match")
+    # (input, own count's field): the inputs whose exact derived position count the op declares (`positions_match`)
+    positioned: tuple[tuple[int, str], ...] = ()    # Top: none, the op records no ``positions_match``: never whole
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2630,13 +2630,21 @@ def consume(t, reader=None, index: int | None = None) -> None:
         c.attrs["narrowed" if how == HIDES_PAIRS else "short_rows"] = True
 
 
+def positions_match(positioned, graph: Graph, inputs, counts: PairCounts, building: bool = False) -> bool:
+    """Whether ``counts`` are the exact derived position counts (`counts.position_scale`) of the ``inputs`` an op
+    declares them for (its `Primitive.positioned`)."""
+    return all(position_scale(graph, inputs[i], building) == getattr(counts, field) for i, field in positioned)
+
+
 def rematch(graph: Graph) -> None:
-    """Every ``positions_match`` kept only where it holds on ``graph``'s own scales too (after `Graph.along`: a derived
-    count's dominant term may differ)."""
+    """Every ``positions_match`` a builder recorded kept only where it holds on the finished ``graph``'s own scales:
+    an extent recorded after the op, or (after `Graph.along`) a derived count's dominant term, may differ."""
+    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from . import of
-    for op in graph.ops:
-        if op.attrs.get("positions_match"):
-            op.attrs["positions_match"] = of(op).positions_match(graph, op)
+    with rule_memo.scope():
+        for op in graph.ops:
+            if op.attrs.get("positions_match"):
+                op.attrs["positions_match"] = positions_match(of(op).positioned, graph, op.inputs, own_counts(op))
 
 
 def reconsume(graph: Graph) -> None:

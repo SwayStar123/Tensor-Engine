@@ -11,7 +11,6 @@ from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_GRADIENT_INDEPENDENCE,
                            PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
-from ..counts import position_scale
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
@@ -20,9 +19,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
                         SumGains, Under, Var, activation_gain, aligned_reading, claim, present, semantics,
                         trained_common)
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, PairCounts, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation, own_counts, unknown_value)
+                   forward_accumulation, positions_match, unknown_value)
 from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -70,13 +69,6 @@ OVER = Var("over_size")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
 
 
-def _operands_match(graph: Graph, a: Tensor, b: Tensor, keys: Mono, queries: Mono, building: bool = False) -> bool:
-    """Whether ``keys`` and ``queries`` are the exact derived position counts of ``b`` and ``a``
-    (`counts.position_scale`)."""
-    executed = (position_scale(graph, b, building), position_scale(graph, a, building))
-    return None not in executed and executed == (keys, queries)
-
-
 def _score_gradient(name: str, aligned: str, other: Expr, count: Expr) -> Expr:
     """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
     for b) of the score gradient times the other operand, as claim ``aligned`` where `aligned_reading` takes it, else
@@ -97,6 +89,7 @@ class Contract(Primitive):
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
+    positioned = ((1, "keys"), (0, "queries"))
     output_factor = True
     bilinear_score = True
 
@@ -141,11 +134,9 @@ class Contract(Primitive):
         keys, queries = graph.seq if keys is None else keys, graph.seq if queries is None else queries
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=keys, queries=queries,
-                         positions_match=_operands_match(graph, a, b, keys, queries, building=True),
+                         positions_match=positions_match(Contract.positioned, graph, (a, b), PairCounts(keys, queries),
+                                                         building=True),
                          **count_attrs(key_count))
-
-    def positions_match(self, graph, op):
-        return _operands_match(graph, *op.inputs, *own_counts(op)[:2])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

@@ -27,6 +27,7 @@ from tensor_engine.claims.core import claims_used, growing, regimes_read
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph, total_size
 from tensor_engine.primitives.base import whole_pairs
+from tensor_engine.solve import unstepped_graph
 from tests import bands
 from tests.patching import patch_claim, with_constants
 from tests.coherence import coherent
@@ -963,7 +964,8 @@ def test_a_count_outgrown_along_a_ray_breaks_the_one_term_reading():
     the declared t. Executed through the shipped contract (n + n^2 positions, unit queries and score gradients): the
     keys' gradient is n + n^2 per entry against the reading count (n) * 1 * 1: short by n + 1. The mapped graph
     re-derives the match, as a graph built on the ray has it: nothing is whole there; on rays where the tokens still
-    dominate the credit stays."""
+    dominate the credit stays. An extent recorded after the ops (the tokens' as seq^2) is read where a derivation
+    starts (`solve.unstepped_graph`)."""
     import torch
     from tensor_engine import torch_ops
     for n in (4, 16, 64):
@@ -980,6 +982,10 @@ def test_a_count_outgrown_along_a_ray_breaks_the_one_term_reading():
         assert not any(op.attrs["positions_match"] or whole_pairs(op)
                        for op in outgrown.ops if op.kind in ("contract", "attend"))
         assert not _position_sums_read(outgrown)
+    late = _sequence_attention()
+    late.position_extents[("tokens", 1)] = (4, Mono.of(seq=2))
+    _assert_credit_given(late)
+    _assert_credit_withheld(unstepped_graph(late, None)[0])
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():

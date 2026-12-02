@@ -13,7 +13,6 @@ from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENC
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
-from ..counts import position_scale
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
@@ -26,7 +25,7 @@ from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
+                   forward_accumulation, positions_match, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -52,6 +51,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
+    positioned = ((1, "keys"),)
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
@@ -150,11 +150,8 @@ class Attend(Primitive):
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
-                         positions_match=position_scale(graph, v, building=True) == shown.keys,
+                         positions_match=positions_match(Attend.positioned, graph, (probs, v), shown, building=True),
                          **count_attrs(key_count))
-
-    def positions_match(self, graph, op):
-        return position_scale(graph, op.inputs[1]) == op.attrs["keys"]
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys
