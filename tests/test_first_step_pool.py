@@ -404,16 +404,25 @@ def _explicit_slot_moments(p, sigma, kappa):
 
 def test_slot_polynomials_are_the_explicit_coefficients_moments():
     """`pool.slot_polynomials` (the per-row moments `_slot_kurtoses` takes the expectation of) equal the explicit
-    coefficient matrices' moments at every weight draw, at unequal value variances: an identity, up to the roundoff of
-    the polynomial's terms (64 ulps of their absolute sum)."""
+    coefficient matrices' moments at every weight draw, at unequal value variances: an identity, up to roundoff (Higham
+    3.5: gamma_n of the absolute sum for n rounded operations on a term's path, pow counted as two units)."""
     kappa, variances = 9.0, (1.0, 4.0, 0.25, 1.0)
     p = _slot_weights(1000, np.random.default_rng(5))
     explicit = _explicit_slot_moments(p, np.sqrt(variances), kappa)
     polynomials = pool_module.slot_polynomials(variances, kappa)
+    slots, unit = p.shape[1], np.finfo(float).eps / 2
+
+    def gamma(n):
+        return n * unit / (1 - n * unit)
+    # explicit (positive terms): c = p_s (delta - p_k) sigma_k, its square and fourth, the sum over k, the fourth moment's
+    # formula, the sum over slots
+    explicit_ops = 3 + 2 + (slots - 1) + 4 + (slots - 1)
     for row, pair in zip(explicit, polynomials):
         for value, poly in zip(row, pair):
             terms = PowerSums(tuple((abs(c), f) for c, f in poly.terms))(p)
-            assert np.all(np.abs(poly(p) - value) <= 64 * np.finfo(float).eps * (terms + np.abs(value)))
+            # a term: pow, weight, the sum over the slots, the product of its factors, its coefficient, the sum of terms
+            ops = 2 + 1 + (slots - 1) + max(len(f) for _, f in poly.terms) - 1 + 1 + len(poly.terms) - 1
+            assert np.all(np.abs(poly(p) - value) <= gamma(ops) * terms + gamma(explicit_ops) * np.abs(value))
 
 
 def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
