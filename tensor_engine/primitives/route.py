@@ -39,8 +39,9 @@ import dataclasses
 import functools
 import math
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
+from types import MappingProxyType
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
@@ -1054,10 +1055,11 @@ class SelectionTail:
             return None
         return f"the {' and the '.join(outside)} build{'s lie' if len(outside) > 1 else ' lies'} outside it"
 
-    def crossed_by(self, axis: str, ratios, steps: int) -> bool:
-        """Whether a measurement along ``axis`` at ``ratios`` (to its base build), each build run ``steps`` long,
-        compares builds it does not admit."""
-        return any(self.refusal({axis: ratios[0]}, {axis: r}, (steps, steps)) is not None for r in ratios)
+    def crossed_by(self, axis: str, ratios, steps: int, held: Mapping[str, float] = MappingProxyType({})) -> bool:
+        """Whether a measurement along ``axis`` at ``ratios`` (to its base build), the other axes at ``held``, each
+        build run ``steps`` long, compares builds it does not admit."""
+        return any(self.refusal({**held, axis: ratios[0]}, {**held, axis: r}, (steps, steps)) is not None
+                   for r in ratios)
 
     def __str__(self) -> str:
         def base(count: Count) -> str:

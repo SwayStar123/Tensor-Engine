@@ -846,7 +846,8 @@ secrets and local paths out of the tree at every commit.
    - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
      replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB, plus the second sweep). The
      VM's declared memory caps that sweep's widest build (`TENSOR_ENGINE_RUNNER_MEMORY_GB`, default 16: ratio 16;
-     64 or more: uncapped); below its widest meeting the gate reports the lost coverage and R9 stays open. VM I of 8
+     64 or more: uncapped), refused where the process's cgroup or physical memory is below the tier's need; a sweep
+     capped below its widest meeting fails the gate and R9 stays open. VM I of 8
      runs `TENSOR_ENGINE_RUNNER_MEMORY_GB=64 python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
      --junitxml=<file>`
      (`tools/shard_run.py` runs train tiers only);

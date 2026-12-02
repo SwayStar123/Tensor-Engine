@@ -80,7 +80,8 @@ def _gate(model: str, name: str, cells, result) -> list[str]:
     """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
     not failing as listed with a row measured but not read in either sweep (`Cell.lost`: its coverage lost, so no
     crossover, straddle or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a coefficient
-    the theory leaves open or a rule it does not derive for the run) or an underpowered row passes."""
+    the theory leaves open or a rule it does not derive for the run) or an underpowered row passes. Lost coverage fails
+    whatever the cell's status: a listed failure hides no other row."""
     listed_cells = _listed(model)
     problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(listed_cells)
                 if n == name and coefficient not in cells[name]]
@@ -90,11 +91,19 @@ def _gate(model: str, name: str, cells, result) -> list[str]:
                 f"{_past_every_meeting(model, result)}"
                 for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
-            problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
+            problems += lost if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
         else:
             problems += lost or ([f"listed miss {name} {coefficient} does not fail ({cell.status.name}): "
                                   f"{cell.reason}"] if listed_cell else [])
     return problems
+
+
+def _sweep_gate(model: str, result) -> list[str]:
+    """Why the run's second sweep breaks the gate whatever cells it reaches: refused (its builds not integral, or wider
+    than the runner builds, `coverage_replica.past_widest`), or its rows still crossing a meeting."""
+    sweep = result.sweeps.get("width")
+    return [] if sweep is None or not (sweep.refused or sweep.unplaced) else [
+        f"second sweep {sweep}: {_past_every_meeting(model, result)}"]
 
 
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover(monkeypatch):
@@ -120,12 +129,21 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
         assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
             "coverage lost"], kind
-    # a second sweep the runner's memory caps (`coverage_replica.past_widest`) leaves its rows lost, and says why
+    # a second sweep the runner's memory caps (`coverage_replica.past_widest`) leaves its rows lost, and says why, in
+    # a listed failing cell too; refused, it fails the model's gate with no cell losing a row (a gradient-only meeting)
     capped = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
         (("w", "open lr", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})
     straddled = Cell(Outcome.UNDETERMINED, "", (row,), lost=((Unresolved.STRADDLED, row),))
     problems = gate(unlisted, {unlisted: {"lr": {"width": straddled}}}, capped)
     assert len(problems) == 1 and problems[0].startswith("coverage lost") and "exceeds the 16x" in problems[0]
+    failing = Cell(Outcome.FAILED, "planted", (row,), lost=((Unresolved.STRADDLED, row),))
+    assert [p.split(":")[0] for p in gate(listed_name, {listed_name: {listed_coefficient: {"width": failing}}},
+                                          capped)] == ["coverage lost"]
+    (refused,) = _sweep_gate(model, capped)
+    assert refused.startswith("second sweep refused: its widest build, 128x, exceeds the 16x"), refused
+    unplaced = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
+        (("w", "open lr", 2.0),), (4.0, 8.0, 16.0), unplaced="selection tail of w along width at an unknown ratio")})
+    assert len(_sweep_gate(model, unplaced)) == 1 and _sweep_gate(model, run) == []
     open_cell = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
     assert gate(unlisted, {unlisted: {"lr": {"width": open_cell}}}, run) == []
     texted = Cell(Outcome.UNDETERMINED, "", (f"own     {unlisted} UNDETERMINED: {Unresolved.CROSSOVER.value}",))
@@ -272,6 +290,16 @@ def test_the_open_lrs_are_the_runs_branched_lrs(model, replica_conformance, reco
     past = result.past.get("width")
     widths = () if past is None else tuple(past.ratios["width"])
     assert set(open_lrs(model, widths)) == _branched(result)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_second_sweep_runs_past_every_meeting(model, replica_conformance, record_property):
+    """The run's second sweep is neither refused nor left crossing a meeting (`_sweep_gate`): a runner too small for it
+    fails here, whichever cells its rows reach."""
+    result, digest = measured(model)
+    record_property(f"{DIGEST} {model}", digest)
+    problems = _sweep_gate(model, result)
+    assert not problems, "\n".join(problems)
 
 
 def _open(model: str) -> tuple[str, ...]:

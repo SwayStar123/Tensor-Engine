@@ -204,14 +204,14 @@ def _cell(param: str, coefficient: str, keys, found: list, level: float, why: Ma
 def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, level: float) -> tuple[list, list, list]:
     """``keys``' checks from the base sweep (``base``, by key), row by row: a row unread or undetermined in the base
     sweep (not refuted there) that the run past every meeting it crosses (``past``: its checks by key and `_Shifts`,
-    or None; `validate.PastSweep`) gives a usable verdict (not undetermined, `_outcome`), read from that run; a failure
-    there kept beside the base row. With the rows read from it, and its rows measured but not read
+    or None; `validate.PastSweep`) reads whole (every unit read, a verdict not undetermined, `_outcome`), read from that
+    run; a failure there otherwise kept beside the base row. With the rows read from it, and its rows measured but not read
     (`Check.unresolved`) beside a base row judged instead."""
     later, beyond = past or ({}, None)
     found, moved, lost = [], [], []
     for k in keys:
         mine, theirs = base.get(k), later.get(k)
-        if (theirs is not None and _outcome(theirs, level) is not Outcome.UNDETERMINED
+        if (theirs is not None and theirs.unmeasured is None and _outcome(theirs, level) is not Outcome.UNDETERMINED
                 and (mine is None or (mine.undetermined is not None and mine.refuted is None))):
             found.append((k, theirs, beyond))
             moved.append(k)
