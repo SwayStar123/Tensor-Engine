@@ -2503,24 +2503,25 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 
 def read_by(op) -> None:
-    """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
-    passes their pairs on (`Primitive.pair_inputs`)."""
+    """Record ``op``'s reads of the contractions behind its inputs (`record_read`; their pair counts only through the
+    inputs it sends a gradient to), unless it only passes their pairs on (`Primitive.pair_inputs`)."""
     from . import of
     if of(op).pair_inputs(op):
         return
     for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        if not stopped:
-            record_read(x, op)
+        record_read(x, op, counted=not stopped)
 
 
-def record_read(t, reader=None) -> None:
-    """Record a read of ``t`` (by op ``reader``, None: a loss): `read_pairs`, and mark ``narrowed`` (never reset) each
-    contraction behind it unless the read leaves all its pairs to the reader: no key mask on the way, the counts the
-    reader declares (``keys`` / ``queries``) its own, and its mask (`Primitive.narrows`) hiding none of them. A
-    contraction a reader narrows stays narrowed for every later reader, whatever they show."""
+def record_read(t, reader=None, counted: bool = True) -> None:
+    """Record a read of ``t`` (by op ``reader``, None: a loss): `read_pairs` where ``counted`` (a gradient flows), and
+    mark ``narrowed`` (never reset) each contraction behind it, gradient or not, unless the read leaves all its pairs to
+    the reader: no key mask on the way, the counts the reader declares (``keys`` / ``queries``) its own, and its mask
+    (`Primitive.narrows`) hiding none of them. A contraction a reader narrows stays narrowed for every later reader,
+    whatever they show."""
     from . import of
-    read_pairs(t)
-    for c, shown in _reached(t):
+    if counted:
+        read_pairs(t)
+    for c, shown in _reached(t, gradient=False):
         own = own_counts(c)
         declared = {} if reader is None else {k: reader.attrs[k] for k in ("keys", "queries") if k in reader.attrs}
         if shown is not None or any(count != getattr(own, k) for k, count in declared.items()) or (

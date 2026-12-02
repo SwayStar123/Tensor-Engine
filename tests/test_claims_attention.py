@@ -670,10 +670,12 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
     assert not _reads(scores.producer, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS
 
 
-def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False) -> Graph:
+def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False,
+                 detached: bool = False) -> Graph:
     """Two fixed query positions (recorded in the queries' layout) over the sequence's keys, softmax ``mask`` (its
     counts declared as the contraction's unless ``counts`` is False, which leaves them at the graph's sequence);
-    ``extra_reader``: a second, unmasked softmax and attend of the same scores."""
+    ``extra_reader``: a second, unmasked softmax and attend of the same scores; ``detached``: the softmax reads the
+    scores through a stop_gradient."""
     g = Graph(seq=Mono.of(seq=1))
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
@@ -682,7 +684,8 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
     given = dict(queries=ONE)
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", **given)
     values = g.linear(memory, head, "W_v")
-    out = g.attend(g.softmax(scores, "probs", mask=mask, **(given if counts else {})), values, "attended", **given)
+    logits = g.stop_gradient(scores) if detached else scores
+    out = g.attend(g.softmax(logits, "probs", mask=mask, **(given if counts else {})), values, "attended", **given)
     if extra_reader:
         out = g.add(out, g.attend(g.softmax(scores, "all_probs", mask="none", **given), values, "all_attended",
                                   **given), "total")
@@ -776,6 +779,18 @@ def test_a_second_unmasked_reader_does_not_restore_a_causally_narrowed_contracti
     _assert_causal_shortfall()
     _assert_credit_withheld(_rectangular(extra_reader=True))
     _assert_credit_given(_rectangular("none"))
+
+
+def test_a_causal_softmax_of_detached_scores_still_narrows_the_contraction():
+    """Negative control: the causal softmax reads the scores through a stop_gradient. No gradient reaches the
+    contraction, but the weights the attend reads are the masked ones (the executed numbers of
+    `_assert_causal_shortfall`), so the record follows the reads, not the gradients; unmasked, the same graph is
+    whole."""
+    _assert_causal_shortfall()
+    graph = _rectangular(detached=True)
+    assert _op(graph, "contract").attrs["narrowed"]
+    _assert_credit_withheld(graph)
+    assert all(whole_pairs(op) for op in _rectangular("none", detached=True).ops if op.kind in ("contract", "attend"))
 
 
 def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term_reading():

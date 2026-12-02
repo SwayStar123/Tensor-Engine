@@ -343,7 +343,8 @@ def causal_narrows(op, own: PairCounts) -> bool:
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
-    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    exponent where the keys do not outgrow the queries, `causal_narrows`). A restricted input already sets which keys
+    each query sees, so its softmax takes no mask of its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     return pairs_of(graph, x, keys, queries, MASKED)

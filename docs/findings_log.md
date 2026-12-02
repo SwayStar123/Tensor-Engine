@@ -10,7 +10,7 @@ is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is ove
 Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
 ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
 position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
-stated as `no local concentration`. Nine executed counterexamples (shipped ops under autograd, deterministic):
+stated as `no local concentration`. Ten executed counterexamples (shipped ops under autograd, deterministic):
 - A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
   on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
   gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
@@ -23,9 +23,10 @@ stated as `no local concentration`. Nine executed counterexamples (shipped ops u
 - 2 queries over N keys through the causal softmax and attend, zero logits, unit gradients: probabilities RMS
   sqrt(3/4N), value gradient RMS sqrt(5/2N), reading N^-1 * 2: short by sqrt(5N/8). A causal mask over more keys than
   queries shows a query min(queries, keys) keys. Not covered by `no local concentration`: the softmax rule's weight
-  exponent is low there by (keys / queries)^1/2 for any tensors.
-- The same with the softmax's counts left at the default, and with a second unmasked reader of the scores: the
-  contraction a causal (or counts-mismatched) reader narrowed stays narrowed for every later reader.
+  scale is low there by at least (keys / queries)^1/2 for any tensors.
+- The same with the softmax's counts left at the default, with a second unmasked reader of the scores, and with the
+  softmax reading the scores through a stop_gradient: the contraction a causal (or counts-mismatched) reader narrowed
+  stays narrowed for every later reader, and the record follows reads, not gradients.
 - A softmax declaring seq^2 keys over a contraction of seq keys: rms(p) = 1/T, rms(dv) = 1, reading 1/T: short by T.
 - Heads H = h with D = h value coordinates, both operands in one head at sqrt H: weights gradient RMS D sqrt H against
   the reading D: short by sqrt H, on a ray where the count D shrinks along heads yet K_eff is one.
