@@ -18,7 +18,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.spectral_law import Spectrum, spectral_law
 from tensor_engine.step_constants import chi_mean
 
-# The law is certified on its mass, mean and second moment to CHECKED (relative); the closed-form references below
+# The law is checked on its mass, mean and second moment to CHECKED (relative); the closed-form references below
 # are exact to 1e-12, so a smooth statistic of the law is compared to it at CHECKED relative.
 RELATIVE = SL.CHECKED
 # Monte Carlo gaps are judged at three standard errors (a normal quantile of 0.9987, one sided)
