@@ -439,8 +439,6 @@ DEFECTS: tuple[Site, ...] = (
          'assert abs(slope - exponent) < 0.1, (exponent, slope)', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_update_norms.py', 'test_adamuon_step_two_keeps_the_sign_pattern_of_two_terms',
          'pytest.approx(_op(momentum.sign()), rel=0.02)', 1, MC_TOL),
-    Site('bare-tolerance', 'tests/test_update_norms.py', 'test_balanced_correlation_map_is_nearly_linear',
-         'assert abs(f(rho) - rho) < 0.02', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_update_norms.py',
          'test_newton_schulz_of_sign_lifts_a_width_independent_number_of_modes',
          'pytest.approx(_lifted_modes(steps, k), rel=0.15)', 1, MC_TOL),

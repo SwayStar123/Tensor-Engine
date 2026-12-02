@@ -38,6 +38,11 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 F = Fraction
+
+
+def decay_factor(opt, betas, a, rows, cols):
+    transform = opt.param_groups[0]["transform"]
+    return decay_correlation_factor(transform.momentum_filter(betas), transform.correlation_map(rows, cols), a)
 n = Mono.of(width=1)
 
 
@@ -150,7 +155,7 @@ def test_tangent_momentum_counts_the_coherence_once():
     unit = 2.0 ** -53
     terms = math.ceil(math.log(2 * unit) / math.log(a))
     budget = 4 * unit * float(beta / (1 - a * beta)) + (terms + 8) * unit * float(K)
-    factor = decay_correlation_factor(opt.param_groups[0]["transform"], (float(beta), 0.99), float(a), size, size)
+    factor = decay_factor(opt, (float(beta), 0.99), float(a), size, size)
     assert abs(factor - float(K)) <= budget
     with torch.no_grad():
         weight.add_(torch.randn(size, size, generator=gen, dtype=torch.float64))
@@ -234,7 +239,7 @@ def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
     opt = EngineOptimizer([{"optimizer": LION, "betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": 1.0,
                             "direction": "lion"}])
-    assert decay_correlation_factor(opt.param_groups[0]["transform"], (0.0, 0.5), a, size, size) == 1.0
+    assert decay_factor(opt, (0.0, 0.5), a, size, size) == 1.0
     radii, burn, steps, offset = [], 20 * size, 200 * size, 0.0
     for t in range(burn + steps):
         noise = torch.where(torch.rand(size, size, generator=gen, dtype=torch.float64) < 0.75, -3.0, 9.0)
@@ -282,7 +287,7 @@ def test_iid_gradients_hold_the_radius_only_when_centred(a, law):
     stationary = (eta * eta * g2 - 2 * a * eta * mu * stationary_mean) / (1 - a * a)
     K = (1 - a * a) * stationary / (eta * eta * g2)
     assert K == (1 / (1 - a) if mu else 1)
-    assert decay_correlation_factor(opt.param_groups[0]["transform"], (0.0, 0.99), float(a), 1, 2 ** steps) == 1.0
+    assert decay_factor(opt, (0.0, 0.99), float(a), 1, 2 ** steps) == 1.0
     for text in (WEIGHT_DECAY_EQUILIBRIUM.statement, DECAY_EQUILIBRIUM.statement,
                  calculus.Optimizer.weight_decay.__doc__, decay_correlation_factor.__doc__):
         for sentence in re.split(r"\.\s+(?=[A-Z(])", text):
@@ -530,7 +535,7 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
                 radii.append(float(weight.detach().square().sum()))
                 steps.append(float(((a * old - weight.detach()) / eta).square().sum()))
         radius[run], moved[run] = np.mean(radii), eta ** 2 * np.mean(steps) / (1 - a ** 2)
-    K = decay_correlation_factor(opt.param_groups[0]["transform"], opt.param_groups[0]["betas"], a, size, size)
+    K = decay_factor(opt, opt.param_groups[0]["betas"], a, size, size)
     measured = radius.mean() / moved.mean()
     assert measured == pytest.approx(K, rel=bands.ratio_rel(radius, moved, K))
     if direction == "adam" and momentum == 0.9:

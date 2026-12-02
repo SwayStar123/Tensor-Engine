@@ -11,10 +11,12 @@ from tensor_engine.calculus import Chain, transform_named
 from tensor_engine.dual import Dual
 from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
+from experiments.step_correlation import measure
 from tests import bands
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
+MAP_ERROR = 5e-4    # standard error the measured maps are drawn to
 DECAY = 0.98        # the contraction of `decay_correlation_factor` checked: a memory of 50 steps
 REPLICATES = 8      # independent simulations a statistic's standard error is read from (>= 8 for a Student-t band)
 CHUNKS = 10         # independent chunks one orthogonal-map simulation is split into for the same reason
@@ -115,6 +117,12 @@ def executed_decay_factor(transform, shape, betas, seed, steps=1000, burn=200, l
     return 1 + 2 * float(np.sum(DECAY ** d * rho))
 
 
+def derived_decay_factor(transform, betas, shape, correlation=None):
+    """K_a from the transform's momentum filter and its stated correlation map, unless another ``correlation`` is given."""
+    correlation = transform.correlation_map(*shape) if correlation is None else correlation
+    return step_correlation.decay_correlation_factor(transform.momentum_filter(betas), correlation, DECAY)
+
+
 CASES = [("muon", (64, 64), (0.9, 0.99)), ("muon", (32, 96), (0.9, 0.99)),
          ("adam", (64, 64), (0.9, 0.99)), ("adam", (32, 96), (0.0, 0.99)),
          ("lion", (64, 64), (0.9, 0.99)), ("lion", (32, 96), (0.0, 0.99)),
@@ -129,14 +137,59 @@ def test_decay_correlation_factor_matches_the_executed_steps(direction, shape, b
     """The derived K_a (`decay_correlation_factor`: each transform's momentum filter and correlation map at the shape)
     is what the executed steps' correlations give; b1 = 0 is the memoryless case (Muon's momentum is its own)."""
     transform = transform_named(direction)
-    derived = step_correlation.decay_correlation_factor(transform, betas, DECAY, *shape)
+    derived = derived_decay_factor(transform, betas, shape)
     executed = [executed_decay_factor(transform, shape, betas, seed) for seed in range(REPLICATES)]
     assert np.mean(executed) == pytest.approx(derived, abs=bands.mean(executed))
 
 
-@pytest.mark.parametrize("shape", [(64, 64)])
-def test_dual_spectral_decay_correlation_factor_matches_the_executed_steps(shape):
-    transform = Dual(kind="spectral")
+def test_dual_spectral_decay_correlation_factor_matches_the_executed_steps():
+    transform, shape = Dual(kind="spectral"), (64, 64)
     executed = [executed_decay_factor(transform, shape, (0.9, 0.99), seed) for seed in range(REPLICATES)]
-    derived = step_correlation.decay_correlation_factor(transform, (0.9, 0.99), DECAY, *shape)
-    assert np.mean(executed) == pytest.approx(derived, abs=bands.mean(executed))
+    assert np.mean(executed) == pytest.approx(derived_decay_factor(transform, (0.9, 0.99), shape),
+                                              abs=bands.mean(executed))
+
+
+def map_band(measured, tests):
+    """Bound on K_a's error from a measured map's: every correlation f(rho_d) is off by at most z standard errors."""
+    return 2 * bands.z(tests=tests) * measured.standard_error * DECAY / (1 - DECAY)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("transform,shape", [(Dual(kind="columns"), (4, 1024)), (Dual(kind="rows"), (1024, 4))],
+                         ids=lambda v: getattr(v, "kind", str(v)))
+def test_dual_vector_kinds_stated_linear_map_misses_the_executed_decay_factor(transform, shape):
+    """The measured map (`experiments.step_correlation.measure`, from the executed stateless step) gives the executed
+    K_a within the replicates' band and the map's own error; the stated linear map is off beyond it."""
+    executed = [executed_decay_factor(transform, shape, (0.9, 0.99), seed) for seed in range(REPLICATES)]
+    measured = measure(transform, *shape, MAP_ERROR)
+    band = bands.mean(executed, tests=2) + map_band(measured, tests=2)
+    assert np.mean(executed) == pytest.approx(derived_decay_factor(transform, (0.9, 0.99), shape, measured), abs=band)
+    assert abs(np.mean(executed) - derived_decay_factor(transform, (0.9, 0.99), shape)) > band
+
+
+@pytest.mark.slow
+def test_orthogonal_stated_map_is_off_at_the_matrix_shape_and_the_measured_map_matches_a_simulation():
+    """The tabulated higher-chaos part (one shape) misses the measured map at 32 x 96; the measured map agrees with a separate simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`)."""
+    muon = transform_named("muon")
+    measured = measure(muon, 32, 96, MAP_ERROR)
+    chunk = 400 // CHUNKS
+    runs = [newton_schulz.orthogonal_map((32, 96), (0.5, 0.9), samples=chunk, seed=seed)
+            for seed in range(1, CHUNKS + 1)]
+    for i, rho in enumerate((0.5, 0.9)):
+        simulated = [run[i][1] for run in runs]
+        # two independent estimates: the measured map (its standard error) and the simulation (chunk spread)
+        band = math.hypot(bands.mean(simulated, tests=2), bands.z(tests=2) * measured.standard_error)
+        assert measured(rho) == pytest.approx(np.mean(simulated), abs=band), rho
+    # the 0.016 quoted in `newton_schulz`'s docstring, rounded to its last digit
+    assert measured(0.9) - muon.correlation_map(32, 96)(0.9) == pytest.approx(
+        0.016, abs=bands.z() * measured.standard_error + measured.interpolation_error + 5e-4)
+
+
+@pytest.mark.slow
+def test_balanced_stated_linear_map_error_shrinks_with_the_matrix():
+    """On Gaussian noise the balancing is a near-scalar normalisation: the stated linear map's error at rho = 0.6 falls
+    from (8, 12) to (16, 24) (O(1/rows + 1/cols)), by more than the two measurements' standard errors."""
+    from tensor_engine.update_norms import Balanced
+    small, large = (measure(Balanced(), *shape, 3e-3) for shape in ((8, 12), (16, 24)))
+    error = [abs(m(0.6) - 0.6) for m in (small, large)]
+    assert error[0] - error[1] > bands.z() * math.hypot(small.standard_error, large.standard_error)

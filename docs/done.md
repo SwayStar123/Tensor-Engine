@@ -2290,3 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Unread numerical code deleted (O17(g), 2026-12-02).** `step_correlation.measured_map` / `shape_map` and
+  `probes.linear_effective_positions` with the frontend's `trace(probe_loss=...)` diagnostic: no derivation read them,
+  derived coefficients are unchanged. The sampler is `experiments/step_correlation.py` only, checked by slow tests
+  against the transforms' executed steps.

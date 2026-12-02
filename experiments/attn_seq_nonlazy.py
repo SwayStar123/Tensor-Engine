@@ -4,11 +4,11 @@ Validates the derived coefficients on the shipped path (GraphModel + EngineOptim
 the attention output, and its change after one step. Tokens are uniform over ~seq^distinct embeddings (default 1/2), so the
 values attention averages have Var(mean) ~ seq^-1/2 (beta = 1/2). Run from a checkout to measure its coefficients.
 
-Also measured: the W_v / W_o gradients' P_eff (`linear_positions`; the graph declares it fixed along
-seq), the sign law's tested-use ratio at that P_eff, and the two terms of the attention output's change: the
-probabilities' change on the values (dP v) and the attention average of W_v's own change (P own), the latter against a
-null whose keys' changes are made independent by random signs (a CLT sum: seq^-1/2 of the change; the engine reads it
-with the values' common part, seq^-beta/2, `rules.value_change_gains`).
+Also measured: the W_v / W_o gradients' P_eff (`linear_positions` below, the reciprocal mean squared input-gradient
+cosine; the graph declares it fixed along seq), the sign law's tested-use ratio at that P_eff, and the two terms of the
+attention output's change: the probabilities' change on the values (dP v) and the attention average of W_v's own change
+(P own), the latter against a null whose keys' changes are made independent by random signs (a CLT sum: seq^-1/2 of the
+change; the engine reads it with the values' common part, seq^-beta/2, `rules.value_change_gains`).
 
     python -m experiments.attn_seq_nonlazy --out results/attn_seq.json
 """

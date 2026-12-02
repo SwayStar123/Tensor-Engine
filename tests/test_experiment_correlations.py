@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.attn_seq_nonlazy import linear_positions
-from experiments.step_correlation import MeasuredMap, MeasuredMapView
+from experiments.step_correlation import MeasuredMap, sample_correlations
 
 
 def test_linear_positions_matches_scalar_covariance_reference():
@@ -25,7 +25,6 @@ def test_linear_positions_matches_scalar_covariance_reference():
         expected = float(len(coherences) / mp.fsum(coherences))
     actual = linear_positions(torch.tensor(values), torch.tensor(signals)).item()
     assert actual == pytest.approx(expected, rel=1e-14, abs=0)
-    assert actual != pytest.approx(expected + 0.1, rel=1e-14, abs=0)
 
 
 @pytest.mark.parametrize("values, signals, expected", [
@@ -37,53 +36,36 @@ def test_linear_positions_matches_scalar_covariance_reference():
 def test_linear_positions_exact_identities(values, signals, expected):
     actual = linear_positions(torch.tensor(values), torch.tensor(signals)).item()
     assert actual == expected
-    assert actual != (1.0 if math.isinf(expected) else expected + 1.0)
 
 
-def test_sample_correlations_match_high_precision_scalar_cosines(monkeypatch):
-    from experiments import step_correlation
-
-    monkeypatch.setattr(step_correlation, "MAP_GRID", (0.25, 0.5, 0.75))
-    source = MeasuredMap(lambda value: value, 2, 3, lambda rho: rho)
-    draws = torch.randn(source.chunk_size * 12, generator=torch.Generator().manual_seed(source._chunk_seed(0)))
-    samples = draws.reshape(source.chunk_size, 2, 6).tolist()
+def test_sample_correlations_match_high_precision_scalar_cosines():
+    grid = np.array([0.25, 0.5, 0.75])
+    count = 16
+    values = sample_correlations(lambda value: value, 2, 3, grid, count, torch.Generator().manual_seed(3))
+    draws = torch.randn(count * 12, generator=torch.Generator().manual_seed(3)).reshape(count, 2, 6)
     expected = []
     with mp.workdps(60):
-        for first, noise in samples:
+        for pair in draws:
+            first, noise = pair[0].tolist(), pair[1]
             row = []
-            for rho in source.grid:
-                scale = math.sqrt(1 - rho * rho)
-                second = (float(rho) * torch.tensor(first, dtype=draws.dtype)
-                          + scale * torch.tensor(noise, dtype=draws.dtype)).tolist()
+            for rho in grid:
+                second = (float(rho) * pair[0] + math.sqrt(1 - float(rho) ** 2) * noise).tolist()
                 dot = mp.fsum(mp.mpf(a) * b for a, b in zip(first, second))
                 norm = mp.sqrt(mp.fsum(mp.mpf(a) ** 2 for a in first) * mp.fsum(mp.mpf(b) ** 2 for b in second))
                 row.append(float(dot / norm))
             expected.append(row)
-    np.testing.assert_allclose(source.values, expected, rtol=1e-14, atol=1e-15)
-    with pytest.raises(AssertionError):
-        np.testing.assert_allclose(source.values, np.asarray(expected) + 0.01, rtol=1e-14, atol=1e-15)
-    source.batch_size = 3
-    np.testing.assert_array_equal(source._draw_chunks([0])[0], source.values)
+    np.testing.assert_allclose(values, expected, rtol=1e-14, atol=1e-15)
 
 
-def test_map_view_is_an_immutable_prefix_with_exact_linear_interpolation():
-    source = MeasuredMap.__new__(MeasuredMap)
-    source.grid = np.array([0.25, 0.5, 0.75])
-    source.base = lambda rho: np.asarray(rho)
-    source.chunk_size = 4
-    source._chunks = [np.tile([0.125, 0.25, 0.625], (4, 1))]
-    view = source.refine(1.0)
-    points = np.array([-1.0, -0.625, -0.5, 0.0, 0.375, 0.5, 0.625, 1.0])
-    expected = np.array([-1.0, -0.4375, -0.25, 0.0, 0.1875, 0.25, 0.4375, 1.0])
-    np.testing.assert_array_equal(view(points), expected)
-    assert view.standard_error == 0.0
-    assert view.interpolation_error == 1 / 32
-    source._chunks.append(np.ones((4, 3)))
-    np.testing.assert_array_equal(view(points), expected)
-    assert len(view.values) == 4
-    with pytest.raises(AssertionError):
-        np.testing.assert_array_equal(view(points), points)
-    assert not np.array_equal(MeasuredMapView(source, 8)(points), expected)
+def test_measured_map_is_the_base_plus_the_piecewise_linear_correction():
+    grid = np.array([0.25, 0.5, 0.75])
+    values = np.array([[0.25, 0.5, 0.75], [0.5, 0.75, 1.0]])         # means 0.375, 0.625, 0.875 against the base rho
+    measured = MeasuredMap(lambda rho: np.asarray(rho), grid, values)
+    points = np.array([-1.0, -0.5, 0.0, 0.125, 0.5, 0.625, 1.0])
+    # the correction is 0 at 0 and 1 and 0.125 at the knots, odd in rho
+    expected = np.array([-1.0, -0.625, 0.0, 0.125 + 0.0625, 0.625, 0.625 + 0.125, 1.0])
+    np.testing.assert_allclose(measured(points), expected, rtol=0, atol=1e-15)
+    assert measured.standard_error == 0.125         # each column's sample std 0.25 / sqrt(2) over sqrt(2) samples
 
 
 @pytest.mark.parametrize("direction", ["adam", "muon"])
@@ -98,15 +80,11 @@ def test_equilibrium_experiment_uses_explicit_direction_maps(monkeypatch, direct
     monkeypatch.setattr(experiment, "make_optimizer", lambda *args: SimpleNamespace(param_groups=[group]))
     measured = []
 
-    class LinearMeasurement:
-        def __init__(self, step, rows, cols, base):
-            measured.append(step)
-            assert (rows, cols) == (experiment.ROWS, experiment.COLS)
+    def linear_measurement(measured_transform, rows, cols, error):
+        measured.append((measured_transform, rows, cols))
+        return lambda rho: rho
 
-        def refine(self, error):
-            return lambda rho: rho
-
-    monkeypatch.setattr(experiment, "MeasuredMap", LinearMeasurement)
+    monkeypatch.setattr(experiment, "measure", linear_measurement)
     with mp.workdps(60):
         a, mu = mp.mpf(experiment.A), mp.mpf(beta)
         if direction == "adam":
@@ -118,17 +96,17 @@ def test_equilibrium_experiment_uses_explicit_direction_maps(monkeypatch, direct
             expected = float(1 + 2 * sum(a ** d * r for d, r in enumerate(lags) if d))
     actual = experiment.predicted_factor(direction, beta)
     assert actual == pytest.approx(expected, rel=1e-14, abs=0)
-    assert actual != pytest.approx(2 * expected, rel=1e-14, abs=0)
-    assert measured == ([transform.stateless_step()] if direction == "muon" else [])
+    assert measured == ([(transform, experiment.ROWS, experiment.COLS)] if direction == "muon" else [])
 
 
 def test_post_filter_prediction_matches_high_precision_finite_covariance(monkeypatch):
     from types import SimpleNamespace
     from experiments import sde_post_filter as experiment
-    from tensor_engine.linear_filter import Filter
+    from tensor_engine.calculus import Orthogonal
 
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter.ema(0.5), stateless_step=lambda: torch.neg)
-    group = {"transform": transform, "betas": (0.5, 0.99), "lr": 0.5, "weight_decay": 0.5}
+    beta = 0.5
+    transform = Orthogonal(momentum=beta)
+    group = {"transform": transform, "betas": (beta, 0.99), "lr": 0.5, "weight_decay": 0.5}
     condition = SimpleNamespace(weight=torch.empty(2, 3), group=group)
     monkeypatch.setattr(experiment, "_condition", lambda batch, tokens: condition)
 
@@ -136,20 +114,18 @@ def test_post_filter_prediction_matches_high_precision_finite_covariance(monkeyp
         standard_error = 0.125
         interpolation_error = 0.0
 
-        def __init__(self, step, rows, cols, base):
-            assert step is torch.neg
-            assert (rows, cols) == (2, 3)
-
-        def refine(self, error):
-            return self
-
         def __call__(self, rho):
             return rho
 
-    monkeypatch.setattr(experiment, "MeasuredMap", LinearMeasurement)
+    def measure(measured_transform, rows, cols, error):
+        assert (measured_transform, rows, cols, error) == (transform, 2, 3, experiment.MAP_ERROR)
+        return LinearMeasurement()
+
+    monkeypatch.setattr(experiment, "measure", measure)
     with mp.workdps(60):
-        retain, lr = mp.mpf(3) / 4, mp.mpf(1) / 2
-        coefficients = [[mp.mpf(2) ** (j - i) if j <= i else mp.mpf(0) for j in range(4)] for i in range(4)]
+        retain, lr, mu = mp.mpf(3) / 4, mp.mpf(1) / 2, mp.mpf(beta)
+        taps = [1 + mu] + [mu ** (k + 1) for k in range(1, 4)]       # Nesterov momentum on the gradient sequence
+        coefficients = [[taps[i - j] if j <= i else mp.mpf(0) for j in range(4)] for i in range(4)]
         norms = [mp.sqrt(mp.fsum(value ** 2 for value in row)) for row in coefficients]
         gram = [[mp.fsum(a * b for a, b in zip(x, y)) / (norms[i] * norms[j])
                  for j, y in enumerate(coefficients)] for i, x in enumerate(coefficients)]
@@ -160,5 +136,3 @@ def test_post_filter_prediction_matches_high_precision_finite_covariance(monkeyp
             expected.append(float(mp.fsum(energies) / 2))
     actual = experiment.predicted_tail_energy(1, 4)
     np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=0)
-    with pytest.raises(AssertionError):
-        np.testing.assert_allclose(actual, [2 * value for value in expected], rtol=1e-14, atol=0)

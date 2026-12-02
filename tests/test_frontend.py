@@ -10021,4 +10021,3 @@ def test_trace_declares_positions_as_fixed():
                    (4, 8), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["positions"] == Mono()
-    assert op.attrs["positions"] != Mono.of(width=1)

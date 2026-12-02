@@ -274,9 +274,6 @@ def test_tracing_does_not_renormalise_the_callers_module():
     trace(build, example, (4, 8), {"tokens": "BT"})
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
     assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
-    wrong = snapshot[0].clone()
-    wrong[0, 0] += 1
-    assert not torch.equal(built[0].embed.weight.detach(), wrong)
 
 
 @pytest.mark.parametrize("norm_type", [1.0, 2.0, 3.5, float("inf")])

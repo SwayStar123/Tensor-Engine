@@ -229,7 +229,7 @@ def test_exact_polar_correlation_map_is_its_simulated_map():
 
 
 def test_polar_runs_under_vmap():
-    """`experiments.step_correlation.MeasuredMap` vmaps the stateless step: the batched polar factor is the per-sample one."""
+    """`experiments.step_correlation.measure` vmaps the stateless step: the batched polar is the per-sample one."""
     gen = torch.Generator().manual_seed(4)
     batch = torch.randn(3, 4, 6, generator=gen, dtype=torch.float64)
     batched = torch.func.vmap(Orthogonal(orthogonaliser="exact_polar").stateless_step())(batch)
