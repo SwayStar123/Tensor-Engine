@@ -8,7 +8,7 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.narrowing import (Deletion, Interval, NarrowingCertificate, TaggedLP, TaggedRow, certify, components,
-                                     exists, release, released_family)
+                                     exists, release, released_family, sufficient)
 from tensor_engine.parametric import Witness, WorldBounds
 from tensor_engine.parametric_verify import box_vertices, joint_system, verify_narrowing, worlds
 
@@ -231,3 +231,28 @@ def test_a_dominated_branch_unbounded_later_leaves_the_union_optimum():
                   disjunctions=(((({0: ONE}, ZERO),), (({0: ONE}, ONE), ({1: ONE}, ZERO))),))
     existence = exists(lp)
     assert (existence.kept, existence.certificate.values, verified(existence)) == (frozenset(), (ONE,), [])
+
+
+def test_branches_tied_at_a_stage_leave_the_next_stage_to_pick():
+    """{x <= 1, y <= 1} or {x <= 1, y <= 2}: x ties, then y picks the second branch (y = 2)."""
+    lp = TaggedLP(("x", "y"), (TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE}),), (0, 1),
+                  {"T": Interval(-HALF, HALF)},
+                  disjunctions=(((({0: ONE}, ONE), ({1: ONE}, ONE)), (({0: ONE}, ONE), ({1: ONE}, Fraction(2)))),))
+    narrowed = release(lp, x_of(1))
+    assert (narrowed.kept, narrowed.certificate.values, narrowed.certificate.value, verified(narrowed)) == (
+        frozenset(), (ONE, Fraction(2)), Fraction(2), [])
+
+
+def test_a_given_tag_in_another_component_is_kept_without_charging_that_component():
+    """x's T is given G, which sizes y only: x's value keeps G, not U, the tag y's stage rests on; existence releases G
+    first (name order), so it keeps T."""
+    lp = TaggedLP(("x", "y"), (TaggedRow({1: ONE}, ONE, shifts={"U": ONE}), TaggedRow({1: ONE}, Fraction(5),
+                                                                                       shifts={"G": ONE}),
+                               TaggedRow({0: ONE}, ONE), TaggedRow({0: ONE}, Fraction(2), shifts={"T": ONE})),
+                  (1, 0), {"T": Interval(-ONE, ONE, given=("G",)), "G": Interval(-ONE, ONE), "U": Interval(-ONE, ONE)})
+    assert (release(lp, x_of()).kept, sufficient(lp, x_of())) == (frozenset({"G"}), frozenset({"G", "T"}))
+
+
+def test_a_contract_the_release_cannot_read_is_refused():
+    with pytest.raises(ValueError, match=r"tags \[.T.\] have no contract the release reads"):
+        TaggedLP(("x",), (TaggedRow({0: ONE}, ONE, shifts={"T": ONE}),), (0,), {"T": object()})

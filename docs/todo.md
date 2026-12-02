@@ -316,6 +316,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
     the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
     meets; findings 2026-11-28).
+  - **O32 Charge each coefficient only with what it rests on (2026-12-02).** Done: `narrowing` (test B: a jointly
+    released tag set is certified on every failure world, exact; component split into a shared existence obligation
+    and a per-coefficient value given success), contracts for the 13 most frequent release-model premises
+    (`research/failure_contracts.md`, unrefereed). Open, in order: (a) LP rows carry no premise provenance, so every
+    LP tag stays charged: tag each row at `_LPContext.le` with the premises its rule call read, and its shift
+    coefficient on the premise's quantity; (b) most contracts are one-sided and unbounded, which needs recession
+    directions in test B; (c) moving prefixes (Fourier–Motzkin) and interval coefficients on decision variables are
+    inconclusive; (d) a Lean checker for `NarrowingCertificate`: rational λ ≥ 0, ν with Gᵀλ + Hᵀν = e,
+    hᵀλ + uᵀν ≤ v_j per stage and world (`Proofs/Solver/Check.lean`'s `combine` / `dualBound`), primal witnesses at
+    the box vertices, and the convexity lemma that vertex witnesses attain the whole box.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

@@ -60,6 +60,9 @@ class TaggedLP:
     disjunctions: tuple[tuple[tuple[Row, ...], ...], ...] = ()
 
     def __post_init__(self):
+        if unknown := sorted(tag for tag, contract in self.contracts.items()
+                             if not isinstance(contract, Interval | Deletion)):
+            raise ValueError(f"tags {unknown} have no contract the release reads (an `Interval` or a `Deletion`)")
         against = sorted({tag for row in self.rows for tag in row.shifts
                           if isinstance(self.contracts.get(tag), Deletion)}
                          | {tag for row in self.rows for tag in row.removes
@@ -87,15 +90,14 @@ class Narrowed:
 
 
 def components(lp: TaggedLP) -> list[frozenset[int]]:
-    """The variables joined by each row, disjunction and tag (a tag fails once for all its rows, and with the tags its
-    contract is given)."""
+    """The variables joined by each row, disjunction and tag (a tag fails once for all its rows); a released tag's
+    ``given`` tags need no join, being kept (`_release`)."""
     def touched(tag):
         return {i for row in lp.rows if tag in row.shifts or tag in row.removes for i in row.form}
 
     joins = [set(row.form) for row in lp.rows]
     joins += [{i for branch in group for form, _ in branch for i in form} for group in lp.disjunctions]
-    joins += [touched(tag).union(*map(touched, lp.contracts[tag].given if tag in lp.contracts else ()))
-              for tag in lp.tags]
+    joins += [touched(tag) for tag in lp.tags]
     parts = [frozenset({i}) for i in range(len(lp.names))]
     for join in joins:
         touching = [part for part in parts if part & join]
@@ -294,3 +296,8 @@ def exists(lp: TaggedLP) -> Narrowed:
     zero renderer over the whole LP. It may over-keep a tag that only moves values, where no stage is bounded
     jointly before the prefix that tag moves."""
     return _release(lp, ({}, Fraction(0)))
+
+
+def sufficient(lp: TaggedLP, renderer: Row) -> frozenset[str]:
+    """A checked sufficient tag set for the rendered coefficient: its value's (`release`) and existence's (`exists`)."""
+    return release(lp, renderer).kept | exists(lp).kept

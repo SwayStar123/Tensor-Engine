@@ -1,4 +1,8 @@
 # Done
+- **Per-coefficient sufficient premise sets, the calculus (O32, 2026-12-02).** `narrowing.release` / `exists`: tags
+  released jointly (never singly) while an exact certificate (`parametric.NarrowingCertificate`, re-checked by
+  `verify_narrowing`) shows every failure world keeps the coefficient's value and the derivation's existence. P412's
+  small LPs are executed tests (two copies of x ≤ 1 under a cap, both stream variants, dual-support unsoundness).
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

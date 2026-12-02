@@ -62,16 +62,16 @@ VERIFY = tuple(_finds(lambda change=change: _verify(**change), message) for chan
 
 
 
-def _split(second: Fraction):
-    """x = 0 over u in [-1, 1] in a union of {u >= 0} and {second * u <= 0}; witnesses: the first branch at u = 1, the
-    second at u = -1 and, when it holds for every u (``second`` 0), at u = 1 too."""
+def _split(gap: Fraction):
+    """x = 0 over u in [-1, 1] in a union of {u >= 0} and {u <= -gap}; witnesses: the first branch at u = 1, the
+    second at u = -1 and, when it holds for every u (``gap`` 0, read as no row), at u = 1 too."""
+    second = (ParametricRow({}, (-gap, (-ONE,))),) if gap else (ParametricRow({}, (ZERO, (ZERO,))),)
     family = ParametricFamily(
         ("x",), ("u",), (ParametricRow({0: ONE}, (ZERO, (ZERO,))), ParametricRow({0: -ONE}, (ZERO, (ZERO,)))), (),
-        (0,), ((ParametricBranch((ParametricRow({}, (ZERO, (ONE,))),)),
-                ParametricBranch((ParametricRow({}, (ZERO, (-second,))),))),))
+        (0,), ((ParametricBranch((ParametricRow({}, (ZERO, (ONE,))),)), ParametricBranch(second)),))
     proofs = WorldBounds(({0: ONE},), ({0: ONE}, {1: ONE}), ())
     witnesses = [Witness(((), (0,)), (ONE,), (ZERO,)), Witness(((), (1,)), (-ONE,), (ZERO,))]
-    witnesses += [] if second else [Witness(((), (1,)), (ONE,), (ZERO,))]
+    witnesses += [] if gap else [Witness(((), (1,)), (ONE,), (ZERO,))]
     certificate = NarrowingCertificate((ZERO,), ZERO, tuple(witnesses), {((), (0,)): proofs, ((), (1,)): proofs})
     return verify_narrowing(family, ((-ONE, ONE),), x_of(), certificate)
 
@@ -79,7 +79,7 @@ def _split(second: Fraction):
 PLANTS = {
     "tensor_engine.parametric_verify:verify_narrowing": (
         *VERIFY,
-        Plant(lambda: _split(ONE), lambda: _split(ZERO),       # covered only across the two branches
+        Plant(lambda: _split(ONE / 2), lambda: _split(ZERO),   # u in (-1/2, 0) has no branch
               fired=lambda found: found == ["failures (): no union branch attains the prefix at every box vertex"],
               silent=lambda problems: problems == []),
         _finds(lambda: _verify(certificate=_world_bounds(lambda b: replace(b, later=({},))), lp="emission"),
@@ -88,7 +88,8 @@ PLANTS = {
         TaggedLP, (("x",), (TaggedRow({0: ONE}, ONE, removes=("A",)),), (0,), {"A": Deletion()}),
         [(("x",), (TaggedRow({0: ONE}, ONE, shifts={"A": ONE}),), (0,), {"A": Deletion()}),
          (("x",), (TaggedRow({0: ONE}, ONE, removes=("A",)),), (0,), {"A": Interval(-ONE, ONE)}),
-         (("x",), (), (0,), {"A": Interval(ONE, Fraction(2))})]),
+         (("x",), (), (0,), {"A": Interval(ONE, Fraction(2))}),
+         (("x",), (), (0,), {"A": object()})]),
     "tensor_engine.narrowing:_release": guards(release, (COPIES, x_of()), [(TaggedLP(("x",), (), (0,)), x_of())],
                                                raises=DerivationError),
 }
