@@ -371,7 +371,6 @@ theorem bwdHyp_reshape_repeated_of_claim {op : OpInfo} (hk : op.kind = "reshape"
   have hp : N ^ val A r (op.outputSize.sub xin) =
       N ^ val A r op.outputSize / N ^ val A r xin := by
     rw [val_sub, Real.rpow_sub hN0]
-  beta_reduce
   rw [hp]
   have hmN := hm N hN
   have hnN := hn N hN

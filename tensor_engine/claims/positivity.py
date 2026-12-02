@@ -661,12 +661,19 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+def _repeats_positions(op, init) -> bool:
+    from ..primitives.reshape import repeats_positions  # Import cycle: primitives -> rules -> claims -> positivity.
+    return repeats_positions(op)
+
+
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    # stated only where the table repeats (`REPEATED_SELECTION_READINGS`)
+    ('reshape', 'backward', 'reshape_backward_repeated', 0, 'in0: g'): {"repeated table": _repeats_positions},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
