@@ -5,13 +5,16 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
+from tensor_engine import (ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts,
+                           solve, verification)
 from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
                                        GradientScale)
+from tensor_engine.claims import CLAIMS
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import hourglass, transformer
 from tensor_engine.solve import InvalidState
+from tensor_engine.verification import Level
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
 from tests.test_gradient_peak import normalised_projection
@@ -73,6 +76,27 @@ def test_an_exactly_zero_other_scale_gradient_states_its_step(monkeypatch):
     monkeypatch.setattr(solve, "evaluate_resolved", other)
     d = derive_for(mixer(False), ADAM)
     assert "W_v" in damped(d) and stated(d) == {"W_v"}
+
+
+def test_a_step_its_eps_may_damp_is_stated_on_every_coefficient(monkeypatch):
+    """The eps claims are regime-free (`adam_damping`: what eps is added to), so their Lean credit must not reach a
+    derivation whose eps may still damp a step: `EPS_DAMPED_ONSET` is charged to every coefficient, which is stated
+    even with every claim credited, whether `derive_for` or `parameterize` sized the eps; sized eps charge none."""
+    monkeypatch.setattr(verification, "BRIDGES", dict.fromkeys(CLAIMS, "rule"))
+    clean = parameterize(derive_for(mixer(False), ADAM), ADAM)
+    assert not any(EPS_DAMPED_ONSET.name in v.stated for rule in clean.values() for v in rule.verification.values())
+    real = solve.evaluate_resolved
+
+    def other(graph, scales, assumptions, factors, unsettled=False):
+        result = real(graph, scales, assumptions, factors, unsettled)
+        if assumptions.gradient_scale is GradientScale.INIT:
+            result.params["W_v"].grad = None
+        return result
+
+    monkeypatch.setattr(solve, "evaluate_resolved", other)
+    for d in (derive_for(mixer(False), ADAM), derive(mixer(False))):
+        found = [v for rule in parameterize(d, ADAM).values() for v in rule.verification.values()]
+        assert found and all(v.level is Level.STATED and EPS_DAMPED_ONSET.name in v.stated for v in found)
 
 
 def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):

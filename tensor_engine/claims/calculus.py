@@ -669,18 +669,18 @@ ADAM_DAMPING = Claim(
 ADAM_EPS_PLACEMENT = Claim(
     name="adam_eps_placement",
     bounds=Bounds.EXACT,
-    used_by=("solve.size_eps (the eps placement: an eps sized at or below every gradient reading of its run leaves a "
-             "per-entry Adam step undamped up to a bounded factor; a row it leaves unsized or flags states "
-             "assumptions.EPS_DAMPED_ONSET, outside this claim) and calculus.Elementwise.below_damping_degree (a step "
-             "its eps damps is linear in the gradient: the degree onset._step_order and parts._own_shifts read)"),
+    used_by=("read by no rule: justifies solve.size_eps' placement for the plain per-entry step (an eps at or below "
+             "every gradient reading of its run leaves the step undamped up to a bounded factor; a row left unsized "
+             "or flagged states assumptions.EPS_DAMPED_ONSET, outside this claim) and that step's degree 1 once its "
+             "eps damps it (calculus.Elementwise.below_damping_degree; the other estimators' is unproved)"),
     statement=("Per entry, eps outside the root (`Ops.adamUpdate`), at a fixed step count t (not the duration axis). "
                "(below) Gradients N^gamma_k a_k with every gamma_k >= delta, eps = N^delta eps0, N >= 1 and "
                "eps0 <= kappa sqrt(v_hat) at N = 1 (kappa per entry at the base scale; which entries carry a fixed "
                "share is `adam_step_bound`'s `attained step magnitude`): the executed step is the undamped one "
                "(eps = 0) times a factor in [1/(1 + kappa), 1], uniformly in N. (above) With eps fixed the update on "
                "gradients c a is (c / eps) m up to (c / eps)^2 |m| sqrt(v), m and v the bias-corrected moments of a: "
-               "an eps too large for the gradient makes Adam momentum SGD with lr / eps, the regime of an unsized or "
-               "still-damped row. Boundary: at step one with g = N^-1 and eps = 1 (delta = 0 > gamma = -1) the ratio "
+               "an eps too large for the gradient makes Adam momentum SGD with lr / eps, the regime of a "
+               "still-damped step. Boundary: at step one with g = N^-1 and eps = 1 (delta = 0 > gamma = -1) the ratio "
                "to the undamped step is 1/(N + 1), outside (below), inside (above)."),
     terms=(),
     lean_identity="""

@@ -270,8 +270,10 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   per-entry eps on g², Adafactor / Adam-mini estimators (`moment_estimator_damping`, conditional on dense blocks), Muon
   (`orthogonal_damping`), Shampoo (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and
   one-sided on a rank-one G, step 1; matches the executed `torch_optim` SOAP; routes `calculus.Rotated.eps`; the
-  spread reduction is an assumption); Adam's ε placement (`adam_eps_placement`, read by no rule): an ε whose exponent
-  is at most every step's gradient exponent costs a factor in [1/(1+κ), 1], a fixed ε is momentum SGD at lr / ε
+  spread reduction is an assumption)
+- [ ] ε placement (`solve.size_eps` reads no claim): proved for Adam's plain per-entry step only (`adam_eps_placement`:
+  an ε whose exponent is at most every step's gradient exponent costs a factor in [1/(1+κ), 1], a fixed ε is momentum
+  SGD at lr / ε); no other transform's, so no other eps claim takes credit (`tests/test_claims_calculus.py`)
 - [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 1/500, below the linear crossover 3.4445^-5 ≈ 0.00206 (`newton_schulz_band`, with growth ≥ (321/100)^k t below the band) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
 

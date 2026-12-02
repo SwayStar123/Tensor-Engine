@@ -1000,7 +1000,7 @@ def test_a_lookups_unread_columns_dilute_the_row_blocks_not_the_column_blocks(re
         assert torch.allclose(v, expected, rtol=1e-12, atol=0)
 
 
-def test_adam_damping_is_credited_and_the_estimators_and_step_bound_stay_conditional():
+def test_adam_damping_alone_is_credited_among_the_adam_claims():
     from tensor_engine import claim_readers
     from tensor_engine.claims import credit
     from tools import formalization_map as fm
@@ -1013,3 +1013,14 @@ def test_adam_damping_is_credited_and_the_estimators_and_step_bound_stay_conditi
     # the placement claim proves a regime: no rule computes from it, so it carries no rule or executor credit
     assert "adam_eps_placement" not in credit.BRIDGES and not claim_readers.readers().get("adam_eps_placement")
     assert claim_readers.readers()["adam_damping"] == ("calculus.Elementwise.eps",)
+
+
+def test_an_eps_claim_is_credited_only_where_the_placement_is_proved():
+    """`size_eps`' placement reads no claim, so an eps claim's credit rests on a placement theorem by convention only:
+    `adam_eps_placement` covers the plain per-entry step, the one transform reading `adam_damping`; every other
+    transform's eps claim stays uncredited until its own placement is proved (todo O6)."""
+    from tensor_engine import claim_readers, verification
+    eps_claims = {name for name, found in claim_readers.readers().items()
+                  if any(reader.split(".")[-1] == "eps" for reader in found)}
+    assert eps_claims > {"adam_damping"}
+    assert {name for name in eps_claims if verification.credited(name)} == {"adam_damping"}
