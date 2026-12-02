@@ -214,13 +214,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - a spectral readout's side: a mean of rank r << min(m, n) leaves the noise spectrum at A_f / sigma_f =
       sqrt(r) (m n)^-1/4, below the entrywise threshold the engine compares (stated; executed control). Derive it
       from the counted gradient rank and the shape;
-    - a counted gradient rank below the fans: refused on the noise side (rank-deficient noise; a mean outside its
-      span responds at ~20x chi through the shipped maps). Derive that regime's rule;
+    - a spectral step's capped rank: refused on the noise side (rank-deficient noise, findings 2026-12-01), also where
+      the cap reaches a fan (`schedule` reads no geometry). Derive that regime's rule;
     - the crossover (no single power between the sides) and a margin on the side (drift efficiency moves 1.35x over
       filtered ratios 1 .. 8);
-    - the mean side's optimum is a cusp: its slope is a listed miss (`tests/known_misses.py`; 0.08 / 0.04 / 0.015 off
-      at 128 / 512 / 2048 base steps), needing a cusp-calibrated estimator; momentum 0.95 is unexecuted (base runs
-      >= 2048 steps, a null at its own beta);
+    - the mean side's optimum is a cusp: its slope is a listed miss (`tests/known_misses.py`; at fixed tokens 0.08 /
+      0.04 / 0.015 off at 128 / 512 / 2048 base steps), needing a cusp-calibrated estimator; momentum 0.95 is
+      unexecuted (base runs >= 2048 steps, a null at its own beta);
     - a general (Kronecker) covariance for the quintic: isotropy is stated, O17(b)'s law (#540) has not landed;
     - a second moment of its own inside a sphere (HyperP's AdamH, 66 golden rows), NorMuon / AdaMuon hybrids, tangent
       steps, fixed-scale wrappers of Muon (`Wrapper` forwards no declaration);

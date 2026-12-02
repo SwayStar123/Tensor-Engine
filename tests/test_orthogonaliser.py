@@ -367,11 +367,11 @@ def test_the_mean_response_is_linear_for_a_flat_mean_and_a_sub_threshold_spike_b
 @pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
 def test_rank_deficient_noise_leaves_the_isotropic_response(orthogonaliser):
     """Negative control for the capped-rank refusal (`sde._readout_certificate`), through the shipped maps: the
-    sub-threshold spike that responds at chi under full-rank noise does not under noise of rank 8 at the same
-    per-entry variance, where it meets no noise outside the noise's span."""
+    sub-threshold spike that responds at chi under full-rank noise over-responds under noise of rank 8 at the same
+    per-entry variance (chi there the same <T(Z), Z> / N), meeting no noise outside the noise's span."""
     shape = (128, 128)
     _, spike = _flat_and_spike(shape, (shape[0] * shape[1]) ** -0.25 / 6)
     cases = (None, 8)
     for rank in cases:
         departure, band = _linear_response(orthogonaliser, spike, len(cases), rank=rank)
-        assert abs(departure) <= band if rank is None else abs(departure) > band
+        assert abs(departure) <= band if rank is None else departure > band

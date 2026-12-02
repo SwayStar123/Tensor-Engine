@@ -30,9 +30,10 @@ Master compared per step and refused both sides for Muon.
   the optimal-lr slope follows the rule, planted exponents flagged. Mean side at A/sigma = 300: the outcome converges
   along doubling step counts (differences 0.020, 0.009, 0.003), planted exponents do not; at A/sigma = 30 the
   differences grow (the K^1/2 above). chi through the shipped maps matches the Marchenko-Pastur quadrature.
-- **Not confirmed.** The mean side's optimal-lr slope is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 / 512 / 2048 base
-  steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015): the optimum arrives where the mean vanishes, a cusp outside the
-  premise; a listed miss (`tests/known_misses.py`). Drift efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
+- **Not confirmed.** The mean side's optimal-lr slope at fixed tokens is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 /
+  512 / 2048 base steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015; at fixed batch 0.03 .. 0.04 at 128): the optimum
+  arrives where the mean vanishes, a cusp outside the premise. A listed miss (`tests/known_misses.py`). Drift
+  efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
 - **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
   quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
 

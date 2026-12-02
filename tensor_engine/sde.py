@@ -1061,7 +1061,7 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
     if data.transform.spectral and data.transform.cap is not None:
-        return (), (f"transform {name}: its spectral step counts a gradient rank below the fans, and its readout's "
+        return (), (f"transform {name}: its spectral step caps its counted gradient rank, and its readout's "
                     "susceptibility certificate reads Gaussian innovations nondegenerate over the entries")
     monotonicity = data.monotonicity
     ball = None

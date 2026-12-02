@@ -77,11 +77,14 @@ def test_noise_dominated_muon_follows_the_weak_force_exponent_and_planted_faults
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("kind", PATHS)
 def test_mean_dominated_muons_optimal_lr_slope_is_a_listed_miss(null, kind, seed):
-    """The estimator the noise side passes, on the mean side: beyond its band on the listed paths, and failing when
-    a listed path's miss closes."""
+    """The estimator the noise side passes, on the mean side: beyond its band on the listed paths, on the listed
+    side of the engine's exponent, and failing when a listed path's miss closes."""
     assert FIXED_MEAN_DRIFT in rule(HALF, DRIFT, kind).rule.assumes
-    verdict = optimum.compare(HALF, DRIFT, kind, K0, null, seed=seed).verdict
-    assert verdict == ("mismatch" if kind in listed("fixed memory mean optimum") else "consistent")
+    misses = listed("fixed memory mean optimum")
+    found = optimum.compare(HALF, DRIFT, kind, K0, null, seed=seed)
+    assert found.verdict == ("mismatch" if kind in misses else "consistent")
+    if kind in misses:
+        assert np.sign(found.large.residual) == misses[kind]
 
 
 RUNGS, LADDER_SEEDS, Z = (1, 2, 4, 8), 64, 5

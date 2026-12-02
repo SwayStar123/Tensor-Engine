@@ -1053,14 +1053,15 @@ def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
 
 @pytest.mark.parametrize("rank", ["one", Mono.of(width="1/2")], ids=str)
 @pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
-def test_a_counted_rank_below_the_fans_is_refused_at_the_weak_force_only(rank, orthogonaliser):
+def test_a_spectral_step_with_a_capped_rank_is_refused_at_the_weak_force_only(rank, orthogonaliser):
     """Both susceptibility certificates read Gaussian innovations nondegenerate over the entries, which a per-step
-    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py); the deterministic step
-    at a dominant mean reads no noise law and keeps the full-rank rule."""
+    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py); a cap is refused
+    without its geometry (also one that reaches a fan). The deterministic step at a dominant mean reads no noise law
+    and keeps the full-rank rule."""
     capped, full = (Orthogonal(rank=r, orthogonaliser=orthogonaliser) for r in (rank, "full"))
     assert capped.cap is not None and full.cap is None
     weak = schedule(capped, filtered_noise(capped))
-    assert isinstance(weak.lr, Undetermined) and "counts a gradient rank below the fans" in weak.lr.reason
+    assert isinstance(weak.lr, Undetermined) and "caps its counted gradient rank" in weak.lr.reason
     rows = Dual(kind="rows")       # a vector block's one direction is its full rank
     assert rows.cap is not None and not rows.spectral and is_mono(schedule(rows, filtered_noise(rows)).lr)
     assert is_mono(schedule(full, filtered_noise(full)).lr)
@@ -2059,6 +2060,7 @@ def test_a_step_rms_read_through_a_lifted_mean_needs_a_range_it_moves_on():
     assert crossing.lr == quiet.lr
     assert crossing.update == Undetermined("step RMS: its fixed filter's mean and noise meet or cross in the stated "
                                            "ranges")
+    assert FILTERED_RMS not in crossing.assumes
 
 
 def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
