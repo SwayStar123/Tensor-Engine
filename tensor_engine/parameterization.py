@@ -18,7 +18,8 @@ from fractions import Fraction
 from . import certified, far_side, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, FAR_SIDE_CONTINUATION, MAXIMALITY_UNCHECKED,
-                          ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
+                          ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -87,7 +88,7 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's crossover (`solve._eps_crossovers`; along a chain of them, `far_side.Chain`), or a selection's
+    """A floored divisor's crossover (`solve._eps_crossovers`; along a chain, `far_side.Chain`), or a selection's
     region its eps operand reads its base regime in (`route.eps_selections`), whose far side holds sizes the branch its
     rule reads does not: ``side`` it ("past": the branch ends there; "below": an onset the branch holds only above;
     "selection": outside ``tail``), where ``branch`` holds, a rule's ``fields`` are undetermined (``why``: why its far
@@ -496,10 +497,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
 
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
-    """`_coefficients`, each rule's crossovers read against their far side (`_continued`)."""
-    rules = _coefficients(d, optimizer, gauge, training, decay_radius, run)
+    """`_rendered_rules`, each rule's crossovers read against their far side (`_continued`)."""
+    rules = _rendered_rules(d, optimizer, gauge, training, decay_radius, run)
     past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules),
-                      lambda far: _rule_values(_coefficients(far, optimizer, gauge, training, decay_radius, run)))
+                      lambda far: _rule_values(_rendered_rules(far, optimizer, gauge, training, decay_radius, run)))
     for name, rule in rules.items():
         rule.past_crossover = past[name]
         if any(p.beyond for p in past[name]):
@@ -507,7 +508,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return rules
 
 
-def _coefficients(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,
+                    run) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value

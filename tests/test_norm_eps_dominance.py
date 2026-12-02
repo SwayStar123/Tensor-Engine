@@ -764,6 +764,28 @@ def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
     return off(checks, SMALL_SIZES)
 
 
+def far_values(rule) -> dict:
+    """``rule``'s coefficients past its crossovers: the far side's where it differs (`PastCrossover.beyond`), else its
+    own."""
+    from tensor_engine.parameterization import COMPARED
+    beyond = {name: value for p in rule.past_crossover for name, value in p.beyond}
+    return {name: beyond.get(name, getattr(rule, name)) for name in COMPARED}
+
+
+def _far_rules(d, axis: str, side: str) -> dict:
+    """The rules of ``d``'s one regime along ``axis`` on ``side`` (`far_side.chain`)."""
+    from tensor_engine import far_side
+    (regime,) = far_side.chain(d, axis, side).regimes
+    return parameterize(regime.derivation, ADAM)
+
+
+def _continues(rules, far) -> bool:
+    """Whether every rule past its crossovers reads the far side's coefficients."""
+    from tensor_engine.parameterization import COMPARED
+    return all(far_values(rule) == {name: getattr(far[rule.param], name) for name in COMPARED}
+               for rule in rules.values())
+
+
 def _norm(d, name: str):
     return next(op for op in d.graph.ops if op.output.name == name)
 
@@ -830,15 +852,18 @@ def test_b_reads_its_base_moment_below_eps_on_the_limits_side(kind):
 def test_p402_negative_control_a_double_prime_a_growing_moment_below_a_clamp_reads_its_onset():
     """A″: a clamped L2 norm over the width dim, its norm below eps on all of WIDTHS (moment order +1): the floor-bound
     branch ends where the moment, 32 x 1e-18 at the base, meets eps^2 = 1e-12 (31,250x the base width), and the
-    measured slopes (+½, +½) are the branch's before it."""
+    measured slopes (+½, +½) are the branch's before it; past it the eps-free branch changes the gain's coefficients
+    only."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     d = derive_for(_scaled_mlp(ONE, 1e-9, kind="l2", clamp=True), ADAM)
     op = _norm(d, "norm")
     (onset,) = [c for c in d.crossovers[("forward", "norm")] if c.claim == FLOORED_DIVISOR and c.tensor == "norm"]
     assert (onset.axis, onset.holds, onset.leading, onset.dropped) == ("width", "below", 0, 1)
     assert onset.crossover == pytest.approx(31250)
-    (past,) = parameterize(d, ADAM)["W_out"].past_crossover
-    assert past.limit == 0 and "eps-free branch of norm" in str(past)
+    rules = parameterize(d, ADAM)
+    assert _continues(rules, _far_rules(d, "width", "past")) and not rules["W_out"].past_crossover
+    (past,) = rules["norm"].past_crossover
+    assert past.beyond and "eps-free branch of norm" in str(past)
     assert all(_diagnostic(d, ratio).refuted == ("norm",) for ratio in WIDTHS)
     failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert not failures, failures
@@ -1388,27 +1413,25 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     assert _within(base, squares, 2) and not _within(base._replace(side=EXACT), squares, 2)    # it fires on the gap
 
 
-def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a_diagnostic():
-    """B above its floor at the base (crossover 100x): each rule resting on the norm names the fields undetermined past
-    it, the axis, the ratio and the limit attenuation exponent 1/2 min(-2, 0) = -1, which no solve reads (the rules are the
-    base branch's: W_out's init as with eps 0); a rule resting on none names none, and the JSON keeps it."""
+def test_every_coefficient_the_far_side_changes_reports_it_and_the_json_keeps_it():
+    """B above its floor at the base (crossover 100x): a rule whose coefficients the far side changes names the axis,
+    the ratio and the far side's coefficients, gating no undetermined field; one it leaves alone names nothing (W_out's
+    init as with eps 0, on both sides); the JSON keeps them."""
     import json
 
     from tensor_engine.rules_data import export_rules, load_rules
     graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
-    past = {name: rule.past_crossover for name, rule in rules.items()}
-    assert past["W_out"] and past["W_in"] and past["norm"]
-    for found in past.values():
-        for c in found:
-            assert (c.tensor, c.axis, c.limit) == ("norm", "width", -1) and c.at == pytest.approx(100)
-            assert "undetermined past crossover at width ~100x: eps-dominated branch of norm" in str(c)
-    assert {"lr", "eps"} <= set(past["W_in"][0].fields) and "init_std" in past["W_out"][0].fields
+    assert _continues(rules, _far_rules(d, "width", "past"))
+    assert rules["norm"].past_crossover and not rules["W_in"].past_crossover and not rules["W_out"].past_crossover
+    for c in rules["norm"].past_crossover:
+        assert (c.tensor, c.axis, c.fields, c.why) == ("norm", "width", (), None) and c.at == pytest.approx(100)
+        assert "past crossover at width ~100x: eps-dominated branch of norm" in str(c)
     free = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1, eps=0.0), ADAM), ADAM)
     assert not any(rule.past_crossover for rule in free.values()) and free["W_out"].init_std == rules["W_out"].init_std
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
-    assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
+    assert load_rules(data).rules["norm"].past_crossover == rules["norm"].past_crossover
 
 
 @pytest.mark.parametrize("side, bounded", [(EXACT, True), (AT_MOST, True), (AT_LEAST, False), (UNIT, False)])
@@ -1436,8 +1459,9 @@ def _onset_l2(base_size):
 def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_onset():
     """Break-it A1. With the width's base size undeclared the base moment is only bounded below (one entry): its
     eps-free reading holds only past an onset at most 100x away, so at the base build every field is undetermined
-    below it, never read as determined (the executed output grows ~n^1/2 there against the eps-free 0). Declared,
-    the floor-bound branch is proved and ends at 3.125x."""
+    below it, never read as determined (the executed output grows ~n^1/2 there against the eps-free 0), and no far
+    side is derived (the base may lie past it). Declared, the floor-bound branch is proved and ends at 3.125x, past
+    which the eps-free branch's coefficients are read."""
     d = derive_for(_onset_l2(None), ADAM)
     _, ratio, side = of(_norm(d, "norm")).eps_moment(_norm(d, "norm"), [d.forward["scaled"]],
                                                        [declared_base(_norm(d, "norm").inputs[0])])
@@ -1445,10 +1469,12 @@ def test_a_moment_bounded_only_below_leaves_every_field_undetermined_below_its_o
     for rule in parameterize(d, ADAM).values():
         (past,) = rule.past_crossover
         assert (past.side, past.branch, past.at) == ("below", "eps-dominated", pytest.approx(100))
-        assert set(past.fields) >= {"init_std", "lr"}
-    declared = parameterize(derive_for(_onset_l2(32), ADAM), ADAM)
-    assert all([(p.side, p.branch) for p in rule.past_crossover] == [("past", "eps-free")]
-               for rule in declared.values())
+        assert set(past.fields) >= {"init_std", "lr"} and "may then lie off its branch" in past.why
+    built = derive_for(_onset_l2(32), ADAM)
+    declared = parameterize(built, ADAM)
+    assert _continues(declared, _far_rules(built, "width", "past"))
+    assert all([(p.side, p.branch) for p in rule.past_crossover] in ([], [("past", "eps-free")])
+               for rule in declared.values()) and declared["norm"].past_crossover
 
 
 def _relu_feed(relu: bool):
@@ -1476,8 +1502,8 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
 
 
 def test_an_underived_base_value_leaves_its_crossover_location_unknown():
-    """A base value no rule derives (a GELU of the draw) is never read at 1 as a location: the crossover is unknown
-    and every field resting on it undetermined, printed as such."""
+    """A base value no rule derives (a GELU of the draw) is never read at 1 as a location: the crossover is unknown,
+    and the fields the far side changes (the gain's) are gated at any build off the base's, printed as such."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
@@ -1485,9 +1511,10 @@ def test_an_underived_base_value_leaves_its_crossover_location_unknown():
            CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert declared_base(_norm(d, "norm").inputs[0]) is None
-    for rule in parameterize(d, ADAM).values():
-        (past,) = rule.past_crossover
-        assert past.at is None and "at width an underived ratio" in str(past)
+    rules = parameterize(d, ADAM)
+    assert _continues(rules, _far_rules(d, "width", "past")) and rules["norm"].past_crossover
+    for rule in rules.values():
+        assert all(past.at is None and "at width an underived ratio" in str(past) for past in rule.past_crossover)
 
 
 def _premised(input_factor: float) -> Graph:
@@ -1610,8 +1637,9 @@ def test_the_upstream_premise_is_read_against_the_eps_the_run_executes(executed,
 
 def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
     """B's eps-free branch ends at 100x the base width (a known location) and the GELU feed's at an unknown one: the
-    coefficient table marks both, and applying a field resting on them refuses past the end (and for an unknown end,
-    at any width but the base's), never returns the numeric rule there."""
+    coefficient table marks both, and applying a field the far side changes (B's gain, the gainless feed's W_out)
+    refuses past the end (and for an unknown end, at any width but the base's), never returns the numeric rule
+    there."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, format_table, require_branch
     known = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)
@@ -1619,11 +1647,11 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
     for rules in (known, unknown):
         table = format_table(rules)
         assert all(f"^ {name}: " in table for name, rule in rules.items() if rule.past_crossover)
-    (end,) = known["W_out"].past_crossover
+    (end,) = known["norm"].past_crossover
     assert end.at == pytest.approx(100)
-    require_branch(known["W_out"], {"width": 64}, STEP_FIELDS)
-    with pytest.raises(DerivationError, match="W_out at ratios"):
-        require_branch(known["W_out"], {"width": 128}, STEP_FIELDS)
+    require_branch(known["norm"], {"width": 64}, STEP_FIELDS)
+    with pytest.raises(DerivationError, match="norm at ratios"):
+        require_branch(known["norm"], {"width": 128}, STEP_FIELDS)
     require_branch(unknown["W_out"], {"width": 1}, STEP_FIELDS)
     with pytest.raises(DerivationError, match="an underived ratio"):
         require_branch(unknown["W_out"], {"width": 4096}, STEP_FIELDS)
@@ -1790,14 +1818,15 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
 
 def test_a_joint_move_along_several_axes_is_read_as_one():
     """A norm (eps 0.1) whose moment moves as width^-2 batch^-2: each axis alone ends the branch at ~3.16x, so 2x
-    along both (moment 1/16, below eps) is refused though each axis alone is inside."""
+    along both (moment 1/16, below eps) is refused for the gain (its far side differs) though each axis alone is
+    inside."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1, batch=-1), "scaled")
     g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"), CROSS_ENTROPY)
-    rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
+    rule = parameterize(derive_for(g, ADAM), ADAM)["norm"]
     assert [dict(p.orders) for p in rule.past_crossover] == [{"batch": -2, "width": -2}] * 2
     require_branch(rule, {"width": 2, "batch": 1}, STEP_FIELDS)
     require_branch(rule, {"width": 1, "batch": 2}, STEP_FIELDS)
@@ -1807,7 +1836,8 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
 
 def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     """q (a clamped L2 norm, eps^2 8) after an RMS norm h: its onset sits at 0.5x the base width under h's rows above
-    eps, so a build at 0.25x lies below it even where that build confirmed them, and one at 2x applies only there."""
+    eps, so a build at 0.25x lies below it even where that build confirmed them, and one at 2x applies only there (to
+    W_q, whose coefficients the clamped side changes)."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     g = Graph()
@@ -1815,7 +1845,7 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False), n, "W_q")
     g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"),
            CROSS_ENTROPY)
-    rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
+    rule = parameterize(derive_for(g, ADAM), ADAM)["W_q"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
     assert (onset.side, onset.at, onset.premise) == ("below", pytest.approx(0.5), ("h",))
     require_branch(rule, {"width": 2}, STEP_FIELDS, frozenset({"h"}))
@@ -1837,7 +1867,7 @@ def test_training_a_graph_model_past_a_crossover_is_refused_and_only_measuring_b
                                                    {"width": ratio}, {}))
         assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         if refused:
-            with pytest.raises(DerivationError, match="undetermined past crossover"):
+            with pytest.raises(DerivationError, match="norm at ratios .* past crossover at width ~100x"):
                 param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         else:
             assert param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
@@ -1859,10 +1889,11 @@ def test_a_branch_end_below_the_base_build_refuses_a_smaller_target(graph, at, b
     """The boundary is recorded on whichever side of the base the moment moves toward eps. A clamped L2 norm (eps 6,
     moment width over its 64 base entries) is eps-free at the base and clamped below width 36: a build at width 16
     reads another output exponent (0, not -1/2), so it is refused. Its mirror, a norm on its floor at the base whose
-    moment falls as width^-2 (1e-8 against eps 1e-6), leaves the floor below 0.1x. Larger builds stay on the branch."""
+    moment falls as width^-2 (1e-8 against eps 1e-6), leaves the floor below 0.1x. Larger builds stay on the branch.
+    Each is read on the one rule whose coefficients the far side changes."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
-    rule = parameterize(derive_for(graph(), ADAM), ADAM)["W_out"]
+    (rule,) = [rule for rule in parameterize(derive_for(graph(), ADAM), ADAM).values() if rule.past_crossover]
     (end,) = rule.past_crossover
     assert (end.side, end.at, end.branch) == ("below", pytest.approx(at), branch)
     require_branch(rule, {"width": above}, STEP_FIELDS)
@@ -1938,8 +1969,8 @@ def clamped_l2():
     traced = trace(_ClampedL2, lambda model: (torch.randn(4, 16),), (64, 128), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    (end,) = rules["w_out.weight"].past_crossover
-    assert end.side == "below" and end.at == pytest.approx(36 / 64)
+    (end,) = rules["w_in.weight"].past_crossover
+    assert end.side == "below" and end.at == pytest.approx(36 / 64) and not rules["w_out.weight"].past_crossover
     return traced, d, rules
 
 
@@ -1973,12 +2004,12 @@ def test_a_premised_location_applies_only_where_the_target_build_confirms_its_pr
     """`_machine_premised`: q's onset is located under h's rows above eps (moment 2^-30). Without evidence a build at
     2x reads the location as not derived and is refused. With `upstream_floor_rows` read at that build: traced in
     float64 (eps 2^-52) h is confirmed and the step fields apply; traced in float32 (eps 2^-23, above every row) h is
-    refuted and the build stays refused."""
+    refuted and the build stays refused. Read on W_q, whose coefficients the clamped side changes."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     from tensor_engine.validate import upstream_floor_rows
     d = derive_for(_machine_premised(traced), ADAM)
-    rule = parameterize(d, ADAM)["W_out"]
+    rule = parameterize(d, ADAM)["W_q"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
     assert onset.premise == ("h",) and onset.at is not None and not onset.excludes({"width": 2}, frozenset({"h"}))
     with pytest.raises(DerivationError):
@@ -1994,17 +2025,18 @@ def test_a_premised_location_applies_only_where_the_target_build_confirms_its_pr
 
 
 def test_a_derived_factor_past_a_crossover_is_refused():
-    """A free factor after a norm whose branch ends at ~3.16x: applying it at 100x refuses, at 2x it does not."""
+    """A free factor after a gainless norm whose branch ends at ~3.16x: past it the norm is linear and the factor grows
+    to hold its output (the far side's), so applying it at 100x refuses, at 2x it does not."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import require_factor_branch
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
-    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1, gain=False), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert "free" in d.factors
     require_factor_branch(factor_branches(d), ["free"], {"width": 2})
-    with pytest.raises(DerivationError, match="free: "):
+    with pytest.raises(DerivationError, match="free: factor = "):
         require_factor_branch(factor_branches(d), ["free"], {"width": 100})
 
 
@@ -2020,10 +2052,10 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    assert [p.at for p in rules["W_out"].past_crossover] == [sys.float_info.max]
+    assert [p.at for p in rules["norm"].past_crossover] == [sys.float_info.max]
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}),
                                  allow_nan=False))
-    assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
+    assert load_rules(data).rules["norm"].past_crossover == rules["norm"].past_crossover
 
 
 def test_the_float64_executor_reads_the_premise_at_the_traced_default_eps():

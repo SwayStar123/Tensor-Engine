@@ -5,7 +5,7 @@ from functools import cache
 
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, far_side, parameterize
 from tensor_engine.assumptions import floor_attained
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
@@ -13,7 +13,8 @@ from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
-from tensor_engine.primitives.base import floor_certificate, other_eps
+from tensor_engine.model_zoo.models import readout_into_stack
+from tensor_engine.primitives.base import EPS_DOMINATED, floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
@@ -82,17 +83,37 @@ def _machine():
 
 @cache
 def _ended():
-    """B's W_out: its eps-free branch ends at 100x the base width."""
-    return parameterize(derive_for(eps._scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
+    """B's gain: its eps-free branch ends at 100x the base width, past which its step takes the far side's."""
+    return parameterize(_b(), ADAM)["norm"]
+
+
+@cache
+def _b():
+    return derive_for(eps._scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+
+
+def _inconsistency(case: str):
+    """`far_side.inconsistency` on B's far side (clean), on an eps-dominated branch declared on an L2 norm's growing
+    moment, and on `readout_into_stack`'s far side, whose trained moment leaves its branch."""
+    if case == "clean":
+        (regime,) = far_side.chain(_b(), "width", "past").regimes
+        return far_side.inconsistency(regime.derivation, ["norm"], "width", "past")
+    if case == "grows":
+        grows = derive_for(eps._scaled_mlp(ONE, 1e-1, kind="l2", branch=EPS_DOMINATED), ADAM)
+        return far_side.inconsistency(grows, ["norm"], "width", "past")
+    stack = readout_into_stack()
+    op = next(op for op in stack.ops if op.output.name == "mid.norm")
+    op.attrs["branch"] = EPS_DOMINATED
+    return far_side.inconsistency(derive_for(stack, ADAM), ["mid.norm"], "outer", "past")
 
 
 @cache
 def _free():
-    """A free factor after a norm whose branch ends at ~3.16x the base width."""
+    """A free factor after a gainless norm whose branch ends at ~3.16x the base width, past which it grows."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
-    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1, gain=False), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
     return derive_for(g, ADAM)
 
 
@@ -143,6 +164,8 @@ PLANTS = {
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
+    "tensor_engine.far_side:inconsistency": (Plant(lambda: _inconsistency("grows"), lambda: _inconsistency("clean")),
+                                             Plant(lambda: _inconsistency("trained"), lambda: _inconsistency("clean"))),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),

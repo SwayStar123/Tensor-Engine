@@ -451,7 +451,8 @@ class Derivation(DesiderataReport):
     derived_with: tuple = ()
     # the public entry that made it, its optimizer and assumptions as given (`far_side`); None: no public entry did
     derived_by: tuple | None = None
-    # `far_side.regimes` memoised on this derivation (a copy starts its own, as ``orders_memo``)
+    # `far_side`'s chains (by axis and side) and far derivations (by declared branches) memoised on this derivation (a
+    # copy starts its own, as ``orders_memo``)
     far_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen

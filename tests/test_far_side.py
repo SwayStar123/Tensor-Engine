@@ -17,15 +17,9 @@ from tensor_engine.parameterization import COMPARED, STEP_FIELDS, factor_branche
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.solve import floor_reading
 from tests.derivation_grid import GRAPHS
-from tests.test_norm_eps_dominance import P402_EPS, SEEDS, _conformance, _gelu_feed, _scaled_mlp
+from tests.test_norm_eps_dominance import P402_EPS, SEEDS, _conformance, _gelu_feed, _scaled_mlp, far_values
 
 B = Mono.of(width=-1)       # control B's multiplier: moment order -2 along width
-
-
-def _far_values(rule) -> dict:
-    """``rule``'s coefficients past its crossovers: the ``beyond`` ones, else its own."""
-    beyond = {name: value for p in rule.past_crossover for name, value in p.beyond}
-    return {name: beyond.get(name, getattr(rule, name)) for name in COMPARED}
 
 
 def test_past_bs_crossover_every_coefficient_is_the_floor_bound_builds():
@@ -39,7 +33,7 @@ def test_past_bs_crossover_every_coefficient_is_the_floor_bound_builds():
     (regime,) = chain.regimes
     assert chain.why is None and regime.flipped == (("norm", EPS_DOMINATED),) and regime.at == pytest.approx(100)
     assert far_side.inconsistency(regime.derivation, ["norm"], "width", "past") is None
-    assert all(_far_values(rule) == {name: getattr(floor[rule.param], name) for name in COMPARED}
+    assert all(far_values(rule) == {name: getattr(floor[rule.param], name) for name in COMPARED}
                for rule in rules.values())
     assert not rules["W_in"].past_crossover and not rules["W_out"].past_crossover
     (gain,) = rules["norm"].past_crossover
@@ -62,7 +56,7 @@ def test_below_bs_floor_bound_onset_every_coefficient_is_the_eps_free_builds():
     free = parameterize(derive_for(_scaled_mlp(B, 1e-1), ADAM), ADAM)
     (regime,) = far_side.chain(d, "width", "below").regimes
     assert regime.flipped == (("norm", EPS_FREE),) and regime.at == pytest.approx(0.1)
-    assert all(_far_values(rule) == {name: getattr(free[rule.param], name) for name in COMPARED}
+    assert all(far_values(rule) == {name: getattr(free[rule.param], name) for name in COMPARED}
                for rule in rules.values())
     assert [p.side for rule in rules.values() for p in rule.past_crossover] == ["below"]
 
@@ -71,7 +65,8 @@ def test_below_bs_floor_bound_onset_every_coefficient_is_the_eps_free_builds():
 def test_past_bs_crossover_the_eps_dominated_exponents_hold_on_the_shipped_path():
     """The far side's graph (the engine's copy with the branch declared) measured along width entirely past 100x: every
     row is derived (none undetermined by a floored divisor: its executed rows stay on the declared branch) and passes
-    its calibrated band, while the eps-free exponent of grad W_in is off there."""
+    its calibrated band, while the near side's gain-gradient exponent is off there (the base graph's own rows past
+    100x: `test_norm_eps_dominance`)."""
     from tensor_engine.validate import SMALL_SIZES, engine_slope, off
     d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
     (regime,) = far_side.chain(d, "width", "past").regimes
@@ -79,11 +74,11 @@ def test_past_bs_crossover_the_eps_dominated_exponents_hold_on_the_shipped_path(
     checks = _conformance(regime.derivation.graph, past_widths, 4 * SEEDS)
     undetermined = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None}
     assert not [key for key, why in undetermined.items() if FLOORED_DIVISOR in why], undetermined
-    assert ("grad", "W_in") in checks and ("forward", "norm") in checks
+    assert {("grad", "W_in"), ("forward", "norm"), ("param", "norm")} <= checks.keys()
     failures = off([c for c in checks.values() if c.undetermined is None], SMALL_SIZES)
     assert not failures, failures
-    eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
-    assert abs(checks["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
+    near = engine_slope(d.params["norm"].grad, "width", past_widths)      # the near side's gain gradient
+    assert abs(checks["param", "norm"].measured - near) > 3 * SMALL_SIZES
 
 
 def test_a_branch_whose_moment_turns_back_or_whose_trained_moment_leaves_it_is_not_derived():
@@ -135,7 +130,7 @@ def test_two_divisors_crossing_along_one_axis_form_a_chain_placed_by_continuity(
     assert second.at != pytest.approx(q ** (1 / float(base_order)))
     rules = parameterize(d, ADAM)
     last = parameterize(second.derivation, ADAM)
-    assert all(_far_values(rule) == {name: getattr(last[rule.param], name) for name in COMPARED}
+    assert all(far_values(rule) == {name: getattr(last[rule.param], name) for name in COMPARED}
                for rule in rules.values())
     assert {p.tensor for rule in rules.values() for p in rule.past_crossover} == {"n2"}
 
@@ -158,20 +153,20 @@ def test_one_divisor_at_an_underived_location_still_has_its_far_side():
     assert regime.at is None and regime.flipped == (("norm", EPS_DOMINATED),)
     rules = parameterize(d, ADAM)
     far = parameterize(regime.derivation, ADAM)
-    assert all(_far_values(rule) == {name: getattr(far[rule.param], name) for name in COMPARED}
+    assert all(far_values(rule) == {name: getattr(far[rule.param], name) for name in COMPARED}
                for rule in rules.values())
     assert all(p.at is None and not p.fields for rule in rules.values() for p in rule.past_crossover)
 
 
 def test_a_derived_factors_far_side_is_its_far_derivations():
-    """A free factor after B-like norm (eps 0.1, ends at ~3.16x): its branch entry compares the far side's factor with
-    the base's exactly, gated only where they differ."""
+    """A free factor after a gainless norm (eps 0.1, ends at ~3.16x): past it the norm is linear and the factor grows to
+    hold its output; its branch entry carries the far derivation's factor, compared exactly."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), B, "scaled")
-    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1, gain=False), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     (regime,) = far_side.chain(d, "width", "past").regimes
-    found = factor_branches(d)["free"]
-    moved = regime.derivation.factors["free"] != d.factors["free"]
-    assert [p.beyond for p in found] == ([(("factor", regime.derivation.factors["free"]),)] if moved else [])
+    far = regime.derivation.factors["free"]
+    assert far != d.factors["free"]
+    assert [(p.fields, p.beyond) for p in factor_branches(d)["free"]] == [((), (("factor", far),))]

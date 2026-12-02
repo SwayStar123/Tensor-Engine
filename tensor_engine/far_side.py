@@ -38,8 +38,8 @@ class Regime:
 
 @dataclass(frozen=True)
 class Chain:
-    """The regimes beyond the base one along ``axis`` on ``side`` (`SIDES`), in order; ``why``: why the next one, through
-    the crossovers of ``pending``, is not derived (None: no divisor crosses past the last)."""
+    """The regimes beyond the base one along ``axis`` on ``side`` (`SIDES`), in order; ``why``: why the next one,
+    through the crossovers of ``pending``, is not derived (None: no divisor crosses past the last)."""
     axis: str
     side: str
     regimes: tuple[Regime, ...]
@@ -64,14 +64,14 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
     while True:
         readings = _readings(current, axis)
         for name, (_, q, *_) in readings.items():
-            terms.setdefault(name, None if q is None else [(Fraction(q), Fraction(1))])
-        # a moment zero at the base build (eps over it infinite) stays at the floor: it meets eps at no ratio
+            terms.setdefault(name, [(Fraction(q), Fraction(1))] if q is not None and 0 < q < math.inf else None)
+        # a moment zero at the base build (eps over it infinite), or an eps of 0, meets its eps at no ratio
         crossing = {name: reading for name, reading in readings.items()
-                    if _ends(current, name, reading[0], step) and reading[1] != math.inf}
-        found = {name: _location(terms[name], start, order, known and start is not None, step)
-                 for name, (order, _, known, _) in crossing.items()}
+                    if _ends(current, name, reading[0], step) and (reading[1] is None or 0 < reading[1] < math.inf)}
         if not crossing:
             return Chain(axis, side, tuple(regimes))
+        found = {name: _location(terms[name], start, order, known and start is not None, step)
+                 for name, (order, _, known, _) in crossing.items()}
         unlocated = sorted(name for name in crossing if found[name] is None)
         if unlocated and len(crossing) > 1:
             return Chain(axis, side, tuple(regimes), tuple(sorted(crossing)),
