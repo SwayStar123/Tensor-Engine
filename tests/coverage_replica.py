@@ -67,8 +67,11 @@ WIDEST = {16: 16.0, 64: None}
 
 
 def past_widest() -> float | None:
-    """The widest second-sweep ratio the runner's declared memory (`MEMORY_GB`) builds (`WIDEST`; None: any)."""
+    """The widest second-sweep ratio the runner's declared memory (`MEMORY_GB`) builds (`WIDEST`; None: any), refused
+    above the machine's own."""
     declared_gb = float(os.environ.get(MEMORY_GB, "16"))
+    if declared_gb > (machine := os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30):
+        raise ValueError(f"{MEMORY_GB}={declared_gb:g}: above this machine's {machine:.1f} GB")
     if not (fits := [gb for gb in WIDEST if gb <= declared_gb]):
         raise ValueError(f"{MEMORY_GB}={declared_gb:g}: below every runner the replica measurement is sized for "
                          f"({sorted(WIDEST)} GB)")

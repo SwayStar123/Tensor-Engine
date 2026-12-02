@@ -240,7 +240,7 @@ class Unresolved(Enum):
     CROSSOVER = "measured across a crossover of its derived exponent"
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
-    STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
+    STRADDLED = "every open coefficient reaching it meets its branches at a ratio a run past it could read"
     UNPLACED = "an open coefficient reaching it has no meeting a run could pass"
 
 
@@ -3617,11 +3617,17 @@ class PastSweep:
         return f"ratios {self.ratios} past {len(self.meetings)} meetings{unplaced}"
 
 
+def _end(c, axis: str) -> float | None:
+    """Where a crossing along ``axis`` ends: its past point (`Crossover.past_ratio`) if it holds above; None: unknown."""
+    end = c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == axis else None
+    return end if end is not None and math.isfinite(end) else None
+
+
 def _unplaced(checks) -> str | None:
     """The crossings a sweep's rows were still measured across (`Check.crossings`), each with where it ends; None:
     none."""
-    found = {(c.tensor, c.claim, c.axis, c.past_ratio(SMALL_SIZES) if c.holds == "above" else None): None
-             for check in checks if isinstance(check, Check) for c in check.crossings}
+    found = {(c.tensor, c.claim, c.axis, _end(c, c.axis)) for check in checks if isinstance(check, Check)
+             for c in check.crossings}
     return None if not found else "; ".join(
         f"{claim} of {op} along {axis} {'at an unknown ratio' if end is None else f'past {end:.4g}x'}"
         for op, claim, axis, end in sorted(found, key=str))
@@ -3634,11 +3640,10 @@ def _past_sweep(checks, axis: str, ratios: Sequence[float], base: float, pasts: 
     are no integral builds (`_past_ratios`) or its widest exceeds ``widest`` (the caller's largest buildable ratio). A
     crossing holding below, along another axis or with no finite end is not placeable: its rows stay unread. None: no
     placeable meeting, no second sweep."""
-    found = {(c.tensor, c.claim, c.past_ratio(SMALL_SIZES) if c.holds == "above" and c.axis == axis else None)
-             for check in checks if isinstance(check, Check) for c in check.crossings}
+    found = {(c.tensor, c.claim, _end(c, axis)) for check in checks if isinstance(check, Check) for c in check.crossings}
     found |= {(name, "open lr", at) for (name, _), at in pasts.items()}
     meetings = tuple(sorted(found, key=str))
-    ends = [end for *_, end in meetings if end is not None and math.isfinite(end)]
+    ends = [end for *_, end in meetings if end is not None]
     if not ends:
         return None
     beyond = _past_ratios(ratios, base, max(ends))

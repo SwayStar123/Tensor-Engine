@@ -20,7 +20,7 @@ from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELAT
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
-from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
+from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DEPTH, DIGEST, MODELS, declared, derived, measured
 from tests.known_misses import listed, replica_group
@@ -120,6 +120,12 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
         assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
             "coverage lost"], kind
+    # a second sweep the runner's memory caps (`coverage_replica.past_widest`) leaves its rows lost, and says why
+    capped = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
+        (("w", "open lr", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})
+    straddled = Cell(Outcome.UNDETERMINED, "", (row,), lost=((Unresolved.STRADDLED, row),))
+    problems = gate(unlisted, {unlisted: {"lr": {"width": straddled}}}, capped)
+    assert len(problems) == 1 and problems[0].startswith("coverage lost") and "exceeds the 16x" in problems[0]
     open_cell = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
     assert gate(unlisted, {unlisted: {"lr": {"width": open_cell}}}, run) == []
     texted = Cell(Outcome.UNDETERMINED, "", (f"own     {unlisted} UNDETERMINED: {Unresolved.CROSSOVER.value}",))

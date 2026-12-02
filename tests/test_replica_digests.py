@@ -55,7 +55,9 @@ def test_a_replica_test_records_the_digest_it_read(monkeypatch):
 @pytest.mark.parametrize("declared, widest", [(None, 16.0), ("16", 16.0), ("63", 16.0), ("64", None), ("256", None)])
 def test_the_runners_declared_memory_caps_the_second_sweep(monkeypatch, declared, widest):
     """The train VM (16 GB, the default) builds ratios to 16, where both replicas peaked at 12.7 GB; 64 GB any."""
+    import os
     from tests import coverage_replica
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 28}.__getitem__)    # 1 TiB
     if declared is None:
         monkeypatch.delenv(coverage_replica.MEMORY_GB, raising=False)
     else:
@@ -63,8 +65,11 @@ def test_the_runners_declared_memory_caps_the_second_sweep(monkeypatch, declared
     assert coverage_replica.past_widest() == widest
 
 
-def test_a_runner_below_every_size_is_refused(monkeypatch):
+def test_a_runner_below_every_size_or_above_its_machine_is_refused(monkeypatch):
+    import os
     from tests import coverage_replica
-    monkeypatch.setenv(coverage_replica.MEMORY_GB, "8")
-    with pytest.raises(ValueError, match="below every runner"):
-        coverage_replica.past_widest()
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 2 ** 12, "SC_PHYS_PAGES": 2 ** 22}.__getitem__)    # 16 GiB
+    for declared, why in (("8", "below every runner"), ("64", "above this machine's 16.0 GB")):
+        monkeypatch.setenv(coverage_replica.MEMORY_GB, declared)
+        with pytest.raises(ValueError, match=why):
+            coverage_replica.past_widest()
