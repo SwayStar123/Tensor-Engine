@@ -1917,7 +1917,7 @@ def _rewired(kind: str, fn: str, wrong):
 # see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
 # activation (output scale = the input's); 3: contract backward with the operands swapped.
 WIRING_BUGS = {
-    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES_ALIGNED", None),   # the claim `Assumptions()` reads
+    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES", None),
     "sigmoid_as_bounded": ("forward", _rewired("act", "forward", lambda real, op, xs, p, ctx:
                                                [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))),
     "contract_backward_swapped": ("backward", _rewired("contract", "backward", lambda real, op, xs, g, p, f, a:
@@ -1929,9 +1929,9 @@ WIRING_BUGS = {
 @requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     name, value = WIRING_BUGS[bug]
-    if value is None:      # the claim without the sum: count's coefficient zeroed in its first (coherent) term
+    if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
         original = getattr(claims, name)
-        value = replace(original, terms=(tuple((k, c * (k != "count")) for k, c in original.terms[0]),)
+        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
                         + original.terms[1:])
     else:
         original = getattr(rules, name)
