@@ -167,6 +167,17 @@ def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     assert (crossing.holds, crossing.ratio, lift) == ("below", 2.0 ** 32, 1.0)
 
 
+@pytest.mark.parametrize("x,e", [(2, Fraction(1, 2)), (3, Fraction(3, 4)), (Fraction(1, 3), Fraction(1, 2)),
+                                 (10 ** 30 + 1, Fraction(1, 2))])
+def test_a_dyadic_root_of_a_non_square_encloses_its_100_digit_value(x, e):
+    """Decimal.sqrt rounds to nearest: an end is kept only where its square is the end exactly (the root of 2 came
+    out above sqrt(2) when that was judged in the 28-digit default context)."""
+    box = power(I.of(x), e)
+    with mp.workdps(100):
+        value = _mp(x) ** (mp.mpf(e.numerator) / e.denominator)
+        assert _mp(box.lo) < value < _mp(box.hi) and _mp(box.hi) - _mp(box.lo) < value * mp.mpf(10) ** -55
+
+
 def test_rational_powers_are_exact_on_dyadic_roots_and_enclose_others():
     assert power(I.of(16), Fraction(1, 4)) == I.of(2)
     with mp.workdps(80):
