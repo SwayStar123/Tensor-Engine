@@ -6,11 +6,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/ProgramsMeasurabl
 
 Area Programs and ProgramsAS need pseudo-Lipschitz nonlinearities and tests; these claims drop continuity: relu's
 derivative 𝟏{x > 0} in a backward pass and indicator tests are covered. The limit is the population-regression law
-μ_K of the resampled program (`Programs.Measurable.limLaw`), constructed by recursion over the instructions. For
-pseudo-Lipschitz φ it is the law of the PL theory's Z (`netsor_measurable_pl_limit`). For Borel φ with Gaussian input
-G-vars it is TP1's and TP2's N(μ, Σ): one orientation per matrix (`netsor_controlled_gaussian_limit`) and BP-like
-programs (`netsor_bplike_gaussian_limit`); otherwise its identification with TP3's Z is on paper only. No rule
-computes from them and they have no exponent reading.
+μ_K of the resampled program (`Programs.Measurable.limLaw`), constructed by recursion over the instructions. It is
+the PL theory's Z for pseudo-Lipschitz φ (`netsor_measurable_pl_limit`) and, for Borel φ, TP1's / TP2's N(μ, Σ) with
+one orientation per matrix or BP-like (`netsor_controlled_gaussian_limit`, `netsor_bplike_gaussian_limit`), on paper
+otherwise. No rule computes from them and they have no exponent reading.
 """
 from __future__ import annotations
 
@@ -204,39 +203,26 @@ def _gauss(tr: str, same: str, test: str) -> str:
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {avg.format("(q n ω)")}) Filter.atTop (nhds ({lim}))"""
 
 
-_GAUSS_ROW = ("the limit row Z = `IV.zBP` = (μ, 0) + Bξ, ξ ~ N(0, I), is Gaussian with mean μ on the inputs and 0 on "
-              "the G-vars, Cov(Z^v) = S, Z^v uncorrelated with Z^g, and E Z^g_s Z^g_t = σ_sσ_t E φ_s(Z) φ_t(Z) ")
-_GAUSS_TEST = ("ψ(Z) is integrable and for every ε > 0 there is C < ∞ with P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| >= ε) "
-               "<= C/n² for every n >= 1; hence a.s. convergence under any coupling of the widths (any probability "
-               "space with measurable draws of law `IV.ivLaw M n μ S`), for each fixed test. ")
-_GAUSS_DIFFS = ("σ is per use (σ_W² = σ_sσ_t for two uses of W; σ = 0 allowed); C/n² tails and a.s. under every "
-                "coupling, where the paper has a.s. on its product space; LinComb is not an instruction (absorbed "
-                "into the next φ and into ψ by encoding); φ_k with k >= K are unused but must be Borel (replace them "
-                "by 0); C is not explicit.")
+_GAUSS_INPUTS = ("d input G-vars with iid N(μ, S) rows (S ⪰ 0, possibly singular) independent of M matrices with iid "
+                 "N(0, 1) entries (`IV.ivLaw`); K G-vars g_k = W σ_k φ_k(v, g_(<k))/√n with W = W_(mat k), or its "
+                 "transpose when tr k; ")
+_GAUSS_ROW = ("Then Z = `IV.zBP` = (μ, 0) + Bξ, ξ ~ N(0, I), has Cov(Z^v) = S, Z^v uncorrelated with Z^g and "
+              "E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) ")
+_GAUSS_TEST = ("; for every Borel test ψ of (v, g_(<K)) in the class of the φ_k, ψ(Z) is integrable, "
+               "P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| >= ε) <= C/n² for n >= 1, and the average → E ψ(Z) a.s. under "
+               "any coupling of the widths. ")
+_GAUSS_DIFFS = ("Differences: σ per use (0 allowed); C/n² and a.s. under every coupling; LinComb by encoding; φ_k "
+                "for k >= K must be Borel; C not explicit")
 
 NETSOR_CONTROLLED_GAUSSIAN_LIMIT = Claim(
     name="netsor_controlled_gaussian_limit",
-    used_by=("No rule reads it: TP1's NETSOR master theorem as stated (input G-vars N(μ, S), "
-             "`eqn:extendedMuSigma`) for Borel controlled nonlinearities and tests; the controlled-class "
-             "counterpart of `netsor_bplike_inputs` (pseudo-Lipschitz)"),
-    statement=("TP1's NETSOR master theorem (docs/papers/tp1.md `thm:netsorMasterTheorem` [L:490]: for a NETSOR "
-               "program under `assm:equalDimNoNonlin+` [L:403] with all nonlinearities controlled, if g¹..g^M are "
-               "all the G-vars (inputs included), then for any controlled ψ, (1/n) Σ_α ψ(g¹_α, …, g^M_α) →a.s. "
-               "E_{Z∼N(μ,Σ)} ψ(Z), μ, Σ from `eqn:extendedMuSigma` [L:466]: μ = μ^in on inputs and 0 on MatMul "
-               "G-vars; Σ = Σ^in on inputs, σ_W² E φ(Z) φ̄(Z) for two G-vars of the same matrix W, 0 otherwise) "
-               "for Borel nonlinearities. Inputs: d input G-vars with iid N(μ, S) rows, S ⪰ 0 possibly singular, "
-               "independent of M matrices with iid N(0, 1) entries (`IV.ivLaw`); K MatMul G-vars g_k = "
-               "W_(mat k) σ_k φ_k(v, g_(<k))/√n or W_(mat k)ᵀ σ_k φ_k(v, g_(<k))/√n, each matrix in one orientation "
-               "only (all forward is TP1's NETSOR, which has no transpose; a matrix used only transposed extends it); "
-               "every φ_k Borel, and "
-               "controlled for k < K: |φ(u)| <= A e^{B‖u‖^β}, 0 < β < 2 (TP1 `defn:controlled` [L:479] with "
-               "exponent 2 − ε, as in `netsor_controlled_master_rate`). Then " + _GAUSS_ROW + "for two uses of "
-               "the same matrix, else 0: TP1's recursion. For every Borel controlled test ψ of (v, g_(<K)), "
-               + _GAUSS_TEST + "Proof: `netsor_controlled_master_rate` on the encoding of the inputs as G-vars of "
-               "fresh matrices (`RowProgram.oriented_test_rate`) converges to `limLaw`, whose decoded law is Z's "
-               "(`RowProgram.oriented_row_law`, P76 (6.6): with no input retained in the opposite class the "
-               "population regression recursion is the Cholesky recursion, zero pivots included); the covariance is "
-               "`gaussian_innovation_step`'s. Differences: " + _GAUSS_DIFFS),
+    used_by=("No rule reads it: TP1's NETSOR master theorem as stated, for Borel controlled nonlinearities and "
+             "tests (the controlled counterpart of `netsor_bplike_inputs`)"),
+    statement=("TP1 `thm:netsorMasterTheorem` [L:490] with `eqn:extendedMuSigma` [L:466] for Borel controlled φ "
+               "and ψ (|f(u)| <= A e^{B‖u‖^β}, 0 < β < 2: `defn:controlled` [L:479]): " + _GAUSS_INPUTS
+               + "each matrix in one orientation (all forward is TP1's NETSOR); φ_k Borel, controlled for k < K. "
+               + _GAUSS_ROW + "for two uses of one matrix, else 0" + _GAUSS_TEST + _GAUSS_DIFFS
+               + "; a matrix used only transposed goes beyond TP1."),
     terms=(),
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
@@ -248,27 +234,17 @@ NETSOR_CONTROLLED_GAUSSIAN_LIMIT = Claim(
 
 NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
     name="netsor_bplike_gaussian_limit",
-    used_by=("No rule reads it: TP2's BP-like NETSOR⊤ master theorem as stated for Borel polynomially bounded "
-             "nonlinearities and tests (relu's derivative 𝟏{x > 0} in a backward pass, indicator tests); the Borel "
-             "counterpart of `netsor_bplike_inputs` (pseudo-Lipschitz)"),
-    statement=("TP2's BP-like NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal` "
-               "[F:201-214]: a BP-like NETSOR⊤ program under `assm:equalDimSampling` [F:191-197] with all "
-               "nonlinearities polynomially bounded; for any polynomially bounded ψ of all the G-vars (inputs "
-               "included), (1/n) Σ_α ψ(g_α) →a.s. E_{Z∼N(μ,Σ)} ψ(Z), μ, Σ from `eqn:extendedMuSigma` "
-               "[F:179-189], W and Wᵀ distinct A-vars) for Borel nonlinearities and tests: the statement of "
-               "`netsor_bplike_inputs` with φ_k Borel, polynomially bounded (|φ(u)| <= A(1 + ‖u‖)^p) for k < K, "
-               "and Borel polynomially bounded tests, in place of pseudo-Lipschitz. Inputs as in "
-               "`netsor_controlled_gaussian_limit`; uses of either orientation in any order; readouts marked by ro "
-               "(possibly none), mean 0, S_ij = 0 when exactly one of i, j is a readout (`defn:BPlike` [F:157-165] "
-               "condition 3); conditions 1-2 read semantically (tp2 9a#21) as `IV.BPLikeV`: as an identity on all "
-               "of ℝ^(d+k), negating the readouts and the transposed uses negates φ_k of a transposed use and "
-               "fixes φ_k of a forward use (a sufficient G-var-level form: broader in condition 2, narrower where "
-               "parity holds only through identities among G-vars). Then " + _GAUSS_ROW + "for uses of one "
-               "matrix in one orientation, else 0. For every Borel polynomially bounded test ψ of (v, g_(<K)), "
-               + _GAUSS_TEST + "Proof: `netsor_measurable_master_rate` on the input encoding "
-               "(`RowProgram.polynomial_test_rate`); the joint sign flip makes every retained opposite-orientation "
-               "regression vanish (`opposite_orthogonal_of_parity`), so `limLaw` decodes to Z's law "
-               "(`backprop_row_law`). Differences: " + _GAUSS_DIFFS),
+    used_by=("No rule reads it: TP2's BP-like NETSOR⊤ master theorem as stated, for Borel polynomially bounded "
+             "nonlinearities and tests (the Borel counterpart of `netsor_bplike_inputs`)"),
+    statement=("TP2 `thm:netsorTMasterTheoremFormal` [F:201-214] with `eqn:extendedMuSigma` [F:179-189] for Borel "
+               "polynomially bounded φ and ψ (|f(u)| <= A(1 + ‖u‖)^p), moment-free (no C-vars or Moment; TP2's ⊤⁺ "
+               "form with polynomially bounded ψ is false, tp2 9a#22): " + _GAUSS_INPUTS + "either orientation in "
+               "any order; BP-like (`defn:BPlike` [F:157-165]): readouts ro (possibly none) of mean 0 with S_ij = 0 "
+               "across the readout partition, and `IV.BPLikeV` (negating the readouts and the transposed uses "
+               "negates φ_k of a transposed use and fixes φ_k of a forward use, on all of ℝ^(d+k)); φ_k Borel, "
+               "polynomially bounded for k < K. " + _GAUSS_ROW + "for uses of one matrix in one orientation, else 0"
+               + _GAUSS_TEST + _GAUSS_DIFFS + "; BP-like as that sufficient parity form of the semantic reading "
+               "(tp2 9a#21)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)

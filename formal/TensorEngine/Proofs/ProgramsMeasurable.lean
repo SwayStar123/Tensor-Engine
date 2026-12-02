@@ -56,9 +56,11 @@ theorem netsor_controlled_gaussian_limit_identity_holds : netsor_controlled_gaus
     fun s t => (hg s t).trans (if_congr ⟨And.left, fun h => ⟨h, h1 s t h⟩⟩ rfl rfl),
     fun ψ hψm hψ => TPCor.RowProgram.gaussian_limit mat tr σ φ hm μ S hS hψm hψ ?_⟩
   let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
-  have hP : Programs.Measurable.OneOrientation P.mat P.tr := fun i j h => h1 i j (Fin.castSucc_injective _ h)
-  rw [← P.regressionMean_eq hψm (P.oriented_row_law hP hφ)]
-  exact P.oriented_test_rate hP hφ hψm hψ
+  have hP (k : ℕ) : ∀ i < k, ∀ j < k, P.mat i = P.mat j → P.tr i = P.tr j :=
+    fun i _ j _ h => h1 i j (Fin.castSucc_injective _ h)
+  rw [← P.regressionMean_eq hψm (P.forward_row_law (hP K) hφ)]
+  exact P.controlled_test_rate (fun i j => P.encOriented (hP (i + j + 1)) i (by omega) j (by omega))
+    (fun _ _ => rfl) hφ hψm hψ
 
 theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_limit_identity := by
   intro M d mat tr σ φ μ S ro K hS hm hφ hμ hro hBP

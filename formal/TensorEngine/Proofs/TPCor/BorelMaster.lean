@@ -180,10 +180,12 @@ private lemma cls_castSucc_iff (s t : ℕ) :
   simp only [IV.encMat, Fin.ext_iff]
   split_ifs <;> simp only [Fin.val_castAdd, Fin.val_castSucc] <;> omega
 
+/-- The same Gaussian row: only the classes' equality pattern enters `limStage`. -/
 lemma zBP_castSucc (K : ℕ) : IV.zBP (fun j => (mat j).castSucc) tr σ φ μ A K = IV.zBP mat tr σ φ μ A K := by
   unfold IV.zBP
   rw [limStage_classmap _ _ _ _ (cls_castSucc_iff mat tr)]
 
+/-- The same Gaussian candidate law of the encoding. -/
 lemma choleskyLaw_castSucc (σ' : ℕ → ℝ) (φ' : (j : ℕ) → (Fin j → ℝ) → ℝ) (j : ℕ) :
     choleskyLaw (IV.encMat (fun j => (mat j).castSucc) d) (IV.encTr tr d) σ' φ' j =
       choleskyLaw (IV.encMat mat d) (IV.encTr tr d) σ' φ' j := by
@@ -207,52 +209,6 @@ end Cov
 
 namespace RowProgram
 
-section Oriented
-
-variable {M d : ℕ} (P : RowProgram M d)
-
-/-- The inputs' fresh matrices are forward, so the encoding keeps one orientation per matrix. -/
-private lemma enc_oriented (h1 : Programs.Measurable.OneOrientation P.mat P.tr) :
-    Programs.Measurable.OneOrientation P.encMat P.encTr := by
-  intro i j h
-  have hi := (P.mat (i - d)).isLt
-  have hj := (P.mat (j - d)).isLt
-  have hv := congrArg Fin.val h
-  simp only [IV.encMat, IV.encTr] at hv ⊢
-  split_ifs at hv ⊢ with hid hjd hjd
-  · rfl
-  · exact absurd hv (by simp only [Fin.val_castAdd]; omega)
-  · exact absurd hv (by simp only [Fin.val_castAdd]; omega)
-  · exact h1 _ _ (Fin.ext (by simpa only [Fin.val_castAdd] using hv))
-
-/-- `controlled_test_rate` for one orientation per matrix (P76 Thm B on the input encoding). -/
-theorem oriented_test_rate {k : ℕ} (h1 : Programs.Measurable.OneOrientation P.mat P.tr)
-    (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f)
-    (hf : Programs.Measurable.Controlled f) : P.TestRate f (P.regressionMean f) := by
-  have hφ' (j : ℕ) : Programs.Measurable.Controlled (prefixGate (d + k) P.encGate j) := by
-    by_cases hj : j < d + k
-    · rw [show prefixGate (d + k) P.encGate j = P.encGate j from funext fun _ => ite_eq_left hj]
-      exact P.encoded_controlled hφ j hj
-    · rw [show prefixGate (d + k) P.encGate j = fun _ => 0 from funext fun _ => ite_eq_right hj]
-      exact Programs.Measurable.controlled_const (k := j) 0
-  obtain ⟨C, hC, hrow⟩ := P.decode_growth k
-  exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
-    Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale) (P.enc_oriented h1)
-      (prefixGate_measurable P.encGate_measurable) hφ' (hm.comp (P.decode_measurable k))
-      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
-
-/-- `forward_row_law` for one orientation per matrix: no input is retained in the opposite class. -/
-theorem oriented_row_law {k : ℕ} (h1 : Programs.Measurable.OneOrientation P.mat P.tr)
-    (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
-    (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
-      (stdPi (d + k)).map (P.gaussianRow k) := by
-  obtain ⟨hm, h₂⟩ := P.encoded_moments hφ
-  refine P.decoded_gaussian k hm h₂ fun j _ t ht => ?_
-  exact absurd (Programs.Measurable.mem_retained_iff.1 ht).2.1
-    (Programs.Measurable.cls_ne_oppClass (P.enc_oriented h1) t j)
-
-end Oriented
-
 variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
   (hm : ∀ k, Measurable (φ k)) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (hS : S.PosSemidef)
 include hm hS
@@ -260,14 +216,17 @@ include hm hS
 /-- The program on M matrices with input rows N(μ, S), as a `RowProgram` that never uses its zero matrix. -/
 abbrev ofIV : RowProgram M d := ⟨fun j => (mat j).castSucc, tr, σ, φ, hm, μ, S, hS⟩
 
+/-- No use reads the zero matrix, so no scale is zeroed. -/
 lemma scale_ofIV : (ofIV mat tr σ φ hm μ S hS).scale = σ :=
   funext fun j => ite_eq_right (Fin.castSucc_lt_last (mat j)).ne
 
+/-- The executed rows are the program's own. -/
 lemma row_ofIV (k : ℕ) {n : ℕ} (q : Draw M d n) (i : Fin n) :
     (ofIV mat tr σ φ hm μ S hS).row k q i =
       Fin.append (q.1 i) (IV.gvarsV mat tr σ (IV.liftV φ) IV.zeroV n q.1 k q.2 i) := by
   rw [row, scale_ofIV, gvarsV_castSucc]
 
+/-- The Gaussian row is the program's own `IV.zBP`. -/
 lemma gaussianRow_ofIV (k : ℕ) :
     (ofIV mat tr σ φ hm μ S hS).gaussianRow k = IV.zBP mat tr σ φ μ (CFC.sqrt S) k := by
   rw [gaussianRow, scale_ofIV, zBP_castSucc]

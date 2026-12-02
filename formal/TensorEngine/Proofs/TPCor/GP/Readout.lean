@@ -92,8 +92,9 @@ theorem gram_rate (a b' : Fin b) (ε : ℝ) (hε : 0 < ε) :
     have hm : Measurable f := (R.borel a).mul (R.borel b')
     have hf : Programs.Measurable.Controlled f := (R.controlled a).mul (R.controlled b')
     have hrate : P.TestRate f (P.meanTest f) := by
-      rw [← P.regressionMean_eq hm (P.forward_row_law htr hφ)]
-      exact P.controlled_test_rate htr hφ hm hf
+      rw [← P.regressionMean_eq hm (P.forward_row_law (fun i hi j hj _ => (htr i hi).trans (htr j hj).symm) hφ)]
+      exact P.controlled_test_rate (tr' := fun _ => false) (fun _ _ _ => rfl)
+        (fun j hj => (P.encTr_forward htr j hj).symm) hφ hm hf
     unfold RowProgram.TestRate at hrate
     have hscale : Continuous (fun x : ℝ => R.scale (R.reader a) ^ 2 * x) :=
       continuous_const.mul continuous_id
