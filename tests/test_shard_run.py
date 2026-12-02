@@ -155,8 +155,28 @@ def test_failures_are_classified_against_the_base_by_phase_exception_location_an
     base_ids = {"t::same", "t::message", "t::type", "t::line", "t::phase", "t::bare", "t::passes"}
     assert {nodeid: classify(nodeid, cases, base, base_ids) for nodeid, cases in here.items()} == {
         "t::same": "same on base", "t::message": "differs on base", "t::type": "differs on base",
-        "t::line": "differs on base", "t::phase": "differs on base", "t::bare": "unidentified (no crash line)",
+        "t::line": "same on base", "t::phase": "differs on base", "t::bare": "unidentified (no crash line)",
         "t::passes": "passes on base", "t::new": "base not run"}
+
+
+def test_a_moved_line_is_the_same_failure_and_a_lost_worker_on_both_sides_is_its_own_class():
+    """Line numbers are normalised in the crash line and the message (an edit above a failing assert moves it); a
+    worker crash on both sides is `crash on base too`, outside bar (a); a crash on one side only is not."""
+    lost = 'failed on setup with "worker \'gw{}\' crashed while running \'t::{}\'"'
+    here = failures_of(failure("t::moved", "assert at t.py:238", "t.py:238: AssertionError"),
+                       failure("t::other", "assert 1", "u.py:9: AssertionError"),
+                       failure("t::crash", lost.format(1, "crash"), None, "setup"),
+                       failure("t::once", lost.format(2, "once"), None, "setup"))
+    base = failures_of(failure("t::moved", "assert at t.py:230", "t.py:230: AssertionError"),
+                       failure("t::other", "assert 1", "t.py:9: AssertionError"),
+                       failure("t::crash", lost.format(3, "crash"), None, "setup"),
+                       failure("t::once", "boom", "t.py:3: ValueError"))
+    ids = set(here)
+    assert {nodeid: classify(nodeid, cases, base, ids) for nodeid, cases in here.items()} == {
+        "t::moved": "same on base", "t::other": "differs on base", "t::crash": "crash on base too",
+        "t::once": "unidentified (no crash line)"}
+    assert "crash on base too" not in shard_run.BAR_A
+    assert normalise("x.py:12 at 1.5:3", "/b", "/r") == "x.py:<line> at 1.5:3"
 
 
 def collect_args(tmp_path, sha, shards, *extra, invocation=INV, ref="cl-train-v1"):
@@ -476,6 +496,49 @@ def test_a_rerun_runs_the_failed_ids_files_lists_the_flaky_ids_and_keeps_pytests
     assert shard_run.main(rerun_args(tmp_path, sha)) == 2
     out = capsys.readouterr().out
     assert "pytest exit code: 2" in out and f"not run: {B}" in out
+
+
+def test_an_id_whose_worker_is_lost_again_reruns_alone_and_only_a_crash_does(tmp_path, monkeypatch, capsys, skips):
+    """A worker lost in the shard and again in the batched rerun is the run's memory, not the test's: the id reruns in a
+    process of its own, whose real pass counts; an id that fails its own assertion again is not rerun alone."""
+    sha, store, calls = head(), DirStore(tmp_path / "store"), []
+    lost = 'failed on setup with "worker \'gw0\' crashed while running \'{}\'"'
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [failure(A, lost.format(A), None, "setup"),
+                                                                  (B, "y")])])
+    batched = {A: [failure(A, lost.format(A), None, "setup")], B: [failure(B, "y")], C: PASSED}
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False: calls.append(
+        (files, lost_ok)) or ((1, batched) if len(calls) == 1 else (0, {A: PASSED})))
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    out = capsys.readouterr().out
+    assert calls == [(["tests/test_a.py"], False), ([A], True)]
+    assert f"passed on rerun alone (flaky in the shard): {A}" in out and f"failed again: {B}" in out
+    batched[B] = PASSED
+    calls.clear()
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 0
+    calls.clear()
+    for alone in (batched, {}):         # fails alone too, or is killed alone (no junit): its verdict stands
+        calls.clear()
+        monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False, alone=alone: (
+            calls.append(files) or ((1, batched) if len(calls) == 1 else (-9 if alone == {} else 1, alone))))
+        assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+        assert f"failed again: {A}" in capsys.readouterr().out
+
+
+def test_two_lost_workers_each_rerun_alone_in_a_directory_of_their_own(tmp_path, monkeypatch, capsys, skips):
+    """Each id rerun alone gets its own temporary directory, whatever the earlier ones' verdicts (the first killed)."""
+    sha, store, dirs = head(), DirStore(tmp_path / "store"), []
+    lost = 'failed on setup with "worker \'gw0\' crashed while running \'{}\'"'
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, B], [failure(n, lost.format(n), None, "setup")
+                                                                  for n in (A, B)])])
+    batched = {n: [failure(n, lost.format(n), None, "setup")] for n in (A, B)} | {C: PASSED}
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, cwd: [A, B, C])
+    monkeypatch.setattr(shard_run, "pytest_run", lambda tier, files, ids, cwd, tmp, lost_ok=False: dirs.append(tmp) or (
+        (1, batched) if len(dirs) == 1 else (-9, {}) if files == [A] else (0, {B: PASSED})))
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    out = capsys.readouterr().out
+    assert len(set(dirs)) == 3 and all(d.is_dir() for d in dirs[1:])
+    assert f"failed again: {A}" in out and f"passed on rerun alone (flaky in the shard): {B}" in out
 
 
 def test_a_failed_id_needs_a_real_pass_on_rerun_not_an_xfail(tmp_path, monkeypatch, capsys, skips):

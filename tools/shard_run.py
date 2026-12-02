@@ -13,10 +13,12 @@ A shard is complete when each collected id has exactly one JUnit outcome (pytest
 counts once) and either ran its test function (the conftest's `called` property: an `xfail(run=False)` did not), failed,
 or is a skip listed in tests/expected_skips.txt.
 A failure's identity is its phase, crash line (`file:line: Type`, the last of its JUnit traceback) and message after
-normalising object reprs' addresses (`<... object at 0x...>`) and the run's basetemp, worker directories and
-checkout root as path prefixes; one without a crash line matches nothing. The inventory collects without the ini
-`addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the
-shards alike.
+normalising object reprs' addresses (`<... object at 0x...>`), source line numbers (`file.py:<line>`) and the run's
+basetemp, worker directories and checkout root as path prefixes; one without a crash line matches nothing. A worker
+lost on both sides is `crash on base too`, outside bar (a); a plain `rerun` reruns an id whose worker was lost in the
+shard and again alone, so a crash beside other files' memory still gets a real pass.
+The inventory collects without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would
+select tests for the inventory and the shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
 its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
@@ -58,6 +60,8 @@ LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
 ADDRESS = re.compile(r"(<[^<>\n]* object at )0x[0-9a-fA-F]+>")     # an object repr's address: `<Foo object at 0x7f..>`
 WORKER_DIR = re.compile(r"<tmp>([/\\])popen-gw\d+(?![\w-]|\.\w)")    # an xdist worker's basetemp subdirectory
 CRASH = re.compile(r"^\S.*:\d+: \w+$", re.M)     # a traceback entry's `file:line: Type` line
+LINE = re.compile(r"(\.py):\d+\b")    # a source location's line number: an edit above it moves it, nothing else
+WORKER_CRASH = re.compile(r"^failed on setup with \"worker '[^']+' crashed while running ")    # xdist lost the worker
 SERIAL_LIMIT = 8        # more affected ids than this rerun on WORKERS workers
 MARKER = Path("/tmp/shard_run.done")     # `run` writes its exit code here when it ends
 LOG = "/tmp/shard_run.log"
@@ -353,9 +357,10 @@ def partition_problems(shard_ids, expected):
 
 
 def normalise(message, basetemp, root):
-    """``message`` with object reprs' addresses, and the run's basetemp, its xdist worker directories and checkout root
-    as whole path prefixes (relative suffixes kept), made run-independent; nothing else changes."""
-    message = ADDRESS.sub(r"\g<1>0x?>", message)
+    """``message`` with object reprs' addresses, source files' line numbers (`LINE`), and the run's basetemp, its xdist
+    worker directories and checkout root as whole path prefixes (relative suffixes kept), made run-independent; nothing
+    else changes."""
+    message = LINE.sub(r"\g<1>:<line>", ADDRESS.sub(r"\g<1>0x?>", message))
     for prefix, name in sorted(((basetemp, "<tmp>"), (root, "<root>")), key=lambda pair: -len(pair[0])):
         message = re.sub(r"(?<![\w.\-/\\])" + re.escape(prefix) + r"(?![\w-]|\.\w)", name, message)
     return WORKER_DIR.sub(r"<tmp>\g<1><worker>", message)
@@ -381,13 +386,20 @@ def failure_map(results):
     return failures
 
 
+def crashed(failure) -> bool:
+    """Whether ``failure`` is its xdist worker's loss (e.g. an out-of-memory kill), not the test's own outcome."""
+    return failure["phase"] == "setup" and bool(WORKER_CRASH.match(failure["message"]))
+
+
 def classify(nodeid, failures, base_failures, base_ids):
-    """`same on base`, `differs on base`, `passes on base`, `base not run` or `unidentified` (no crash line) for a
-    failed id, by failure identity."""
+    """`same on base`, `differs on base`, `crash on base too` (its worker lost on both sides), `passes on base`,
+    `base not run` or `unidentified` (no crash line) for a failed id, by failure identity."""
     if nodeid not in base_ids:
         return "base not run"
     if nodeid not in base_failures:
         return "passes on base"
+    if all(map(crashed, [*failures, *base_failures[nodeid]])):
+        return "crash on base too"      # not bar (a): a crash hides the assertion, so it shows nothing of the head
     here, there = ([failure["identity"] for failure in found] for found in (failures, base_failures[nodeid]))
     if None in here + there:
         return "unidentified (no crash line)"
@@ -543,9 +555,10 @@ def collect(args):
     return int(bool(problems or missing or failures or unfinished or train and stale))
 
 
-def pytest_run(tier, files, ids, cwd, tmp):
+def pytest_run(tier, files, ids, cwd, tmp, lost_ok=False):
     """Run ``files`` once (on WORKERS workers, by file, when they hold many of ``ids``, their collection at ``cwd``);
-    (pytest's exit code, `parse_junit` records)."""
+    (pytest's exit code, `parse_junit` records); ``lost_ok``: a run killed before its junit (no records) returns
+    none, else it exits."""
     parallel = len(ids) > SERIAL_LIMIT
     if parallel:
         require_cores()
@@ -554,6 +567,8 @@ def pytest_run(tier, files, ids, cwd, tmp):
             *markers(tier)]
     code, _ = stream(argv, environment(tier, cwd), cwd)
     if not (tmp / "junit.xml").exists():
+        if lost_ok:
+            return code, {}
         sys.exit(f"the rerun left no junit.xml (pytest exit code {code})")
     return code, parse_junit(tmp / "junit.xml", ids)
 
@@ -584,6 +599,24 @@ def rerun_verdicts(ids, records, failed):
             else:
                 verdicts[nodeid] = f"{outcome} on rerun"
     return verdicts
+
+
+def alone(tier, verdicts, failures, records, tmp) -> dict:
+    """The verdicts of the failed ids whose worker crashed in the shard and again in the batched rerun, each rerun in a
+    process of its own: a crash beside other files' memory is the shard's, a pass alone "passed on rerun alone (flaky
+    in the shard)"; anything else (a process killed alone included) keeps its verdict."""
+    out, lost = {}, []
+    for nodeid, verdict in verdicts.items():
+        again = [case for case in records.get(nodeid, []) if case["outcome"] == "failed"]
+        if verdict == "failed again" and again and all(
+                crashed(failure) for failure in [*failures[nodeid], *({**case, "id": nodeid} for case in again)]):
+            lost.append(nodeid)
+    for index, nodeid in enumerate(lost):
+        (run := tmp / f"alone-{index}").mkdir()
+        _, record = pytest_run(tier, [nodeid], [nodeid], ROOT, run, lost_ok=True)
+        if rerun_verdicts([nodeid], record, {nodeid}) == {nodeid: "passed on rerun (flaky in the shard)"}:
+            out[nodeid] = "passed on rerun alone (flaky in the shard)"
+    return out
 
 
 def passing(verdict):
@@ -632,8 +665,9 @@ def rerun(args):
         ids = list(dict.fromkeys([*failures, *collected]))    # a failed id no longer collected is "not run"
         code, records = pytest_run(args.tier, there, ids, ROOT, tmp) if there else (0, {})
         verdicts = rerun_verdicts(ids, records, failures)
+        verdicts |= alone(args.tier, verdicts, failures, records, tmp)
         bad = [nodeid for nodeid, verdict in verdicts.items() if not passing(verdict)]
-        status = code or int(bool(bad or missing))
+        status = (code if code > 1 else 0) or int(bool(bad or missing))     # a failure is a bad verdict
     reclassify(args, verdicts)
     print(f"\n=== RERUN REPORT ===\npytest exit code: {code}")
     print("\n".join(f"{verdict}: {nodeid}" for nodeid, verdict in verdicts.items()))

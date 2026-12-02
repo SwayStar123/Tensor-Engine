@@ -410,4 +410,5 @@ def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     checks = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=8)       # the first-step alignment verdict (`aligned_rows`) is powered there
     assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert {(c.quantity, c.name): c.undetermined for c in checks["width"] if c.undetermined is not None} == {}
     assert fired(checks["width"], SMALL_SIZES) == []
