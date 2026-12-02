@@ -74,6 +74,7 @@ def law(router: str, normalize: bool = True, axis: str = "experts", init: float 
                                                                                          variance)}
 
 
+@cache
 def measured(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0,
              seeds: int = SEEDS) -> dict[str, Mean]:
     """Each parameter's gradient RMS slope along ``axis`` at init in `route.moe_block`, per seed, on
