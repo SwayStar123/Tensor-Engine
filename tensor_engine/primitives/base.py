@@ -2466,9 +2466,9 @@ def contracted_pairs(t) -> PairCounts | None:
 def whole_pairs(op) -> bool:
     """Whether ``op`` sums over all the pairs of its scores' contractions: each has its operands' derived position
     counts (`Contract.contract`'s ``positions_match``), every consumer of its scores left them whole (`consume`'s
-    ``narrowed``), and ``op`` declares its counts. ``op`` is the contraction, or every input whose coordinates it does
-    not carry (`Primitive.carried`: its weights) is what a normaliser makes of contractions' scores directly
-    (`Primitive.normalises`); False for anything else."""
+    ``narrowed``), and ``op``'s declared counts are the contraction's own. ``op`` is the contraction, or every input
+    it does not carry (`Primitive.carried`), i.e. its weights, is what a normaliser makes of contractions' scores
+    directly (`Primitive.normalises`); False for anything else."""
     from . import of
 
     def behind(t):          # the contractions a normaliser makes ``t`` of; None in place of anything else
