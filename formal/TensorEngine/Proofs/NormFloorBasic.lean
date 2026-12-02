@@ -2,7 +2,6 @@
    claims): a divisor D with D² = k |x|² + eps (k = 1/n for RMS, 1 for unit-L2), which lies in [√eps, √(2 eps)] where
    k |x|² ≤ eps. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Tactic.LinearCombination
 

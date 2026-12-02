@@ -248,13 +248,13 @@ theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.fl
     (hzg : op.zeroGain = false) (x : Exp) (xr : List Exp)
     (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (none :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s')) : ts = mu.toList := by
-  simp [delta, hk, hfb, hzg, nth, need] at h
-  cases hn : (normOutput op (some { sigma := some σ, mu := mu, grown := gr })).run s with
+  cases mu <;> simp [delta, hk, hfb, hzg, nth, need, Gen.normOwnUpdate] at h <;>
+  cases hn : (normOutput op (some { sigma := some σ, mu := _, grown := gr })).run s with
   | error e => rw [hn] at h; cases h
   | ok v =>
     rw [hn] at h
     simp at h
-    rw [← h.1]
+    simp [h.1]
 
 /-- The norm's node: per channel, the relative change of its input (bounded below at `ctx.exact`) through the gain,
     or the saturated bound, plus the gain's own step. -/

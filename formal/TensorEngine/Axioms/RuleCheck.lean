@@ -120,6 +120,10 @@ namespace TensorEngine
 #print axioms Rules.backward_add_sound
 #print axioms Rules.backward_concat_init_sound
 #print axioms Rules.backward_concat_training_sound
+#print axioms Rules.product_claim_sound
+#print axioms Rules.forward_norm_floor_sound
+#print axioms Rules.backward_norm_floor_sound
+#print axioms Rules.backward_norm_floor_centred_sound
 #print axioms Rules.param_activation_linear_sound
 #print axioms Rules.param_activation_lookup_sound
 #print axioms Rules.param_activation_lookup_injective_sound

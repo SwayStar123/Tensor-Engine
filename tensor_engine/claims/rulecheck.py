@@ -540,6 +540,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "backward_residual_sound", "backward_contract_sound", "backward_attend_sound", "backward_expand_sound",
     "backward_gain_sound", "backward_lerp_sound", "backward_norm_l2_sound", "backward_passthrough_sound",
     "backward_add_sound", "backward_concat_init_sound", "backward_concat_training_sound",
+    # a norm's floor-bound branch (normalising moment at or below eps)
+    "product_claim_sound", "forward_norm_floor_sound", "backward_norm_floor_sound",
+    "backward_norm_floor_centred_sound",
     # param_activation
     "param_activation_linear_sound", "param_activation_lookup_sound", "param_activation_lookup_injective_sound",
     "param_activation_shortconv_sound",
