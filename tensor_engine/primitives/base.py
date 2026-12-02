@@ -2110,11 +2110,16 @@ def unknown_value(op: Op) -> str | None:
     return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
 
 
+def unknown_gain(op: Op) -> str | None:
+    """An unknown value at the shared initializer or at a use drawing its own copies."""
+    return unknown_value(op.param.init_use or op) or unknown_value(op)
+
+
 def refuse_unknown_gain(op: Op) -> None:
     """Refuse first-step coefficients through a gain whose value is unknown at init (`unknown_value`: a random draw, a
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
-    if op.param is not None and (unknown := unknown_value(op)):
+    if op.param is not None and (unknown := unknown_gain(op)):
         raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
                                f"{unknown} at init, read as a known value")
 

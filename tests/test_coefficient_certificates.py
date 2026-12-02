@@ -184,22 +184,46 @@ def test_norm_gain_update_reads_the_executed_epsilon_through_a_residual(eps):
         assert actual == pytest.approx(cc.value(entry.expr, cc.POINT))
 
 
-def test_coefficient_norm_refuses_a_gaussian_times_a_random_gain():
-    from tensor_engine import Graph, torch_ops
+@pytest.mark.parametrize("shared", [False, True], ids=["direct", "pruned_bias_initializer"])
+def test_coefficient_norm_refuses_a_gaussian_times_a_random_gain(shared):
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import norm_gain_scale
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.primitives import of
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.torch_model import GraphModel, Shape
 
+    n = 16384
     graph = Graph()
-    x = graph.input("x", graph.dim("width", width=1), encoding="dense")
-    graph.init_laws["gain"] = "normal"
-    op = graph.norm(x, "gain").producer
-    gen = torch.Generator().manual_seed(13)
-    row, gain = torch.randn(2, 16384, generator=gen, dtype=torch.float64)
-    out = torch_ops.norm(row, (-1,), gain)
+    vocab = graph.dim("vocab", base_size=2)
+    width = graph.dim("width", width=1, base_size=n)
+    x = graph.linear(graph.input("tokens", vocab), width, "project")
+    if shared:
+        graph.bias(x, "seed", zero_init=False, param_name="gain")
+    else:
+        graph.init_laws["gain"] = "normal"
+    graph.loss(graph.norm(x, "norm", param_name="gain"))
+    graph.freeze("project", "gain")
+    graph = graph.reaching()
+    op = graph.tensors["norm"].producer
+    if shared:
+        assert "seed" not in graph.tensors and op.param.init_use.kind == "bias"
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(13)
+        model = GraphModel(graph, None, {}, Shape({"vocab": 2, "width": n}, {"width": 1}, {})).double()
+    (out,), _ = model(torch.zeros((1, 1), dtype=torch.long))
     assert out.abs().mean().item() / out.square().mean().sqrt().item() < 0.72 < math.sqrt(2 / math.pi)
 
     unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
     for reading in (cc._forward(op, [unit], None), cc._norm_backward(op, unit, {x.name: unit}, None),
                     cc._norm_input_reading(op, unit, None)):
         assert isinstance(reading, cc.Unavailable) and "known nonzero uniform init" in reading.reason
+    primitive = of(op)
+    assert primitive.law(op, ["gaussian"], None) == "steady"
+    assert not primitive.row_multiple(op, op.inputs[0].dims)
+    assert norm_gain_scale(True) in primitive.own_stated(op)
+    with pytest.raises(FirstStepRefused, match="its gain gain is a random draw at init"):
+        primitive.first_step(op, [Stat(1.0, 0.0)], (1.0, 0.0), StepContext(model.ctx, 1, 1, frozenset()))
 
 
 def test_coefficient_norm_refuses_groupwise_moments_read_as_one_feature_statistic():

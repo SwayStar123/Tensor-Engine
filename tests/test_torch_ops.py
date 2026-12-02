@@ -134,6 +134,39 @@ def test_l2_counts_the_executed_axis_not_a_different_declared_extent():
         model(None, inputs={"x": row})
 
 
+def test_l2_position_count_exponent_matches_the_executed_count():
+    from tensor_engine import rules, torch_ops
+    from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=8)
+    x = graph.input("x", width, encoding="dense")
+    fixed = Reduction.of(graph, (Count(Mono(), 2),), "positions", executed=((1,), 3))
+    wrong = Reduction.of(graph, (Count(width.size, 2),), "positions", executed=((1,), 3))
+    good = graph.norm(x, "good", gain=False, kind="l2", eps=0, over=fixed)
+    graph.loss(good)
+    ctx = _EvalContext(graph, Assumptions(), {})
+    exponent, = rules.forward(good.producer, [Mono()], None, ctx)
+
+    for n in (8, 32):
+        row = torch.ones(1, 2, n, dtype=torch.float64)
+        model = GraphModel(graph, None, {}, Shape({"width": 8}, {"width": n / 8}, {})).double()
+        (out,), _ = model(None, inputs={"x": row})
+        wrong_out = torch_ops.norm(row, wrong.axes, kind="l2", eps=0)
+        torch.testing.assert_close(out, wrong_out)
+        rms = out.square().mean().sqrt().item()
+        assert rms == pytest.approx(2 ** -0.5 * exponent.value({"width": n}))
+        assert rms > (wrong.size / -2).value({"width": n})
+
+    with pytest.raises(ValueError, match="declared count scale.*executed count 2"):
+        graph.norm(x, "wrong", gain=False, kind="l2", eps=0, over=wrong)
+    good.producer.attrs["over"] = wrong
+    with pytest.raises(DerivationError, match="declared count scale.*executed count 2"):
+        rules.forward(good.producer, [Mono()], None, ctx)
+    with pytest.raises(UnsupportedMeasurementError, match="declared count scale.*executed count 2"):
+        model(None, inputs={"x": row})
+
+
 def test_l2_group_split_checks_the_executed_feature_extent():
     from tensor_engine import lipschitz, torch_ops
     from tensor_engine.errors import UnsupportedMeasurementError

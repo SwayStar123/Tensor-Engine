@@ -44,7 +44,7 @@ from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 
 class MissingBaseDepth(KeyError):
@@ -256,7 +256,9 @@ class GraphModel(torch.nn.Module):
         return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
-        stream = self.in_block[op]
+        stream = self.in_block.get(op)
+        if stream is None:
+            raise UnsupportedMeasurementError(f"{op.output.name}: its initializer requires an executed stream block")
         return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     # ----- init-time scale theory ---------------------------------------------------------------
@@ -437,8 +439,7 @@ class GraphModel(torch.nn.Module):
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
     def initial_params(self) -> dict[str, torch.nn.Parameter]:
-        """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
-        parameter at its first use."""
+        """Draw copy zero at its declared init use and later copies at their first executed use."""
         params = {}
         for op in self.graph.ops:
             if op.param is None:
@@ -446,7 +447,8 @@ class GraphModel(torch.nn.Module):
             for layer in range(self.copies(op)):
                 key = self._key(op, layer)
                 if key not in params:
-                    params[key] = self._init(op)
+                    start = self._init_op(op) if layer == 0 else op
+                    params[key] = self._init(start)
         return params
 
     def copies(self, op: Op) -> int:

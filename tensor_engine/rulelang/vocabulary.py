@@ -26,8 +26,9 @@ def _over_size(env):
     op = env.op
     over = op.attrs["over"]
     if isinstance(over, Reduction) and over.axes is not None and op.attrs["norm_kind"] == "l2":
-        from ..primitives.norm import _l2_layout_error
-        if why := _l2_layout_error(op.inputs[0], over):
+        from ..primitives.norm import _l2_count_error, _l2_layout_error
+        graph = getattr(env.ctx, "graph", None)
+        if why := _l2_layout_error(op.inputs[0], over) or _l2_count_error(over, graph):
             raise DerivationError(f"norm {op.output.name}: {why}")
     return total_size(as_dims(over))
 

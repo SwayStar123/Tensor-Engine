@@ -229,6 +229,30 @@ def test_norm_floor_measurement_requires_the_certified_execution_dtype():
         of(y.producer).first_step(y.producer, [SimpleNamespace(rms=2. ** -13)], None, SimpleNamespace(ctx=model.ctx))
 
 
+def test_first_step_consumer_reads_norm_rms_at_the_effective_floor():
+    from tensor_engine.objectives import MSE
+    from tensor_engine.step_constants import Stat, step_constants
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")
+    eps = 0.51 * 2. ** -24
+    y = graph.norm(x, "norm", gain=False, eps=eps)
+    consumer = graph.stop_gradient(y, "consumer")
+    graph.loss(consumer, objective=MSE)
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).half()
+    rms = 2. ** -12
+    row = torch.tensor([[[rms, -rms]]], dtype=torch.float16)
+    (out,), _ = model(None, inputs={"x": row})
+    executed = out.double().square().mean().sqrt().item()
+    assert executed == pytest.approx(1 / math.sqrt(2), rel=5e-4)
+
+    stat = Stat(rms, 0.0, row=frozenset(x.dims))
+    first = step_constants(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    passed = first.forward[consumer.name][0].rms
+    assert passed == pytest.approx(executed, rel=5e-4)
+    assert passed < math.sqrt(rms * rms / (rms * rms + eps)) - 0.1
+
+
 def test_eps_free_layer_norm_certificate_reads_the_centred_floor():
     graph = Graph()
     x = graph.input("x", graph.dim("features", base_size=2), encoding="dense")

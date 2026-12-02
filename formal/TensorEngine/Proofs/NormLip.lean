@@ -164,4 +164,70 @@ theorem rmsnorm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n 
       ≤ 4 * Ops.meanSquare n (fun i => u i - v i) / (Ops.meanSquare n v + eps) :=
   rmsnorm_change_le_total n eps heps u v hv
 
+/-- The squared RMS change of one real RMS-normalised group is at most the squared input change divided by the
+    product of its endpoint divisors. Epsilon is nonnegative and both divisors must be positive, which can fail
+    for a zero group at init or after a step when epsilon is zero. Nonzero orthogonal endpoints of equal RMS attain
+    the bound even with positive epsilon. -/
+theorem rmsnorm_change_le_endpoint_product (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
+    (hu : 0 < Ops.meanSquare n u + eps) (hv : 0 < Ops.meanSquare n v + eps) :
+    Ops.meanSquare n (fun i => Ops.rmsnorm eps u i - Ops.rmsnorm eps v i)
+      ≤ Ops.meanSquare n (fun i => u i - v i)
+        / (Real.sqrt (Ops.meanSquare n u + eps) * Real.sqrt (Ops.meanSquare n v + eps)) := by
+  set a := Real.sqrt (Ops.meanSquare n u + eps) with ha
+  set b := Real.sqrt (Ops.meanSquare n v + eps) with hb
+  have ha0 : 0 < a := Real.sqrt_pos.2 hu
+  have hb0 : 0 < b := Real.sqrt_pos.2 hv
+  have ha2 : a ^ 2 = Ops.meanSquare n u + eps := Real.sq_sqrt hu.le
+  have hb2 : b ^ 2 = Ops.meanSquare n v + eps := Real.sq_sqrt hv.le
+  have hu' : Ops.meanSquare n u = a ^ 2 - eps := by linarith only [ha2]
+  have hv' : Ops.meanSquare n v = b ^ 2 - eps := by linarith only [hb2]
+  have ms_sub (x y : Fin n → ℝ) :
+      Ops.meanSquare n (fun i => x i - y i) =
+        Ops.meanSquare n x + Ops.meanSquare n y - 2 * ((∑ i, x i * y i) / n) := by
+    simpa [sub_eq_add_neg, Ops.meanSquare_eq, neg_sq, mul_neg, Finset.sum_neg_distrib, neg_div]
+      using ms_add_eq n x (fun i => -y i)
+  have ms_div (x : Fin n → ℝ) (d : ℝ) :
+      Ops.meanSquare n (fun i => x i / d) = Ops.meanSquare n x / d ^ 2 := by
+    simp only [Ops.meanSquare_eq, div_pow, ← Finset.sum_div]
+    ring
+  set c : ℝ := (∑ i, u i * v i) / n
+  have hdot : (∑ i, u i / a * (v i / b)) / n = c / (a * b) := by
+    dsimp [c]
+    simp only [div_mul_div_comm, ← Finset.sum_div]
+    ring
+  simp only [Ops.rmsnorm_apply, ← ha, ← hb]
+  simp only [ms_sub, ms_div, hdot, hu', hv']
+  change _ ≤ (a ^ 2 - eps + (b ^ 2 - eps) - 2 * c) / (a * b)
+  apply (le_div_iff₀ (mul_pos ha0 hb0)).2
+  calc
+    ((a ^ 2 - eps) / a ^ 2 + (b ^ 2 - eps) / b ^ 2 - 2 * (c / (a * b))) * (a * b) =
+        a ^ 2 - eps + (b ^ 2 - eps) - 2 * c - (a - b) ^ 2 - eps * ((a - b) ^ 2 / (a * b)) := by
+      field_simp [ha0.ne', hb0.ne'] <;> ring
+    _ ≤ _ := by
+      have h : 0 ≤ eps * ((a - b) ^ 2 / (a * b)) := by positivity
+      linarith only [h, sq_nonneg (a - b)]
+
+/-- The normalized residual's squared RMS change per group is bounded by the three executed mix-change terms
+    together, divided by the product of the endpoint divisors. The divisors can vanish at init or after a step
+    at zero epsilon. Moving the step from zero to one at unit factor between fixed orthogonal inputs of equal,
+    nonzero RMS attains the bound. -/
+theorem normResidual_change_le (n : ℕ) (eps factor : ℝ) (heps : 0 ≤ eps)
+    (s₀ s₁ x₀ x₁ b₀ b₁ : Fin n → ℝ)
+    (h₀ : 0 < Ops.meanSquare n (Ops.normResidualMix factor s₀ x₀ b₀) + eps)
+    (h₁ : 0 < Ops.meanSquare n (Ops.normResidualMix factor s₁ x₁ b₁) + eps) :
+    Ops.meanSquare n (fun i => Ops.normResidual eps factor s₁ x₁ b₁ i - Ops.normResidual eps factor s₀ x₀ b₀ i)
+      ≤ Ops.meanSquare n (fun i => (1 - factor * s₀ i) * (x₁ i - x₀ i)
+          + factor * s₀ i * (b₁ i - b₀ i) + factor * (s₁ i - s₀ i) * (b₁ i - x₁ i))
+        / (Real.sqrt (Ops.meanSquare n (Ops.normResidualMix factor s₁ x₁ b₁) + eps)
+          * Real.sqrt (Ops.meanSquare n (Ops.normResidualMix factor s₀ x₀ b₀) + eps)) := by
+  have hmix : (fun i => Ops.normResidualMix factor s₁ x₁ b₁ i - Ops.normResidualMix factor s₀ x₀ b₀ i)
+      = fun i => (1 - factor * s₀ i) * (x₁ i - x₀ i)
+          + factor * s₀ i * (b₁ i - b₀ i) + factor * (s₁ i - s₀ i) * (b₁ i - x₁ i) := by
+    funext i
+    simp only [Ops.normResidualMix]
+    ring
+  simpa only [Ops.normResidual, hmix] using
+    rmsnorm_change_le_endpoint_product n eps heps
+      (Ops.normResidualMix factor s₁ x₁ b₁) (Ops.normResidualMix factor s₀ x₀ b₀) h₁ h₀
+
 end TensorEngine.Rules

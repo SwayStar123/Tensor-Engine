@@ -308,6 +308,8 @@ namespace TensorEngine
 #print axioms Rules.sqrt_ms_add_le
 #print axioms Rules.sqrt_ms_diff_sq_le
 #print axioms Rules.rmsnorm_change_le
+#print axioms Rules.rmsnorm_change_le_endpoint_product
+#print axioms Rules.normResidual_change_le
 #print axioms Rules.normChange_bounds
 #print axioms Rules.deltaHyp_normRms_of_lip
 #print axioms Rules.bwdHyp_linearInit_of_claim

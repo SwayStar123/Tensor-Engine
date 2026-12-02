@@ -1357,6 +1357,39 @@ def test_graph_normalized_residual_refuses_the_step_broadcasting_both_inputs():
         model(None, inputs={"x": stream, "b": branch})
 
 
+def test_graph_norm_refuses_the_gain_broadcasting_its_input():
+    import torch
+
+    from tensor_engine import Graph, torch_ops
+    from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    n = 8
+    graph = Graph()
+    width = graph.dim("width", width=1, base_size=n)
+    pair = graph.dim("pair", base_size=2)
+    x = graph.input("x", (width, pair), encoding="dense")
+    pre = graph.bias(x, "pre", dims=())
+    y = graph.norm(pre, "norm", over=(pair,), eps=0)
+    graph.loss(y)
+    graph.freeze("pre", "norm")
+    model = GraphModel(graph, None, {}, Shape({"width": n, "pair": 2}, {"width": 1}, {})).double()
+    row = torch.tensor([[[[1., -1.]]]], dtype=torch.float64, requires_grad=True)
+    gain = model.used_parameter(y.producer, 0)
+    out = torch_ops.norm(row, (-1,), gain, eps=0)
+    (dx,) = torch.autograd.grad(out, row, torch.ones_like(out))
+    assert out.shape == (1, 1, n, 2)
+    torch.testing.assert_close(dx, torch.full_like(row, n))
+
+    full = row.detach().expand_as(out).requires_grad_()
+    (accepted,), _ = model(None, inputs={"x": full})
+    torch.testing.assert_close(accepted, out)
+    (full_dx,) = torch.autograd.grad(accepted, full, torch.ones_like(accepted))
+    torch.testing.assert_close(full_dx, torch.ones_like(full))
+    with pytest.raises(UnsupportedMeasurementError, match="gain shape.*does not broadcast into activation shape"):
+        model(None, inputs={"x": row})
+
+
 def test_normalized_residual_finite_step_change_reads_the_weighted_product():
     import torch
 
@@ -1403,15 +1436,17 @@ def test_normalized_residual_finite_step_change_reads_the_weighted_product():
     assert gaps[1] > 1.9 * gaps[0]
 
 
-def test_normalized_residual_finite_change_premise_survives_evaluation():
+def test_normalized_residual_change_and_gradient_premises_survive_evaluation():
     from tensor_engine import ADAM, derive_for
-    from tensor_engine.assumptions import NORMALIZED_RESIDUAL_CHANGE
+    from tensor_engine.assumptions import NORMALIZED_RESIDUAL_CHANGE, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT
     from tensor_engine.solve import evaluate
 
     d = derive_for(_stream_graph(normalized=True), ADAM)
     for reading in (d, evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)):
         assert reading.params["step"].mu is not None and reading.delta["res"] is not None
+        assert reading.params["step"].grad is not None and reading.grad["res"] is not None
         assert NORMALIZED_RESIDUAL_CHANGE in reading.stated
+        assert NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT in reading.stated
 
 
 @pytest.mark.parametrize("kind", ["rms", "l2"])

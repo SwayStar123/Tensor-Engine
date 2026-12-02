@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O6 norm and normalized residual (2026-12-02).** Lean proves per-group RMS forward and VJP floor identities
+  and bounds the squared RMS change by the squared mix change over the product of endpoint divisors. Whole-tensor
+  exponent readings remain conditional on divisor, gain, retained cotangent and weighted-product premises.

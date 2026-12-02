@@ -15,9 +15,10 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                           norm_gain_scale, norm_input_change)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
+from ..counts import positive_count_scale
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, is_mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
+from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value, exact_count
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
@@ -30,7 +31,7 @@ from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, N
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
+                   suffix_axes, unknown_gain, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
@@ -153,6 +154,12 @@ def _effective_eps(op, dtype) -> float:
     return effective_eps(eps, dtype)
 
 
+def uniform_gain_at_init(op) -> bool:
+    """An absent gain or a known, nonzero uniform parameter read without a map."""
+    return op.param is None or (not op.param.zero_init and unknown_gain(op) is None
+                                and "parameter_map" not in op.attrs)
+
+
 Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
@@ -251,7 +258,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if op.attrs.get("clamp"):
             stated += (CLAMPED_NORM_DIVISOR,)
         if op.param is not None:
-            nonuniform_init = unknown_value(op) is not None
+            nonuniform_init = unknown_gain(op) is not None or "parameter_map" in op.attrs
             if nonuniform_init or op.param.trainable:
                 stated += (norm_gain_scale(nonuniform_init),)
         return stated
@@ -270,9 +277,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
         the same on every entry: y = c x / D."""
         reduction = op.attrs["over"]
-        known = op.param is None or (unknown_value(op) is None and not op.param.zero_init)
         return (op.attrs["norm_kind"] != "layer" and reduction.axes is None and reduction.groups == 1
-                and reduction.extents == over and known and op.attrs.get("constant_gain", 1.0) != 0)
+                and reduction.extents == over and uniform_gain_at_init(op)
+                and op.attrs.get("constant_gain", 1.0) != 0)
 
     def init_rows(self, op, over, rows):
         # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
@@ -305,7 +312,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
-        if kind == "l2" and (why := _l2_layout_error(x, over)):
+        if kind == "l2" and (why := _l2_layout_error(x, over) or _l2_count_error(over, graph)):
             raise ValueError(f"norm {name}: {why}")
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
@@ -426,8 +433,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         group = _feature_group(op)
         if group is None:
             return None
-        known = op.param is None or unknown_value(op) is None
-        return "gaussian" if group == "growing" and ins[0] == "gaussian" and known else "steady"
+        return "gaussian" if group == "growing" and ins[0] == "gaussian" and uniform_gain_at_init(op) else "steady"
 
     def own_gains(self, op):
         # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
@@ -486,8 +492,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
         # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
         over = op.attrs["over"].extents
-        constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
+        if couples_slots(op) or not uniform_gain_at_init(op) or not all(isinstance(extent, Dim) for extent in over):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
@@ -503,8 +508,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return over.extents, self.rescaling(op).stated.get(0, ())
 
     def renormalises_output(self, op):
-        constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
-        return (op.attrs["norm_kind"] == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and constant
+        return (op.attrs["norm_kind"] == "rms" and op.attrs.get("constant_gain", 1.0) != 0
+                and uniform_gain_at_init(op)
                 and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
 
     def overlap_carry(self, op, i):
@@ -546,7 +551,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5). Not derived for a centred
         statistic, a floored one over a fixed entry count, or an input bounded from below only."""
         entries = _summed_entries(op)
-        if entries is None or op.attrs["norm_kind"] == "layer" or not (op.param is None or unit_start(op)):
+        if entries is None or op.attrs["norm_kind"] == "layer" or not uniform_gain_at_init(op):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
@@ -644,18 +649,26 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return _per_statistic(op, x.pow(2), mean).sqrt()
 
     def run(self, op, xs, w, ctx):
+        from ..torch_ops import channel_gain
+
         if xs[0].dtype != ctx.dtype:
             raise UnsupportedMeasurementError(f"norm {op.output.name}: normalisation requires {ctx.dtype} input")
         if op.attrs["norm_kind"] == "l2":
             _check_l2_extents(op, xs[0].shape, ctx)
+        if w is not None:
+            x = xs[0]
+            channel = op.attrs.get("channel_axis")
+            gain = w if channel is None else channel_gain(w, channel, x.ndim)
+            if gain.ndim > x.ndim or any(s not in (1, d) for s, d in zip(reversed(gain.shape), reversed(x.shape))):
+                raise UnsupportedMeasurementError(f"norm {op.output.name}: gain shape {tuple(gain.shape)} "
+                                                  f"does not broadcast into activation shape {tuple(x.shape)}")
         return _normalise(op, xs[0], w, ctx)
 
     def channel_law(self, op, inner):
         """A statistic over trailing feature dims, its gain absent or ones at init, passes a widened chain's law through
         its width limit (`channel_law.ChannelLaw.normed`)."""
         over = op.attrs["over"]
-        ones = op.param is None or (not op.param.zero_init and op.param.init_law is None
-                                    and unknown_value(op) is None)
+        ones = uniform_gain_at_init(op) and (op.param is None or op.param.init_law is None)
         if _not_feature_statistics(op) or not all(isinstance(e, Dim) for e in over.extents) or not ones:
             return None
         law = inner()
@@ -667,7 +680,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
-        eps = _eps(op, ctx)
+        eps = _effective_eps(op, ctx.dtype)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
         else:
@@ -1217,10 +1230,28 @@ def _l2_layout_error(x, over: Reduction) -> str | None:
     return None
 
 
+def _l2_count_error(over: Reduction, graph: Graph | None) -> str | None:
+    """A negative power of the count needs its attained scale from the executor's count expression."""
+    for count in over.extents:
+        if isinstance(count, Count):
+            fixed = exact_count(count.expr)
+            if fixed is not None:
+                scale = ONE if fixed > 0 else None
+            elif graph is None:
+                continue    # Graph-dependent counts are checked at construction and in graph evaluation.
+            elif count.expr == "batch":
+                scale = graph.batch
+            else:
+                scale = mono_max(positive_count_scale(graph, count.expr) or ())
+            if scale != count.scale:
+                return f"declared count scale {count.scale} is not proved by executed count {count.expr!r}"
+    return None
+
+
 def _check_l2_extents(op, shape, ctx):
     """Check the executed count before using the L2 rule's shape-dependent bound."""
     over = op.attrs["over"]
-    if why := _l2_layout_error(op.inputs[0], over):
+    if why := _l2_layout_error(op.inputs[0], over) or _l2_count_error(over, None):
         raise UnsupportedMeasurementError(f"norm {op.output.name}: {why}")
     if (over.rank is not None and len(shape) != over.rank) or len(shape) < len(over.extents):
         raise UnsupportedMeasurementError(f"norm {op.output.name}: shape {tuple(shape)} does not match reduction {over}")

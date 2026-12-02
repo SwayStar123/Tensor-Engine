@@ -950,7 +950,7 @@ class Config:
 def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavailable | None:
     """Why a norm has no reading under the certificate's RMS operation and constants."""
     from ..lipschitz import feature_axes, trailing
-    from ..primitives.base import unknown_value
+    from ..primitives.norm import uniform_gain_at_init
 
     def refuse(reason):
         return Unavailable(f"{op.output.name}: {reason} (no reading)")
@@ -964,8 +964,7 @@ def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavaila
         return refuse("an epsilon other than the certificate's eps_norm")
     if op.param is not None:
         rule = cfg.rules.get(op.param.name) if cfg is not None else None
-        if (unknown_value(op) is not None or op.param.zero_init or "parameter_map" in op.attrs
-                or (cfg is not None and (rule is None or rule.init_std is None))):
+        if not uniform_gain_at_init(op) or (cfg is not None and (rule is None or rule.init_std is None)):
             return refuse("the learned gain does not have a known nonzero uniform init")
     x, over = op.inputs[0], op.attrs["over"]
     if (over.axes is not None or over.groups != 1 or over.extents != x.dims or "channel_axis" in op.attrs
