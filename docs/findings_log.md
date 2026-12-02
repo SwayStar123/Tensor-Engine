@@ -32,6 +32,21 @@ meeting stays undeclared (todo O31); what changed: the trace records the read's 
 features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
 claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
 other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
+## 2026-12-02 — A Sinkhorn premise is checked on the stream values it places, not its logits alone
+
+Codex on #549: the chained bound assumes an upstream write's centring at init; a run whose logits lie within H*
+can still collapse the second stream's copy mean (the planted run: logits unchanged, the stream 1e3 below its
+premised value). `validate.sinkhorn_logit_range` now also reads each premise-introducing stream tensor's executed RMS
+(and its copy mean's) against its premised value (`_premised_values`); a Sinkhorn holds only where both do.
+
+## 2026-12-02 — A pool's premise is checked on its executed output, not its inputs' RMS
+
+Codex on #548: slots (1, 1), (1, -1), value row (0, 1), logit row (1, 0) give values +1, -1 at equal logits; both
+inputs keep their RMS floors, the pooled output is 0. claims.POOLED_BASE_LOWER bounds a population moment over the
+maps' Gaussian draws, which no sampled input statistic certifies for the executed weights. `validate.pool_output_floor`
+reads the executed RMS of the tensor introducing the premise against its premised value (`_premised_values`). A
+location clipped to an upstream premised end now records those premises on its crossover (`solve._eps_crossovers`),
+so its JSON export carries them (conservatively: every location over an upstream premised base names them).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

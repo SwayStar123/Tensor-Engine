@@ -11,7 +11,8 @@ import torch.nn.functional as F
 from torch import fx
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import FLOOR_ROWS_CHECK, floor_attained, lower_premise
+from tensor_engine.assumptions import (FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK, PREMISE_CHECKS, SINKHORN_RANGE_CHECK,
+                                       floor_attained, lower_premise)
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
@@ -21,8 +22,9 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _Same,
-                                   divisor_rows, floor_branch, premise_readings, premises_held, upstream_floor_rows)
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_base_build,
+                                   _Same, divisor_rows, floor_branch, premise_readings, premises_held,
+                                   upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -122,6 +124,13 @@ def _logit_range(**options):
     return eps._logit_range(eps._premised_mhc(**options))
 
 
+def _base_build_reading(ratio: float):
+    """`_on_base_build` of the premised mHC's Sinkhorn at ``ratio`` times its base width, every margin 1."""
+    d = eps._premised_mhc(logit_scale=0.05)
+    model = ShippedModel(d, ADAM, eps._base_sizes(d, ratio), batch=4, seq=4, inputs_are_data=True)
+    return _on_base_build(model, [_op(d, "B")], lambda op, xs: 1.0, 1, 0)
+
+
 @cache
 def _scaled_mhc():
     return eps._premised_mhc(logit_scale=0.05)
@@ -129,7 +138,7 @@ def _scaled_mhc():
 
 @cache
 def _pool_premised():
-    """A pool into a floored norm: the norm's location is premised on the pool's logit scale."""
+    """A pool into a floored norm: the norm's location is premised on the pool's output floor."""
     g, out, _, _ = pools._graph(2)
     g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
            CROSS_ENTROPY)
@@ -144,18 +153,20 @@ def _inherited(sourceless: bool):
 
 def _premised_model(check: str, refuted: bool):
     """A model whose located crossover rests on ``check``'s premise, ``refuted`` there: h's input at 1e-5 (rows
-    below eps), the Sinkhorn's logits unscaled (past H*), the pool's executed logits at a quarter."""
-    if check == "floor":
+    below eps), the Sinkhorn's logits unscaled (past H*), the pool's executed output at 1e-2 where read."""
+    if check == FLOOR_ROWS_CHECK:
         d = derive_for(eps._premised(1e-5 if refuted else 1.0), ADAM)
-    elif check == "sinkhorn":
+    elif check == SINKHORN_RANGE_CHECK:
         d = eps._premised_mhc() if refuted else _scaled_mhc()
     else:
         d = _pool_premised()
     shipped = ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
-    if check != "pool" or not refuted:
+    if check != POOL_OUTPUT_CHECK or not refuted:
         return shipped
-    return eps.Replayed(d, lambda ops, seed: {op: [((xs[0], xs[1] * 0.25), w, ctx) for xs, w, ctx in found]
-                                              for op, found in shipped.executions(ops, seed).items()})
+    out = next(op for op in d.graph.ops if op.kind == "pool").output
+    return eps.Replayed(d, lambda ops, seed: {
+        op: [(tuple(x * 1e-2 if t is out else x for t, x in zip(op.inputs, xs)), w, ctx) for xs, w, ctx in found]
+        for op, found in shipped.executions(ops, seed).items()})
 
 
 def _premises_applied(check: str, refuted: bool) -> None:
@@ -264,13 +275,13 @@ PLANTS = {
     "tensor_engine.parameterization:require_branch": guards(
         lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError)
     + tuple(Plant(lambda c=check: _premises_applied(c, True), lambda c=check: _premises_applied(c, False),
-                  raises=DerivationError) for check in ("floor", "sinkhorn", "pool")),
+                  raises=DerivationError) for check in PREMISE_CHECKS),
     "tensor_engine.validate:premise_readings": tuple(
         Plant(lambda c=check: premise_readings(_premised_model(c, True), seeds=eps.SEEDS),
               lambda c=check: premise_readings(_premised_model(c, False), seeds=eps.SEEDS),
               fired=lambda found: any(reading.refuted for reading in found.values()),
               silent=lambda found: bool(found) and all(reading.confirmed for reading in found.values()))
-        for check in ("floor", "sinkhorn", "pool")),
+        for check in PREMISE_CHECKS),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
@@ -278,12 +289,20 @@ PLANTS = {
                                                                raises=AssertionError),
     "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
         lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
-    "tensor_engine.validate:sinkhorn_logit_range": Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+    "tensor_engine.validate:sinkhorn_logit_range": (
+        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0))),
     "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
         lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
         raises=FloatingPointError),
-    "tensor_engine.validate:pool_logit_scale": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
-    "tensor_engine.validate:_on_base_build": Plant(lambda: pools._checked(logit_factor=0.25), pools._checked),
+    "tensor_engine.validate:pool_output_floor": Plant(lambda: pools._checked(cancelling=True)[0],
+                                                       lambda: pools._checked()[0]),
+    "tensor_engine.validate:_premised_values": tuple(Plant(lambda f=f: pools._checked(output_factor=f)[0],
+                                                           lambda: pools._checked()[0]) for f in (1e-3, math.nan)),
+    "tensor_engine.validate:_on_base_build": Plant(
+        lambda: _base_build_reading(2), lambda: _base_build_reading(1),
+        fired=lambda found: not found.margins and "not the base build" in found.unmeasured["B"],
+        silent=lambda found: found.confirmed),
     "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),

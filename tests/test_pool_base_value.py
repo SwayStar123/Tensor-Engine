@@ -10,14 +10,17 @@ import torch
 from scipy import integrate, stats
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import POOL_LOGITS_CHECK
+from tensor_engine.assumptions import POOL_OUTPUT_CHECK
 from tensor_engine.exponents import Mono
+from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
+from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives.base import AT_LEAST, Premise, declared_base, lower_premises, premised_base
 from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
-from tensor_engine.validate import ShippedModel, pool_logit_scale
+from tensor_engine.validate import ShippedModel, pool_output_floor
 from tests.test_norm_eps_dominance import Replayed, _base_sizes
 
 D_IN, CHANNELS, BATCH, POSITIONS, SEEDS = 32, 8, 64, 64, 6
@@ -107,8 +110,8 @@ def test_tail_mean_is_the_gaussian_tail_integral():
                                                         (2, False, False, (1, 1)), (4, True, True, (2.0, 0.5))])
 def test_a_pools_lower_base_is_the_claims_bound_premised_on_its_logit_scale(ratio, overlap, bias, factors):
     """A pool of fresh maps of one normed input (zero-init bias or none) gets the claim's (s_v / s_z) f(Z_0) / n with
-    s_v / s_z the maps' base values' ratio and Z_0 = (LOGIT_SHARE z_base)^2, AT_LEAST, premised on the executed logits
-    keeping that RMS; no declared base."""
+    s_v / s_z the maps' base values' ratio and Z_0 = (LOGIT_SHARE z_base)^2, AT_LEAST, premised on the executed output
+    keeping it; no declared base."""
     g, out, values, logits = _graph(ratio, overlap, bias)
     values.producer.attrs["base_factor"], logits.producer.attrs["base_factor"] = factors
     n = ratio * (2 if overlap else 1)
@@ -118,7 +121,7 @@ def test_a_pools_lower_base_is_the_claims_bound_premised_on_its_logit_scale(rati
     claimed = (v_base / z_base) ** 2 * tail_mean(floor, math.log(n)) ** 2 / n     # (s_v / s_z) f(Z_0) / n
     assert declared_base(out, g) is None and base.side == AT_LEAST
     assert base.value ** 2 == pytest.approx(claimed, rel=1e-12)
-    assert base.premises == {Premise(POOL_LOGITS_CHECK, out.name, floor)}
+    assert base.premises == {Premise(POOL_OUTPUT_CHECK, out.name, base.value)}
 
 
 @pytest.mark.parametrize("scale", (0.3, 1.0, 3.0))
@@ -180,34 +183,64 @@ def test_a_one_slot_pool_keeps_its_values_base():
     assert declared_base(out, g) == declared_base(values, g)
 
 
-def _checked(ratio=2, overlap=False, logit_factor=1.0, value_factor=1.0):
-    """`pool_logit_scale` of a pool whose output feeds a floored norm (so the location rests on the premise), the
-    executed logits and values scaled by ``logit_factor`` and ``value_factor``."""
+def _checked(ratio=2, overlap=False, output_factor=1.0, cancelling=False):
+    """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
+    premise), the executed output s reads scaled by ``output_factor``. ``cancelling``: Codex's counterexample, the
+    pool executing values +1, -1 over each block at equal logits 1, each RMS above its floor, so its output is 0."""
     g, out, _, _ = _graph(ratio, overlap)
     g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
            CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
 
+    pooling = next(o for o in d.graph.ops if o.kind == "pool")
+
+    def cancelling_inputs(xs):
+        sign = (-1.0) ** torch.arange(xs[0].shape[1]).view(1, -1, *[1] * (xs[0].ndim - 2))
+        return (sign * torch.ones_like(xs[0]), torch.ones_like(xs[1]), *xs[2:])
+
     def executions(ops, seed):
-        return {op: [((xs[0] * value_factor, xs[1] * logit_factor), w, ctx) for xs, w, ctx in found]
-                for op, found in shipped.executions(ops, seed).items()}
-    return pool_logit_scale(Replayed(d, executions), seeds=SEEDS)
+        found = shipped.executions([*ops, pooling], seed)
+        if cancelling:      # Codex's inputs executed by the pool; s reads its output
+            found[pooling] = [(cancelling_inputs(xs), w, ctx) for xs, w, ctx in found[pooling]]
+            outs = [PRIMITIVES["pool"].run(pooling, xs, w, ctx) for xs, w, ctx in found[pooling]]
+
+        def read(op, i, xs):
+            if op.output.name != "s":
+                return xs
+            return (outs[i] if cancelling else xs[0] * output_factor, *xs[1:])
+        return {op: [(read(op, i, xs), w, ctx) for i, (xs, w, ctx) in enumerate(execs)]
+                for op, execs in found.items() if op in ops}
+    return pool_output_floor(Replayed(d, executions), seeds=SEEDS), d, executions
 
 
 @pytest.mark.parametrize("ratio,overlap", ((2, False), (4, True)))
-def test_the_pool_logit_check_confirms_unit_constants_and_refutes_shrunk_logits_or_values(ratio, overlap):
-    """Executed at their unit constants the values' and logits' RMS are about 1, twice the premised floors (LOGIT_SHARE
-    of their base values): confirmed. Shrinking both to a quarter scales the margin (the smaller ratio) by the quarter;
-    shrinking only the logits or only the values lowers it below 1 too: refuted."""
-    kept = _checked(ratio, overlap)
+def test_the_pool_output_check_confirms_its_executed_output_and_refutes_a_shrunk_one(ratio, overlap):
+    """Executed at its unit constants the pooled output keeps its premised base value: confirmed. Scaled below its
+    smallest margin, every margin scales with it and falls below 1: refuted."""
+    kept = _checked(ratio, overlap)[0]
     (found,) = kept.margins.values()
     assert kept.confirmed and not kept.unmeasured
-    both = _checked(ratio, overlap, 0.25, 0.25)
-    assert next(iter(both.margins.values())) == pytest.approx(tuple(0.25 * m for m in found), rel=1e-9)
-    for shrunk in (both, _checked(ratio, overlap, 0.25), _checked(ratio, overlap, value_factor=0.25)):
-        (shrunk_found,) = shrunk.margins.values()
-        assert not shrunk.confirmed and not shrunk.unmeasured and max(shrunk_found) < 1
+    factor = 0.9 / max(found)
+    (shrunk,) = (scaled := _checked(ratio, overlap, factor)[0]).margins.values()
+    assert shrunk == pytest.approx(tuple(factor * m for m in found), rel=1e-9) and not scaled.confirmed
+
+
+def test_a_non_finite_pool_output_refutes_its_premise():
+    """A NaN output is no evidence the floor holds: refuted, never skipped."""
+    reading = _checked(output_factor=math.nan)[0]
+    assert reading.refuted and all(math.isnan(m) for ms in reading.margins.values() for m in ms)
+
+
+def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_keep_their_floors():
+    """Codex's counterexample: values +1, -1 over a block at equal logits keep each input's RMS at 1, at least
+    `LOGIT_SHARE` of its base value (what an input-RMS check read), yet the pooled output is 0: refuted."""
+    reading, d, executions = _checked(cancelling=True)
+    op = next(o for o in d.graph.ops if o.kind == "pool")
+    for xs, *_ in executions([op], 0)[op]:
+        assert all(x.pow(2).mean().sqrt() >= LOGIT_SHARE * declared_base(t, d.graph).value
+                   for x, t in zip(xs[:2], op.inputs))
+    assert reading.refuted == (op.output.name,) and set(reading.margins[op.output.name]) == {0.0}
 
 
 def _clipped():
@@ -226,14 +259,20 @@ def _clipped():
 
 def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
     """A norm reading a stream whose base ignores a branch holding a premised pool places its location over the region
-    the upstream floored norm's reading holds, so it is clipped to that norm's end: it names the pool's premise too, and
-    a build between the base and the location is refused until the pool's logit scale is confirmed."""
+    the upstream floored norm's reading holds, so it is clipped to that norm's end: it names the pool's premise too (on
+    the recorded crossover, so its JSON export has it), and a build between the base and the location is refused until
+    the pool's output is confirmed."""
     d, pool_out = _clipped()
     rule = parameterize(d, ADAM)["Wo"]
     ends = {p.tensor: p for p in rule.past_crossover}
     assert not {p.source for p in lower_premises(d.graph.tensors["kv"].producer, d.graph)}
     assert ends["c_norm"].premise == (pool_out,) and ends["kv"].at <= ends["c_norm"].at
     assert ends["kv"].premise == (pool_out,)
+    located = [c for c in d.crossovers["forward", "kv"] if c.claim == FLOORED_DIVISOR and c.crossover is not None]
+    assert located and all([s.check for s in c.under] == [POOL_OUTPUT_CHECK] for c in located)    # so published
+    published = [c for found in _crossovers(d) if (found["quantity"], found["name"]) == ("forward", "kv")
+                 for c in found["crossovers"] if c["claim"] == FLOORED_DIVISOR and c["crossover"] is not None]
+    assert [[s["name"] for s in c["under"]] for c in published] == [[s.name for s in c.under] for c in located]
     kv_only = replace(rule, past_crossover=(ends["kv"],))
     ratios = {"width": ends["kv"].at / 2}
     assert ends["kv"].at > 1
@@ -244,8 +283,8 @@ def test_a_location_clipped_to_an_upstream_divisors_end_rests_on_its_premises():
 
 def test_a_downstream_location_clipped_to_the_pool_premised_end_is_read_as_underived_when_the_runs_do_not_read_it(
         monkeypatch):
-    """`kv` has no premise of its own but its location is clipped to c_norm's pool-premised end: the runs read no pool
-    premise, so it is read as underived (crossover None; held over, outside the measured ratios on its holds side,
+    """`kv` has no premise of its own but its location is clipped to c_norm's pool-premised end, whose premise it
+    records: the runs read no pool premise, so it is read as underived (crossover None; held over, outside the measured ratios on its holds side,
     when kv is on its branch). Reading only its own premises (the old `_evidenced`) leaves it located: the planted
     fault."""
     from tensor_engine import validate
@@ -257,7 +296,7 @@ def test_a_downstream_location_clipped_to_the_pool_premised_end_is_read_as_under
         (c,) = {c for cs in found.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR and c.tensor == "kv"
                 and c.quantity == "forward"}
         return c
-    assert not location(d).premised and location(d).crossover is not None
+    assert location(d).premised and location(d).crossover is not None
 
     def read(on_branch):
         runs = Executed((), None, True, on_branch=frozenset({"kv"} if on_branch else ()), above_eps=frozenset())

@@ -676,7 +676,7 @@ MISSES += (
          "under premises the harness does not confirm (`PastCrossover.premise`), so no width target is applied; behind "
          "it, no init moment for the mHC reads",
          "the locations rest on the Sinkhorns' logit ranges, the compressor pool's logit scale and upstream floored "
-         "rows (`validate.sinkhorn_logit_range`, `pool_logit_scale`, `upstream_floor_rows`), which the release harness "
+         "rows (`validate.sinkhorn_logit_range`, `pool_output_floor`, `upstream_floor_rows`), which the release harness "
          "does not run; `predict` carries (RMS, correlation across positions) only, not second moments along a fixed "
          "axis", "todo O26 (a) and O20 'Init moments along fixed axes'",
          "located under the premises of"),

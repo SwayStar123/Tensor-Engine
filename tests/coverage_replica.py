@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 
 from tensor_engine import ADAM, derive_for, finite_width, parameterize
-from tensor_engine.assumptions import FLOOR_ROWS_CHECK, POOL_LOGITS_CHECK, SINKHORN_RANGE_CHECK
+from tensor_engine.assumptions import FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK, SINKHORN_RANGE_CHECK
 from tensor_engine.frontend import trace
 from tensor_engine.validate import UserModule, module_conformance
 from tests import cached
@@ -182,22 +182,27 @@ def measured(model: str) -> tuple:
     return pickle.loads(data), hashlib.sha256(data).hexdigest()
 
 
-# per premise check, the executed input its margin reads and a factor taking it past the premise: a floored norm's
-# rows 1e-12 of their moment (below eps), a Sinkhorn's logits 1e3 (past H*), a pool's logits 1e-2 (below its floor)
-REFUTING = {FLOOR_ROWS_CHECK: (0, 1e-6), SINKHORN_RANGE_CHECK: (0, 1e3), POOL_LOGITS_CHECK: (1, 1e-2)}
+# per premise check, the executed tensor its margin reads (an input of the source's op by index; None: the source as
+# its consumers read it) and a factor taking it past the premise: a floored norm's rows 1e-12 of their moment (below
+# eps), a Sinkhorn's logits 1e3 (past H*), a pool's output 1e-2 (below its floor)
+REFUTING = {FLOOR_ROWS_CHECK: (0, 1e-6), SINKHORN_RANGE_CHECK: (0, 1e3), POOL_OUTPUT_CHECK: (None, 1e-2)}
 
 
 @contextmanager
 def refuted(check: str, source: str):
-    """Every `UserModule`'s executions of op ``source`` with the input ``check`` reads scaled past its premise
+    """Every `UserModule`'s executions with the tensor ``check`` reads at ``source`` scaled past its premise
     (`REFUTING`): a planted refutation of that premise there."""
     index, factor = REFUTING[check]
     real = UserModule.executions
 
+    def scaled(op, xs):
+        if index is None:
+            return tuple(x * factor if t.name == source else x for t, x in zip(op.inputs, xs))
+        return (*xs[:index], xs[index] * factor, *xs[index + 1:]) if op.output.name == source else xs
+
     def executions(self, ops, seed):
         found = real(self, ops, seed)
-        return {op: execs if isinstance(execs, str) or op.output.name != source else
-                [((*xs[:index], xs[index] * factor, *xs[index + 1:]), w, ctx) for xs, w, ctx in execs]
+        return {op: execs if isinstance(execs, str) else [(scaled(op, xs), w, ctx) for xs, w, ctx in execs]
                 for op, execs in found.items()}
     with mock.patch.object(UserModule, "executions", executions):
         yield
