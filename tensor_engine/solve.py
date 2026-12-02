@@ -7031,8 +7031,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     read where a fixed-sum mixing acts on them), from exact copies up: the fixed point the rounds reach (a round: the
     streams solved at the deviations, then the deviations they imply; counted as `_Sweeps` counts), else `_solved`'s of
     one sweep of both, the least joint fixed point above the rounds' last iterate, checked a fixed point of the rounds
-    and noted (`JOINT_ROUNDS`: it is the rounds' limit where the streams' fixed point from none rises with the
-    deviations, Bekić's lemma, which nothing checks below the iterate), or unsettled with the solve's reason.
+    and stated (`JOINT_ROUNDS`, among the context's regimes: it is the rounds' limit where the streams' fixed point
+    from none rises with the deviations, Bekić's lemma, which nothing checks below the iterate), or unsettled with
+    the solve's reason.
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
@@ -7082,13 +7083,15 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     if ctx.settled:     # the round at the joint solution: its streams and deviations solved apart
         _check_solved_streams(least["deviations"], _joint_state({}, found, {})["deviations"],
                               bounded or mark is not None and len(bounds) > mark)
-        ctx.issue(JOINT_ROUNDS)
+        ctx.regimes = tuple(dict.fromkeys((*ctx.regimes, JOINT_ROUNDS)))
     return ctx, fwd, change, streams
 
 
-# noted where the copy deviations' rounds did not settle and were solved with the streams as one system (`_sweep`)
-JOINT_ROUNDS = ("copy deviations solved with the streams' changes as one system (their rounds did not settle): the "
-                "rounds' limit on the premise that the streams' fixed point from no change rises with the deviations")
+JOINT_ROUNDS = Stated(
+    "monotone copy rounds",
+    "copy deviations whose rounds with the streams did not settle are read at the least fixed point of one sweep of "
+    "both above the rounds' last iterate (a fixed point of the rounds, checked): the rounds' limit where the "
+    "streams' fixed point from no change rises with the deviations, which is checked only above that iterate")
 
 
 def _joint_state(streams: dict, deviations: dict, parts: dict) -> dict:
@@ -7279,10 +7282,11 @@ def _support(state: dict) -> frozenset:
 
 
 class _Sweeps:
-    """The counted sweeps of a loop from ``state``: it sweeps while fewer than `SOLVE_AFTER` counted ones ran (`more`),
-    a sweep that reaches a leaf no earlier state had not counted (`count`). With n leaf paths (finitely many: a
-    graph's streams, channels and flow tensors) at most `SOLVE_AFTER` (n + 1) sweeps run, whatever the map: Lean
-    `sweep_phase_terminates`. A count reset on any change of the leaves would not end on leaves that come and go."""
+    """The counted sweeps of a loop from ``state`` (`least_swept`, `_sweep`'s rounds): it sweeps while fewer than
+    `SOLVE_AFTER` counted ones ran (`more`); a sweep that reaches a leaf no earlier state had resets the count
+    (`count`). With n leaf paths (finitely many: a graph's streams, channels and flow tensors) at most `SOLVE_AFTER`
+    (n + 1) sweeps run, whatever the map: Lean `sweep_phase_terminates`. A count reset on any change of the leaves
+    would not end on leaves that come and go."""
 
     def __init__(self, state: dict):
         self.counted, self.seen = 0, _support(state)
@@ -7336,9 +7340,9 @@ def least_swept(sweep, state: dict):
     else `_solved` decides it: a solved or derived outcome depends on no sweep count; a map outside the solver's class
     (not monotone, not extractable) is refused where the counted sweeps end, never swept on. Sweeps that settle are
     their own limit; only the solve rests on the map's monotonicity, which it checks (`fixpoint.check_monotone`).
-    Inside `fixpoint.bounded` the solve can return a pre-fixed point above the least (`_solved`). A sweep outgrowing
-    the scale cap from a state with a value goes to the solve as the last counted sweep does, a refusal naming it;
-    the first sweep's raises (`ScaleTooComplex`)."""
+    Inside `fixpoint.bounded` the solve can return a pre-fixed point above the least (`_solved`). A sweep after the
+    first that outgrows the scale cap goes to the solve as the last counted sweep does, a refusal naming it; the
+    first raises (`ScaleTooComplex`)."""
     sweeps, results, capped = _Sweeps(state), None, ""
     while sweeps.more():
         try:

@@ -1,5 +1,5 @@
-"""`solve.evaluate`'s stream loop: the streams' fixed point is decided exactly with no sweep count (a slow stream
-solved, a diverging one derived to diverge); the map extraction refuses any branch on a read of the state that can
+"""`solve.evaluate`'s stream loop: a solved or derived fixed point of the streams depends on no sweep count (a slow
+stream solved, a diverging one derived to diverge); the map extraction refuses any branch on a read of the state that can
 differ between states, so the exact solve never answers against the plain sweeps; copy deviations with the streams
 settle by the same solve (`solve._sweep`'s joint one)."""
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -294,7 +294,7 @@ def _swept_rounds(monkeypatch, step):
     starts = []
 
     def context(deviations):
-        return SweepContext(unsettled=[], issues=[], deviations=deviations, certified_map=True)
+        return SweepContext(unsettled=[], issues=[], regimes=(), deviations=deviations, certified_map=True)
 
     def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
         starts.append(deviations)
@@ -320,10 +320,11 @@ def _each(grow):
 
 def test_deviations_growing_to_a_cap_settle_at_it_by_the_joint_solve(monkeypatch):
     """Deviations growing by n a round up to n^10 are not reached by the counted rounds (10 are needed): the joint
-    solve settles them at n^10 exactly and the settled context notes the premise of the joint solve
-    (`solve.JOINT_ROUNDS`). The first round reaches new leaves, so it is not counted."""
+    solve settles them at n^10 exactly and the settled context states the premise of the joint solve
+    (`solve.JOINT_ROUNDS`, among its regimes, which `solve._resolved` puts in `Derivation.stated`; no issue: a
+    reader of the state is not refused). The first round reaches new leaves, so it resets the count."""
     ctx, starts = _swept_rounds(monkeypatch, _each(lambda v: mono_min([v + GROWTH, CAP])))
-    assert ctx.settled and ctx.issues == [solve.JOINT_ROUNDS]
+    assert ctx.settled and ctx.issues == [] and ctx.regimes == (solve.JOINT_ROUNDS,)
     assert set(ctx.deviations.values()) == {CAP}
     assert len(starts) == solve.SOLVE_AFTER + 2
 
@@ -345,7 +346,7 @@ def test_deviations_approaching_geometrically_are_solved_at_their_limit(monkeypa
     iterate = ONE
     for _ in range(200):
         iterate = n(width=1) + iterate / 2
-    assert ctx.settled and ctx.issues == [solve.JOINT_ROUNDS]
+    assert ctx.settled and ctx.issues == [] and ctx.regimes == (solve.JOINT_ROUNDS,)
     for solved in ctx.deviations.values():
         assert iterate.le(solved) and solved.get("width") - iterate.get("width") < Fraction(1, 2 ** 40)
         assert solved == n(width=2)
@@ -353,7 +354,7 @@ def test_deviations_approaching_geometrically_are_solved_at_their_limit(monkeypa
 
 def test_deviations_reaching_one_new_leaf_a_round_settle_by_the_rounds_alone(monkeypatch):
     """Key i gets its value (a constant, ONE) one round after key i - 1 has one: a monotone map reaching one new leaf
-    a round, each uncounted, so the rounds settle by themselves (no joint solve, no note) in one round per key still
+    a round, each resetting the count, so the rounds settle by themselves (no joint solve, no premise) in one round per key still
     to reach plus the round that finds the fixed point, though that is more than `solve.SOLVE_AFTER`."""
     def staircase(deviations):
         keys = list(deviations)
@@ -363,7 +364,7 @@ def test_deviations_reaching_one_new_leaf_a_round_settle_by_the_rounds_alone(mon
         raise AssertionError("the joint solve ran")
     monkeypatch.setattr(solve, "_solved", refused)
     ctx, starts = _swept_rounds(monkeypatch, staircase)
-    assert ctx.settled and ctx.issues == []
+    assert ctx.settled and ctx.issues == [] and ctx.regimes == ()
     assert all(v is not None for v in ctx.deviations.values())
     unreached = sum(v is None for v in starts[0].values())
     assert unreached > solve.SOLVE_AFTER and len(starts) == unreached + 1

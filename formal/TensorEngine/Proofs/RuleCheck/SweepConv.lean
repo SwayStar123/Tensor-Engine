@@ -1,5 +1,5 @@
 /- Convergence of `evaluate`'s stream loop (`Rules/Sweep.lean`: at most `MAX_STREAM_ITERATIONS` = 20 sweeps by default;
-   solve has no count: sweeps that do not settle go to its exact solve, `fixpoint`).
+   solve's count bounds no solved result: sweeps that do not settle go to its exact solve, `fixpoint`).
 
    * The exact condition (`evaluateStreams_converges_iff`): the loop reports convergence iff the iterates of the sweep
      (`iterFrom`: the streams after m sweeps) reach a fixed point within the fuel, i.e. some iterate m < fuel exists

@@ -117,24 +117,56 @@ def test_a_free_pass_outgrowing_the_size_bound_is_solved_exactly(monkeypatch):
 
 
 def _five_pieces(x):
-    """max(4 + x/8, 18/5 + x/4, 13/5 + x/2, 1 + 7x/8) in width exponents: with the kept x, five pieces over the states
-    (each leads somewhere), fixed points 32/7, 24/5, 26/5 and 8; the sweeps approach 8 by 7/8 a sweep."""
+    """max(4 + x/8, 18/5 + x/4, 13/5 + x/2, 1 + 7x/8) in width exponents: the sweeps approach its fixed point 8 by
+    7/8 a sweep; above their fourth iterate two pieces lead (the last and the kept x)."""
     x = n() if x is None else x
     return mono_max([n(width=4) + x / 8, n(width="18/5") + x / 4, n(width="13/5") + x / 2, n(width=1) + x * Fraction(7, 8)])
 
 
-def test_a_map_of_more_pieces_than_the_deleted_free_pass_budget_is_solved_exactly(monkeypatch):
-    """Under a 1-monomial cap `_five_pieces`' states fit (one axis: monomials) and its map has five pieces, more than
-    the four a `free` block held on master (four times the cap; master refused the solve, "a reduced scale of 2
-    monomials (more than 1)": the map read off the pass was held to the cap itself). Solved at 8, which the plain
-    sweeps only approach. A seam: no real graph past the old budget is known (DeepSeek-V4's free passes hold at most 22
-    monomials under the cap of 32)."""
+def test_the_map_read_off_a_free_pass_is_held_to_no_cap(monkeypatch):
+    """Under a 1-monomial cap `_five_pieces`' states fit (one axis: monomials) and the map read off the free pass has
+    two pieces: master formed it under the cap and refused ("a reduced scale of 2 monomials (more than 1)"); it is
+    formed as the pass's scales are, and solved at 8, which the plain sweeps only approach."""
     iterate = n()
     for _ in range(200):
         iterate = mono_max([iterate, _five_pieces(iterate)])
     assert iterate.strictly_below(n(width=8)) and Fraction(8) - iterate.get("width") < Fraction(1, 2 ** 30)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 1)
     assert _swept(_five_pieces, monkeypatch) == (True, n(width=8))
+
+
+Y_PIECES = [(1, "1/8"), ("1/2", "1/4"), (-1, "3/8"), ("-7/2", "1/2"), (-7, "5/8"), ("-23/2", "3/4")]
+
+
+def _many_pieces(x, y):
+    """x' = max(x, 1 + x/2, c + b y over `Y_PIECES`), y' = max(y, 1/2 + y/2) in width exponents: y approaches 1 and x
+    approaches 2 by halves; the six pieces in y each lead somewhere above y = 1 (they cross at 4, 12, 20, 28, 36)."""
+    return (mono_max([x, n(width=1) + x / 2, *(n(width=c) + y * Fraction(b) for c, b in Y_PIECES)]),
+            mono_max([y, n(width="1/2") + y / 2]))
+
+
+def test_a_map_of_more_pieces_than_the_deleted_free_pass_budget_is_solved_exactly(monkeypatch):
+    """Under a 1-monomial cap `_many_pieces`' states fit (one axis: monomials) and its free pass forms a scale of more
+    than 4 monomials, the budget a `free` block had on master (four times the cap; master refused: "a reduced scale
+    of 7 monomials (more than 4)"): solved at (2, 1), which the plain sweeps only approach. A seam: no real graph past the old budget is known (DeepSeek-V4's free passes hold at most
+    22 monomials under the cap of 32)."""
+    state = (n(), n())
+    for _ in range(200):
+        state = _many_pieces(*state)
+    assert all(v.strictly_below(limit) for v, limit in zip(state, (n(width=2), n(width=1))))
+    largest = [0]
+    normal = exponents.normal
+
+    def spied(groups):
+        out = normal(groups)
+        if exponents.freed():
+            largest[0] = max(largest[0], sum(map(len, exponents._groups(out))))
+        return out
+    monkeypatch.setattr(exponents, "normal", spied)
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 1)
+    ctx, solved = _swept_channels(_many_pieces, monkeypatch)
+    assert ctx.settled and solved == {"x": n(width=2), "y": n(width=1)}
+    assert largest[0] > 4 * exponents.MAX_MONOMIALS
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"

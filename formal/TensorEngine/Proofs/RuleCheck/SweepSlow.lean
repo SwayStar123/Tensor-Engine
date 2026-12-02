@@ -6,7 +6,7 @@
    until the norm caps it; the fixed point of the stream's change through the init maps, depth^-1/2 width^-1/8, is
    an O(1) change in width (through the grown maps the change stays the embedding step's). With the model's default
    fuel `MAX_STREAM_ITERATIONS` = 20 the loop stops unconverged (`slowStream_unconverged_20`) although the iterates
-   converge (`slowStream_converges_40`). solve has no count: it solves this fixed point exactly
+   converge (`slowStream_converges_40`). solve does not count to it: it solves this fixed point exactly
    (`tests/test_stream_sweeps.py`); the differential test compares its plain sweeps with the model's at its own count. -/
 import TensorEngine.Proofs.RuleCheck.Sweep
 import TensorEngine.Rules.ExamplesMore

@@ -312,16 +312,6 @@ def _refuses(error: type, why: str):
     return lambda found: isinstance(found, error) and why in str(found)
 
 
-def _in_proof(name: str, *patches, proof: bool = True):
-    """Solve's ``name`` at its recorded arguments, ``patches`` planted, inside a swept ``proof`` (whose map the solve
-    does not certify)."""
-    with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
-        return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
-
-
-ONE_SWEEP = ("SOLVE_AFTER", 1)
-
-
 @cache
 def _uncertified_args():
     """`derive_uncertified`'s arguments for the MLP under SGD, its steps sized at the init-scale gradient."""
@@ -355,9 +345,6 @@ SOLVER = {
         Plant(lambda: _solved(OSCILLATING), lambda: _solved(MONOTONE),
               fired=_refuses(fixpoint.Unsolved, "not monotone"),
               silent=lambda found: isinstance(found, tuple) and found[0] == {"s": {"c": Mono.of(width=10)}})),
-    "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
-        lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
-        raises=NotUniform),
     "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
         (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
 }

@@ -701,7 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Stream loops without counts: the caps were never reached, a counter could loop, mHC's deviation map is not extractable](findings_log.md#2026-12-01--stream-loops-without-counts-the-caps-were-never-reached-a-counter-could-loop-mhcs-deviation-map-is-not-extractable)
+- [Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable](findings_log.md#2026-12-01--stream-loops-solved-not-capped-the-caps-were-never-reached-a-counter-could-loop-mhcs-deviation-map-is-not-extractable)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
 - [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)

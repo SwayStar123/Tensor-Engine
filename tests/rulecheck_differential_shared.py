@@ -1113,7 +1113,7 @@ def _pinned(args):
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
-SWEEPS = 200    # the plain sweeps solve and the Lean model are compared over; solve itself has no count
+SWEEPS = 200    # the plain sweeps solve and the Lean model are compared over; solve's own count bounds no solved result
 
 
 def _refused_solve(*unused):

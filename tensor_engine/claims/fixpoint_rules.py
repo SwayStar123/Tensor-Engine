@@ -73,10 +73,10 @@ FIXPOINT_BEKIC = Claim(
 
 FIXPOINT_SWEEP_PHASE = Claim(
     name="fixpoint_sweep_phase",
-    used_by="`solve.least_swept` (every stream loop's sweep phase)",
+    used_by="`solve._Sweeps` (the sweep phase of `solve.least_swept` and of `solve._sweep`'s rounds)",
     statement=("The sweep phase of the stream loop ends for every sweep map, monotone or not: with n leaves it makes "
                "at most K (n + 1) + 1 loop iterations (n: the leaves the start state did not reach; a sweep reaching "
-               "a leaf no earlier state had is not counted, K counted sweeps go to the exact solve). It returns a "
+               "a leaf no earlier state had resets the count, K counted sweeps go to the exact solve). It returns a "
                "fixed point of the sweep, or an iterate whose last K sweeps reached no new leaf."),
     terms=(),
     lean_identity=_SWEEP_PHASE,

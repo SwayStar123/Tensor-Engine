@@ -43,7 +43,7 @@ noncomputable def candidates (gs : Groups) : List ℝ :=
 /-- `solve.least_swept`'s sweep phase: from `count` sweeps without a new leaf, `seen` leaves reached so far and the state
     `s`, `some (state, settled)`: `true` if `sweep s = s`, `false` if `K` counted sweeps passed (the exact solve then
     decides); a sweep reaching a leaf no earlier state had resets the count (is not counted). `none`: out of
-    ``fuel``, one per loop iteration. The loop's `past_cap` exit only leaves sooner and is not modelled. -/
+    ``fuel``, one per loop iteration. The loop's exit on a sweep past the scale cap only leaves sooner and is not modelled. -/
 def sweepPhase {σ ι : Type} [DecidableEq σ] [DecidableEq ι] (sweep : σ → σ) (support : σ → Finset ι) (K : ℕ) :
     ℕ → ℕ → Finset ι → σ → Option (σ × Bool)
   | 0, _, _, _ => none
