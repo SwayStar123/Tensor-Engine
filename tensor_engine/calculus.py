@@ -1871,7 +1871,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     if e_r >= 0 and all(e == derived for e in exponents):
         return ()
     r_one = power(I.of(uses.base), -1 / e_r) if e_r < 0 else None         # where R = 1
-    boxes = [box for other, e in zip(terms[1:], exponents[1:])
+    boxes = [box for other, e in zip(terms[1:], exponents[1:]) if e != e_r      # a tie in exponent changes no exponent
              for box in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
     for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
         for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):

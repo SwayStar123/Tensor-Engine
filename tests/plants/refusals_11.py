@@ -26,7 +26,10 @@ from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
+from tensor_engine import lag_enclosure
+from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
 from tensor_engine.latent import LATENT_QUADRATURE
+from tensor_engine.linear_filter import Filter
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
@@ -125,6 +128,16 @@ def _lift(transform):
     return _lifted_crossings.__wrapped__("width", Fraction(5, 4), COUNTS, transform, 1)
 
 
+def _meet(case: str):
+    """Muon's R = 16 n against 64 n^2, or a lift whose energy vanishes at u = 0 (A = u^2: d log L / d log q
+    unbounded), one whose range below q = 2^-40 is unbounded, or a cell budget of two."""
+    lift = {"vanishing energy": LagLift(Filter.ema(0.9), lambda u: odd_polynomial_energy((0.0, 1.0), 1, u)),
+            "unbounded range": SimpleNamespace(constant=False, settled=lambda q: (1.0, math.inf))}.get(case,
+                                                                                               Orthogonal().lag_lift)
+    with mock.patch.object(lag_enclosure, "_CELLS", 2 if case == "cell budget" else lag_enclosure._CELLS):
+        return lag_enclosure.meetings(lift, True, 16, Fraction(1), 64, Fraction(2), None)
+
+
 def _pure_context(attribute: str):
     return getattr(_PureForwardContext(mlp().ops[0], "a planted theorem"), attribute)
 
@@ -148,6 +161,8 @@ HELPERS = {
                                                    (RuntimeError, IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
+    "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), [("vanishing energy",), ("unbounded range",),
+                                                                     ("cell budget",)], DerivationError),
     "tensor_engine.calculus:_lifted_crossings": guards(_lift, (Orthogonal(),),
                                                        [(Identity(),), (SignOrthogonal(momentum=0),)], _NoLagLift),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],

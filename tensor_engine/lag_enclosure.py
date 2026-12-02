@@ -31,6 +31,7 @@ _SPLIT = 64             # boxes per `_ranges` bin
 _SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
 _BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
 _WIDTH = 2.0 ** -40     # a meeting's log-ratio box is not refined below this relative width
+_CELLS = 1 << 15        # the cells `meetings` bisects before it refuses
 
 
 # --- float intervals: pairs (lo, hi) of numpy arrays ---
@@ -383,11 +384,12 @@ def _log_range(value: tuple[float, float]) -> I:
 def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_base: int, other_exponent: Fraction,
              end: I | None) -> list[I]:
     """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
-    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent. Over log ratios s the gap
+    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent (a different exponent: a
+    term of R's own exponent never changes the min's). Over log ratios s the gap
     h = log(R L / other) is bisected: a cell is dropped where h at its midpoint exceeds its Lipschitz bound times the
     half width, or, once narrow, where its own enclosure excludes zero; where h' excludes zero it is narrowed by
-    interval Newton; a cell still holding zero at relative width `_WIDTH` is kept, narrowed to the closed-form meeting
-    where L is one value over it."""
+    interval Newton; a narrow cell over which L is one value is decided in closed form (`linear`); a cell still holding
+    zero at relative width `_WIDTH` is kept. Refused past `_CELLS` cells."""
     sigma = exponent - other_exponent
     log_base = ln_bounds(Decimal(base))
     c = log_base - ln_bounds(Decimal(other_base))
@@ -403,10 +405,7 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         q = _point(Fraction(1, base))
         value = ends(lift.enclose(*q))[0]
         lifted = I.of(base) * I(Decimal(value[0]), Decimal(value[1]))
-        if sigma != 0:
-            return clipped(power(divide(I.of(other_base), lifted), 1 / sigma))
-        gap = lifted - I.of(other_base)
-        return [] if gap.lo > 0 or gap.hi < 0 or gap == I(ZERO, ZERO) else clipped(I(ONE, limit))
+        return clipped(power(divide(I.of(other_base), lifted), 1 / sigma))
 
     def q_of(s: I) -> tuple[float, float]:
         q = exp(-(log_base + I.of(exponent) * s))
@@ -418,14 +417,19 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         return (c + _log_range(value) + I.of(sigma) * s,
                 I.of(sigma) - I.of(exponent) * I(Decimal(slope[0]), Decimal(slope[1])))
 
-    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
-        box = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)
+    def linear(a: float, b: float) -> list[I] | None:
+        """Where L is one value v over log ratios [a, b], h is linear there: its meeting in closed form; None where L
+        varies."""
         value = ends(lift.enclose(*q_of(I(Decimal(a), Decimal(b)))))[0]
-        if value[0] != value[1] or sigma == 0:
-            return [box]
-        # L is the one value v over the box, so h is linear there: its root is closed form (or outside the box)
-        root = power(divide(I.of(other_base), I.of(base) * I.of(Fraction(value[0]))), 1 / sigma)
+        if value[0] != value[1]:
+            return None
+        box = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)
+        root = power(divide(I.of(other_base), I.of(Fraction(base) * Fraction(value[0]))), 1 / sigma)
         return [I(max(root.lo, box.lo), min(root.hi, box.hi))] if root.lo <= box.hi and box.lo <= root.hi else []
+
+    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
+        closed = linear(a, b)
+        return [I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)] if closed is None else closed
 
     found = []
     if end is not None:
@@ -434,22 +438,33 @@ def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_bas
         start = max(ZERO, divide(ln_bounds(Decimal(1 / _SETTLED)) - log_base, I.of(exponent)).hi)
         top = float_bound(start, True)
         gap = c + _log_range(lift.settled(q_of(I(start, start))[1]))
-        if sigma != 0:
-            roots = divide(-gap, I.of(sigma))
-            top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
-        elif gap.lo <= 0 <= gap.hi:
-            found.append(I(exp_bounds(start).lo, INF))
-    cells = [(0.0, top)]
+        roots = divide(-gap, I.of(sigma))       # past ``start`` h lies within gap + sigma s
+        top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
+    if not math.isfinite(top):
+        raise DerivationError(f"lifted meeting of {base} x^{exponent} L: the lift's range is unbounded (no last meeting)")
+    cells, visited = [(0.0, top)], 0
     while cells:
         a, b = cells.pop()
+        visited += 1
+        if visited > _CELLS:
+            raise DerivationError(f"lifted meeting of {base} x^{exponent} L with {other_base} x^{other_exponent}: "
+                                  f"undecided after {_CELLS} cells (a near-tie over a long stretch)")
         m = (a + b) / 2
         h_m = at(m, m)[0]
         near = Decimal(a if exponent > 0 else b)        # the cell's largest q
         reach = max(Fraction(m) - Fraction(a), Fraction(b) - Fraction(m))     # exact: m is only near the middle
-        radius = reach * (abs(sigma) + abs(exponent) * Fraction(lift.lipschitz(q_of(I(near, near))[1])))
+        lipschitz = lift.lipschitz(q_of(I(near, near))[1])
+        if not math.isfinite(lipschitz):
+            raise DerivationError(f"lifted meeting of {base} x^{exponent} L: d log L / d log q is unbounded (the "
+                                  "spectral energy may vanish)")
+        radius = reach * (abs(sigma) + abs(exponent) * Fraction(lipschitz))
         if h_m.lo > radius or h_m.hi < -radius:
             continue
         if (b - a) * abs(exponent) <= _BOX:
+            closed = linear(a, b)
+            if closed is not None:
+                found += closed
+                continue
             h, dh = at(a, b)
             if h.lo > 0 or h.hi < 0:
                 continue
