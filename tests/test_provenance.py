@@ -18,7 +18,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
 from tensor_engine.tp.tape import Layout, regroup
 from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _without_pruned, evaluate_resolved,
-                                 unstepped_graph)
+                                 resolve_assumptions, unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
 from tensor_engine import lineage, provenance
@@ -125,6 +125,25 @@ def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():
     assert default == Mono.of(width="-1/2")
     assert kept == Mono.of(width=1)
     assert training == Mono()
+
+
+def test_a_mean_edited_from_a_resolved_one_or_moved_to_another_graph_is_supplied():
+    """Only a ray carries a derivation's own means (`BroadcastMean.carried`): a resolved mean the user edits, or reuses
+    on a graph whose inference differs, is a supplied one, exact and read at init too."""
+    graph, output = _copy_bias_graph()
+    name, use = output.producer.param.name, output.producer.output.name
+    d = derive_for(graph, ADAM)
+    edited = replace(dict(d.assumptions.broadcast_means)[use], exponent=Mono.of(width=1), statistic="class prior")
+    supplied = ((use, BroadcastMean(Mono.of(width=1), "class prior")),)
+    fresh = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT, broadcast_means=supplied))
+    again = derive_for(graph, ADAM, replace(d.assumptions, broadcast_means=((use, edited),),
+                                            gradient_scale=GradientScale.INIT))
+    assert again.params[name].grad == fresh.params[name].grad
+    assert dict(again.assumptions.broadcast_means)[use] == dict(fresh.assumptions.broadcast_means)[use]
+    unread, _ = _copy_bias_graph(readout=False)
+    moved = dict(resolve_assumptions(unread, replace(Assumptions(), broadcast_means=d.assumptions.broadcast_means))
+                 .broadcast_means)[use]
+    assert (moved.training_only, moved.bound, moved.carried) == (False, False, False)
 
 
 def test_init_reading_of_a_resolved_training_derivation_matches_init_grads():

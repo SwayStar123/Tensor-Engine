@@ -151,7 +151,7 @@ def test_a_manifold_step_scales_with_its_derived_grade(transform, step):
         weight = torch.nn.Parameter(w * torch.randn(5, 5, generator=torch.Generator().manual_seed(6),
                                                     dtype=torch.double))
         start = weight.detach().clone()
-        group = {"name": "probe", "params": [weight], "lr": 0.05, "betas": BETAS, "transform": transform,
+        group = {"optimizer": Chain(transform), "name": "probe", "params": [weight], "lr": 0.05, "betas": BETAS, "transform": transform,
                  "sphere": True, "step": step}
         if damping is not None:
             (exponent,) = _damping_grades(damping)

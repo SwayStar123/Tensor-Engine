@@ -11,7 +11,7 @@ import torch
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import ADAM, SGD, Mono, derive
-from tensor_engine.calculus import Elementwise, Identity, executed_transforms
+from tensor_engine.calculus import Chain, Elementwise, Identity, executed_transforms
 from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16, FP16, Format
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -204,7 +204,7 @@ def _lifetime(transform, betas, eps, inject, steps):
     finals = []
     for perturbation in (0.0, 1e-3):
         parameter = torch.nn.Parameter(torch.zeros(3, dtype=torch.float64))
-        optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.01, "transform": transform, "betas": betas,
+        optimizer = EngineOptimizer([{"optimizer": Chain(transform), "params": [parameter], "lr": 0.01, "transform": transform, "betas": betas,
                                       "eps": eps}])
         for t in range(steps):
             parameter.grad = gradients[t] + (perturbation if t + 1 == inject else 0.0)
