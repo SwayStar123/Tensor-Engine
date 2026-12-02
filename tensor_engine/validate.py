@@ -32,6 +32,7 @@ import itertools
 import math
 import multiprocessing
 import os
+import signal
 import warnings
 from bisect import bisect_left
 from collections import Counter
@@ -40,9 +41,10 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from contextlib import contextmanager
-from contextvars import ContextVar
 from functools import cache, cached_property, partial, reduce
 from multiprocessing.connection import wait
+from multiprocessing.reduction import ForkingPickler
+from threading import Lock
 from types import MappingProxyType
 from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
@@ -2474,9 +2476,6 @@ def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str
     return m, own_bound, own_crossed, own_stated
 
 
-_OWN_JOB: ContextVar[tuple | None] = ContextVar("own_job", default=None)     # `_own_rows`' arguments, in workers
-
-
 def _forks_fitting() -> int:
     """How many forked copies of this process the memory available holds (a worker can come to copy every page it
     shares): the host's available memory, bounded by this cgroup's limit less its use, over this process's live
@@ -2501,95 +2500,116 @@ def _forks_fitting() -> int:
     return max(1, available // max(resident, 1))
 
 
-def _own_worker(rows) -> None:
-    """A forked worker: the kernel's first out-of-memory victim (a squeeze ends a worker, not this process), then each
-    row name ``rows`` sends back as ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) until None; a row
-    that raises (its result not pickling too) goes back as ("error", the error), and the worker ends with it."""
+def _own_worker(rows, args: tuple) -> None:
+    """A forked worker: the kernel's first out-of-memory victim; for each row name ``rows`` sends (until None), it sends
+    ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised), then ends."""
     if os.path.exists("/proc/self/oom_score_adj"):
         with open("/proc/self/oom_score_adj", "w") as score:
             score.write("1000")
     while (name := rows.recv()) is not None:
         try:
-            rows.send(("row", rule_memo.recorded(lambda: _own_row(name, *_OWN_JOB.get()))))
+            rows.send(("row", rule_memo.recorded(lambda: _own_row(name, *args))))
         except BaseException as error:      # sent with its row, then raised here
             rows.send(("error", error))
             raise
 
 
+_FORKING = Lock()       # torch's thread count is held at one across one `_own_rows`' forks
+
+
 def _own_rows(names: list[str], *args) -> dict:
     """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
-    each with the logs a replay at its row gives (as a memo hit's, `_own_at`): each reading is a function of its inputs
-    alone (the memos replay what they skip), so a worker's result is the serial one. A worker's other effects on this
-    process (solver logs, certificate captures, bound notes) are not replayed: no reader of them encloses the checks.
-    Empty where the platform cannot fork, this process is a daemon, there is one CPU, a recording must run, not replay
-    (`rule_memo.must_run`), or a search budget is open (its row reads it).
-    Torch runs on one thread across the forks: a worker inherits single-threaded pools (a pool's threads do not survive
-    a fork; resizing it in the worker could wait on them) and never resizes them. Each worker is handed one row at a
-    time over its own pipe, so every result sent is kept; a worker the kernel kills (a signal: out of memory) loses only
-    the row it held, read at its place (with a warning); a row that raises in its worker, or a worker ending otherwise,
-    raises here with the row's name."""
+    each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay
+    what they skip), so a worker's result is the serial one; its other effects here (solver logs, certificate
+    captures, bound notes) are not replayed: no reader of them encloses the checks. Empty without fork, in a daemon,
+    on one CPU, where a recording must run (`rule_memo.must_run`) or under a search budget.
+    Torch runs on one thread across the forks, so a worker inherits single-threaded pools and never resizes them.
+    Rows go out one at a time on each worker's own pipe: every result received is kept. A worker the kernel kills
+    (SIGKILL: out of memory) loses only its row, read at its place with a warning; the first row in order whose worker
+    raised or ended otherwise raises (rows after it unread), and a message that does not unpickle raises at once."""
     names = list(dict.fromkeys(names))
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
                 _forks_fitting())
     if (count < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
             or rule_memo.must_run() or search_steps_remaining() is not None):
         return {}
-    context, workers = multiprocessing.get_context("fork"), {}       # its pipe -> [its process, the row it holds]
-    threads, token = torch.get_num_threads(), _OWN_JOB.set(args)
-    torch.set_num_threads(1)
-    gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
-    try:
-        for _ in range(count):
-            pipe, end = context.Pipe()
-            worker = context.Process(target=_own_worker, args=(end,), daemon=True)
-            worker.start()
-            end.close()
-            workers[pipe] = [worker, None]
-    finally:
-        gc.unfreeze()
-        _OWN_JOB.reset(token)
-        torch.set_num_threads(threads)
-    todo, found, lost = names[::-1], {}, {}
+    context, order = multiprocessing.get_context("fork"), {name: k for k, name in enumerate(names)}
+    workers, todo, found, lost, failed = {}, names[::-1], {}, [], {}     # workers: its pipe -> [process, its row]
+
+    def fail(pipe, error: BaseException) -> None:
+        """Row ``workers[pipe]``'s failure; the workers holding later rows are stopped (a serial run reads none)."""
+        failed[workers[pipe][1]] = error
+        workers[pipe][1] = None
+        first = min(failed, key=order.get)
+        for held in workers.values():
+            if held[1] is not None and order[held[1]] > order[first]:
+                held[0].kill()
+                held[1] = None
 
     def ended(pipe) -> None:
-        """The worker on ``pipe`` ended: killed (a signal), the row it held is read here; else raise."""
+        """The worker on ``pipe`` ended holding its row: killed for memory, the row is read here; else it fails."""
         worker, name = workers[pipe]
         worker.join()
-        if worker.exitcode >= 0:
-            raise RuntimeError(f"own row {name}: its worker exited with {worker.exitcode}")
-        if name is not None:
-            lost[name] = -worker.exitcode
-        workers[pipe][1] = None
+        if worker.exitcode == -signal.SIGKILL:
+            lost.append(name)
+            workers[pipe][1] = None
+        else:
+            fail(pipe, RuntimeError(f"own row {name}: its worker ended with exit code {worker.exitcode}"))
+
+    def received(pipe, message: bytes) -> None:
+        name = workers[pipe][1]
+        try:
+            kind, value = ForkingPickler.loads(message)
+        except Exception as error:
+            raise RuntimeError(f"own row {name}: its worker's message does not unpickle here") from error
+        if kind == "error":
+            value.add_note(f"own row {name}, read in a forked worker")
+            fail(pipe, value)
+        else:
+            found[name] = value
+            hand(pipe)
 
     def hand(pipe) -> None:
-        workers[pipe][1] = todo.pop() if todo else None
+        workers[pipe][1] = todo.pop() if todo and not failed else None
         try:
             pipe.send(workers[pipe][1])
-        except BrokenPipeError:     # killed since its last result
+        except OSError:     # killed since its last result (a broken pipe)
             ended(pipe)
     try:
+        with _FORKING:
+            threads = torch.get_num_threads()
+            torch.set_num_threads(1)
+            gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
+            try:
+                for _ in range(count):
+                    pipe, end = context.Pipe()
+                    workers[pipe] = [context.Process(target=_own_worker, args=(end, args), daemon=True), None]
+                    workers[pipe][0].start()
+                    end.close()
+            finally:
+                gc.unfreeze()
+                torch.set_num_threads(threads)
         for pipe in workers:
             hand(pipe)
         while busy := [pipe for pipe, (_, name) in workers.items() if name is not None]:
             for pipe in wait(busy):
                 try:
-                    kind, value = pipe.recv()
-                except EOFError:
+                    message = pipe.recv_bytes()
+                except (EOFError, OSError):     # it ended (a reset where a row it was sent is unread)
                     ended(pipe)
                 else:
-                    if kind == "error":
-                        raise RuntimeError(f"own row {workers[pipe][1]}: its worker raised") from value
-                    found[workers[pipe][1]] = value
-                    hand(pipe)
+                    received(pipe, message)
     finally:
         for pipe, (worker, _) in workers.items():
             pipe.close()
-            worker.join(timeout=10)
-            if worker.exitcode is None:
+            if worker.is_alive():       # its results, if any, are received
                 worker.kill()
-                worker.join()
+            worker.join()
+    if failed:
+        raise failed[min(failed, key=order.get)]
     if lost:
-        warnings.warn(f"own rows read here, their workers killed (by signal): {lost}", RuntimeWarning, stacklevel=2)
+        warnings.warn(f"own rows read here, their workers killed (out of memory): {sorted(lost)}", RuntimeWarning,
+                      stacklevel=2)
     return found
 
 
