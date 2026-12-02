@@ -1,6 +1,8 @@
 /- The L blocks' init matrices as one coordinate vector (`blocks`), whose canonical maps `Fcan` are the network's padded
    init maps (`Fpad_eq_Fcan`), and two facts about the product Gaussian on it: a block that a function of the other
    coordinates does not read is integrated last (`lintegral_fresh`), and G b has the law |b| g (`act_law`). -/
+import TensorEngine.Ops.Norm
+import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TrainedDeep.Flow
 import TensorEngine.Proofs.TrainedDeep.Gauss

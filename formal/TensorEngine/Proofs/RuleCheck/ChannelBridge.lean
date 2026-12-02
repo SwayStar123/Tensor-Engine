@@ -243,18 +243,15 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (tot : Exp) (ht
   rw [delta_concat_eval op hk]
   exact concat_delta_eq { op, xs, dxs, p, ctx } tot htot
 
-/-- `delta` of a norm whose input has no change in this channel: only the gain's step. -/
+/-- On the eps-free, non-L2 branch with no input change, a successful `delta` returns the gain step when present. -/
 theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
-    (hzg : op.zeroGain = false) (x : Exp) (xr : List Exp)
+    (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (x : Exp) (xr : List Exp)
     (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (none :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s')) : ts = mu.toList := by
-  simp [delta, hk, hfb, hzg, nth, need] at h
-  cases hn : (normOutput op (some { sigma := some σ, mu := mu, grown := gr })).run s with
-  | error e => rw [hn] at h; cases h
-  | ok v =>
-    rw [hn] at h
-    simp at h
-    rw [← h.1]
+  have hrun : delta op (x :: xr) (none :: dr) (some ⟨some σ, mu, gr⟩) ctx = pure mu.toList := by
+    simp [delta, hk, hfb, hzg, nth, need, holds, Env.str, hl, normOutput_rms op hl σ mu gr] <;> cases mu <;> rfl
+  rw [hrun] at h
+  exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
 /-- The norm's node: per channel, the relative change of its input (bounded below at `ctx.exact`) through the gain,
     or the saturated bound, plus the gain's own step. -/
@@ -283,7 +280,7 @@ theorem deltaHyp_normRms_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ : Exp} 
         (chq qz c) (qrel c) (muQ qmu c) qg (chq q1 c) q1.1 hg hch hx (muQ_scale' hmu c)
         ⟨h0.1, (h0.2.2 c).2, (h0.2.2 c).1, muQ_nonneg h0.2.1 c⟩ K1 K2 (hrel1 c) (hrel2 c) (hid c)
     | none =>
-      rw [delta_norm_none_terms op hk hfb hzg _ _ _ σ _ gr _ s ts s' h]
+      rw [delta_norm_none_terms op hk hfb hzg hl _ _ _ σ _ gr _ s ts s' h]
       -- no input change: the relative part vanishes (the input is bounded below)
       have hrel0 : ∀ N : ℝ, 1 ≤ N → qrel c N ≤ 0 := fun N hN => by
         obtain ⟨cx, hcx, hCx⟩ := hx

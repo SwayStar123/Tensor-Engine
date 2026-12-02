@@ -3,6 +3,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.RuleCheck.Link5Rule
 import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
