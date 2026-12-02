@@ -9,7 +9,6 @@ import pytest
 from tensor_engine import calculus, claims
 from tensor_engine.claim_readers import (_definitions, claim_fields, claim_names, engine_sources, function_readings,
                                          mentions, readers)
-from tensor_engine.claims import attainment
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.primitives import CLAIMS_USED, PRIMITIVES
 
@@ -489,15 +488,12 @@ def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim():
     assert named == {"ACT_RELU_FORWARD": ["m.named"]}
 
 
-def test_an_attained_entry_reads_the_claim_it_names():
-    """An attained `positivity.ATTAINS` entry decides on the claim it names (`attainment.gated`): read there, besides
-    its source claim's own reading (the rule's); a claim only the table names has that reader alone."""
-    table = attains_table()
-    gated = {claim for claim, labels in readers().items() if "claims.attainment.gated" in labels}
-    assert gated == {claim for key, value in table.items() if (claim := attainment.named(value)) not in (None, key[2])}
+def test_a_claim_only_the_attainment_table_names_is_read_by_its_decisions_alone():
+    """A lower-bound claim no engine source names is read by the attainment decisions (`attainment.gated`) only (that
+    every claim they read is registered: `tests/test_verification.py`)."""
     words = set().union(*(re.findall(r"\w+", path.read_text(encoding="utf-8")) for path in engine_sources()))
     python_name = {getattr(claims, name).name: name for name in claim_names()}
-    unnamed = {claim for how, claim in table.values() if how == "lower" and python_name[claim] not in words}
+    unnamed = {claim for how, claim in attains_table().values() if how == "lower" and python_name[claim] not in words}
     assert unnamed, "every tabled claim is named in the engine: the check is vacuous"
     assert all(readers()[claim] == ("claims.attainment.gated",) for claim in unnamed)
 

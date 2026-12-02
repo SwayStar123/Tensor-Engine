@@ -58,25 +58,42 @@ def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
     assert EQUICORRELATED_SUM.name in replayed
 
 
-@pytest.mark.parametrize("name, optimizer", [("mlp3_tanh_nobias", "adam"), ("transformer", "adam"), ("deep", "sgd")])
-def test_every_claim_an_attained_entry_decides_on_is_read(name, optimizer):
-    """An attained `positivity.ATTAINS` entry (`attainment.gated`) decides on the claim it names: every such claim of a
-    grid derivation is in its `claims_read`, which every coefficient is charged with."""
+@pytest.fixture(scope="module", params=[("mlp3_tanh_nobias", "adam"), ("transformer", "adam"), ("deep", "sgd")],
+                ids="/".join)
+def charge(request):
     from tests.derivation_grid import GRAPHS, OPTIMIZERS
-    found, read = attainment_charge_audit.decided(GRAPHS[name](), OPTIMIZERS[optimizer])
-    assert found and not found - read, sorted(found - read)
+    name, optimizer = request.param
+    return attainment_charge_audit.charge(GRAPHS[name], OPTIMIZERS[optimizer])
+
+
+def test_every_claim_an_attained_entry_decides_on_is_read(charge):
+    """An attained `positivity.ATTAINS` entry (`attainment.gated`) decides on the claim it names: every such claim of a
+    grid derivation is in its `claims_read`, which every coefficient is charged with; what the decisions add there is
+    named by an attained entry at one of the graph's ops (`attainment_charge_audit.tabled`)."""
+    assert charge.read - charge.bare, "no decision read a claim the rules do not: the check is vacuous"
+    assert not charge.decided - charge.read, sorted(charge.decided - charge.read)
+    assert not (charge.read - charge.bare) - charge.tabled, sorted((charge.read - charge.bare) - charge.tabled)
+
+
+def test_a_claim_only_the_attainment_decisions_read_is_read_there_statically(charge):
+    """`claim_readers` registers the attainment decisions (`claims.attainment.gated`) as a reader of every claim of a
+    grid derivation's `claims_read` that its rules did not compute from."""
+    from tensor_engine.claim_readers import readers
+    found = readers()
+    assert not {c for c in charge.read - charge.bare if "claims.attainment.gated" not in found.get(c, ())}
 
 
 def test_a_replayed_derivation_reads_the_claims_its_attained_entries_decided_on():
-    """A derivation whose decisions a rule memo replays (`rule_memo.once`) reads what the run that recorded them did."""
+    """A derivation whose decisions a rule memo replays (`rule_memo.Logs.replay`) reads what the run that recorded
+    them did."""
     from tensor_engine import rule_memo
-    graph = M.mlp(3, "tanh", biases=False)
+    from tests.plants import calls
+    graph, replayed = M.mlp(3, "tanh", biases=False), []
+    found = attainment_charge_audit.charge(lambda: M.mlp(3, "tanh", biases=False), ADAM)
     with rule_memo.scope():
-        found, first = attainment_charge_audit.decided(graph, ADAM)
-        memo = rule_memo._ONCE.get()
-        hits = memo.hits
-        replayed = derive_for(graph, ADAM).claims_read
-    assert memo.hits > hits and found <= replayed == first
+        first = derive_for(graph, ADAM).claims_read
+        replays = calls(rule_memo.Logs, "replay", lambda: replayed.append(derive_for(graph, ADAM).claims_read))
+    assert replays and found.decided <= replayed[0] == first
 
 
 def test_the_record_does_not_depend_on_what_ran_before(mlp):
