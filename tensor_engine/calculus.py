@@ -1822,7 +1822,8 @@ class RankReading:
         return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The certified `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives")."""
+        """The `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives"): the lifted ones from
+        certified enclosures (for the filter's float coefficients), step one's from `_crossings`."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,

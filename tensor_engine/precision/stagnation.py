@@ -3,9 +3,10 @@
 `stays` is the exact per-entry condition: an entry surely stalls when |d| < u|w|/2, and since ulp(w)/|w| lies in
 (u, 2u] for normal w, a normal entry surely moves when |d| > u|w| (`ROUND_NEAREST_STALL`; at |d| = u|w| a power of
 two keeps its even significand).
-`unchanged_fraction` sums `stays` over the format grid for Gaussian weights; `guaranteed_fraction` is the sure-stall
-part. `ratio` is the gauge-invariant exponent of the stored step RMS over the stored weight RMS; `stagnation` reports
-where a caller-chosen stalled fraction is reached, at caller-supplied base values and step law only.
+`unchanged_fraction` sums `stays` over the format grid for Gaussian weights, in float (erf / erfc masses);
+`guaranteed_fraction` is the sure-stall part. `ratio` is the gauge-invariant exponent of the stored step RMS over the
+stored weight RMS; `stagnation` reports where a caller-chosen stalled fraction is reached, at caller-supplied base
+values and step law only.
 """
 from __future__ import annotations
 
@@ -45,14 +46,27 @@ KAHAN_BOUND = Stated("Kahan stall bound",
                      "it must carry (h/4 < min_normal) stalls below min_subnormal/2 instead.")
 
 
+_LARGEST = Fraction(sys.float_info.max)
+
+
+def _float(x: Fraction) -> float:
+    """``x`` to the nearest float, inf past the largest."""
+    return float(x) if x <= _LARGEST else math.inf
+
+
+def _sqrt(x: Fraction) -> float:
+    """sqrt(x) to a float, without underflowing x first."""
+    return float((Decimal(x.numerator) / Decimal(x.denominator)).sqrt())
+
+
 class StepLaw(Choice):
     """The law of |step| / RMS(step), a caller input (it depends on the optimizer's state, not only its transform)."""
     CONSTANT = "constant"     # sign-like steps (sign descent, Adam's first step): |d| equals its RMS
     GAUSSIAN = "gaussian"
 
-    def cdf(self, x: float) -> float:
-        """P(|d| / RMS < x)."""
-        return float(1 < x) if self is StepLaw.CONSTANT else math.erf(x / math.sqrt(2))
+    def cdf(self, x: float | Fraction) -> float:
+        """P(|d| / RMS < x): the constant law's step compared exactly, the Gaussian's erf in float."""
+        return float(1 < x) if self is StepLaw.CONSTANT else math.erf(_float(Fraction(x)) / math.sqrt(2))
 
     def below(self, c: float) -> float:
         """P(|d| < c |w|) for Gaussian w and d of RMS one weight RMS (scale c by 1 / ratio)."""
@@ -71,19 +85,6 @@ def stays(fmt: Format, w, delta) -> bool:
     if -down / 2 < delta < up / 2:
         return True
     return delta in (up / 2, -down / 2) and (w / up).numerator % 2 == 0
-
-
-def _float(x: Fraction) -> float:
-    """``x`` to the nearest float, inf past the largest."""
-    return float(x) if x <= _LARGEST else math.inf
-
-
-_LARGEST = Fraction(sys.float_info.max)
-
-
-def _sqrt(x: Fraction) -> float:
-    """sqrt(x) to a float, without underflowing x first."""
-    return float((Decimal(x.numerator) / Decimal(x.denominator)).sqrt())
 
 
 @functools.lru_cache(maxsize=256)
@@ -125,6 +126,7 @@ def _largest_ratio(fraction: Callable[[float], float], level: float) -> float:
     """The greatest finite binary64 ratio at which the nonincreasing ``fraction`` reaches ``level``."""
     if not 0 < level < 1:
         raise ValueError(f"stalled fraction level must lie in (0, 1), got {level}")
+
     def value(bits):
         return struct.unpack(">d", struct.pack(">Q", bits))[0]
 
@@ -143,10 +145,8 @@ def _largest_ratio(fraction: Callable[[float], float], level: float) -> float:
 def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> float:
     """The largest step / weight RMS ratio at which at least ``level`` of the entries stall (BASE_PHASE)."""
     def fraction(r):
-        def cdf(x):
-            return (float(Fraction(x) > Fraction(r) * Fraction(weight_rms)) if law is StepLaw.CONSTANT
-                    else law.cdf(_float(Fraction(x) / (Fraction(weight_rms) * Fraction(r)))))
-        return unchanged_fraction(fmt, weight_rms, cdf)
+        scale = Fraction(weight_rms) * Fraction(r)
+        return unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(Fraction(x) / scale))
     return _largest_ratio(fraction, level)
 
 
@@ -252,6 +252,12 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
     return records
 
 
+class Arc(Choice):
+    """The shape of a monotone schedule arc between its endpoint values."""
+    LINEAR = "linear"
+    COSINE = "cosine"       # a half cosine
+
+
 @dataclass(frozen=True)
 class SchedulePiece:
     """A monotone linear or half-cosine arc, including constant arcs when the endpoint values coincide."""
@@ -259,20 +265,19 @@ class SchedulePiece:
     end: float
     first: float
     last: float
-    kind: str = "linear"
+    kind: Arc = Arc.LINEAR
 
     def __post_init__(self):
         if not all(math.isfinite(x) for x in (self.start, self.end, self.first, self.last)):
             raise ValueError("schedule endpoints must be finite")
         if not 0 <= self.start < self.end <= 1 or min(self.first, self.last) < 0:
             raise ValueError("schedule arcs need ordered times in [0, 1] and nonnegative values")
-        if self.kind not in ("linear", "cosine"):
-            raise ValueError(f"unknown schedule arc {self.kind!r}")
+        object.__setattr__(self, "kind", Arc(self.kind))      # an unknown shape is refused by `Arc`
 
     def tail(self, value: float | Fraction) -> float:
         """Time remaining after an interior crossing, without subtracting nearby times."""
         u = (Fraction(value) - Fraction(self.last)) / (Fraction(self.first) - Fraction(self.last))
-        if self.kind == "cosine":
+        if self.kind is Arc.COSINE:
             u = 2 * math.atan2(_sqrt(u), _sqrt(1 - u)) / math.pi
         return (self.end - self.start) * float(u)
 
