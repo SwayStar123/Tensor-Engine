@@ -43,7 +43,7 @@ class Applied:
 
 
 def is_setup(value):
-    """Whether ``value`` belongs to engine setup or a generated file's copy."""
+    """Whether ``value`` is a `Scale`, `FactorHook` or `Applied`, from the engine or a generated file's copy."""
     return getattr(type(value), "tensor_engine_setup", False) is True
 
 
