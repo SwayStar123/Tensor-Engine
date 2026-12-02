@@ -1359,6 +1359,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     lerp = graph.lerp(a, b, "interpolated", "weight").producer
     norm = graph.norm(a, "gain").producer
     ctx = SimpleNamespace(
+        dtype=torch.float64,
         size=lambda dim: 4,
         numel=lambda dims: 4 ** len(dims),
         init_scale=lambda op: 1.0,

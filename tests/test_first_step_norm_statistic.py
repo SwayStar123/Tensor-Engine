@@ -17,16 +17,17 @@ import torch
 import torch.nn.functional as F
 from scipy import special
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, Graph, derive_for, torch_ops
 from tensor_engine import step_constants
 from tensor_engine.assumptions import NORMALISATION_ROUNDING
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
+from tests import bands
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
@@ -85,11 +86,31 @@ def test_rows_without_a_derived_law_read_the_statistic_at_its_mean_and_say_so():
     assert stated == [NORMALISATION_ROUNDING, NORM_STATISTIC_AT_MEAN]
 
 
+def test_gaussian_pair_vjp_leaves_the_radial_share_unknown():
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", base_size=2), encoding="dense")
+    op = graph.norm(x, "norm", gain=False, eps=1).producer
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: 2), state=lambda premise: None)
+    rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)
+
+    generator = torch.Generator().manual_seed(5)
+    rows = torch.randn(16384, 2, dtype=torch.float64, generator=generator, requires_grad=True)
+    cotangent = torch.randn(rows.shape, dtype=rows.dtype, generator=generator)
+    (dx,) = torch.autograd.grad(torch_ops.norm(rows, (-1,), eps=1), rows, cotangent)
+    unit = F.normalize(rows.detach(), dim=-1)
+    radial = (2 * (dx * unit).sum(-1).square()).numpy()
+    energy = dx.square().sum(-1).numpy()
+    measured = radial.mean() / energy.mean()
+    assert measured == pytest.approx(2 / 3, abs=bands.ratio(radial, energy, 2 / 3, tests=2))
+    assert abs(measured - 1 / 4) > bands.ratio(radial, energy, 1 / 4, tests=2)
+    predicted = rule.backward(Stat(1.0))[0]
+    assert predicted.radial is None and predicted.projected
+
+
 def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
     from tensor_engine.objectives import MSE
     from tensor_engine.step_constants import step_constants as report
     from tensor_engine.torch_model import GraphModel, Shape
-    from tests import bands
 
     graph = Graph()
     d = graph.dim("features", base_size=2)
@@ -105,6 +126,9 @@ def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
     margin = exact * bands.mean_rel(measured, exact)
     assert measured.mean() == pytest.approx(exact, abs=margin)
     assert measured.mean() + margin < 0.5
+    point = model.predicted_rms(1, inputs={x.name: 1.0})
+    assert NORM_STATISTIC_AT_MEAN in point.stated
+    assert point[y.name][0] ** 2 == pytest.approx(0.5)
 
     stat = Stat(1.0, row=GAUSSIAN_ROWS)
     first = report(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
@@ -116,6 +140,21 @@ def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
                          coherence=lambda op, x, g: None, state=lambda assumption: None)
     law = Norm().first_step(gain_op, [stat], None, sc).gradient(Stat(1.0))
     assert law.x.rms ** 2 == pytest.approx(exact)
+
+
+def test_point_norm_prediction_refuses_a_zero_divisor():
+    from tensor_engine.objectives import MSE
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", base_size=2), encoding="dense")
+    y = graph.norm(x, "norm", gain=False, eps=0)
+    graph.loss(y, objective=MSE)
+    model = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {})).double()
+    (out,), _ = model(None, inputs={x.name: torch.zeros(1, 1, 2, dtype=torch.float64)})
+    assert out.isnan().all()
+    with pytest.raises(DerivationError, match="no positive finite divisor moment"):
+        model.predicted_rms(1, inputs={x.name: 0.0})
 
 
 @pytest.mark.parametrize("dof", [1, 2])

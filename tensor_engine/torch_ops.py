@@ -21,6 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
+from .assumptions import Stated
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
@@ -430,6 +431,7 @@ class Context:
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     moments: Mapping | None = None                # each tensor's moments so far in a prediction pass (its state)
+    prediction_stated: Callable[[Stated], None] | None = None
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype

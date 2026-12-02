@@ -1883,7 +1883,7 @@ _FLOOR_OUTPUT = (
     "(for f = 1 and m = N with probability 1/N, E m = 1 and E A ~ 1/N). Read as "
     "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m")
 _FLOOR_GRADIENT = (
-    "each executed group's squared divisor D^2 is positive. The backward and input-change rules replace it by "
+    "each executed group's squared divisor D^2 is positive. The backward rule replaces it by "
     "the tensor-level divisor read at the mean group moment E m (or at the floor on the floor-bound branch). "
     "Under the joint law of the group moments and the signal u entering the divisor, E[|u|^2 / D^2] is at most "
     "a scale-independent multiple of E|u|^2 divided by the read divisor squared. This holds when group divisors "

@@ -9,6 +9,11 @@ from .graph import Dim, Graph
 from .lipschitz import layout_of
 
 
+def below_count_region(ratios, axes) -> bool:
+    """Whether a shape is outside a count law resolved along growing ratios."""
+    return any(ratios.get(axis, 1) < 1 for axis in axes)
+
+
 class CountAnalysis:
     """Share upper-bound and attainment work for one graph snapshot, without hashing nested expressions."""
 

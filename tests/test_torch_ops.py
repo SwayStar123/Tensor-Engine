@@ -161,8 +161,11 @@ def test_l2_clamps_each_feature_extent_before_multiplying_counts():
 
 
 def test_l2_epsilon_crossover_uses_the_executed_group_count():
-    from tensor_engine import rules
+    from types import SimpleNamespace
+
+    from tensor_engine import rules, torch_ops
     from tensor_engine.errors import UnsupportedMeasurementError
+    from tensor_engine.parameterization import _past
     from tensor_engine.primitives.norm import backward_entries
     from tensor_engine.solve import _eps_crossovers
     from tests.rulecheck_differential_shared import _op_fields
@@ -175,7 +178,9 @@ def test_l2_epsilon_crossover_uses_the_executed_group_count():
     graph.loss(y)
     a = Assumptions()
     assert rules.forward(y.producer, [Mono()], None, _EvalContext(graph, a, {})) == [Mono()]
-    (cross,) = _eps_crossovers(graph, {x: Mono()})["forward", y.name]
+    key = ("forward", y.name)
+    crossovers = _eps_crossovers(graph, {x: Mono()})
+    (cross,) = crossovers[key]
     assert (cross.axis, cross.holds, cross.crossover) == ("width", "below", 16)
     assert _op_fields(y.producer, a)["over"] == "width:1"
     assert backward_entries(y.producer, graph)
@@ -184,6 +189,20 @@ def test_l2_epsilon_crossover_uses_the_executed_group_count():
         row = torch.ones(1, 1, width, 1, dtype=torch.float64)
         (out,), _ = model(None, inputs={"x": row})
         torch.testing.assert_close(out, torch.full_like(row, (width + 16) ** -0.5))
+
+    ratios = {"width": Fraction(1, 64)}
+    model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 1}, ratios, {})).double()
+    row = torch.ones(1, 1, 1, 64, dtype=torch.float64)
+    assert tuple(model.ctx.size(d) for d in x.dims) == row.shape[2:]
+    out = torch_ops.norm(row, (-2, -1), kind="l2", eps=16)
+    torch.testing.assert_close(out, torch.full_like(row, 80 ** -0.5))
+    derivation = SimpleNamespace(graph=graph, forward={x.name: Mono()}, crossovers=crossovers)
+    (past,) = _past(derivation, {key: ("init_std",)})
+    assert past.count_axes == ("width",)
+    assert not past.excludes({"width": 8}) and past.excludes(ratios)
+    with pytest.raises(UnsupportedMeasurementError, match="scaling ratios at least one"):
+        model(None, inputs={"x": row})
+
     model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 16}, {}, {})).double()
     with pytest.raises(UnsupportedMeasurementError, match="base size one for shrinking extent shrink"):
         model(None, inputs={"x": torch.ones(1, 1, 1, 16, dtype=torch.float64)})

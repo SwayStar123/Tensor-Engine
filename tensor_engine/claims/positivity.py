@@ -1206,7 +1206,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'delta', 'passthrough', 0, role):
        "upper_only: the norm gain update weighted product premise bounds the gain's own update"
        for role in ('mu', 'mu+x0')},
-    # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
+    # the floor-bound gain update reads the L2 entries with their D^-1/2 factor
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: the norm gain update weighted product premise uses the floor-bound vector length',
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role):

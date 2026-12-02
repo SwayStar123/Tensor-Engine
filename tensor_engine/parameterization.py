@@ -22,6 +22,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
+from .counts import below_count_region
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
 from .graph import Tensor
@@ -106,6 +107,7 @@ class PastCrossover:
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
     tail: SelectionTail | None = None
+    count_axes: tuple[str, ...] = ()     # the L2 count law needs these ratios at least one
 
     def __post_init__(self):
         if self.tail is None and not dict(self.orders).get(self.axis):
@@ -123,9 +125,11 @@ class PastCrossover:
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
-        if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
+        if missing := sorted(({axis for axis, _ in self.orders} | set(self.count_axes)) - ratios.keys()):
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
                              "name every axis of the build")
+        if below_count_region(ratios, self.count_axes):
+            return True
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
@@ -143,8 +147,9 @@ class PastCrossover:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
+        count = f", count needs ratios >= 1 on {', '.join(self.count_axes)}" if self.count_axes else ""
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor}{limit}")
+                f"{self.branch} branch of {self.tensor}{limit}{count}")
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -164,6 +169,7 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
     from .primitives import of
     from .primitives.base import floored_sources
+    from .primitives.norm import l2_count
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -177,10 +183,19 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         sources = tuple(o.output.name for o in floored_sources(ops[c.tensor]))
         assert sources, f"{c.tensor}: a premised location names no floored source"
         return sources
+
+    def count_axes(name: str) -> tuple[str, ...]:
+        op = ops[name]
+        axes = set()
+        if op.attrs.get("norm_kind") == "l2":
+            l2_count(op, ratio_axes=axes)
+        return tuple(sorted(axes))
+
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c))
+                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c),
+                               count_axes=count_axes(c.tensor))
                  for c, fields in found.items())
 
 

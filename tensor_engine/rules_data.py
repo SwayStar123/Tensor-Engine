@@ -28,7 +28,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -574,7 +574,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
                                 "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
+                                "tail": None if c.tail is None else _tail(c.tail), "count_axes": list(c.count_axes),
+                                "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
@@ -873,7 +874,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
                                                                tuple(c["premise"]),
-                                                               None if c["tail"] is None else _load_tail(c["tail"]))
+                                                               None if c["tail"] is None else _load_tail(c["tail"]),
+                                                               count_axes=tuple(c["count_axes"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

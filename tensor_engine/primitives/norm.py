@@ -15,7 +15,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                           Coherence, Stated, norm_gain_scale, norm_input_change)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..counts import positive_count_scale
+from ..counts import below_count_region, positive_count_scale
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value, exact_count
@@ -42,7 +42,8 @@ NORM_PROFILE_FLOOR = Stated(
     "product of Gaussians at one use) are read with the gradient's own shape law")
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
-    "a normalisation reads m/(m + eps) for its output and gain input, and 1/(m + eps) in its backward, "
+    "A point init RMS assumes the group moment equals the moment read from the input (centred for LayerNorm). "
+    "The first-step approximation reads m/(m + eps) for its output and gain input, and 1/(m + eps) in its backward, "
     "at the mean of its unresolved statistic m over a growing group of n entries, assumed independent along the "
     "group (`Stat.gated` rules out known per-use factors): m's "
     "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
@@ -637,7 +638,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         l2 = op.attrs["norm_kind"] == "l2"
         if l2:
             try:
-                count_scale, _ = l2_count(op)
+                count_scale, _ = l2_count(op, ratios=getattr(ctx, "ratios", None))
             except ValueError as exc:
                 return no_rule(op, str(exc))
         if couples_slots(op):
@@ -717,11 +718,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _effective_eps(op, ctx.dtype)
+        if not math.isfinite(eps):
+            raise DerivationError(f"norm {op.output.name}: epsilon is nonfinite in {ctx.dtype}")
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
-            attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
+            divisor = max(math.sqrt(n * ms), eps)
         else:
-            denominator = n * ms + eps if kind == "l2" else ms + eps
-            attenuation = math.sqrt(ms / denominator) if ms else 0.0
+            divisor = math.sqrt(n * ms + eps if kind == "l2" else ms + eps)
+        if not 0 < divisor < math.inf:
+            raise DerivationError(f"norm {op.output.name}: no positive finite divisor moment")
+        if (state := getattr(ctx, "prediction_stated", None)) is not None:
+            if eps == 0:
+                state(NORM_POSITIVE_DIVISOR)
+            elif ms > 0:
+                state(NORM_STATISTIC_AT_MEAN)
+        attenuation = math.sqrt(ms) / divisor
         parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
         if parameter_gain is not None and op.param is not None:
             parameter_gain *= ctx.multiplier(op)
@@ -831,10 +841,13 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
                 out = replace(scaled(g, abs(gain) * math.sqrt(kept)),
                               removed=(op.inputs[0].name, dims, directions) if settled else None)
-            # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
-            # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
-            # represent; a zero input (r = 0) removes nothing
-            radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
+            # A fluctuating divisor needs the joint law of the radial projection and total energy.
+            radial = None
+            if whole and g.radial is not None:
+                if eps == 0 or g.radial == 0:
+                    radial = 0.0
+                elif fixed or ms == 0:
+                    radial = (1 - r) ** 2 * g.radial
             return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
 
         def gradient(g):
@@ -1272,7 +1285,7 @@ def _l2_layout_error(x, over: Reduction) -> str | None:
     return None
 
 
-def _l2_floor_extent(expr, graph):
+def _l2_floor_extent(expr, graph, ratio_axes):
     """Scale of a count with one power law from the base along growing ratios, up to integer rounding."""
     if exact_count(expr) is not None:
         return ONE
@@ -1283,7 +1296,7 @@ def _l2_floor_extent(expr, graph):
     elif isinstance(expr, tuple) and expr[0] == "input":
         base, size = graph.position_extents[expr[1:]]
     elif isinstance(expr, tuple) and expr[0] in ("add", "mul"):
-        parts = [_l2_floor_extent(arg, graph) for arg in expr[1:]]
+        parts = [_l2_floor_extent(arg, graph, ratio_axes) for arg in expr[1:]]
         if expr[0] == "mul":
             return sum(parts, ONE)
         if parts and all(part == parts[0] for part in parts):
@@ -1291,6 +1304,8 @@ def _l2_floor_extent(expr, graph):
         raise ValueError(f"L2 epsilon crossover cannot represent count {expr!r}")
     else:
         raise ValueError(f"L2 epsilon crossover cannot represent count {expr!r}")
+    if size is not None and ratio_axes is not None:
+        ratio_axes.update(size.axes)
     if size is not None and all(power >= 0 for _, power in size.powers):
         return size
     if (isinstance(expr, (Dim, tuple)) and base == 1 and size is not None
@@ -1300,7 +1315,7 @@ def _l2_floor_extent(expr, graph):
 
 
 def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False, undeclared=None,
-              attained=False) -> tuple[Scale, int | None]:
+              attained=False, ratio_axes=None) -> tuple[Scale, int | None]:
     """Scale and reference count of one L2 group, with each extent clamped before multiplication."""
     if why := _l2_layout_error(x, over):
         raise ValueError(why)
@@ -1325,7 +1340,7 @@ def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False,
     for extent in over.extents:
         if isinstance(extent, Dim):
             expr = extent
-            scale = _l2_floor_extent(expr, graph) if floored else mono_max((ONE, extent.size))
+            scale = _l2_floor_extent(expr, graph, ratio_axes) if floored else mono_max((ONE, extent.size))
         else:
             expr = extent.expr
             fixed = exact_count(expr)
@@ -1334,7 +1349,7 @@ def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False,
             else:
                 scale = None if graph is None else mono_max(positive_count_scale(graph, expr) or ())
                 if floored and scale is not None:
-                    scale = _l2_floor_extent(expr, graph)
+                    scale = _l2_floor_extent(expr, graph, ratio_axes)
             if scale != extent.scale or any(power < 0 for _, power in extent.scale.powers):
                 raise ValueError(f"declared count scale {extent.scale} is not proved by executed count {expr!r}")
         total = total + scale
@@ -1353,10 +1368,15 @@ def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False,
     return total, None if None in sizes else math.prod(sizes) // over.groups
 
 
-def l2_count(op, *, undeclared=None, attained=False) -> tuple[Scale, int | None]:
-    """Scale and base count of the executed L2 group, or its limiting count if fixed and ``attained``."""
-    return _l2_count(op.inputs[0], op.attrs["over"], op.graph, floored=Norm().floored(op),
-                     undeclared=undeclared, attained=attained)
+def l2_count(op, *, undeclared=None, attained=False, ratios=None, ratio_axes=None) -> tuple[Scale, int | None]:
+    """Scale and base count (limiting count if fixed and ``attained``), with the constrained axes in ``ratio_axes``."""
+    if ratios is not None and ratio_axes is None:
+        ratio_axes = set()
+    resolved = _l2_count(op.inputs[0], op.attrs["over"], op.graph, floored=Norm().floored(op),
+                         undeclared=undeclared, attained=attained, ratio_axes=ratio_axes)
+    if ratios is not None and below_count_region(ratios, ratio_axes):
+        raise ValueError("L2 epsilon crossover needs scaling ratios at least one on its count axes")
+    return resolved
 
 
 def _l2_extent(extent, ctx, floored):
@@ -1389,7 +1409,7 @@ def _check_l2_extents(op, shape, ctx):
     if (over.rank is not None and len(shape) != over.rank) or len(shape) < len(over.extents):
         raise UnsupportedMeasurementError(f"norm {op.output.name}: shape {tuple(shape)} does not match reduction {over}")
     try:
-        l2_count(op)
+        l2_count(op, ratios=ctx.ratios)
         floored = Norm().floored(op)
         split = over.split(len(shape))
         for axis, declared in zip(over.executed(len(shape)), over.extents):
@@ -1429,7 +1449,7 @@ def reduction_count(op, ctx) -> int:
     """The number of entries one statistic of the op sums over at ``ctx``'s shape (exact position counts)."""
     over = op.attrs["over"]
     if op.attrs["norm_kind"] == "l2":
-        l2_count(op)
+        l2_count(op, ratios=getattr(ctx, "ratios", None))
         return _l2_group_count(op, ctx)
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))

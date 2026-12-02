@@ -39,6 +39,7 @@ from tensor_engine.precision.accumulation import Rounding, _error
 from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.norm import l2_count
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
@@ -259,14 +260,27 @@ NUMERIC = {
 
 
 # ---- the norm primitive -----------------------------------------------------------------------------------------
-def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False):
+def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False, eps: float = 1e-12):
     """A gainless ``kind`` norm of a dense input over its width (a fixed size-2 dim if ``fixed``), in ``groups`` groups
     with the positions (`Reduction`) when more than one: the graph and the op."""
     g = Graph()
     width = g.dim("two", base_size=2) if fixed else g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
     over = Reduction.of(g, (width, Count(g.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
-    return g, g.norm(x, "norm", gain=False, kind=kind, over=over).producer
+    return g, g.norm(x, "norm", gain=False, kind=kind, over=over, eps=eps).producer
+
+
+def _norm_predict(groups: int = 1, rms: float = 1.0, eps: float = 1e-12):
+    _, op = _normed(groups=groups, eps=eps)
+    return primitives.of(op).predict(op, [(rms, 0.0)], context())
+
+
+def _resolved_l2_count(ratio: float):
+    g = Graph()
+    dim = g.dim("shrink", base_size=1, width=-1)
+    x = g.input("x", dim, encoding="dense")
+    op = g.norm(x, "norm", gain=False, kind="l2", eps=1).producer
+    return l2_count(op, ratios={"width": ratio})
 
 
 def _norm_limit(groups: int):
@@ -313,9 +327,9 @@ def _atom(floor=0.0):
 NORM = {
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
-    "tensor_engine.primitives.norm:Norm.predict": guards(
-        lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
-        (1,), [(3,)], DerivationError),
+    "tensor_engine.primitives.norm:Norm.predict": guards(_norm_predict, (), [
+        (3,), (1, 1.0, math.inf), (1, 0.0, 0.0)], DerivationError),
+    "tensor_engine.primitives.norm:l2_count": guards(_resolved_l2_count, (1.0,), [(1 / 64,)]),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),

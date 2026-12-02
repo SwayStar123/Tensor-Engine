@@ -29,6 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
+from .assumptions import Stated
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -45,6 +46,12 @@ from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError, UnsupportedMeasurementError
+
+
+class RMSPredictions(dict):
+    """Init RMS readings with the premises used by the prediction pass."""
+
+    stated: tuple[Stated, ...] = ()
 
 
 class MissingBaseDepth(KeyError):
@@ -314,7 +321,7 @@ class GraphModel(torch.nn.Module):
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
-                      inputs: Mapping[str, float] | None = None):
+                      inputs: Mapping[str, float] | None = None) -> RMSPredictions:
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs or a scalar function of one tensor (`scalar_maps`), a use reading its weight's own rows (`own_rows`),
@@ -328,11 +335,14 @@ class GraphModel(torch.nn.Module):
         use not already set (`unit_op_scales`), so its predicted output is exactly unit (unit scaling's op constants).
         ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
-        Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
+        Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``. Its ``stated`` holds
+        premises for the point values, including the at-mean reading of an unresolved norm statistic."""
         state: dict[Tensor, Moments] = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state)
+        premises: dict[Stated, None] = {}
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state,
+                      prediction_stated=lambda premise: premises.setdefault(premise, None))
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
-        out: dict[str, list] = {}
+        out = RMSPredictions()
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
@@ -373,6 +383,7 @@ class GraphModel(torch.nn.Module):
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)
+        out.stated = tuple(premises)
         return out
 
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
