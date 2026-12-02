@@ -214,7 +214,7 @@ def test_blocks_kept_in_the_trained_stream(branch_scale):
     assert _fading(deep_transformer(branch_scale=branch_scale), sizes={"d_model": 16}) == []
 
 
-NGPT_INIT = ("not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, not the part "
+NGPT_INIT = ("not derived: claims.NORMALIZED_RESIDUAL_FORWARD bounds the renormalised stream's RMS, not the part "
              "of it the blocks' writes hold (each block's renormalisation rescales the earlier writes by a factor no "
              "rule bounds)")
 

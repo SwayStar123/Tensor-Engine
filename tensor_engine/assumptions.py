@@ -1892,15 +1892,17 @@ _FLOOR_GRADIENT = (
     "the read order. The same premise applies at zero epsilon")
 NORM_POSITIVE_DIVISOR = Stated(
     "positive norm divisor",
-    "at zero epsilon every executed group has positive normalising moment at init and in training (positive "
-    "centred moment for a centred norm). A zero or constant group, respectively, makes the divisor singular.",
+    "when the effective floor in the executed arithmetic is zero (including epsilon rounded to zero), every group "
+    "has positive normalising moment at init and at both endpoints of a training change. Use the centred moment for "
+    "a centred norm. Readings that rely on the floor need a positive effective floor of the read order.",
     consequence=("rms_norm_output", "l2_norm_output"))
 CLAMPED_NORM_DIVISOR = Stated(
     "clamped norm divisor reading",
-    "for a clamped L2 norm, the rule reads the same exponent as an additive floor with eps squared. The executed "
-    "squared divisor is max(S, eps^2), where S is the group's sum of squares. The cap on squared backward gain "
-    "is 1 / eps^2. Below the clamp the radial part passes too. At the threshold the reading needs the executed "
-    "clamp derivative; for an exact exponent its retained cotangent energy must stay of the read order.",
+    "for a clamped L2 norm, the rule reads the same exponent as an additive floor with eps squared. With eps the "
+    "effective epsilon, the squared divisor is max(S, eps^2), where S is the group's sum of squares. The cap on "
+    "squared backward gain is 1 / eps^2 for eps > 0. Below the clamp the radial part passes too. At a positive "
+    "threshold Torch's clamp_min passes the divisor derivative, so the VJP removes the radial part as it does above "
+    "the clamp. An exact exponent needs the retained cotangent energy to stay of the read order.",
     consequence=("l2_norm_output", "l2_norm_backward"))
 FLOOR_SIDES = ("output", "gradient")
 
@@ -1914,13 +1916,33 @@ def norm_gain_scale(at_init: bool) -> Stated:
                   consequence=("rms_norm_output", "rms_norm_backward", "l2_norm_backward", "layer_norm_backward"))
 
 
+NORM_GAIN_UPDATE = Stated(
+    "norm gain update weighted product",
+    "for the gain-update term, the mean square of the post-change normalised entries weighted by the squared gain "
+    "updates is at most a scale-independent multiple of the squared update RMS times the squared read normalised "
+    "scale. An entrywise update cap of order its RMS suffices when the normalised entries obey their upper reading. "
+    "Bounds on the gains before and after the update do not imply that cap.",
+    consequence=("rms_norm_output", "l2_norm_output", "rms_norm_output_nonuniform"))
+
+
+def norm_input_change(name: str) -> Stated:
+    return Stated(
+        "norm input-change divisor",
+        f"{name}: both executed endpoint divisors are positive. For each changed group let D be its pre-change "
+        "divisor and dx its change (centred for LayerNorm). E[ms(dx) / D^2] is at most a scale-independent multiple "
+        "of E ms(dx) divided by the squared read divisor (the tensor moment on the eps-free branch, the effective "
+        "floor on the floor-bound branch). Small groups carrying the change can violate the relative bound.",
+        consequence=("rms_norm_output", "l2_norm_output"))
+
+
 def floor_attained(side: str, name: str) -> Stated:
     """What reading op ``name``'s divisor on ``side`` rests on at init; its `Stated.remainder` covers training."""
     init, training = "on the rows of the init law.", "on the rows of every training step."
     if side == "output":
-        trained = Stated("floored divisor attenuation attained in training", f"{name}: {_FLOOR_OUTPUT}, {training}")
+        trained = Stated("floored divisor attenuation attained in training", f"{name}: {_FLOOR_OUTPUT}, {training}",
+                         consequence=("rms_norm_output", "l2_norm_output"))
         return Stated("floored divisor attenuation attained at init", f"{name}: {_FLOOR_OUTPUT}, {init}",
-                      remainder=trained)
+                      consequence=("rms_norm_output", "l2_norm_output"), remainder=trained)
     if side == "gradient":
         trained = Stated("floored divisor gradient at its mean moment in training",
                          f"{name}: {_FLOOR_GRADIENT}, {training}",
@@ -2038,11 +2060,35 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "joint width-depth limits. The engine enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
+NORMALIZED_RESIDUAL_ENERGY = Stated(
+    "normalized residual mix energy",
+    "when the output scale is read as unit order, the average over executed groups of m/(m + eps) stays bounded "
+    "below by a positive scale-independent constant, with m the mix mean square and each divisor positive. "
+    "This may fail at init or in training through cancellation even with unit-order inputs.",
+    consequence=("normalized_residual_forward",))
+
+NORMALIZED_RESIDUAL_STREAM_VJP = Stated(
+    "normalized residual stream VJP cap",
+    "at init and in training, each executed mix divisor squared m + eps is bounded below by a positive "
+    "scale-independent constant, and every |1 - factor*step| is bounded by a scale-independent constant. "
+    "These give the stream VJP upper reading; the multiplier or retained cotangent can vanish.",
+    consequence=("normalized_residual_stream_backward",))
+
+NORMALIZED_RESIDUAL_BRANCH_VJP = Stated(
+    "normalized residual branch VJP cap",
+    "at init and in training, each executed mix divisor squared m + eps is bounded below by a positive "
+    "scale-independent constant, and every |factor*step| is bounded by a scale-independent multiple of "
+    "|factor| times the step RMS. These give the branch VJP upper reading; the retained cotangent can vanish.",
+    consequence=("normalized_residual_backward",))
+
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
-    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`). "
+    "The uniform init steps, initial stream and every branch must satisfy that bound's shared lower floor a > 0, "
+    "a <= 1 - 4 eps, and the weighted cross moments must be at most a/4.",
+    consequence=("normalized_residual_forward",))
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",

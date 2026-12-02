@@ -863,7 +863,7 @@ ADD_BOUND = Claim(
 ADD_BACKWARD = Claim(
     name="add_backward",
     bounds=Bounds.EXACT,
-    used_by="rules.backward (bias / add / offset, and the stream input of a residual: [g])",
+    used_by="rules.backward (bias / add / offset, and the stream input of a plain residual: [g])",
     statement=("The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to "
                "both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, "
                "and likewise in y (the gradient w.r.t. a broadcast bias also sums over the copies: "

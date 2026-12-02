@@ -5,7 +5,7 @@ import TensorEngine.OpsReal
 
 namespace TensorEngine
 
-/-- Per nonempty statistic group with a uniform gain g, eps >= 0 and m = ms(x) with m + eps > 0, the RMSNorm output has ms = g^2 m / (m + eps) <= g^2. At fixed gain the difference of two outputs has RMS at most 2 |g|, attained by opposite nonzero rows at eps = 0. For eps > 0 the squared output is bounded by g^2 m / eps, and by that quantity divided by 2 from below if m <= eps. The upper bounds average across groups. The lower bound needs m <= eps on each group, whereas the engine selects its branch at E m. At zero eps a zero row is singular, and a learned nonuniform gain needs the stated entrywise scale premise. A nonzero row with m = eps and g != 0 attains the floor lower bound.
+/-- For one RMSNorm group with uniform gain g, eps >= 0 and m = ms(x) with m + eps > 0, the output mean square is g^2 m/(m + eps) <= g^2. For eps > 0 it is at most g^2 m/eps and at least (g^2/2) min(1, m/eps), with equality in the lower bound at m = eps > 0 and g != 0. Averaging the lower bound needs the stated row law to read min(1, E m/eps). Zero-floor singular rows or nonuniform gains can invalidate the engine reading at init or in training.
     Used by: rules.forward / rules.delta (norm: output scale, and the saturation bound of its change).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def rms_norm_output_identity : Prop :=
@@ -15,15 +15,14 @@ def rms_norm_output_identity : Prop :=
       Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 ∧
       (0 < eps →
         Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * (Ops.meanSquare n x / eps) ∧
-        (Ops.meanSquare n x ≤ eps →
-          g ^ 2 * (Ops.meanSquare n x / (2 * eps)) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)))
+        g ^ 2 / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x))
 
 /-- Exponent reading of `rms_norm_output_identity` (coefficients generated from the engine). -/
 def rms_norm_output_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. An upper bound at the gain RMS needs the stated entrywise scale premise.
+/-- For an RMSNorm group with m = ms(x) > 0 and eps >= 0, ms(out) is m/(m + eps) times the average of g_i^2 with weights x_i^2/sum_j x_j^2. Entrywise bounds lo <= g_i^2 <= hi bound this average, sharply for nonzero uniform gain. Using the gain or update RMS for this product needs its own bound on the weighted average. Spikes can violate either reading at init or in training.
     Used by: none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned gain); this claim states the exact non-uniform-gain mean square. -/
 def rms_norm_output_nonuniform_identity : Prop :=
   ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
@@ -43,7 +42,7 @@ def rms_norm_output_nonuniform_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- For one nonempty RMSNorm group, m = ms(x), D^2 = m + eps > 0, eps >= 0 and u = gain * dy, the VJP has mean square at most ms(u) / D^2 and attains it for a nonzero tangential u. Its radial multiplier relative to the tangential one is eps / D^2. For eps > 0 the mean square lies between ms(u) eps^2 / D^6 and ms(u) / eps. The lower bound is sharp for a nonzero radial u, giving ms(u) / (8 eps) at m = eps. The floor cap averages across groups, and the latter lower bound averages if every group has m <= eps. The engine instead reads the whole-tensor moment and the gain RMS. The divisor and gain premises can fail at init or in training through small groups or gain spikes. Attainment also needs retained cotangent energy at the read order.
+/-- For one nonempty RMSNorm group with D^2 = ms(x) + eps > 0, eps >= 0 and u = gain*dy, the VJP has mean square at most ms(u)/D^2, attained by a nonzero tangential u. The sharp radial lower bound is ms(u) eps^2/D^6, giving ms(u)/(8 eps) at ms(x) = eps > 0. Floor caps average at shared eps. The engine's tensor-level reading needs the stated divisor and gain bounds and, for attainment, retained cotangent energy. Small groups or gain spikes can violate these at init or in training.
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def rms_norm_backward_identity : Prop :=
@@ -116,11 +115,11 @@ def layer_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.layernormVjp eps dy x j * v j) 0
 
-/-- For additive-eps L2 normalisation, the output sum of squares with uniform gain g is g^2 S / (S + eps) <= g^2, where S is the group sum of squares. At zero eps execution requires S > 0. The size shift is -size/2 for the RMS of a group of unit L2 norm. A clamp instead uses max(S, eps^2); its floor reading is conditional on the clamped divisor premise.
+/-- For additive L2 normalisation with uniform gain g, eps >= 0 and S + eps > 0, the output sum of squares is g^2 S/(S + eps) <= g^2 for the group sum S. A nonzero group and gain at eps = 0 attain this cap, and a zero group at zero floor is singular at init or in training. The unit-norm RMS size shift is -size/2, with attainment subject to the row law. A clamp instead uses max(S, eps^2); its floor reading is conditional on the clamped divisor premise.
     Used by: primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta, primitives.norm.Norm.rule_set.backward, primitives.norm.Norm.rule_set.param_activation. -/
 def l2_norm_output_identity : Prop :=
-  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.sumSq n x + eps →
     ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2
         = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) ∧
       ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2 ≤ g ^ 2 ∧
@@ -166,11 +165,12 @@ def l2_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.l2normVjp eps dy x j * v j) 0
 
-/-- The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for eps = 0, h != 0); the rule's [ONE] is this, an upper bound at every eps (the row h itself where ms(h) is at most eps at the base build: ms(h) / (ms(h) + eps) <= ms(h) / eps). The unit RMS holds whatever the scales of the stream and the branch (it is the norm's output scale, `rms_norm_output` with gain 1).
-    Used by: rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block).
+/-- For a group of the executed normalized residual, c = factor*step, h = (1 - c)*x + c*branch entrywise and m = ms(h). With eps >= 0 and m + eps > 0, ms(out) = m/(m + eps) <= 1. A nonzero mix at zero eps attains the cap, and m = eps > 0 gives mean square 1/2. The unit-order reading needs retained mix energy across groups. A nearly cancelled mix can violate that premise at init or in training even when both inputs have unit RMS.
+    Used by: rules.forward (residual, normalized: [ONE] caps the output RMS).
     Read by (generated): primitives.residual.Residual.rule_set.forward. -/
 def normalized_residual_forward_identity : Prop :=
   ∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), 0 ≤ eps →
+    0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps →
     (∀ i, Ops.normResidualMix factor step x br i
         = (1 - factor * step i) * x i + (factor * step i) * br i) ∧
     Ops.meanSquare n (Ops.normResidual eps factor step x br)
@@ -182,8 +182,8 @@ def normalized_residual_forward_identity : Prop :=
 def normalized_residual_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- For one group let c = factor * step and h = (1 - c) * x + c * branch entrywise. When ms(h) + eps > 0 the backward first sends dy through the RMS norm to u, then gives dx = (1 - c) * u, dbranch = c * u and dstep = factor * (branch - x) * u. If every c_i^2 <= hi, ms(dbranch) <= hi ms(u), attained at a uniform nonzero c with hi = c^2 and a nonzero tangential cotangent. An RMS reading of step supplies no entrywise cap. Transport from dy to u also depends on the group's divisor and retained energy. Spiky steps or a nearly cancelled mix can break the scaling reading at init or in training.
-    Used by: rules.backward (residual, normalized: [g, g + factor + step]).
+/-- For one group let c = factor * step and h = (1 - c) * x + c * branch entrywise. When ms(h) + eps > 0 the backward first sends dy through the RMS norm to u, then gives dx = (1 - c) * u, dbranch = c * u and dstep = factor * (branch - x) * u. If every c_i^2 <= hi, ms(dbranch) <= hi ms(u). For eps >= 0 and n > 0 this bounds the branch VJP by hi ms(dy)/(ms(h) + eps), sharp for a uniform nonzero c with hi = c^2 and nonzero tangential dy. The engine's cap needs entrywise control of c at the read scale and a mix-divisor lower bound, which may fail at init or in training.
+    Used by: rules.backward (residual, normalized: branch, g + factor + step).
     Read by (generated): primitives.residual.Residual.rule_set.backward. -/
 def normalized_residual_backward_identity : Prop :=
   ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),
@@ -198,11 +198,28 @@ def normalized_residual_backward_identity : Prop :=
         = (∑ i, (factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
       ((∀ i, (factor * step i) ^ 2 ≤ hi) →
         Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
-          ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
+          ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br))) ∧
+      (0 < n → 0 ≤ eps → (∀ i, (factor * step i) ^ 2 ≤ hi) →
+        Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
+          ≤ hi * (Ops.meanSquare n dy / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps)))
 
 /-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine). -/
 def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
+
+/-- For one nonempty group of the normalized residual let h be the executed mix and c = factor*step. With eps >= 0, ms(h) + eps > 0 and (1 - c_i)^2 <= hi on all entries, the stream VJP has mean square at most hi ms(dy)/(ms(h) + eps). A uniform c != 1 and nonzero tangential dy attain the cap at hi = (1 - c)^2. The engine needs a bound on 1 - c and a lower bound on the mix divisor. Spikes or cancellation can break either premise at init or in training.
+    Used by: rules.backward (residual, normalized: stream, g).
+    Read by (generated): primitives.residual.Residual.rule_set.backward. -/
+def normalized_residual_stream_backward_identity : Prop :=
+  ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy : Fin n → ℝ),
+    0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps →
+    (∀ i, (1 - factor * step i) ^ 2 ≤ hi) →
+      Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+        ≤ hi * (Ops.meanSquare n dy / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps))
+
+/-- Exponent reading of `normalized_residual_stream_backward_identity` (coefficients generated from the engine). -/
+def normalized_residual_stream_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 end TensorEngine

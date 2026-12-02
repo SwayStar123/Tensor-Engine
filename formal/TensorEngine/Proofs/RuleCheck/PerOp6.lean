@@ -116,7 +116,7 @@ theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residu
     (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qa) (K : ℝ)
     (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qa N * qg N)) :
     ∃ ms mb, out = [some ms, some mb] ∧ Upper A r qgs ms ∧ Upper A r qgb mb := by
-  simp [backward, hk, hn, need, residualFactor, Claim.exponent, Claim.termValue, ADD_BACKWARD,
+  simp [backward, hk, hn, need, residualFactor, Claim.exponent, Claim.termValue, NORMALIZED_RESIDUAL_STREAM_BACKWARD,
     NORMALIZED_RESIDUAL_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   refine ⟨_, _, rfl, upper_of_val_eq (upper_of_single hg K hids h0.1) (by simp), ?_⟩

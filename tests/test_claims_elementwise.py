@@ -26,6 +26,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  NORMALIZED_RESIDUAL_STREAM_BACKWARD,
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
@@ -277,7 +278,8 @@ def test_claim_exponent_equals_rule_backward():
                                                                    *RESIDUAL_BACKWARD.exponent(g=G, factor=DY)]
     # the normalised residual: the factor is the fixed factor times the learned step
     assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, A) == [
-        *ADD_BACKWARD.exponent(g=G), *NORMALIZED_RESIDUAL_BACKWARD.exponent(g=G, factor=DY + SIGMA)]
+        *NORMALIZED_RESIDUAL_STREAM_BACKWARD.exponent(g=G),
+        *NORMALIZED_RESIDUAL_BACKWARD.exponent(g=G, factor=DY + SIGMA)]
     assert rules.backward(CONCAT_OP, [X, Y], G, None, None, A) == [G, G]
     assert rules.backward(RESHAPE_OP, [X], G, None, None, A) == RESHAPE_BACKWARD_SCATTER.exponent(
         g=G, output_size=RESHAPE_OP.output.size, input_size=RESHAPE_OP.inputs[0].size)
@@ -496,9 +498,11 @@ def test_residual_backward_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_normalized_residual_backward_claim_drives_the_rule(monkeypatch):
+    stream = _scaled(NORMALIZED_RESIDUAL_STREAM_BACKWARD, 0, "g", 2)
+    patch_claim(monkeypatch, rules, "NORMALIZED_RESIDUAL_STREAM_BACKWARD", stream)
     patch_claim(monkeypatch, rules, "NORMALIZED_RESIDUAL_BACKWARD", _scaled(NORMALIZED_RESIDUAL_BACKWARD, 0, "factor", 2))
     p = rules.ParamScales(SIGMA, MU)
-    assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, TRAINING) == [G, G + (DY + SIGMA) * 2]
+    assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, TRAINING) == [G * 2, G + (DY + SIGMA) * 2]
 
 
 # needs rule integration

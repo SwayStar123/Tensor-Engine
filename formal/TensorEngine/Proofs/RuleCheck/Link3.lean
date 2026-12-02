@@ -174,13 +174,13 @@ theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Mea
     rw [he] at h
     simpa using h))
 
-/-- A unit-L2 norm with a uniform gain g over D entries, D of order N^o (`SizeTheta`), from claims.L2_NORM_OUTPUT:
-    ms · D ≤ g². -/
+/-- A unit-L2 norm with uniform gain g, D entries of order N^o, and a positive executed divisor: ms · D ≤ g². -/
 theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o σ : Exp}
     (ho : op.over = some o) {μ g : Option Exp}
     {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (hn : SizeTheta A r n o)
+    (hdiv : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 < Ops.sumSq (n N) (X N ω) + eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) := by
@@ -193,6 +193,7 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
   have h1 : EQ Ω n (fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) N ≤ gv N ^ 2 / n N :=
     EQ_le_const _ _ N (fun ω => by
       obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)
+        (hdiv N hN ω)
       rw [hms, ← heq]
       exact div_le_div_of_nonneg_right hle hpos.le)
   have h2 : gv N ^ 2 / n N ≤ gv N ^ 2 / (c1 * N ^ val A r o) :=
@@ -202,12 +203,13 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
         mul_le_mul_of_nonneg_right (h1.trans h2) hP.le
     _ = 1 / c1 * gv N ^ 2 := by field_simp
 
-/-- A unit-L2 norm without a gain, from claims.L2_NORM_OUTPUT with g = 1. -/
+/-- A unit-L2 norm without a gain and with a positive executed divisor, from claims.L2_NORM_OUTPUT with g = 1. -/
 theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o)
     {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
-    (hn : SizeTheta A r n o) :
+    (hn : SizeTheta A r n o)
+    (hdiv : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 < Ops.sumSq (n N) (X N ω) + eps N) :
     FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
   refine FwdHypPrim.normL2NoGain hk hfb hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
@@ -215,6 +217,7 @@ theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Meas
   have hpos : (0 : ℝ) < n N := lt_of_lt_of_le (by positivity) (hb N hN).1
   have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
     obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)
+      (hdiv N hN ω)
     have he : Ops.l2normGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.l2norm (eps N) (X N ω) := by
       funext i; simp [Ops.l2normGain]
     rw [he] at heq hle hms
@@ -258,12 +261,15 @@ theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option P
 theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "residual") (hn : op.normalized = true) {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps kf : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
-    (step X B : ∀ N, Ω N → Fin (n N) → ℝ) :
+    (step X B : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hdiv : ∀ N : ℝ, 1 ≤ N → ∀ ω,
+      0 < Ops.meanSquare (n N) (Ops.normResidualMix (kf N) (step N ω) (X N ω) (B N ω)) + eps N) :
     FwdHypPrim A r op p ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.normResidual (eps N) (kf N) (step N ω) (X N ω) (B N ω)) :=
-  FwdHypPrim.residualNormalized hk hn 1 (fun N _ => by
+  FwdHypPrim.residualNormalized hk hn 1 (fun N hN => by
     exact EQ_le_const _ 1 N (fun ω =>
-      (normalized_residual_forward_identity_holds (n N) (eps N) (kf N) (step N ω) (X N ω) (B N ω) (heps N)).2.2))
+      (normalized_residual_forward_identity_holds (n N) (eps N) (kf N) (step N ω) (X N ω) (B N ω)
+        (heps N) (hdiv N hN ω)).2.2))
 
 /-- A learned lerp with weight entries w_i² ≤ wb (wb with the weight's scale), from claims.LERP_FORWARD (its
     entrywise bound): ms(lerp(a, b, w)) ≤ 3 (ms a + wb ms b + wb ms a). -/

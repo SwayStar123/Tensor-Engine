@@ -10,7 +10,8 @@ from __future__ import annotations
 import weakref
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
+from ..assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STREAM_VJP,
+                          NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -22,10 +23,11 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
-                   Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+                   Base, BaseValue, Dependence, DepthShare, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
-                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
+                   gradient_formed, identical_share, key_axis, mix, param_axes, passes, per_entry_support, reads_scale,
+                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions,
+                   weight_gradient)
 from .base import ForwardSum, forward_accumulation
 
 
@@ -130,7 +132,7 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
-class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
     kind = "residual"
     assumes = ()
     sums_operands = False
@@ -154,7 +156,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     rule_set = rulelang.RuleSet(
         "residual",
-        # the branches summed over depth (`summed_forward`); a normalised residual is renormalised to unit RMS
+        # A normalised residual caps the output RMS at one.
         forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED)),
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
         # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
@@ -166,7 +168,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
                       Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
-        backward=(claim("ADD_BACKWARD", g=G),
+        backward=(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_STREAM_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
         # the learned step of a normalised residual
@@ -275,7 +277,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return DepthShare(stream, (branch,), self.capture_write_scale(op, scales),
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,
-                          "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
+                          "not derived: claims.NORMALIZED_RESIDUAL_FORWARD bounds the renormalised stream's RMS, "
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
@@ -285,7 +287,11 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
-        return floor_read(op, d, readers) if _normalized(op) else ()
+        if not _normalized(op):
+            return ()
+        stated = (NORMALIZED_RESIDUAL_ENERGY,) if reads_scale(op, d, readers) else ()
+        caps = (NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP)
+        return stated + tuple(cap for i, cap in enumerate(caps) if gradient_formed(op, d, i))
 
     def init_rows(self, op, over, rows):
         """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
@@ -311,9 +317,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
             return None
         return Base(x.value, AT_LEAST, centred=x.centred & centred_write(op.inputs[1], op.inputs[0]))
-
-    def floor_rows(self, op):
-        return op.output.dims if _normalized(op) else None
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

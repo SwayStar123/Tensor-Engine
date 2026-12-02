@@ -77,6 +77,8 @@ structure Cond (p : Par) (N : ℝ) {V H D T : ℕ} (I : Inst V H D T) : Prop whe
   eU : (∀ i j, |I.dWu i j| ≤ p.aU N) ∧ ∀ i j, |I.Gu i j| ≤ p.gU N
   gain : (∀ i, |I.Γ i| ≤ p.γ N) ∧ (∀ i, |I.dΓ i| ≤ p.aG N) ∧ (∀ i, |I.Γf i| ≤ p.γf N) ∧ (∀ i, |I.dΓf i| ≤ p.aGf N)
   eps : 0 ≤ I.eps ∧ 0 ≤ I.epsf
+  postDivisor : (∀ s c, 0 < meanSquare (H * D) (fun i => I.h s i + I.dh c s i) + I.eps) ∧
+    ∀ c, 0 < meanSquare (H * D) (fun i => I.res i + I.dres c i) + I.epsf
   low : (∀ s, p.xl N ≤ meanSquare (H * D) (I.h s)) ∧ p.xlf N ≤ meanSquare (H * D) I.res
   xpos : 0 < p.xl N ∧ 0 < p.xlf N
   last : ∀ k, k ≤ I.qr

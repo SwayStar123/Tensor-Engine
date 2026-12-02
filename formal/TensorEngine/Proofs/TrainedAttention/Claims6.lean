@@ -234,7 +234,7 @@ theorem lnf_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
         have hC' := R.cond N hN ω hω
         obtain ⟨-, h⟩ := norm_local (net N ω).epsf hC'.eps.2 (net N ω).Γf (net N ω).dΓf (net N ω).res
           (net N ω).dres (p.γf N) (p.aGf N) (p.xlf N) hC'.gain.2.2.1 hC'.gain.2.2.2 hC'.xpos.2 hC'.low.2
-          (fun c => meanSquare (H N * D N) ((net N ω).dres c)) (fun c => le_rfl)
+          hC'.postDivisor.2 (fun c => meanSquare (H N * D N) ((net N ω).dres c)) (fun c => le_rfl)
         have h' := h c
         have e : 4 * meanSquare (H N * D N) ((net N ω).dres c) / p.xlf N
             = 4 / p.xlf N * meanSquare (H N * D N) ((net N ω).dres c) := by ring
@@ -308,7 +308,7 @@ theorem unembed_claims (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
     have hku : (net N ω).ku = p.ku N := hC.mult.2.2.2.2.2.1
     have hy := (norm_local (net N ω).epsf hC.eps.2 (net N ω).Γf (net N ω).dΓf (net N ω).res (net N ω).dres
       (p.γf N) (p.aGf N) (p.xlf N) hC.gain.2.2.1 hC.gain.2.2.2 hC.xpos.2 hC.low.2
-      (fun c => meanSquare (H N * D N) ((net N ω).dres c)) (fun c => le_rfl)).1
+      hC.postDivisor.2 (fun c => meanSquare (H N * D N) ((net N ω).dres c)) (fun c => le_rfl)).1
     have hρ := (hCU N hN).1
     have hPU : PU V H D N = 64 * (((H N * D N : ℕ) : ℝ) + ((H N * D N : ℕ) : ℝ) ^ 2 / (V N : ℝ)) := rfl
     have hρpos : 0 < rhoU A r H D KU N := by linarith

@@ -321,6 +321,8 @@ theorem cond (N : ℝ) (hN : 1 ≤ N) : Cond p N (inst N) where
   gain := ⟨fun i => by norm_num [inst, p], fun i => by norm_num [inst, p], fun i => by norm_num [inst, p],
     fun i => by norm_num [inst, p]⟩
   eps := ⟨zero_le_one, zero_le_one⟩
+  postDivisor := ⟨fun _ _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one,
+    fun _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one⟩
   low := ⟨fun s => by
       rw [h_eq, ms_const_one _ (by simp [H]; exact D_pos N hN)]
       norm_num [p],
@@ -455,6 +457,8 @@ theorem struct : Struct net p where
   pos := fun N hN => ⟨Nat.one_pos, Nat.one_pos, D_pos N hN⟩
   mult := fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   eps := fun _ _ _ => ⟨zero_le_one, zero_le_one⟩
+  postDivisor := fun _ _ _ => ⟨fun _ _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one,
+    fun _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one⟩
   gains := fun N _ _ => ⟨fun i => by simp [net, inst, p], fun i => by simp [net, inst, p]⟩
   xpos := fun _ _ => ⟨by norm_num [p], by norm_num [p]⟩
   last := fun N _ _ k => by

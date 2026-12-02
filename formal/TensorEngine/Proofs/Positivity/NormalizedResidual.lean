@@ -42,7 +42,8 @@ theorem normResidual_step {n : ℕ} (eps a factor s : ℝ) (x b : Fin n → ℝ)
   have h2 := mul_le_mul_of_nonneg_left hb (sq_nonneg c)
   have hq : 1 / 2 ≤ (1 - c) ^ 2 + c ^ 2 := by nlinarith [sq_nonneg (2 * c - 1)]
   have hTa : a / 4 ≤ T := by nlinarith
-  rw [(normalized_residual_forward_identity_holds n eps factor _ x b heps).2.1, le_div_iff₀ (by linarith)]
+  have hpos : 0 < T + eps := by linarith
+  rw [(normalized_residual_forward_identity_holds n eps factor _ x b heps hpos).2.1, le_div_iff₀ hpos]
   nlinarith [mul_le_mul_of_nonneg_right hTa (by linarith : (0 : ℝ) ≤ 1 - a)]
 
 end TensorEngine.Positivity

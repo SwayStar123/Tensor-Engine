@@ -115,7 +115,7 @@ theorem cond_of_natural (hS : Struct net p) (hA : AdamNet net p) (hG : GaussInit
     rw [this]
     exact opb Z sd h
   refine ⟨⟨hV, hH, hD⟩, ⟨mke, mkq, mkk, mkv, mko, mku, mκ⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_⟩
   · exact mk _ (fun i j => Ze N i j ω) _ (fun i j => hG.e N ω i j) gE
   · exact mk _ (fun i j => Zq N i j ω) _ (fun i j => hG.q N ω i j) gQ
   · exact mk _ (fun i j => Zk N i j ω) _ (fun i j => hG.k N ω i j) gK
@@ -130,6 +130,7 @@ theorem cond_of_natural (hS : Struct net p) (hA : AdamNet net p) (hG : GaussInit
   · exact ent sU (aU N ω)
   · exact ⟨(hS.gains N hN ω).1, gv sG (aG N ω), (hS.gains N hN ω).2, gv sF (aF N ω)⟩
   · exact hS.eps N hN ω
+  · exact hS.postDivisor N hN ω
   · exact hlow
   · exact hS.xpos N hN
   · exact hS.last N hN ω

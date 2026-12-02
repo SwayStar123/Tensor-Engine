@@ -17,9 +17,10 @@ import torch.nn.functional as F
 from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
+from tensor_engine import ADAM, LION, SGD, derive, derive_for, lipschitz, parameterize, roles, rules, torch_ops
 from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR,
-                                       Rung, floor_attained, norm_gain_scale)
+                                       NORM_GAIN_UPDATE, Rung, floor_attained, norm_gain_scale)
+from tensor_engine.claims.core import claims_used
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
@@ -113,13 +114,71 @@ def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
                                             ("l2", 0.0, False), ("l2", 0.01, True)])
 def test_norm_backward_states_the_tensor_divisor_premise_for_the_claim_it_reads(kind, eps, clamp):
     d = derive_for(_norm_mlp(kind, eps, clamp), ADAM)
+    op = d.graph.tensors["norm"].producer
+    with claims_used() as used:
+        rules.backward(op, [ONE], ONE, rules.ParamScales(ONE, None), None, d.assumptions)
+    claim = f"{kind}_norm_backward"
     divisor = floor_attained("gradient", "norm")
-    assert f"{kind}_norm_backward" in divisor.consequence
+    assert claim in {c.name for c in used} and claim in divisor.consequence
     assert divisor in d.stated and divisor.remainder in d.stated
-    assert (NORM_POSITIVE_DIVISOR in d.stated) == (eps == 0)
+    assert NORM_POSITIVE_DIVISOR in d.stated
     assert (CLAMPED_NORM_DIVISOR in d.stated) == clamp
     assert norm_gain_scale(at_init=False) in d.stated
     assert norm_gain_scale(at_init=True) not in d.stated
+    assert d.delta.get("norm") is not None and NORM_GAIN_UPDATE in d.stated
+    assert "rms_norm_output_nonuniform" in NORM_GAIN_UPDATE.consequence
+    forward = floor_attained("output", "norm")
+    assert {"rms_norm_output", "l2_norm_output"} <= set(forward.consequence)
+    if eps:
+        assert forward.remainder in d.stated
+
+
+def _single_norm(kind, eps, dtype, *, clamp=False):
+    g = Graph()
+    x = g.input("x", g.dim("features", base_size=2), encoding="dense")
+    y = g.norm(x, "y", gain=False, kind=kind, eps=eps, clamp=clamp)
+    g.return_inputs.append(y)
+    model = GraphModel(g, None, {}, Shape({"features": 2}, {}, {})).to(dtype=dtype)
+    return y.producer, model.ctx
+
+
+@pytest.mark.parametrize("radius", [0.005, 0.01, 0.02], ids=["below", "at", "above"])
+def test_clamped_l2_engine_reader_caps_the_executed_vjp(radius):
+    eps = 0.01
+    op, ctx = _single_norm("l2", eps, torch.float64, clamp=True)
+    x = torch.tensor([radius, 0.0], dtype=ctx.dtype, requires_grad=True)
+    primitive = of(op)
+    y = primitive.run(op, [x], None, ctx)
+    (dx,) = torch.autograd.grad(y, x, torch.ones_like(x))
+    expected = x.new_tensor([float(radius < eps), 1.0]) / max(radius, eps)
+    torch.testing.assert_close(dx, expected)
+
+    bound = lipschitz.op_bound(op, [], None, ctx).inputs[0]
+    rms = primitive.normalised_rms(op, [x.detach()], None, ctx).min().item()
+    cap = bound.evaluate({lipschitz.FLOOR + op.output.name: 1 / rms})
+    assert cap >= dx.abs().max().item() - 1e-10
+    if radius < eps:
+        assert cap == pytest.approx(1 / eps)
+        shifted = x.detach() + x.new_tensor([0.0, 1e-7])
+        change = primitive.run(op, [shifted], None, ctx) - y.detach()
+        assert change.norm().item() / (shifted - x.detach()).norm().item() == pytest.approx(cap)
+
+
+@pytest.mark.parametrize("eps,dtype,singular", [(0.0, torch.float64, True), (1e-12, torch.float16, True),
+                                               (1e-12, torch.float32, False)])
+def test_rms_execution_reader_uses_the_representable_floor(eps, dtype, singular):
+    op, ctx = _single_norm("rms", eps, dtype)
+    x = torch.zeros(2, dtype=dtype)
+    primitive = of(op)
+    y = primitive.run(op, [x], None, ctx)
+    _, effective, _ = primitive.eps_statistic(op, [x], None, ctx)
+    cap = lipschitz.op_bound(op, [], None, ctx).inputs[0].evaluate(
+        {lipschitz.FLOOR + op.output.name: math.inf})
+    assert (effective == 0) is singular
+    if singular:
+        assert y.isnan().all() and math.isinf(cap)
+    else:
+        assert torch.equal(y, x) and cap == pytest.approx(1 / math.sqrt(effective))
 
 
 @pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)],

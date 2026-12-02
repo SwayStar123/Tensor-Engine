@@ -183,6 +183,8 @@ theorem struct : Struct net p where
   pos := fun N _ => ⟨by have := Cfg.hT; show 0 < Cfg.Tn; omega, by have := Cfg.hH; show 0 < Cfg.Hn; omega, D_pos N⟩
   mult := fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   eps := fun _ _ _ => ⟨zero_le_one, zero_le_one⟩
+  postDivisor := fun _ _ _ => ⟨fun _ _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one,
+    fun _ => add_pos_of_nonneg_of_pos (meanSquare_nonneg _ _) zero_lt_one⟩
   gains := fun N _ _ => ⟨fun i => by simp [p], fun i => by simp [p]⟩
   xpos := fun _ _ => ⟨by norm_num [p], by norm_num [p]⟩
   last := fun N _ _ k => by

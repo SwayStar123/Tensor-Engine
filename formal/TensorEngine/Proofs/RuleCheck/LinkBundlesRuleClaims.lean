@@ -61,12 +61,13 @@ theorem biasZeroClaims_of_real {μ gr : Exp} {n : ℝ → ℕ} (X B ΔB : ∀ N,
     ms ≥ xlow for every draw, E ms ≤ Cx xlow), from claims.RMS_NORM_OUTPUT and the norm's Lipschitz bound. -/
 theorem normClaims_of_real {σ μ : Exp} {n : ℝ → ℕ} (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
+    (hpost : ∀ c (N : ℝ), 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (fun i => X N ω i + DX c N ω i) + eps N)
     (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c)) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
     (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) (hmu : Upper A r (fun N => dg N ^ 2) μ) :
     NormClaims A r (CQ Ω n X DX)
       (CQ Ω n (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) (normChg n eps gv dg X DX)) σ μ := by
-  obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hrel hxlow hxpos Cx hconc
+  obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hpost hrel hxlow hxpos Cx hconc
   refine ⟨fun N => gv N ^ 2, fun N => 2 * dg N ^ 2, fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N, 1,
     8 * |Cx|, 8, hg, ?_, ⟨fun N _ => sq_nonneg _, fun N _ => by positivity, fun c => ⟨fun N hN => by
       have := EQ_nonneg n (normRel n eps gv X DX c) N hN; linarith, CQ_nonneg n X DX c⟩⟩,

@@ -413,13 +413,17 @@ FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower boun
 SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head's RMS to its slot's
 
 
-def normaliser(op, eps: float) -> Bound:
+def normaliser(op, eps: float, *, clamp: bool = False) -> Bound:
     """The RMS -> RMS Lipschitz constant of x -> x / sqrt(ms(x) + eps) over a normalised group: 1 / sqrt(eps), attained
     near 0, or r (1 + eps r^2) between inputs of RMS at least 1/r, with r the premise symbol ``1/rms|<op output>``.
     The premise: write f(x) = h(|x|) x / |x|, h(s) = s / sqrt(s^2 / n + eps); for |x| <= |y|, |f(x) - f(y)| <=
     h(|x|) |x/|x| - y/|y|| + |h(|y|) - h(|x|)| <= (h(|x|) / |x| + sup h') |x - y|, both terms at most the two factors
-    of r (1 + eps r^2) (as l2 norms of the group, or with sum in place of mean)."""
+    of r (1 + eps r^2) (as l2 norms of the group, or with sum in place of mean). A clamp divides by max(||x||, eps):
+    the global cap 1 / eps is the ball projection's Lipschitz constant after rescaling. For two exterior points,
+    the angular distance identity bounds the ratio by the reciprocal of the smaller radius."""
     r = symbol(FLOOR + op.output.name)
+    if clamp and eps > 0:
+        return least(const(1 / eps), r)
     floor = r * (1 + eps * r * r) if eps > 0 else r
     return least(const(1 / math.sqrt(eps)) if eps > 0 else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| "
                                                                      "is not Lipschitz at 0"), floor)

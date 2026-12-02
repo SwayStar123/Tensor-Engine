@@ -25,10 +25,11 @@ variable {A : Finset String} {r : String → ℝ}
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
-/-- The three readings of the RMS norm's change (relative, saturated, the change itself with the gain's step), the
-    content of `deltaHyp_normRms_of_lip`. -/
+/-- The relative, saturated and uniform gain-step bounds on the RMS norm's change, with positive divisors at both
+    endpoints. A step to a zero row can violate the post-change hypothesis at zero epsilon. -/
 theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
+    (hpost : ∀ c (N : ℝ), 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (fun i => X N ω i + DX c N ω i) + eps N)
     (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c)) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
     (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N) :
     (∀ c (N : ℝ), 1 ≤ N → 2 * EQ Ω n (normRel n eps gv X DX c) N * EQ Ω n X N
@@ -43,7 +44,8 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
         ≤ 4 * gv N ^ 2 / xlow N * Ops.meanSquare (n N) (DX c N ω) := by
       intro ω
       have hvpos : 0 < Ops.meanSquare (n N) (X N ω) + eps N := by linarith [hxlow N ω, heps N]
-      have hL := rmsnorm_change_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j) (X N ω) hvpos
+      have hL := rmsnorm_change_le (n N) (eps N) (heps N) (fun j => X N ω j + DX c N ω j) (X N ω)
+        (hpost c N hN ω) hvpos
       have e : normRel n eps gv X DX c N ω = fun i => (Ops.rmsnorm (eps N) (fun j => X N ω j + DX c N ω j) i
           - Ops.rmsnorm (eps N) (X N ω) i) * gv N := by
         funext i; simp only [normRel, Ops.rmsnormGain]; ring
@@ -128,19 +130,21 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
 /-- **The RMS norm's change from its Lipschitz bound**: `DeltaHyp.normRms` for a real norm (uniform gain gv ~ σ,
     gain step dg ~ μ in the shared channel, ε ≥ 0), given that its input's mean square is at least xlow > 0 for every
     draw and at most Cx xlow in expectation (`hxlow`, `hconc`), its expectation attaining the input's exact scale xe
-    (`hx`), and the integrability of the mean squares involved. -/
+    (`hx`), positive post-change divisors, and the integrability of the mean squares involved. -/
 theorem deltaHyp_normRms_of_lip {op : OpInfo} (hk : op.kind = "norm") (hfb : op.floorBound = false)
     (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2")
     {σ μ xe : Exp}
     {gr : Option Exp} {ctx : Ctx} (hxe : ctx.exact = some xe) {rest : List ChangeQ} (n : ℝ → ℕ)
     (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c))
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
+    (hpost : ∀ c (N : ℝ), 1 ≤ N → ∀ ω, 0 < Ops.meanSquare (n N) (fun i => X N ω i + DX c N ω i) + eps N)
+    (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c))
     (hx : Lower A r (EQ Ω n X) xe) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
     (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) (hmu : Upper A r (fun N => dg N ^ 2) μ) :
     DeltaHyp A r op (some ⟨some σ, some μ, gr⟩) ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) (normChg n eps gv dg X DX)) := by
-  obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hrel hxlow hxpos Cx hconc
+  obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hpost hrel hxlow hxpos Cx hconc
   refine DeltaHyp.normRms (qg := fun N => gv N ^ 2) (qmu := fun N => 2 * dg N ^ 2)
     (qrel := fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N) hk hfb hzg hl hxe hx hg
     (by obtain ⟨C, hC⟩ := hmu; exact ⟨2 * C, fun N hN => by have := hC N hN; show 2 * dg N ^ 2 ≤ _; nlinarith⟩)

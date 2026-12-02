@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive_for, measurable, parameterize, verification
-from tensor_engine.assumptions import Decision, floor_attained
+from tensor_engine.assumptions import NORMALIZED_RESIDUAL_ENERGY, Decision, floor_attained
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.primitives import of
@@ -316,13 +316,15 @@ def test_a_stream_is_certified_over_a_fixed_block_count_only_and_not_through_dep
     assert _levels(_residual_stream(ONE, tied=True)) == {"pre": None, "ln": None}
 
 
-def test_a_normalised_residuals_interpolated_row_is_certified_at_a_fixed_depth_only():
-    """nGPT's h = (1 - c) x + c b: the stream's and the fresh write's floors together, the write read through its own
-    norm (a row's direction is kept)."""
-    fixed = _levels(_residual_stream(ONE, normalized=True))
-    assert fixed == dict.fromkeys(("start", "branch", "res", "ln"), EVERY)
-    growing = _levels(_residual_stream(Mono.of(depth=1), normalized=True))
-    assert growing == {"start": EVERY, "branch": None, "res": None, "ln": None}
+@pytest.mark.parametrize("depth,level", [(ONE, EVERY), (Mono.of(depth=1), None)])
+def test_a_normalised_residuals_interpolated_row_is_certified_at_a_fixed_depth_only(depth, level):
+    """The interpolated row's init certificate feeds downstream norms. Unit-order output needs retained mix energy."""
+    d = derive_for(_residual_stream(depth, normalized=True), ADAM)
+    res = d.graph.tensors["res"]
+    assert measurable.rows(d).of(res, res.dims) == level
+    assert _level(d, "start") == EVERY and _level(d, "branch") == _level(d, "ln") == level
+    assert NORMALIZED_RESIDUAL_ENERGY in d.stated
+    assert floor_attained("output", "res").remainder not in d.stated
 
 
 def test_the_gradient_side_has_no_certificate():

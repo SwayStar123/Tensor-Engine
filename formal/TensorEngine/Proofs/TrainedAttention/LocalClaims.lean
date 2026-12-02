@@ -16,6 +16,7 @@ open Ops
 
 theorem norm_local {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (G dG x : Fin n → ℝ) (dx : Fin 4 → Fin n → ℝ)
     (γ a xl : ℝ) (hG : ∀ i, |G i| ≤ γ) (hdG : ∀ i, |dG i| ≤ a) (hxl : 0 < xl) (hx : xl ≤ meanSquare n x)
+    (hpost : ∀ c, 0 < meanSquare n (fun i => x i + dx c i) + eps)
     (B : Fin 4 → ℝ) (hB : ∀ c, meanSquare n (dx c) ≤ B c) :
     meanSquare n (rmsnormGain eps G x) ≤ γ ^ 2 ∧
     ∀ c, meanSquare n (nchg eps G dG x dx c)
@@ -26,7 +27,7 @@ theorem norm_local {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (G dG x : Fin n → 
     · exact hdG i
     · simp
   have h := norm_change_le n eps heps G (fun j => if c = 0 then dG j else 0) x (dx c) γ (if c = 0 then a else 0) xl
-    hG hd hxl hx
+    hG hd hxl hx (hpost c)
   have hmin : min (4 * meanSquare n (dx c) / xl) 4 ≤ min (4 * B c / xl) 4 :=
     min_le_min_right _ (div_le_div_of_nonneg_right (by linarith [hB c]) hxl.le)
   have hg2 := sq_nonneg γ

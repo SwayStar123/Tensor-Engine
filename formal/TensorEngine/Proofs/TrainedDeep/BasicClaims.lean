@@ -17,7 +17,8 @@ open Finset
 theorem ms_rmsnorm_change (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n → ℝ) :
     ms n (fun i => Ops.rmsnorm eps (fun j => x j + d j) i - Ops.rmsnorm eps x i) ≤ 4 / eps * ms n d := by
   have hx := Ops.meanSquare_nonneg n x
-  have h := rmsnorm_change_le n eps heps.le (fun j => x j + d j) x (by linarith)
+  have h := rmsnorm_change_le n eps heps.le (fun j => x j + d j) x
+    (add_pos_of_nonneg_of_pos (Ops.meanSquare_nonneg _ _) heps) (by linarith)
   have e : (fun i => (x i + d i) - x i) = d := by funext i; ring
   simp only [e] at h
   have hd := Ops.meanSquare_nonneg n d

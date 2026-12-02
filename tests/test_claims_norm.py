@@ -199,11 +199,30 @@ def test_rms_floor_gain_spike_can_exceed_forward_and_backward_rms_gain_caps(n):
     assert dx.square().mean() / read_ms > n / 4
 
 
-def test_rms_norm_at_zero_epsilon_requires_every_group_to_be_nonsingular():
+@pytest.mark.parametrize("kind", ["rms", "l2"])
+def test_norm_at_zero_epsilon_requires_every_group_to_be_nonsingular(kind):
     x = torch.tensor([[0.0, 0.0], [1.0, 0.0]], dtype=torch.float64)
-    y = torch_ops.norm(x, (-1,), eps=0.0)
+    y = torch_ops.norm(x, (-1,), eps=0.0, kind=kind)
     assert x.square().mean() > 0
     assert y[0].isnan().all() and y[1].isfinite().all()
+
+
+def test_rms_change_requires_positive_divisors_at_both_endpoints():
+    x = torch.tensor([1.0, -1.0], dtype=torch.float64)
+    dx = torch.tensor([-1.0, 1.0], dtype=x.dtype)
+    before, after = (torch_ops.norm(z, (-1,), eps=0.0) for z in (x, x + dx))
+    assert before.isfinite().all() and (after - before).isnan().all()
+
+
+@pytest.mark.parametrize("n", [16, 64])
+def test_bounded_gain_values_do_not_control_the_weighted_gain_update(n):
+    gain = torch.ones(n, dtype=torch.float64)
+    update = torch.zeros_like(gain)
+    update[0] = 1.0
+    x = n ** 0.5 * update
+    before, after = (torch_ops.norm(x, (-1,), g, eps=0.0) for g in (gain, gain + update))
+    assert (after - before).square().mean().item() == pytest.approx(1.0)
+    assert update.square().mean().item() == pytest.approx(1 / n)
 
 
 def test_rms_norm_output_difference_reaches_twice_the_saturation_scale():
@@ -213,17 +232,18 @@ def test_rms_norm_output_difference_reaches_twice_the_saturation_scale():
     assert (y - z).square().mean().sqrt().item() == pytest.approx(2.0)
 
 
-def test_normalized_residual_step_rms_does_not_bound_branch_vjp():
-    n, eps = 64, 0.01
-    x = torch.ones(n, dtype=torch.float64)
-    branch = x.clone().requires_grad_()
+def test_normalized_residual_step_rms_does_not_bound_either_vjp():
+    n, eps = 64, torch_ops.NORMALIZED_EPS
+    x = torch.ones(n, dtype=torch.float64, requires_grad=True)
+    branch = x.detach().clone().requires_grad_()
     step = torch.zeros_like(x)
     step[0] = n ** 0.5
     dy = torch.zeros_like(x)
     dy[0], dy[1] = (n / 2) ** 0.5, -(n / 2) ** 0.5
-    (db,) = torch.autograd.grad(torch_ops.normalized_residual(x, branch, step, eps=eps), branch, dy)
+    dx, db = torch.autograd.grad(torch_ops.normalized_residual(x, branch, step), (x, branch), dy)
     read_ms = step.square().mean() * dy.square().mean() / (1 + eps)
     assert (db.square().mean() / read_ms).item() == pytest.approx(n / 2)
+    assert dx.square().mean().item() == pytest.approx(((1 - n ** 0.5) ** 2 + 1) / (2 * (1 + eps)))
 
 
 def test_normalized_residual_unit_input_rms_does_not_bound_its_mix_divisor():
@@ -241,10 +261,20 @@ def test_normalized_residual_full_step_erases_stream_gradient():
     x = torch.ones(2, dtype=torch.float64, requires_grad=True)
     branch = torch.ones_like(x, requires_grad=True)
     dy = torch.tensor([1.0, -1.0], dtype=x.dtype)
-    y = torch_ops.normalized_residual(x, branch, torch.ones_like(x), eps=0.0)
+    y = torch_ops.normalized_residual(x, branch, torch.ones_like(x))
     dx, db = torch.autograd.grad(y, (x, branch), dy)
     torch.testing.assert_close(dx, torch.zeros_like(x))
-    torch.testing.assert_close(db, dy)
+    torch.testing.assert_close(db, dy / (1 + torch_ops.NORMALIZED_EPS) ** 0.5)
+
+
+@pytest.mark.parametrize("n", [16, 64])
+def test_normalized_residual_can_lose_its_unit_order_forward_energy(n):
+    eps = torch_ops.NORMALIZED_EPS
+    x = torch.ones(n, dtype=torch.float64)
+    branch = torch.full_like(x, -1 + 2 * eps ** 0.5 / n)
+    y = torch_ops.normalized_residual(x, branch, torch.full_like(x, 0.5))
+    assert branch.square().mean().item() == pytest.approx(1.0, abs=4 * eps ** 0.5 / n)
+    assert y.square().mean().item() == pytest.approx(1 / (1 + n ** 2))
 
 
 def test_norm_backward_radial_share_form():
@@ -269,15 +299,15 @@ def test_norm_backward_radial_share_form():
             assert got >= (1 - cos2) * mu / R * (1 - 1e-12)
 
 
-def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
-    """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (the
-    rules read them through the floor, `norm.through_floor`), and a regime still renders where one is given."""
+def test_norm_claims_use_explicit_hypotheses_without_a_regime_object():
+    """The identities declare their epsilon hypotheses directly. The engine's readings have separate stated links."""
     from dataclasses import replace
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims import (GAIN_PARAM_GRADIENT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_BACKWARD,
-                                      NORMALIZED_RESIDUAL_FORWARD)
+                                      NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_STREAM_BACKWARD)
     for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, LAYER_NORM_BACKWARD,
-                  L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
+                  L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
+                  NORMALIZED_RESIDUAL_STREAM_BACKWARD):
         assert claim.regime is None and "Conditional:" not in claim.lean()
         assert "Conditional: changed condition" in replace(claim, regime=Stated("test", "changed condition")).lean()
     assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own

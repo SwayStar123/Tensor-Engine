@@ -10,8 +10,9 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, CLAMPED_NORM_DIVISOR,
                           DELTA_RULE_ROWS, FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
-                          NORM_EPS_NEGLIGIBLE, NORM_POSITIVE_DIVISOR, NORMALISER_TAIL, SHARED_BATCH_MEAN,
-                          UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, norm_gain_scale)
+                          NORM_EPS_NEGLIGIBLE, NORM_GAIN_UPDATE, NORM_POSITIVE_DIVISOR, NORMALISER_TAIL,
+                          SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated, norm_gain_scale,
+                          norm_input_change)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -144,6 +145,13 @@ def _eps(op, ctx=None) -> float:
     return op.attrs["eps"]
 
 
+def _effective_eps(op, dtype) -> float:
+    """The representable floor for the execution reader's dtype."""
+    import torch
+    eps = torch.finfo(dtype).eps if op.attrs.get("default_eps") else _eps(op)
+    return torch.tensor(eps, dtype=dtype).item()
+
+
 Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
@@ -237,9 +245,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         stated = tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
         if centred:
             stated += (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE)
-        if not self.floored(op):
+        if not op.attrs.get("default_eps"):
             stated += (NORM_POSITIVE_DIVISOR,)
-        elif op.attrs.get("clamp"):
+        if op.attrs.get("clamp"):
             stated += (CLAMPED_NORM_DIVISOR,)
         if op.param is not None:
             nonuniform_init = unknown_value(op) is not None
@@ -251,7 +259,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
-        return floor_read(op, d, readers, output=None if self.floored(op) else False)
+        stated = floor_read(op, d, readers, output=None if self.floored(op) else False,
+                            change=norm_input_change(op.output.name))
+        if op.param is not None and op.param.trainable and d.delta.get(op.output.name) is not None:
+            stated += (NORM_GAIN_UPDATE,)
+        return stated
 
     def row_multiple(self, op, over):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
@@ -432,8 +444,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         import torch
         if step is None:
             return self.floored(op)
-        if self.floored(op) and (op.attrs.get("clamp") or op.attrs.get("default_eps")
-                                 or torch.tensor(op.attrs.get("eps", 1e-12), dtype=step.ctx.dtype) > 0):
+        if _effective_eps(op, step.ctx.dtype) > 0:
             return True
 
         def mean(t, axes):
@@ -505,8 +516,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def floored(self, op):
-        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
-        The builder refuses eps < 0, so not floored is exactly eps = 0 (`exactly_scale_free`)."""
+        """Whether the declared rule has a floor. Execution checks epsilon in its dtype (`_effective_eps`)."""
         return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) != 0)
 
     def eps_moment(self, op, ins, bases):
@@ -553,7 +563,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
         def per_statistic(t, reduce):       # one entry per statistic
             return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs["norm_kind"], _eps(op), 0.0
+        # The diagnostic compares default eps to the traced floor and explicit eps to the representable floor.
+        eps = _eps(op) if op.attrs.get("default_eps") else _effective_eps(op, xs[0].dtype)
+        x, kind, floor = xs[0].double(), op.attrs["norm_kind"], 0.0
         if kind == "layer":
             # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
             # that squared, a statistic is indistinguishable from a constant row's zero
@@ -613,7 +625,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         over = op.attrs["over"]
         unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
         g = const(1.0) if weight is None else weight
-        return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
+        lip = normaliser(op, _effective_eps(op, ctx.dtype), clamp=op.attrs.get("clamp", False))
+        return OpBound(("rms",), (c * g * lip,), c * g * unit,
                        weight=None if weight is None else c * unit)
 
     def normalised_rms(self, op, xs, w, ctx):

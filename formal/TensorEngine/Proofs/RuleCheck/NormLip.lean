@@ -70,9 +70,8 @@ theorem sqrt_ms_diff_sq_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n
     _ ≤ Real.sqrt (Ops.meanSquare n (fun i => u i - v i)) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) habs 2
     _ = _ := Real.sq_sqrt (Ops.meanSquare_nonneg _ _)
 
-/-- **The relative change of the RMS norm**: ms(N(u) - N(v)) ≤ 4 ms(u - v) / (ms v + ε), for ε ≥ 0 and
-    ms v + ε > 0. -/
-theorem rmsnorm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
+/-- Relative change in the totalised real model, with only the base divisor positive. -/
+theorem rmsnorm_change_le_total (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
     (hv : 0 < Ops.meanSquare n v + eps) :
     Ops.meanSquare n (fun i => Ops.rmsnorm eps u i - Ops.rmsnorm eps v i)
       ≤ 4 * Ops.meanSquare n (fun i => u i - v i) / (Ops.meanSquare n v + eps) := by
@@ -155,5 +154,12 @@ theorem rmsnorm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n 
     have hv0 := Ops.meanSquare_nonneg n v
     rw [div_le_div_iff_of_pos_right hv]
     linarith
+
+/-- For ε ≥ 0 and positive endpoint divisors, the executed RMS change has ms ≤ 4 ms(u - v) / (ms v + ε). -/
+theorem rmsnorm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
+    (_hu : 0 < Ops.meanSquare n u + eps) (hv : 0 < Ops.meanSquare n v + eps) :
+    Ops.meanSquare n (fun i => Ops.rmsnorm eps u i - Ops.rmsnorm eps v i)
+      ≤ 4 * Ops.meanSquare n (fun i => u i - v i) / (Ops.meanSquare n v + eps) :=
+  rmsnorm_change_le_total n eps heps u v hv
 
 end TensorEngine.Rules

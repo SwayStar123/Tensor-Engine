@@ -39,11 +39,19 @@ theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
       ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
     ring
   rw [hout]
-  -- the floor-bound branch: m / (m + eps) is at most m / eps, and at least m / (2 eps) where m ≤ eps
   refine ⟨rfl, mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos.le), fun hpos' => ⟨?_, ?_⟩⟩
   · exact mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms hpos' (by linarith)) (sq_nonneg g)
-  · exact fun hle => mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms (by linarith) (by linarith))
-      (sq_nonneg g)
+  · by_cases hle : meanSquare n x ≤ eps
+    · rw [min_eq_right ((div_le_one hpos').2 hle)]
+      calc g ^ 2 / 2 * (meanSquare n x / eps) = g ^ 2 * (meanSquare n x / (2 * eps)) := by
+            field_simp [hpos'.ne'] <;> ring
+        _ ≤ g ^ 2 * (meanSquare n x / (meanSquare n x + eps)) :=
+          mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hms hpos (by linarith)) (sq_nonneg g)
+    · rw [min_eq_left ((le_div_iff₀ hpos').2 (by linarith)), mul_one]
+      have hhalf : 1 / 2 ≤ meanSquare n x / (meanSquare n x + eps) := by
+        rw [div_le_div_iff₀ (by norm_num : (0 : ℝ) < 2) hpos]
+        linarith
+      simpa [div_eq_mul_inv] using mul_le_mul_of_nonneg_left hhalf (sq_nonneg g)
 
 /-! ### Backward of the norms: squared size of `u / r - x (u . x) / (c r^3)` -/
 
@@ -459,9 +467,8 @@ theorem l2_norm_output_scaling_holds : l2_norm_output_scaling := by
   congr 1; ring
 
 theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
-  intro n eps g x heps
-  have hS := sumSq_nonneg n x
-  have hR : 0 ≤ ∑ j, x j ^ 2 + eps := by rw [← sumSq_eq]; linarith
+  intro n eps g x heps hpos
+  have hR : 0 ≤ ∑ j, x j ^ 2 + eps := by rw [← sumSq_eq]; exact hpos.le
   have hR2 : Real.sqrt (∑ j, x j ^ 2 + eps) ^ 2 = ∑ j, x j ^ 2 + eps := Real.sq_sqrt hR
   have key : ∀ i, (l2normGain eps (fun _ => g) x i) ^ 2 = g ^ 2 * x i ^ 2 / (∑ j, x j ^ 2 + eps) := by
     intro i
@@ -472,8 +479,7 @@ theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
     rw [sumSq_eq, Finset.sum_congr rfl fun i _ => key i, ← Finset.sum_div, ← Finset.mul_sum, mul_div_assoc]
   refine ⟨hsum, ?_, ?_⟩
   · rw [hsum]
-    exact mul_le_of_le_one_right (sq_nonneg g)
-      (div_le_one_of_le₀ (by linarith) (by rw [← sumSq_eq] at hR; exact hR))
+    exact mul_le_of_le_one_right (sq_nonneg g) (div_le_one_of_le₀ (by linarith) hpos.le)
   · rw [meanSquare_eq, hsum]
 
 theorem l2_norm_backward_scaling_holds : l2_norm_backward_scaling := by
@@ -574,12 +580,10 @@ theorem normalized_residual_forward_scaling_holds : normalized_residual_forward_
   simp
 
 theorem normalized_residual_forward_identity_holds : normalized_residual_forward_identity := by
-  intro n eps factor step x br heps
+  intro n eps factor step x br heps hpos
   refine ⟨fun i => by simp only [normResidualMix]; ring, ?_⟩
   set h := normResidualMix factor step x br with hh
-  have hms := meanSquare_nonneg n h
-  have hpos : 0 ≤ meanSquare n h + eps := by linarith
-  have hR : Real.sqrt (meanSquare n h + eps) ^ 2 = meanSquare n h + eps := Real.sq_sqrt hpos
+  have hR : Real.sqrt (meanSquare n h + eps) ^ 2 = meanSquare n h + eps := Real.sq_sqrt hpos.le
   have hout : meanSquare n (normResidual eps factor step x br) = meanSquare n h / (meanSquare n h + eps) := by
     have key : ∀ i, (normResidual eps factor step x br i) ^ 2 = 1 / (meanSquare n h + eps) * h i ^ 2 := by
       intro i
@@ -590,7 +594,7 @@ theorem normalized_residual_forward_identity_holds : normalized_residual_forward
     ring
   refine ⟨hout, ?_⟩
   rw [hout]
-  exact div_le_one_of_le₀ (by linarith) hpos
+  exact div_le_one_of_le₀ (by linarith) hpos.le
 
 /-! ### Backward of the normalised residual (through the RMS norm of area Norm) -/
 
@@ -613,7 +617,10 @@ theorem normalized_residual_backward_scaling_holds : normalized_residual_backwar
 theorem normalized_residual_backward_identity_holds : normalized_residual_backward_identity := by
   intro n eps factor hi step x br dy vx vb vs hR
   set h := normResidualMix factor step x br with hh
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  have hbranch (hbound : ∀ i, (factor * step i) ^ 2 ≤ hi) :
+      meanSquare n (normResidualVjpBranch eps factor step x br dy) ≤ hi * meanSquare n (rmsnormVjp eps dy h) :=
+    (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
+  refine ⟨?_, ?_, ?_, ?_, hbranch, ?_⟩
   · have key := normResidual_hasDerivAt eps dy h (fun j => (1 - factor * step j) * vx j) hR
       (fun t => normResidualMix factor step (fun j => x j + t * vx j) br) fun t => by
         funext j; simp only [normResidualMix, hh]; ring
@@ -627,7 +634,23 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
         funext j; simp only [normResidualMix, hh]; ring
     refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpStep]; ring)
   · exact meanSquare_mul_right (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)
-  · intro hbound
-    exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
+  · intro hn heps hbound
+    have hhi := (sq_nonneg _).trans (hbound ⟨0, hn⟩)
+    have hu := (rms_norm_backward_identity_holds n eps dy h hn heps hR).2.1
+    exact (hbranch hbound).trans (mul_le_mul_of_nonneg_left hu hhi)
+
+theorem normalized_residual_stream_backward_identity_holds : normalized_residual_stream_backward_identity := by
+  intro n eps factor hi step x br dy hn heps hR hbound
+  set h := normResidualMix factor step x br
+  have hhi := (sq_nonneg _).trans (hbound ⟨0, hn⟩)
+  have hu := (rms_norm_backward_identity_holds n eps dy h hn heps hR).2.1
+  calc meanSquare n (normResidualVjpX eps factor step x br dy)
+      ≤ hi * meanSquare n (rmsnormVjp eps dy h) :=
+        (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => 1 - factor * step i)).2 hbound
+    _ ≤ hi * (meanSquare n dy / (meanSquare n h + eps)) := mul_le_mul_of_nonneg_left hu hhi
+
+theorem normalized_residual_stream_backward_scaling_holds : normalized_residual_stream_backward_scaling := by
+  intro N γ hN
+  rw [one_mul]
 
 end TensorEngine

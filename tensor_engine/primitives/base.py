@@ -1846,16 +1846,20 @@ def other_eps(op: Op, d: Derivation, dtype) -> str | None:
 
 
 def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
-               output: bool | None = None) -> tuple[Stated | Decided, ...]:
+               output: bool | None = None, change: Stated | None = None) -> tuple[Stated | Decided, ...]:
     """What reading ``op``'s divisor rests on, per side read (`floor_premises`), with its branch
     (`branch_stated`): the output's scale (``output``; default `reads_scale`); the factor 1 / D where the backward
-    forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change."""
+    forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change.
+    ``change`` supplies a separate finite-change premise where that reading differs from the backward's."""
     from ..solve import upstream_params     # cycle: solve imports the primitives
     read = reads_scale(op, d, readers) if output is None else output
     formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
     passed = (formed and bool(upstream_params(list(op.inputs)) & d.params.keys())
-              or read and any(d.delta.get(t.name) is not None for t in op.inputs))
+              or change is None and read and any(d.delta.get(t.name) is not None for t in op.inputs))
     out = (floor_premises(op, d, "output") if read else ()) + (floor_premises(op, d, "gradient") if passed else ())
+    if change is not None and d.delta.get(op.output.name) is not None and any(
+            d.delta.get(t.name) is not None for t in op.inputs):
+        out += (change,)
     branch = branch_stated(op, d) if out else None
     return out if branch is None else (branch, *out)
 

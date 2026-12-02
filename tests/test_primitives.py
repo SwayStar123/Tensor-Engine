@@ -1210,8 +1210,8 @@ def _stream_graph(normalized):
 def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_with_an_eps():
     """The eps-aware rules are upper bounds under every row law: where a consumer reads the output's scale, or the
     gradient passes the divisor, the derivation states that side attained, per op (here behind a dense data input and
-    a depth-growing stream, where no init certificate is derived: `test_norm_init_certificate`); an eps-free norm
-    states neither."""
+    a depth-growing stream, where no init certificate is derived: `test_norm_init_certificate`). The gradient
+    still reads its divisor when the norm is eps-free."""
     from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import FLOOR_SIDES, floor_attained
 
@@ -1229,12 +1229,66 @@ def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_w
 
     for kwargs in ({}, {"gain": False}, {"kind": "l2"}, {"kind": "l2", "gain": False}):
         assert stated(norm_graph(**kwargs), "ln") == list(FLOOR_SIDES), kwargs
-        assert stated(norm_graph(eps=0.0, **kwargs), "ln") == [], kwargs
-    normalized = _stream_graph(normalized=True)                 # nGPT's renormalisation
-    residuals = [op.output.name for op in normalized.ops if op.kind == "residual"]
-    assert residuals and all(stated(normalized, name) == list(FLOOR_SIDES) for name in residuals)
-    for g in (M.mlp(2), _stream_graph(normalized=False)):
+        assert stated(norm_graph(eps=0.0, **kwargs), "ln") == ["gradient"], kwargs
+    for g in (M.mlp(2), _stream_graph(normalized=False), _stream_graph(normalized=True)):
         assert not [s for s in derive_for(g, ADAM).stated if s.name.startswith("floored divisor")]
+
+
+@pytest.mark.parametrize("normalized", [False, True])
+def test_residual_backward_claims_and_attainment_follow_the_executed_variant(normalized):
+    from tensor_engine import ADAM, Mono, derive_for, rules, verification
+    from tensor_engine.assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY,
+                                           NORMALIZED_RESIDUAL_STREAM_VJP)
+    from tensor_engine.claims import NORMALIZED_RESIDUAL_FORWARD, attainment
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.onset import zero_at_init
+
+    d = derive_for(_stream_graph(normalized), ADAM)
+    op = d.graph.tensors["res"].producer
+    init = attainment.InitStructure(d.graph, *zero_at_init(d.graph))
+    unattained = attainment.Unattained(d.graph, lambda: init)
+    p = rules.ParamScales(Mono(), None) if normalized else None
+    with claims_used() as used:
+        rules.backward(op, [Mono(), Mono()], Mono(), p, Mono(), d.assumptions)
+    if normalized:
+        assert [c.name for c in used] == ["normalized_residual_stream_backward", "normalized_residual_backward"]
+        assert unattained.inputs(op, used, "backward") == {0, 1}
+        assert unattained.terms(NORMALIZED_RESIDUAL_FORWARD, op, "forward") == {0}
+        for premise, claim in zip((NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP,
+                                   NORMALIZED_RESIDUAL_ENERGY), (*used, NORMALIZED_RESIDUAL_FORWARD)):
+            assert premise in d.stated and claim.name in premise.consequence
+            assert claim.name in verification.verified(d).uncredited
+    else:
+        assert [c.name for c in used] == ["add_backward", "residual_backward"]
+        assert unattained.inputs(op, used, "backward") == set()
+        assert not {NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP,
+                    NORMALIZED_RESIDUAL_ENERGY} & set(d.stated)
+
+
+def test_an_eps_free_norm_reads_input_change_through_a_detached_path():
+    import torch
+
+    from tensor_engine import ADAM, Graph, derive_for, torch_ops
+    from tensor_engine.assumptions import floor_attained, norm_input_change
+
+    g = Graph()
+    data, width, out = g.dim("data"), g.dim("width", width=1), g.dim("out")
+    trunk = g.linear(g.input("x", data, encoding="dense"), width, "trunk")
+    g.loss(g.linear(trunk, out, "readout"))
+    held = g.stop_gradient(trunk, "held")
+    g.return_inputs.append(g.norm(held, "norm", eps=0.0, gain=False))
+    d = derive_for(g, ADAM)
+    premise = norm_input_change("norm")
+    assert d.grad.get("norm") is None and d.delta.get("held") is not None and d.delta.get("norm") is not None
+    assert premise in d.stated and "rms_norm_output" in premise.consequence
+    assert floor_attained("gradient", "norm") not in d.stated
+
+    n = 64
+    x = torch.tensor([[1 / n, 0], [1, 0]], dtype=torch.float64)
+    dx = torch.tensor([[0, 1 / n], [0, 0]], dtype=x.dtype)
+    before, after = (torch_ops.norm(z, (-1,), eps=0.0) for z in (x, x + dx))
+    assert (after - before).square().mean() > 0.25
+    assert (after - before).square().mean() > 4 * dx.square().mean() / x.square().mean()
 
 
 def test_graph_builders_are_the_primitives():

@@ -57,7 +57,8 @@ theorem prefix_chain (N : ℝ) (hNW : 0 < NW A r N) (I : Inst (V N) (H N) (D N) 
   have hln : ∀ s, meanSquare (H N * D N) (I.xh s) ≤ (q2 p V H D).1 N ∧
       ∀ c, meanSquare (H N * D N) (I.dxh c s) ≤ chq (q2 p V H D) c N := fun s => by
     obtain ⟨h1, h2⟩ := norm_local I.eps hC.eps.1 I.Γ I.dΓ (I.h s) (fun c => I.dh c s) (p.γ N) (p.aG N) (p.xl N)
-      hC.gain.1 hC.gain.2.1 hC.xpos.1 (hC.low.1 s) (fun c => chq (q1 p V H D) c N) (fun c => (hemb s).2 c)
+      hC.gain.1 hC.gain.2.1 hC.xpos.1 (hC.low.1 s) (hC.postDivisor.1 s)
+      (fun c => chq (q1 p V H D) c N) (fun c => (hemb s).2 c)
     refine ⟨h1, all_ch (f := fun c => meanSquare (H N * D N) (I.dxh c s)) ?_ ?_ ?_ ?_⟩
     · have := h2 0; simpa [Inst.dxh, q2, relQ, chq0] using this
     · have := h2 1; simpa [Inst.dxh, q2, relQ, chq1] using this

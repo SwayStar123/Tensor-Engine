@@ -95,7 +95,8 @@ theorem res_y_bounds (M0 M1 : ℝ)
     linarith [hdO c]
   refine ⟨hdres, fun c => ?_⟩
   obtain ⟨-, hnl⟩ := norm_local (net N ω).epsf (hC.eps.2) (net N ω).Γf (net N ω).dΓf (net N ω).res (net N ω).dres
-    (p.γf N) (p.aGf N) (p.xlf N) hC.gain.2.2.1 hC.gain.2.2.2 hC.xpos.2 hC.low.2 (fun _ => 2 * (Ch + Co)) hdres
+    (p.γf N) (p.aGf N) (p.xlf N) hC.gain.2.2.1 hC.gain.2.2.2 hC.xpos.2 hC.low.2 hC.postDivisor.2
+    (fun _ => 2 * (Ch + Co)) hdres
   refine (hnl c).trans ?_
   have hmin : min (4 * (2 * (Ch + Co)) / p.xlf N) 4 ≤ 4 := min_le_right _ _
   have hg2 := sq_nonneg (p.γf N)

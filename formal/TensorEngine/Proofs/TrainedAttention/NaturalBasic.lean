@@ -66,6 +66,9 @@ structure Struct (p : Par) : Prop where
   mult : ∀ N : ℝ, 1 ≤ N → ∀ ω, (net N ω).ke = p.ke N ∧ (net N ω).kq = p.kq N ∧ (net N ω).kk = p.kk N ∧
     (net N ω).kv = p.kv N ∧ (net N ω).ko = p.ko N ∧ (net N ω).ku = p.ku N ∧ (net N ω).κ = p.κ N
   eps : ∀ N : ℝ, 1 ≤ N → ∀ ω, 0 ≤ (net N ω).eps ∧ 0 ≤ (net N ω).epsf
+  postDivisor : ∀ N : ℝ, 1 ≤ N → ∀ ω,
+    (∀ s c, 0 < meanSquare (H N * D N) (fun i => (net N ω).h s i + (net N ω).dh c s i) + (net N ω).eps) ∧
+    ∀ c, 0 < meanSquare (H N * D N) (fun i => (net N ω).res i + (net N ω).dres c i) + (net N ω).epsf
   gains : ∀ N : ℝ, 1 ≤ N → ∀ ω, (∀ i, |(net N ω).Γ i| ≤ p.γ N) ∧ (∀ i, |(net N ω).Γf i| ≤ p.γf N)
   xpos : ∀ N : ℝ, 1 ≤ N → 0 < p.xl N ∧ 0 < p.xlf N
   last : ∀ N : ℝ, 1 ≤ N → ∀ ω, ∀ k, k ≤ (net N ω).qr

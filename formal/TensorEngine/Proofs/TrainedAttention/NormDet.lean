@@ -70,8 +70,8 @@ theorem sqrt_ms_diff_sq_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n
     _ ≤ Real.sqrt (meanSquare n (fun i => u i - v i)) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) habs 2
     _ = _ := Real.sq_sqrt (meanSquare_nonneg _ _)
 
-/-- The relative change of the RMS norm: ms(N(u) − N(v)) ≤ 4 ms(u − v) / (ms v + ε) (NormLip.lean's lemma). -/
-theorem rmsnorm_change_le' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
+/-- Relative change in the totalised real model, with only the base divisor positive. -/
+theorem rmsnorm_change_le_total (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
     (hv : 0 < meanSquare n v + eps) :
     meanSquare n (fun i => rmsnorm eps u i - rmsnorm eps v i)
       ≤ 4 * meanSquare n (fun i => u i - v i) / (meanSquare n v + eps) := by
@@ -150,6 +150,13 @@ theorem rmsnorm_change_le' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n
     rw [div_le_div_iff_of_pos_right hv]
     linarith
 
+/-- With positive endpoint divisors, the relative RMS change has ms ≤ 4 ms(u − v) / (ms v + ε). -/
+theorem rmsnorm_change_le' (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (u v : Fin n → ℝ)
+    (_hu : 0 < meanSquare n u + eps) (hv : 0 < meanSquare n v + eps) :
+    meanSquare n (fun i => rmsnorm eps u i - rmsnorm eps v i)
+      ≤ 4 * meanSquare n (fun i => u i - v i) / (meanSquare n v + eps) :=
+  rmsnorm_change_le_total n eps heps u v hv
+
 /-- The norm's output with a gain bounded by γ has mean square at most γ². -/
 theorem ms_rmsnormGain_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G x : Fin n → ℝ) (γ : ℝ) (hG : ∀ i, |G i| ≤ γ) :
     meanSquare n (rmsnormGain eps G x) ≤ γ ^ 2 := by
@@ -160,10 +167,11 @@ theorem ms_rmsnormGain_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G x : Fin n 
     _ ≤ γ ^ 2 * 1 := mul_le_mul_of_nonneg_left (TrainedDeep.ms_rmsnorm_le n eps heps x) (sq_nonneg γ)
     _ = γ ^ 2 := mul_one _
 
-/-- **The norm's change**: the input moves by dh, the gain G (|G| ≤ γ) by dG (|dG| ≤ a); with ms(h) ≥ xl > 0,
-    ms(N_{G+dG}(h + dh) − N_G(h)) ≤ 2 γ² min(4 ms(dh)/xl, 4) + 2 a². -/
+/-- The norm change is bounded by the relative and saturated input changes and a separate entrywise gain-step cap.
+    The base moment is at least xl > 0 and the changed divisor must be positive, which can fail at zero epsilon. -/
 theorem norm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G dG h dh : Fin n → ℝ) (γ a xl : ℝ)
-    (hG : ∀ i, |G i| ≤ γ) (hdG : ∀ i, |dG i| ≤ a) (hxl : 0 < xl) (hh : xl ≤ meanSquare n h) :
+    (hG : ∀ i, |G i| ≤ γ) (hdG : ∀ i, |dG i| ≤ a) (hxl : 0 < xl) (hh : xl ≤ meanSquare n h)
+    (hpost : 0 < meanSquare n (fun i => h i + dh i) + eps) :
     meanSquare n (fun i => rmsnormGain eps (fun j => G j + dG j) (fun j => h j + dh j) i - rmsnormGain eps G h i)
       ≤ 2 * γ ^ 2 * min (4 * meanSquare n dh / xl) 4 + 2 * a ^ 2 := by
   set r' := rmsnorm eps (fun j => h j + dh j)
@@ -179,7 +187,7 @@ theorem norm_change_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (G dG h dh : Fin
   have h4 : meanSquare n r' ≤ 1 := TrainedDeep.ms_rmsnorm_le n eps heps _
   have hrel : meanSquare n (fun i => r' i - r i) ≤ 4 * meanSquare n dh / xl := by
     have hv : 0 < meanSquare n h + eps := by linarith
-    have := rmsnorm_change_le' n eps heps (fun j => h j + dh j) h hv
+    have := rmsnorm_change_le' n eps heps (fun j => h j + dh j) h hpost hv
     have ed : (fun i => (h i + dh i) - h i) = dh := by funext i; ring
     simp only [ed] at this
     refine this.trans ?_

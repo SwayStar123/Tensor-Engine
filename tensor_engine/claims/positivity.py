@@ -667,8 +667,6 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    ('residual', 'backward', 'add_backward', 0, 'in0: g'): {
-        "plain residual": lambda op, init: not op.attrs.get("normalized")},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1203,11 +1201,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
        ('upper_only: the relative change needs retained energy; an infinitesimal radial change vanishes at zero '
         'epsilon and can be attenuated at positive epsilon')
        for claim in ('l2_norm_output', 'rms_norm_output') for role in ('dx0-x0', 'dx0+sigma-x0')},
-    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + _OWN
+    **{('norm', 'delta', 'passthrough', 0, role):
+       "upper_only: the norm gain update weighted product premise bounds the gain's own update"
        for role in ('mu', 'mu+x0')},
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
-        'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
+        'upper_only: the norm gain update weighted product premise uses the floor-bound vector length',
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
        (f'conditional: {kind}_norm_backward given {shares}; '
         'floored divisor gradient at its mean moment at init'
@@ -1314,11 +1313,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'delta', 'passthrough', 0, 'dx0'):
         ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
          'cancel'),
-    ('residual', 'backward', 'add_backward', 0, 'in0: g'):
-        'conditional: add_backward given plain residual',
+    ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('residual', 'backward', 'normalized_residual_stream_backward', 0, 'in0: g'):
+        'upper_only: the stream multiplier or retained cotangent energy can vanish',
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
-        ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
-         ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),
+        'upper_only: the branch multiplier and projection can erase the cotangent on its support',
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
     # the max of the gain gradient's coherent and noise terms: each needed
     **{('residual', 'param_activation', 'gain_param_gradient', 0, role):
