@@ -266,14 +266,10 @@ ASSUMPTION_DISPOSITIONS = {
     "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
                                                "floored activation's input is a.s. at least a positive constant m, m "
                                                "not derived (its claims are proved on [m, inf))"),
-    "nonpositive input at " + PREFIX_MARK: ("structural at every step, derived from the graph "
-                                            "(`primitives.base.entry_ceiling`, in Python, not Lean): an on-range "
-                                            "activation's input is a.s. <= 0; its claims are proved on (-inf, 0] "
-                                            "(change and gradient as upper bounds only)"),
-    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
-                                             "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
-                                             "independence; the sub-Gaussian law is derived in Python, not Lean; "
-                                             "typical values reach the expectation only past width ~e^(2v)"),
+    "nonpositive input at " + PREFIX_MARK: ("the graph derives the input sign; the change bound assumes "
+                                            "nonpositive endpoints for every full and partial evaluation"),
+    "sub-Gaussian input at " + PREFIX_MARK: ("conditional moment and kurtosis bounds at every changed endpoint; "
+                                             "realized VJP upper bounds require a bounded weighted slope moment"),
     "bounded data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
                                                     "entries are bounded, |x| <= O(1); stated only where an "
                                                     "on-range activation's input premise rests on it"),
@@ -903,22 +899,12 @@ ASSUMPTION_DISPOSITIONS = {
                             "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
                                "(delta_rule_backward_*) are attained up to a constant"),
-    "attained gate change": ("conditional real-valued bound — each witnessed part and the whole change need a fixed "
-                             "energy share with both endpoints in [-2, 2], and the whole must retain the scale of "
-                             "the largest witnessed part (claims.act_lower.ACT_BOUNDED_DECAY_CHANGE_LOWER)"),
-    "whole activation change energy": ("conditional modelling assumption — the complete change meets the range "
-                                       "or moment hypotheses and retains the largest witnessed part's scale"),
-    "activation gradient independence": ("conditional modelling assumption — the backward lower reading uses "
-                                         "independent incoming gradients and the required input law or second moment "
-                                         "for a bound in expectation (act_backward_lower, act_gelu_backward_lower, "
-                                         "and exp's tail regimes)"),
+    "attained activation change": ("each realized aggregate keeps the energy of its largest witnessed part up to "
+                                   "a constant, and the executed activation retains a fixed share of its energy"),
+    "attained activation VJP": "the executed VJP retains a fixed share of every realized cotangent's energy",
     "Gaussian activation input": "conditional moment bound for sin on a centred Gaussian of bounded variance",
     "tanh input moments": "conditional bound from bounded second moment and fourth-moment ratio (act_tanh_lower)",
-    "ReLU6 input moments": ("conditional moment bound from symmetry, bounded second moment and bounded "
-                            "fourth-moment ratio (act_relu6_lower)"),
-    "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
-                               "backward_lower) is attained: its input's second moment is at most 1 and its incoming "
-                               "gradient is independent of the input"),
+    "ReLU6 forward energy": "entries in (0, 6] carry a fixed share of realized input energy",
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),

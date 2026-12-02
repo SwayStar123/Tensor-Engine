@@ -476,7 +476,7 @@ def test_a_gradient_built_only_by_damped_changes_stays_damped():
     r = _report(graph, SGD)
     assert r.damped == {"W_q": [1, 2, 3], "W_k": [1, 2, 3]}
     assert r.update("W_q", 2).status == "exact"
-    assert {change.status for change in r.change[1].values() if change is not None} == {"exact"}
+    assert r.change[1]["scores"].status == "exact"
 
 
 def test_uncertain_updates_do_not_taint_an_independent_branch():
@@ -654,7 +654,7 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
         f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
         f"{WHOLE_CHANGE_READ}"]
-    assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
+    assert r.change[0]["scores"].status == "exact"
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]
     assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"

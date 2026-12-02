@@ -5,7 +5,8 @@ from dataclasses import dataclass, replace
 from functools import reduce
 
 from . import fixpoint
-from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Checked, GradientScale
+from .assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION,
+                          NESTED_BUILT_SHARE, Checked, GradientScale)
 from .errors import DerivationError
 from .onset import orders
 from .exponents import ONE, Mono, mono_max
@@ -210,7 +211,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     accumulated: dict[str, Estimate] = {}     # accumulated change deficit per tensor
     uncertain_updates: dict[str, str] = {}   # parameter -> the status of an update read off a not-exact step
     bounded_reasons: list[str] = []           # why a step's shares are not exact (its changes are then not exact)
-    nested: list = []           # the steps' nested-share premises (`assumptions.nested_share`)
+    premises = [s for s in training.stated if s in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)]
     changes = []
     for k in range(1, steps + 1):
         for p in trained:
@@ -255,9 +256,11 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
             *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED))]
         bounded_reasons += bounded
-        nested += [s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE]
+        premises.extend(s for s in evaluated.stated
+                        if s.name == NESTED_BUILT_SHARE or s in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP))
         read = "upper_bound" if bounded else "exact"
-        step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]
+        step = {t: Estimate(v, _worse(read, "exact" if v == evaluated.attained_delta.get(t) else "upper_bound",
+                                     *(uncertain_updates[p] for p in update_dependencies[t]
                                                if p in uncertain_updates)))
                 if v is not None and (c := on.change.get(t)) is not None and c <= k else None
                 for t, v in evaluated.delta.items()}
@@ -270,7 +273,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                 accumulated[t] = gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
-    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(nested))))     # the damped steps' shares below 1
+    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(premises))))
     if bounded_reasons:
         d = replace(d, issues=d.issues + list(dict.fromkeys(bounded_reasons)))
     return Damping(d, G0, E, history, changes)

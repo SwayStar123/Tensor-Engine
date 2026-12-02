@@ -48,7 +48,7 @@ def act_identity_backward_identity : Prop :=
 def act_identity_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- ReLU as executed (`Ops.relu` = max(x, 0)) bounds whole-tensor output mean square by input mean square, with equality on nonzero nonnegative inputs. At init or in training, nonpositive inputs can give zero output at any input scale despite positive homogeneity. For a centred Gaussian entry of variance v the output second moment is v/2 (unit scaling).
+/-- Real ReLU (`Ops.relu`) preserves exactly the energy on positive entries, so its whole-tensor mean square is at most the input's, with equality for nonzero nonnegative inputs. A nonpositive sample at init or in training can give zero output. A centred Gaussian entry of variance v has output second moment v/2.
     Used by: rules.forward (act, relu: output scale <= input scale), constants.act_rms (relu).
     Read by (generated): constants.act_rms, primitives.act.Act.base_value, primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
@@ -62,7 +62,7 @@ def act_relu_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * ((1 : ℝ) / 2) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * ((1 : ℝ) / 2)
 
-/-- tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); `Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); |relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] is an upper bound only. So for an O(1)-bounded input the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways for tanh, silu and gelu; for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The pointwise upper bounds give the same whole-tensor upper bounds for any input. The displayed lower coefficients use an entrywise radius R. The lower claims in act_lower.py give separate bounds under Gaussian or symmetric input laws.
+/-- Real tanh, SiLU, exact GELU, ReLU6 and hardswish have whole-tensor output mean square at most the input's. On |x_i| <= R the first three retain squared fractions at least (1 + R)^-2, (1 + exp R)^-2 and Phi(-R)^2, respectively. Hardswish retains (1/2 - R/6)^2 for R <= 3. ReLU6 preserves entries in (0, 6]. An all-negative sample can erase its entire input, and a radius uniform over sizes can fail at init or in training. The float kernels approximate these maps.
     Used by: rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be O(1)).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
@@ -174,7 +174,7 @@ def act_exp_lipschitz_identity : Prop :=
 def act_exp_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) ms(dy) <= ms(expVjp(dy, x)) <= e^(2R) ms(dy), attained within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`).
+/-- For |x_i| <= R the real exp VJP gives exp(-2R) ms(g) <= ms(expVjp(g, x)) <= exp(2R) ms(g). Take x = 0 and g = 1 for a nonzero witness. A uniform range may fail at init or in training. The float kernel can underflow even on a fixed range.
     Used by: rules.backward (act, exp: the input's gradient is the output's times exp of the input).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
@@ -203,8 +203,8 @@ def act_exp_subgaussian_forward_identity : Prop :=
 def act_exp_subgaussian_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and the changed input) and E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2), with D = exp(x + d) - exp x: E D^2 <= 4 k e^(4v) E d^2 and E d^2 <= 2 k e^(4v) E D^2, and E D^2 is finite. Upper: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so D^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) (Cauchy-Schwarz, by AM-GM). Lower: |e^a - e^b| >= |a - b| e^(min(a, b)), so d^2 <= D^2 (e^(-2x) + e^(-2(x+d))) and 2 t d^2 <= t^2 D^2 + d^2 (e^(-2x) + e^(-2(x+d))) for t > 0, the same Cauchy-Schwarz bound at y = -x, -(x + d). So the change's exponent is attained for v, k = O(1); no decorrelation of d from x needed. In expectation per entry.
-    Used by: rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent).
+/-- For a matched real input and change (x, d), assume E exp(±4x), E exp(±4(x + d)) <= exp(8v) and E[d^4] <= k^2 E[d^2]^2 for k >= 0. For D = exp(x + d) - exp x, E[D^2] is finite, E[D^2] <= 4 k exp(4v) E[d^2] and E[d^2] <= 2 k exp(4v) E[D^2]. The bounds also apply under the uniform law on matched tensor entries. Constant x = 0 and d = 1 give a nonzero witness. Uniform moment bounds can fail at init or in training, separately at each partial endpoint.
+    Used by: rules.delta (act, exp on a sub-Gaussian input).
     Read by (generated): primitives.act.Act.rule_set.delta.
     Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act._by_fn. -/
 def act_exp_subgaussian_change_identity : Prop :=
@@ -224,8 +224,8 @@ def act_exp_subgaussian_change_identity : Prop :=
 def act_exp_subgaussian_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
-    Used by: rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale).
+/-- For independent matched scalars g and x, with g square-integrable, x integrable and E exp(±2x) <= exp(2v), the real exp VJP retains between exp(-2v) and exp(2v) times E[g^2] in expectation. Take x = 0 and g = 1 for a nonzero witness. The moment or matching independence can fail at init or in training.
+    Used by: rules.backward (act, exp on a sub-Gaussian input).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act._by_fn. -/
 def act_exp_subgaussian_backward_identity : Prop :=
@@ -255,7 +255,7 @@ def act_exp_nonpositive_forward_identity : Prop :=
 def act_exp_nonpositive_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- exp is 1-Lipschitz on (-inf, 0]: |exp a - exp b| <= |a - b| for a, b <= 0 (exp a - exp b = exp b (e^(a-b) - 1) <= (a - b) exp a for b <= a, and exp a <= 1). So for a change d keeping every entry nonpositive, ms(exp(x + d) - exp x) <= ms(d). Deterministic; no lower bound (an entry driven to -inf stops moving), so the rule's [dx] is an upper bound here.
+/-- Real exp gives ms(exp(x + d) - exp x) <= ms(d) when x and x + d are entrywise nonpositive for that evaluation. This applies separately to full and partial changes. Full endpoints can stay nonpositive while a partial endpoint leaves the range. A nonzero change within the range gives a nonzero witness and the ratio can vanish as entries go to -infinity.
     Used by: rules.delta (act, exp on a nonpositive input: the output's change is at most the input's).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_exp_nonpositive_change_identity : Prop :=
@@ -266,8 +266,8 @@ def act_exp_nonpositive_change_identity : Prop :=
 def act_exp_nonpositive_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic, over a vector). Lower, in expectation for every entry (a random variable, not a vector): an output gradient entry g independent of a nonpositive input entry x with E x^2 <= M (the bounded-input requirement, read per entry): E[expVjp(g, x)^2] = E g^2 E[exp(x)^2], and exp(x)^2 >= e^(-2 sqrt(2M + 1)) (1 - x^2 / (2M + 1)) pointwise (the right side is <= 0 past |x| = sqrt(2M + 1)), so E[exp(x)^2] >= e^(-2 sqrt(2M + 1)) (M + 1) / (2M + 1) >= e^(-2 sqrt(2M + 1)) / 2: the gradient's exponent, attained for M = O(1). The independence is the premise act_backward_lower and act_exp_subgaussian_backward read.
-    Used by: rules.backward (act, exp on a nonpositive input: the input's gradient has the output gradient's scale).
+/-- For entrywise nonpositive real x, ms(expVjp(g, x)) <= ms(g). At each matched scalar entry, if g and x are independent, g is square-integrable and E[x^2] <= M, the expected VJP energy retains at least exp(-2 sqrt(2M + 1))/2 of E[g^2]. Uniform M and matching independence can fail at init or in training. The bound is nonzero at x = 0 and g = 1.
+    Used by: rules.backward (act, exp on a nonpositive input).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_exp_nonpositive_backward_identity : Prop :=
   (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
@@ -334,7 +334,7 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (`Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is an upper bound. A secant floor |act(x + d) - act(x)| >= s |d| on entries carrying a fixed fraction theta > 0 of the change's squared energy gives a lower bound s^2 theta ms(d) when s > 0.
+/-- For the listed real activations and any x and d, ms(act(x + d) - act(x)) <= c^2 ms(d), with c = `lipschitz_<activation>` and leaky ReLU slope in [0, 1]. A nonzero change within ReLU's positive region attains its bound. Changes on flat regions can vanish at init or in training. Float32 kernels approximate these maps and rounding can exceed the real secant bound. The quantitative certificate uses the separate registry constants `Activation.lipschitz`.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
@@ -405,7 +405,7 @@ def act_backward_adjoint_identity : Prop :=
         HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.leakyRelu s (x i + t * v i))
           (∑ i, Ops.leakyReluVjp s (dy i) (x i) * v i) 0
 
-/-- The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by tests/test_lean_differential_elementwise.py; `Ops.<act>Vjp`, with torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor with |factor| <= c, c = `backward_<activation>`: relu 1, relu6 1, tanh 1, sin 1, abs 1, leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) (ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, `act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an upper bound. A slope floor |phi'| >= s > 0 on entries carrying a fixed fraction theta > 0 of the incoming gradient's squared energy gives a lower bound s^2 theta ms(dy).
+/-- The real `Ops.<act>Vjp` maps use the registered kink choices and multiply the cotangent entrywise. For every input and cotangent, ms(vjp) <= c^2 ms(dy), with c = `backward_<activation>` and leaky ReLU slope in [0, 1]. A nonzero cotangent on active ReLU entries attains its bound. Cotangents on flat entries can vanish at init or in training. Torch kernels approximate these maps.
     Used by: rules.backward (act: the input gradient's scale is bounded by the output gradient's).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_backward_identity : Prop :=

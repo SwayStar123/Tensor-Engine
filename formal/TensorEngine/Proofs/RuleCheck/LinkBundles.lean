@@ -107,9 +107,8 @@ theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLay
           (hX2 N) (horth N) (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn fi hN]
         simp only [CQ]; ring⟩
 
-/-- `ReluClaims` (the shape the corollaries use for relu and for the bounded activations) for a real activation that
-    claims.ACT_LIPSCHITZ covers and that vanishes at zero, from that claim (forward at the base point 0, and the
-    change). -/
+/-- The real forward and channel bounds for activations vanishing at zero, from ACT_LIPSCHITZ
+    and the separate ACT_IDENTITY_CHANGE claim. -/
 theorem reluClaims_of_real (f : String)
     (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨
       f = "gelu_tanh" ∨ f = "sin" ∨ f = "abs") {n : ℝ → ℕ}

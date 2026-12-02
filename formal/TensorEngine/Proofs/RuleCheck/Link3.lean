@@ -115,7 +115,8 @@ theorem fwdHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     (hX : MsInt Ω n X) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
   FwdHypPrim.actRelu hk hf (EQ_nonneg n X) 1 (fun N _ =>
-    EQ_le_one _ X hX 1 N (fun ω => act_relu_forward_identity_holds.2.1 (n N) (X N ω)))
+    EQ_le_one _ X hX 1 N (fun ω => by
+      simpa only [one_mul] using act_relu_forward_identity_holds.2.1 (n N) (X N ω)))
 
 /-- tanh, from claims.ACT_BOUNDED_FORWARD: ms(tanh x) ≤ ms x for every input. -/
 theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "tanh")

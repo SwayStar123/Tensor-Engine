@@ -6,8 +6,8 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, Graph, measurable, torch_ops
-from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, CHANGE_CHANNEL_ENERGY, GAUSSIAN_ACT_INPUT,
-                                       RELU6_INPUT_MOMENTS, SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, GAUSSIAN_ACT_INPUT,
+                                       RELU6_FORWARD_ENERGY, SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VANISHING_Z_DOT)
 from tensor_engine.claims import ACT_RELU6_LOWER, ACT_TANH_LOWER, positivity
 from tensor_engine.claims.attainment import Key, Reading
 from tensor_engine.exponents import ONE
@@ -77,7 +77,7 @@ def test_relu_backward_control_cotangent_lives_on_the_inactive_half():
     a = g.act(z, "relu", "a")
     b = g.act(g.scale(z, ONE, "neg", base_factor=-1.0), "relu", "b")
     g.loss(g.linear(g.mul(a, b), g.dim("out"), "W_out"))
-    assert ACT_GRADIENT_INDEPENDENCE in derive_for(g, ADAM).stated
+    assert ATTAINED_ACT_VJP in derive_for(g, ADAM).stated
 
 
 def test_relu_backward_control_broadcast_gaussian_has_no_sample_lower_bound():
@@ -102,7 +102,7 @@ def test_relu_forward_control_can_erase_all_input_energy():
 
 @pytest.mark.parametrize("fn, claim, cap, premise", [
     ("tanh", ACT_TANH_LOWER, 2, TANH_INPUT_MOMENTS),
-    ("relu6", ACT_RELU6_LOWER, 36, RELU6_INPUT_MOMENTS),
+    ("relu6", ACT_RELU6_LOWER, 36, RELU6_FORWARD_ENERGY),
 ])
 def test_forward_lower_control_symmetric_spikes(fn, claim, cap, premise):
     for width in (128, 512):
@@ -120,21 +120,34 @@ def test_forward_lower_control_symmetric_spikes(fn, claim, cap, premise):
     assert premise in derive_for(g, ADAM).stated
 
 
-def test_activation_law_premises_match_the_lower_rows():
+def test_relu6_symmetric_marginals_do_not_give_realized_forward_attainment():
+    for width in (64, 1024):
+        draws = torch.tensor([-1.0, 1.0]).unsqueeze(1).expand(2, width)
+        out = torch_ops.act(draws, "relu6")
+        assert (draws.pow(2).mean(dim=1) == 1).all() and (draws.pow(4).mean(dim=0) == 1).all()
+        assert torch.equal(draws[0], -draws[1])
+        assert torch.equal(out.pow(2).mean(dim=1), torch.tensor([0.0, 1.0]))
+        keep = (0 < draws) & (draws <= 6)
+        assert torch.equal(out, draws * keep)
+
+
+def test_activation_premises_match_the_lower_rows():
     expected = {
-        ACT_GRADIENT_INDEPENDENCE: {("backward", fn) for fn in (
-            "relu", "silu", "gelu", "tanh", "sigmoid", "exp (subgaussian)", "exp (nonpositive)")},
+        ATTAINED_ACT_VJP: {("backward", fn) for fn in (
+            "relu", "silu", "gelu", "tanh", "sigmoid", "bounded_decay", "exp", "exp (subgaussian)",
+            "exp (nonpositive)")},
         GAUSSIAN_ACT_INPUT: {("forward", "sin")},
         TANH_INPUT_MOMENTS: {("forward", "tanh")},
-        RELU6_INPUT_MOMENTS: {("forward", "relu6")},
-        CHANGE_CHANNEL_ENERGY: {("delta", "exp"), ("delta", "exp (subgaussian)")},
+        RELU6_FORWARD_ENERGY: {("forward", "relu6")},
+        ATTAINED_ACT_CHANGE: {("delta", fn) for fn in ("identity", "leaky_relu", "bounded_decay", "exp",
+                                                       "exp (subgaussian)")},
     }
     for premise, rows in expected.items():
         selected = {key for key, reading in positivity.READINGS.items() if reading is premise}
         assert {(key[1], key[4].split(":")[0]) for key in selected} == rows
-        assert {positivity.attains(*key)[1] for key in selected} == set(premise.consequence)
         for key in selected:
-            claim = positivity.attains(*key)[1]
+            how, basis = positivity.attains(*key)
+            claim = basis if how == "lower" else key[2]
             read = Reading(((Key(*key),),), frozenset({claim}))
             row = RowInfo(0, "activation reading", "init" if key[1] == "forward" else "local",
                           None, "a", "a", "act", key[1] == "forward", cites=((read,),))

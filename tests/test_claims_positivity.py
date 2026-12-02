@@ -35,7 +35,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import ATTAINED_ACT_VJP, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -925,11 +925,11 @@ def test_known_cancellation_cases_are_upper_only():
     assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
-    for fn in ("relu", "tanh", "sigmoid", "silu"):
-        assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == ("lower", "act_backward_lower")
-    # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
+    for fn in ("relu", "tanh", "sigmoid", "silu", "gelu"):
+        assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == (
+            "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
+    # Exact GELU forward has a symmetric-law bound.
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
-    assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
@@ -1051,9 +1051,7 @@ def test_normalized_residual_lower_matches_the_rule():
 
 @pytest.mark.parametrize("bounded", [True, False])
 def test_exp_terms_read_the_claims_of_its_input_law(bounded):
-    """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output
-    (`assumptions.bounded_input_range`), all attained; on a sub-Gaussian linear map (`assumptions.subgaussian_input`)
-    its sub-Gaussian claims, all attained (Jensen, E x >= -v; the change by the MGF bound at -4)."""
+    """Exp selects its range or sub-Gaussian claims. Change attainment needs aggregate energy in either regime."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
@@ -1065,7 +1063,7 @@ def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     table = attainment.attains_table()
     assert {key[1:3] for key in keys} == set(zip(("forward", "delta", "backward"), claims))
     assert {key[1]: table[key][0] for key in keys} == {
-        "forward": "lower", "delta": "lower", "backward": "lower"}
+        "forward": "lower", "delta": "conditional", "backward": "conditional"}
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():

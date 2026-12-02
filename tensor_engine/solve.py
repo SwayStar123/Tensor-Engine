@@ -5872,7 +5872,6 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -7455,8 +7454,8 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
                       factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
-    """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
-    scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
+    """`evaluate` at resolved assumptions, e.g. a derivation's own with another gradient scale.
+    Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
         return _resolved(graph, scales, assumptions, factors, unsettled, limit)
@@ -7577,6 +7576,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
+    d.stated += tuple(s for s in _init_structure(graph, zero).readings() if s not in d.stated)
     return _settled(d, unsettled)
 
 
@@ -9187,7 +9187,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             bounds = [v for v in rest.values() if v is not None]
             ctx.unattained_change[out.name] = mono_max(bounds) if bounds else None
         values = [v for v in attained.values() if v is not None]
-        # For conditional activation changes, `READINGS` supplies the full change's bound in terms of these parts.
+        # Activation lower readings use the aggregate energy premise in `READINGS`.
         ctx.attained_change[out.name] = mono_max(values) if values else None
         own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None

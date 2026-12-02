@@ -47,8 +47,8 @@ def act_silu_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- The backward maps as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`) are dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X (both measurable; at init: gradient independence), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and the constant E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = P(z > 0) = 1/2 (v != 0; torch's relu'(0) = 0 is a null event), E[tanh'(z)^2] = E[sech^4 z] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2), E exp(-2z^2) = 1/sqrt(1 + 4v)), E[sigmoid'(z)^2] = E[sech^4(z/2)]/16 >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8 (silu'(z)^2 + silu'(-z)^2 >= 1/4: silu' >= sigma >= 1/2 on z >= 0); (3) any law in L^2 (no symmetry): E[tanh'(X)^2] >= exp(-2 E[X^2]) and E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16 (the tangent line of exp). Exponent reading: with E[G^2] = N^(2 gamma) and v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh: 1/sqrt(5) >= 1/3), 1/32 (sigmoid: 1/(16 sqrt 2) >= 1/32), 1/8 (silu): the rule's [g] is attained (relu and silu at every input scale; tanh and sigmoid lose a factor ~ N^(-xi) for xi > 0, saturation).
-    Used by: ATTAINS (act backward, relu / tanh / sigmoid / silu: the [g] term of `act_backward` is attained); coefficient certificates (the gradient readings through tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D). -/
+/-- For the real ReLU, tanh, sigmoid and SiLU VJPs, let G and X be independent measurable scalars at the same entry with finite second moments. Then E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2]. For centred Gaussian X with 0 < v <= 1 the slope moments are bounded below by 1/2, 1/3, 1/32 and 1/8 respectively. For any law with m = E[X^2], the tanh and sigmoid slope moments are at least exp(-2m) and exp(-m/2)/16. G = 1 gives a nonzero witness. The law, moment bound or matching independence can fail at init or in training.
+    Used by: special case of attained activation VJP in expectation; coefficient certificates (`act_gaussian_brackets`, moments ...D). -/
 def act_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
       ∫ ω, (Ops.reluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.reluVjp 1 (X ω)) ^ 2 ∧
@@ -91,8 +91,8 @@ def act_gelu_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.gelu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.gelu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). (1) For an incoming gradient G independent of the pre-activation X (both measurable; at init: gradient independence), E[geluVjp(G, X)^2] = E[G^2] E[gelu'(X)^2] exactly. (2) Gaussian z ~ N(0, v), every v >= 0: 1/4 <= E[gelu'(z)^2] <= 13/16, from gelu'(-z) = 1 - gelu'(z) (so gelu'(z)^2 + gelu'(-z)^2 = a^2 + (1 - a)^2 >= 1/2) and -1/4 <= gelu' <= 5/4 (so a^2 + (1 - a)^2 <= 13/8). Exponent reading: with E[G^2] = N^(2 gamma), E[vjp^2] >= (1/4) N^(2 gamma) at every input scale (no saturation, like relu and silu): the rule's [g] is attained. The quadrature value at v = 1 is about 0.456 (and tends to 1/4 as v -> 0: gelu'(0) = 1/2).
-    Used by: ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates (`act_gaussian_brackets`, moment geluD). -/
+/-- For independent matched scalars G and X with finite second moments, the real GELU VJP satisfies E[geluVjp(G, X)^2] = E[G^2] E[gelu'(X)^2]. For centred Gaussian X of any variance the slope moment is in [1/4, 13/16]. G = 1 gives a nonzero witness. The law or matching independence can fail at init or in training.
+    Used by: special case of attained activation VJP in expectation; coefficient certificates (`act_gaussian_brackets`, moment geluD). -/
 def act_gelu_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
       ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
@@ -116,8 +116,8 @@ def act_leaky_relu_backward_lower_scaling : Prop :=
   ∀ (N γ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ), Ops.meanSquare n dy = (N ^ γ) ^ 2 →
     s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 
-/-- Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in [0, 1] is monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and ms(leakyRelu(x + d) - leakyRelu(x)) >= s^2 ms(d) for every x and d (the matching upper bound is `act_lipschitz`). Deterministic, no input law, no assumption on the size of d. Exponent reading: at the registry's slopes s in (0, 1], with ms(d) = N^(2 delta), the change's mean square is >= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2.
-    Used by: ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained). -/
+/-- Real leaky ReLU with negative slope s in [0, 1] gives ms(output change) >= s^2 ms(d) for any input change d. A nonzero change within the negative half-line attains the bound for s > 0. Equal and opposite input channels can cancel in their aggregate at init or in training.
+    Used by: special case of attained activation change for a given real input change. -/
 def act_leaky_relu_change_lower_identity : Prop :=
   ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ),
     s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
@@ -128,8 +128,8 @@ def act_leaky_relu_change_lower_scaling : Prop :=
     s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
       ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
-/-- The executed decay gate's backward (`Ops.boundedDecayVjp`, torch autograd of min(exp(-5 sigmoid x), 1 - 2^-24)) is dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2]; (2) pointwise phi'(x)^2 >= c (1 - x^2 / 4), c = 25 e^-10 / 121 (on |x| <= 2 the gate is below its cap, exp(-5 sigmoid x) >= e^-5 and sigmoid x (1 - sigmoid x) >= 1/11), so any law in L^2 has E[phi'(X)^2] >= c (1 - E[X^2] / 4). Exponent reading: with E[G^2] = N^(2 gamma) and E[X^2] <= N^(2 xi), xi <= 0: E[vjp^2] >= (3 c / 4) N^(2 gamma), the rule's [g] attained.
-    Used by: ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained given `attained gate gradient`: E x^2 <= 1, gradient independent of x). -/
+/-- At a matched scalar entry, independent measurable G and X with finite second moments give E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] for the real decay gate. Its slope squared is at least c (1 - x^2 / 4), with c = 25 e^-10 / 121. If E[X^2] <= 1 at each matched entry, the expected VJP energy there retains at least 3c/4 of E[G^2]. G = 1 and X = 0 give a nonzero witness. The moment or independence can fail at init or in training, and capped entries can pass zero.
+    Used by: special case of attained activation VJP in expectation. -/
 def act_bounded_decay_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
       ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
@@ -143,7 +143,7 @@ def act_bounded_decay_backward_lower_scaling : Prop :=
     75 * Real.exp (-10) / 484 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
 /-- Finite-tensor bound for the real-valued gate `Ops.boundedDecay`. The total output change energy is at least c^2 times the input change energy on any set of entries with both endpoints in a fixed compact interval below the cap. The secant floor c = 5 e^-5 / 11 works on [-2, 2]. A fixed positive energy share on these entries preserves the input change exponent in real arithmetic. A change can move in-range entries alongside capped ones, or miss the interval at init or in training. Floating-point rounding can erase an in-range change.
-    Used by: ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given `attained gate change` for the witnessed parts and whole change). -/
+    Used by: special case of attained activation change for a given real input change. -/
 def act_bounded_decay_change_lower_identity : Prop :=
   (∀ a b : ℝ, -2 ≤ a → a ≤ 2 → -2 ≤ b → b ≤ 2 →
       5 * Real.exp (-5) / 11 * |a - b| ≤ |Ops.boundedDecay a - Ops.boundedDecay b|) ∧
@@ -164,8 +164,8 @@ def act_bounded_decay_change_lower_scaling : Prop :=
     25 * Real.exp (-10) / 121 * θ * (N ^ ((1 : ℝ) * δ)) ^ 2
       ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
 
-/-- ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/2, b = 1/48, hi = 1/2: pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1: the rule's [x] is attained with constant 23/48. For x > 0 relu6 saturates, which the requirement excludes. For any symmetric law with finite fourth moment, l E[z^2] / 2 <= E[relu6(z)^2] + l^2 E[z^4] / 144. Bounded second moments and bounded fourth-moment ratios give a positive relative lower bound for sufficiently small fixed l. A symmetric nonzero two-point law witnesses it. Symmetry or the moment bounds can fail at init or in training.
-    Used by: ATTAINS (act forward, relu6: the [x] term of its forward rule is attained, for x <= 0). -/
+/-- For symmetric Z with finite fourth moment, l E[Z^2]/2 <= E[relu6(Z)^2] + l^2 E[Z^4]/144 for 0 <= l <= 1. Uniform E[Z^2] <= M and E[Z^4] <= k E[Z^2]^2 give a positive relative bound for small fixed l. A symmetric law on {-1, 1} witnesses it. Symmetry and moment bounds can fail at init or in training. For a centred Gaussian of variance v <= 1 the coefficient is 23/48. A realized tensor retains at least its input energy on (0, 6], which ReLU6 preserves entrywise.
+    Used by: AbsInt Gaussian moment witness. -/
 def act_relu6_lower_identity : Prop :=
   (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
       l * ((1 : ℝ) / 2) * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * ((1 : ℝ) / 48) * (v : ℝ) ^ 2) ∧
@@ -208,7 +208,7 @@ def act_hardswish_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂μ ∧
       ∫ z, (Ops.hardswish z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1, b = 1, hi = 1: E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1/2: the rule's [x] is attained with constant 1/4. For x > 0 sin saturates, which the requirement excludes.
+/-- For Z ~ N(0, v), E[sin(Z)^2] = (1 - e^(-2v))/2, between l v - l^2 v^2 and v for every l in [0, 1]. For v <= 1, l = 1/2 gives the lower bound v/4, positive for v > 0. The Gaussian and uniform variance premises can fail at init or in training.
     Used by: ATTAINS (act forward, sin: the [x] term of its forward rule is attained, for x <= 0). -/
 def act_sin_lower_identity : Prop :=
   (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),

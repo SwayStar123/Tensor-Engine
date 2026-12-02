@@ -1304,11 +1304,9 @@ def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn} of an input whose entries the graph's structure keeps <= 0 at every size and step "
         "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
         "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
-        f"requirement) but no derived range below. Its rules cite {', '.join(claims)}: the forward is Theta(1) "
-        "from the mean square alone, and so is the gradient's ratio to the output's, per entry in expectation "
-        "under activation gradient independence; "
-        "the change is bounded above by the input's (exp is 1-Lipschitz there), its lower bound not derived "
-        "(entries can sink toward -inf).",
+        f"requirement) but no derived range below. Its rules cite {', '.join(claims)}. The change bound assumes "
+        "both endpoints x and x + d are entrywise nonpositive for every full or partial change the solver reads, "
+        "including auxiliary channel evaluations.",
         consequence=claims)
 
 
@@ -1339,11 +1337,11 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds: the MGF "
         "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "
         "hold whatever the mean) and at lambda = 4 and -4 at both endpoints of every partial or whole change read, "
-        "taken to persist through training. Each such change has entry kurtosis E d^4 / (E d^2)^2 <= k^2 "
-        "(Cauchy-Schwarz, so no "
-        "decorrelation of the change from the input is needed). The backward lower bound also reads activation "
-        "gradient independence. Typical "
-        "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
+        "taken to persist through training. Each such change satisfies E d^4 <= k^2 (E d^2)^2. "
+        "For realized forward and change readings the moment bounds must hold for the uniform law on the tensor's "
+        "entries, pairing x and d at the same index. A VJP upper bound in expectation uses independent matched "
+        "scalar entries x and g with square-integrable g. A realized VJP upper reading needs a uniformly bounded "
+        "cotangent-weighted mean of the squared slope (for exp, sum_i g_i^2 exp(2 x_i) / sum_i g_i^2 for nonzero g).",
         consequence=cited)
 
 
@@ -2031,31 +2029,16 @@ SYMMETRIC_ACT_INPUT = Stated(
     consequence=("act_silu_lower", "act_gelu_lower", "act_gelu_tanh_lower", "act_hardswish_lower",
                  "act_hardsigmoid_forward"))
 
-ACT_GRADIENT_INDEPENDENCE = Stated(
-    "activation gradient independence",
-    "where the backward lower bound is read, at init or in training, each incoming gradient entry is independent "
-    "of its pre-activation and has finite second moment, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]. "
-    "For ReLU, SiLU and GELU the lower reading uses a centred Gaussian "
-    "pre-activation, with positive variance for ReLU so P(x > 0) = 1/2. For tanh and sigmoid it uses a uniform "
-    "bound on E[x^2] along the ray. Exp uses the input law from its regime premise. The bound is per entry in "
-    "expectation. To read it at a sample, the gradient must retain a fixed share of its energy on entries with "
-    "slope bounded away from zero, or the moments must concentrate. A single Gaussian broadcast across width "
-    "passes no ReLU gradient on half the draws, even with an independent all-ones cotangent.",
-    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
-                 "act_exp_nonpositive_backward"))
-
 TANH_INPUT_MOMENTS = Stated(
     "tanh input moments",
     "at init, each entry has finite fourth moment, m = E[x^2] <= M and E[x^4] <= k m^2 with fixed M and k "
     "along the ray. The tanh output second moment is at least m / (1 + k M).",
     consequence=("act_tanh_lower",))
 
-RELU6_INPUT_MOMENTS = Stated(
-    "ReLU6 input moments",
-    "at init, each entry has a symmetric law with finite fourth moment, m = E[x^2] <= M and E[x^4] <= k m^2 "
-    "for fixed M and k along the ray. For 0 < l <= 1 the output second moment is at least "
-    "(l / 2 - l^2 k M / 144) m, positive relative to m for sufficiently small fixed l.",
-    consequence=("act_relu6_lower",))
+RELU6_FORWARD_ENERGY = Stated(
+    "ReLU6 forward energy",
+    "at init, entries of the realized input in (0, 6] carry a fixed positive fraction of its squared energy, "
+    "uniformly along the scaling axes. ReLU6 preserves those entries exactly.")
 
 GAUSSIAN_ACT_INPUT = Stated(
     "Gaussian activation input",
@@ -2079,32 +2062,22 @@ ATTAINED_MEMORY_SUM = Stated(
     "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
     consequence=("delta_rule_readout_moment", "delta_rule_state_bound"))
 
-CHANGE_CHANNEL_ENERGY = Stated(
-    "whole activation change energy",
-    "whenever a channel or retained part is used to lower-bound an activation's full change, the complete input "
-    "change has mean square at least a fixed positive multiple of the largest witnessed input part's mean square, "
-    "uniformly along the ray. Compare expected mean squares where the bound is in expectation. The activation's "
-    "lower-bound hypotheses apply to that complete input change and to each part evaluated by the rule.",
-    consequence=("act_exp_lipschitz", "act_exp_subgaussian_change"))
+ATTAINED_ACT_CHANGE = Stated(
+    "attained activation change",
+    "for every realized input change the solver witnesses, including each partial channel, the shared and propagated "
+    "changes, the own aggregate and the full change, the executed activation change keeps a fixed positive fraction "
+    "of that input change's squared energy. Each input aggregate read at the largest witnessed part also keeps a "
+    "fixed positive fraction of that part's energy. Both fractions are uniform along the scaling axes.",
+    special_cases=("act_identity_change", "act_leaky_relu_change_lower", "act_bounded_decay_change_lower",
+                   "act_exp_lipschitz", "act_exp_subgaussian_change"))
 
-ATTAINED_GATE_CHANGE = Stated(
-    "attained gate change",
-    "every witnessed input part and the complete input change d each have a fixed positive share theta of their "
-    "squared energy on entries with both x and x + d in [-2, 2], using that change's own endpoints. When the solver "
-    "uses the largest witnessed part for the whole change, the complete input change's mean square is at least a "
-    "fixed positive multiple of that part's. These bounds are uniform along the ray. The real-valued gate yields "
-    "ms(output change) >= (5 e^-5 / 11)^2 theta ms(d). Capped entries can lose all change, and rounding can erase "
-    "even an in-range change.",
-    consequence=("act_bounded_decay_change_lower",))
-
-ATTAINED_GATE_GRADIENT = Stated(
-    "attained gate gradient",
-    "a decay gate's input x has mean square at most 1 and its incoming gradient is independent of x, so its backward "
-    "reaches the [g] term in expectation (act_bounded_decay_backward_lower: E[g^2 phi'(x)^2] >= "
-    "c (1 - E x^2 / 4) E g^2). The "
-    "BOUNDED_INPUT requirement fixes only x's exponent (<= 0), not this constant: an O(1) input on the gate's cap "
-    "(x <= -19, e.g. tanh(.) - 25) has phi' = 0 there and passes no gradient",
-    consequence=("act_bounded_decay_backward_lower",))
+ATTAINED_ACT_VJP = Stated(
+    "attained activation VJP",
+    "at init and in training, the executed activation VJP of every realized incoming cotangent the solver reads, "
+    "including each partial or aggregate cotangent, keeps a fixed positive fraction of that cotangent's squared "
+    "energy, uniformly along the scaling axes.",
+    special_cases=("act_backward_lower", "act_gelu_backward_lower", "act_bounded_decay_backward_lower",
+                   "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"))
 
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",

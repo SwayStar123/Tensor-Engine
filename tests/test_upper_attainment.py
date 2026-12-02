@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, parameterize
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, GradientScale
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.model_zoo.models import mlp
@@ -14,11 +14,10 @@ from tensor_engine.solve import evaluate_resolved, unattained_paths
 
 
 @pytest.mark.parametrize("act, how, weak", [("gelu_tanh", "upper_only", {"W_in", "W_h1"}),
-                                            ("relu6", "upper_only", {"W_in", "W_h1"}), ("relu", "lower", set())])
+                                            ("relu6", "upper_only", {"W_in", "W_h1"}), ("relu", "conditional", set())])
 def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
     """The first layer's gradient flows through both activations' backward (`act_backward`): gelu_tanh's and relu6's
-    entries are upper_only, so the weights upstream of an activation read one-sided coefficients; relu's is a lower
-    bound (`act_backward_lower`), so none does."""
+    entries are upper_only, so the upstream weights read one-sided coefficients. ReLU's VJP has a stated lower premise."""
     assert attains_table()[("act", "backward", "act_backward", 0, f"{act}: in0: g")][0] == how
     d = derive_for(mlp(2, act, biases=False), ADAM)
     assert d.unattained_grads[0] == weak
@@ -27,14 +26,16 @@ def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
 
 
 @pytest.mark.parametrize("act, claim, how", [("relu", "act_lipschitz", "upper_only"),
-                                           ("identity", "act_identity_change", "exact")])
+                                           ("identity", "act_identity_change", "conditional"),
+                                           ("leaky_relu", "act_lipschitz", "conditional")])
 def test_attained_change_excludes_the_unattained_act_term(act, claim, how):
-    """ReLU's upper-only change bounds the remainder. Identity preserves the witnessed upstream change."""
+    """ReLU's upper-only change bounds the remainder. The lower routes require aggregate energy retention."""
     assert attains_table()[("act", "delta", claim, 0, f"{act}: dx0")][0] == how
     d = derive_for(mlp(2, act, biases=False), ADAM)
     assert d.attained_delta["W_in"] == d.delta["W_in"]
-    if how == "exact":
-        assert d.attained_delta["h0"] == d.delta["h0"]
+    if how == "conditional":
+        assert ATTAINED_ACT_CHANGE in d.stated
+        assert d.delta["h0"] is not None and d.attained_delta["h0"] == d.delta["h0"]
     else:
         assert d.attained_delta.get("h0") is None and d.unattained_delta["h0"] == d.delta["h0"]
 
@@ -46,7 +47,7 @@ def _init_width(g):
     return bounds(d, init, "width", None)
 
 
-@pytest.mark.parametrize("act, how", [("relu6", "upper_only"), ("relu", "lower")])
+@pytest.mark.parametrize("act, how", [("relu6", "upper_only"), ("relu", "conditional")])
 def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(act, how):
     """The mixing B's gradient reads `COEFFICIENT_GRADIENT` (counted, discounted at init along width: two-sided there,
     `bound_types._independence_counts`). A second reader of B whose backward entry is upper_only (relu6's `act_backward`)

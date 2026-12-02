@@ -20,9 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, CHANGE_CHANNEL_ENERGY,
+from ..assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, ATTAINED_SCORE_SCALE,
                            COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, RELU6_INPUT_MOMENTS,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, RELU6_FORWARD_ENERGY,
                            SYMMETRIC_ACT_INPUT, TANH_INPUT_MOMENTS, VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
@@ -769,14 +769,17 @@ COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equico
 _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; a lower bound needs a secant floor on a fixed share of change energy"
-_NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
+_NO_BACKWARD_LOWER = "upper_only: a lower bound needs a slope floor on a fixed share of cotangent energy"
+_ACT_CHANGE = f" given {ATTAINED_ACT_CHANGE.name}"
+_ACT_VJP = f" given {ATTAINED_ACT_VJP.name}"
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
     ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'lower: act_hardswish_lower',
-    ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'): 'lower: act_relu6_lower',   # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'):
+        f'conditional: act_bounded_forward given {RELU6_FORWARD_ENERGY.name}',
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
@@ -801,42 +804,41 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
-    ('act', 'delta', 'act_identity_change', 0, 'identity: dx0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): 'lower: act_leaky_relu_change_lower',
+    ('act', 'delta', 'act_identity_change', 0, 'identity: dx0'): 'conditional: act_identity_change' + _ACT_CHANGE,
+    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): 'conditional: act_lipschitz' + _ACT_CHANGE,
+    ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): 'conditional: act_lipschitz' + _ACT_CHANGE,
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
-    # E d^2 <= 2 k e^(4v) E (exp(x + d) - exp x)^2 (the MGF bound at -4 and the change's kurtosis)
-    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',
+    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'conditional: act_exp_lipschitz' + _ACT_CHANGE,
+    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'):
+        'conditional: act_exp_subgaussian_change' + _ACT_CHANGE,
     ('act', 'delta', 'act_exp_nonpositive_change', 0, 'exp (nonpositive): dx0'):
         "upper_only: 1-Lipschitz on (-inf, 0]; exp' = exp has no positive floor there (an entry sinking to -inf stops)",
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
-    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
-    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
-    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
-    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
+    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER,
+    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER,
+    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER,
+    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER,
     ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_leaky_relu_backward_lower',
     ('act', 'backward', 'act_identity_backward', 0, 'identity: in0: g'): 'exact',
-    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER.format('relu6'),
-    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
-        "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
-    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
-    # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
+    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER,
+    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'): _NO_BACKWARD_LOWER,
+    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): 'conditional: act_backward' + _ACT_VJP,
+    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'conditional: act_exp_backward' + _ACT_VJP,
     ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
-        'lower: act_exp_subgaussian_backward',
-    # E expVjp(g, x)^2 = E g^2 E exp(x)^2 >= e^(-2 sqrt(2M + 1)) E g^2 / 2 for g independent of x, E x^2 <= M
+        'conditional: act_exp_subgaussian_backward' + _ACT_VJP,
     ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
-        'lower: act_exp_nonpositive_backward',
+        'conditional: act_exp_nonpositive_backward' + _ACT_VJP,
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
@@ -1397,9 +1399,9 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
 _ACT_READINGS = {f"lower: {claim}": premise
-                 for premise in (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT, TANH_INPUT_MOMENTS, RELU6_INPUT_MOMENTS,
-                                 ACT_GRADIENT_INDEPENDENCE, CHANGE_CHANNEL_ENERGY)
+                 for premise in (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT, TANH_INPUT_MOMENTS)
                  for claim in premise.consequence}
+_ACT_PREMISES = {p.name: p for p in (ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY)}
 
 
 def tie_readings(entries: dict) -> dict:
@@ -1409,6 +1411,8 @@ def tie_readings(entries: dict) -> dict:
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: _ACT_READINGS[how] for key, how in ATTAINS.items() if key[0] == 'act' and how in _ACT_READINGS},
+            **{key: _ACT_PREMISES[how.partition(" given ")[2]] for key, how in ATTAINS.items()
+               if key[0] == 'act' and how.startswith("conditional: ")},
             **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT)

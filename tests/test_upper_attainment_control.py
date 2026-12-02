@@ -3,15 +3,18 @@
 gate on its cap) kills the gradient reaching the layer upstream, far below the exponent a two-sided reading would
 predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
 import math
+from dataclasses import replace
 
 import numpy as np
+import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
-from tensor_engine.assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT
-from tensor_engine.claims import ACT_BOUNDED_DECAY_CHANGE_LOWER
+from tensor_engine import ADAM, Graph, Mono, damping, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
+from tensor_engine.readings import reading
+from tensor_engine.solve import evaluate
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
 
@@ -73,12 +76,12 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
 
 def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
     """An O(1) input on the gate's cap passes exactly no gradient to W, at every width: its [g] term is attained only
-    under `attained gate gradient` (E x^2 <= 1, gradient independent of x), which the derivation must state."""
+    under the stated VJP energy premise."""
     g = capped_gate_net()
     d = derive_for(g, ADAM)
     assert attains_table()[("act", "backward", "act_backward", 0, "bounded_decay: in0: g")] == (
-        "conditional", f"act_bounded_decay_backward_lower given {ATTAINED_GATE_GRADIENT.name}")
-    assert "W" in d.unattained_grads[0] or ATTAINED_GATE_GRADIENT in d.stated
+        "conditional", f"act_backward given {ATTAINED_ACT_VJP.name}")
+    assert ATTAINED_ACT_VJP in d.stated
     predicted = [d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS]
     measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
     assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
@@ -103,21 +106,123 @@ def test_gate_change_mixed_in_range_and_capped_entries():
     assert dy.square().mean() >= GATE_SECANT_FLOOR ** 2 * theta * dx.square().mean()
 
 
-def test_gate_reads_an_attained_upstream_change_under_its_lower_premise():
+@pytest.mark.parametrize("regime, variant, claim, range_prefix", [
+    ("gate", "bounded_decay", "act_lipschitz", None),
+    ("bounded", "exp", "act_exp_lipschitz", "bounded input range"),
+    ("subgaussian", "exp (subgaussian)", "act_exp_subgaussian_change", "sub-Gaussian input"),
+])
+def test_activation_lower_readings_at_derived_and_fixed_scales(regime, variant, claim, range_prefix):
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, g.dim("hidden", width=1), "W")
-    a = g.act(h, "bounded_decay", "a")
+    if regime == "bounded":
+        h = g.act(h, "bounded_decay", "bounded")
+    a = g.act(h, "bounded_decay" if regime == "gate" else "exp", "a")
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     d = derive_for(g, ADAM)
-    key = ("act", "delta", "act_lipschitz", 0, "bounded_decay: dx0")
-    claim = ACT_BOUNDED_DECAY_CHANGE_LOWER.name
-    assert attains_table()[key] == ("conditional", f"{claim} given {ATTAINED_GATE_CHANGE.name}")
-    assert READINGS[key] is ATTAINED_GATE_CHANGE
-    assert ATTAINED_GATE_CHANGE.consequence == (claim,)
-    assert ATTAINED_GATE_CHANGE in d.stated
-    assert d.delta[h.name] is not None and d.attained_delta[h.name] == d.delta[h.name]
-    assert d.attained_delta[a.name] == d.attained_delta[h.name]
+    key = ("act", "delta", claim, 0, f"{variant}: dx0")
+    assert attains_table()[key] == ("conditional", f"{claim} given {ATTAINED_ACT_CHANGE.name}")
+    assert READINGS[key] is ATTAINED_ACT_CHANGE
+    for result in (d, evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors), reading(d, d.scales)):
+        assert {ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP} <= set(result.stated)
+        assert result.delta[h.name] is not None and result.attained_delta[h.name] == result.delta[h.name]
+        assert result.delta[a.name] == result.attained_delta[a.name] == result.attained_delta[h.name]
+        assert result.own[a.name] is not None and result.attained_own[a.name] == result.own[a.name]
+        assert result.grad["W"] is not None and "W" not in result.unattained_grads[0]
+        if range_prefix is not None:
+            premise = next(s for s in result.stated if s.name == f"{range_prefix} at a")
+            assert claim in premise.consequence
+            assert "partial" in premise.statement and "endpoint" in premise.statement
+
+
+@pytest.mark.parametrize("fn", ["bounded_decay", "exp", "identity", "leaky_relu"])
+def test_full_activation_change_does_not_witness_a_cancelled_own_aggregate(fn):
+    x = torch.zeros(1, dtype=torch.float64)
+    shared, local, prop = (torch.full_like(x, v) for v in (0.5, -0.5, 0.25))
+    base = torch_ops.act(x, fn)
+    for part in (shared, local, prop):
+        assert torch.count_nonzero(torch_ops.act(x + part, fn) - base) == 1
+        assert _in_range_energy_share(x, part) == 1
+    full = shared + local + prop
+    assert _in_range_energy_share(x, full) == 1
+    assert full.square().mean() == shared.square().mean() / 4
+    assert torch.count_nonzero(torch_ops.act(x + full, fn) - base) == 1
+    assert torch.equal(torch_ops.act(x + (shared + local), fn), base)
+    assert "own aggregate" in ATTAINED_ACT_CHANGE.statement and "largest witnessed part" in ATTAINED_ACT_CHANGE.statement
+
+
+@pytest.mark.parametrize("fn", ["bounded_decay", "exp"])
+def test_whole_tensor_input_moment_does_not_bound_the_vjp_on_matched_entries(fn):
+    """The deterministic vectors are independent as random vectors, but their matched entry energies coincide."""
+    for width in (4096, 16384):
+        x = torch.zeros(width, dtype=torch.float64)
+        g = torch.zeros_like(x)
+        x[0], g[0] = (-40 if fn == "bounded_decay" else -math.sqrt(width)), math.sqrt(width)
+        x.requires_grad_()
+        (vjp,) = torch.autograd.grad(torch_ops.act(x, fn), x, g)
+        assert x.square().mean() <= 1 and g.square().mean() == 1
+        if fn == "bounded_decay":
+            assert torch.count_nonzero(vjp) == 0
+        else:
+            assert vjp.square().mean().item() == pytest.approx(math.exp(-2 * math.sqrt(width)), rel=1e-12, abs=0)
+
+
+def test_bounded_exp_vjp_can_underflow_in_the_float32_kernel():
+    x = torch.full((4,), -128.0, dtype=torch.float32, requires_grad=True)
+    (vjp,) = torch.autograd.grad(torch_ops.act(x, "exp"), x, torch.ones_like(x))
+    assert torch.count_nonzero(vjp) == 0
+    key = ("act", "backward", "act_exp_backward", 0, "exp: in0: g")
+    assert READINGS[key] is ATTAINED_ACT_VJP
+
+
+def test_nonpositive_exp_upper_reading_requires_partial_endpoints():
+    x, part = torch.tensor([-1.0]), torch.tensor([4.0])
+    base = torch_ops.act(x, "exp")
+    assert torch.equal(torch_ops.act(x + (part - part), "exp"), base)
+    assert ((torch_ops.act(x + part, "exp") - base) > part.abs()).all()
+
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    neg = g.scale(g.act(h, "relu"), Mono(), "neg", base_factor=-1.0)
+    a = g.act(neg, "exp", "a")
+    g.loss(g.linear(a, g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    key = ("act", "backward", "act_exp_nonpositive_backward", 0, "exp (nonpositive): in0: g")
+    assert READINGS[key] is ATTAINED_ACT_VJP
+    for result in (d, reading(d, d.scales)):
+        premise = next(s for s in result.stated if s.name == "nonpositive input at a")
+        assert "act_exp_nonpositive_change" in premise.consequence
+        assert "both endpoints x and x + d are entrywise nonpositive for every full or partial change" in premise.statement
+        assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
+        assert ATTAINED_ACT_VJP in result.stated and ATTAINED_ACT_CHANGE not in result.stated
+        assert result.grad["W"] is not None and "W" not in result.unattained_grads[0]
+
+
+def test_damping_reads_relu_change_as_upper_only_with_an_attained_bypass_update():
+    h, dh = torch.tensor([-2.0], requires_grad=True), torch.tensor([0.5])
+    a = torch_ops.act(h, "relu")
+    (passed,) = torch.autograd.grad((h + a).sum(), h)
+    assert (passed == 1).all() and torch.equal(torch_ops.act(h + dh, "relu"), a)
+
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
+    a = g.act(h, "relu", "a")
+    y = g.add(h, a, "y")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert ATTAINED_ACT_VJP in d.stated
+    report = damping(replace(d, stated=tuple(s for s in d.stated if s is not ATTAINED_ACT_VJP)), ADAM, steps=1)
+    assert report.update("W", 1).status == "exact"
+    assert report.change[0][h.name].status == "exact"
+    assert report.change[0][a.name].status == "upper_bound"
+    assert ATTAINED_ACT_VJP in report.derivation.stated
+
+
+def test_float32_sigmoid_can_exceed_the_real_secant_bound():
+    x = 0.5 + torch.arange(4096, dtype=torch.float32) * 2.0 ** -24
+    dx, dy = x.diff(), torch_ops.act(x, "sigmoid").diff()
+    assert (dx == 2.0 ** -24).all()
+    assert (dy > dx / 4).any()
 
 
 def test_gate_change_total_energy_cannot_witness_a_capped_channel():
@@ -160,6 +265,18 @@ def test_exp_change_bounded_whole_endpoints_do_not_bound_partial_endpoints():
         if width == 16384:
             assert torch.isposinf(torch_ops.act(x + part, "exp")[0])
 
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    t = g.act(h, "tanh", "t")
+    a = g.act(t, "exp", "a")
+    g.loss(g.linear(a, g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    for result in (d, reading(d, d.scales)):
+        assert ATTAINED_ACT_CHANGE in result.stated
+        premise = next(s for s in result.stated if s.name == "bounded input range at a")
+        assert "both endpoints of every full or partial change" in premise.statement
+        assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
+
 
 def test_gate_change_gaussian_input_does_not_ensure_in_range_change_energy():
     x = torch.randn(1024, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
@@ -185,7 +302,8 @@ def test_identity_change_and_backward_are_exact_on_nonzero_witnesses():
         assert torch.equal(change, witness)
         assert torch.equal(passed, witness)
     table = attains_table()
-    assert table["act", "delta", "act_identity_change", 0, "identity: dx0"] == ("exact", "")
+    assert table["act", "delta", "act_identity_change", 0, "identity: dx0"] == (
+        "conditional", f"act_identity_change given {ATTAINED_ACT_CHANGE.name}")
     assert table["act", "backward", "act_identity_backward", 0, "identity: in0: g"] == ("exact", "")
 
 
