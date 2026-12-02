@@ -25,15 +25,15 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   the executed normalisation (10,000 draws per shape) the gain is within 1.7% and the size within 1.8% on 7
   calibration shapes (2 uses on 64 x 64 to 32 on 16 x 16), and the worst gap plus its sampling error there, frozen
   (2.0%, 2.1%; the rank cap's count 1.6% at the claim's cut, 4.0% at a cut through the bulk), holds on 7 and 6
-  held-out shapes on their own seeds (gain within 1.7%, size 1.4%, counts 1.7% and 3.2%): a calibrated band, no
-  bound. The count at the claim's cut on 12 uses of 12 x 12 (1.72 +- 0.05%) lies above every calibration gap (1.48%)
-  and inside the band by its sampling allowances alone (0.07%; outside by 3e-6 at per-function quantiles): among
+  held-out shapes on their own seeds (gain within 1.7%, size 1.4%, counts 1.7% and 3.2%): a calibrated band, no bound.
+  The count at the claim's cut on 12 uses of 12 x 12 (1.72 +- 0.05%) lies above every calibration gap (1.48%) and
+  inside the band by its sampling allowances alone (0.07%; outside by 4e-6 at per-function quantiles): among
   exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so "every held-out shape
-  inside" has no level of its own. Where the equivalent holds singular values above ||G||_F (layers of a few rows or uses: 2 uses on 2 x 2 overflowed the
-  quintic) Muon and its rank cap refuse. Just above the Baik-Ben Arous-Peche transition the equivalent has no separate
-  value: its merged component's top is 12%, 7.5% and 4.9% above the top value's mean at 32, 64 and 128 columns (rows
-  twice that); well above it the single value agrees with the draws inside their standard errors and sits 1 / (7 N)
-  from the finite-rank location.
+  inside" has no level of its own. Where the equivalent holds singular values above ||G||_F (layers of a few rows or
+  uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben Arous-Peche
+  transition the equivalent has no separate value: its merged component's top is 12%, 7.5% and 4.9% above the top
+  value's mean at 32, 64 and 128 columns (rows twice that); well above it the single value agrees with the draws
+  inside their standard errors and sits 1 / (7 N) from the finite-rank location.
 - **Enclosed bounds** (Gauss / Gauss-Radau on six exact Wick moments over the floats' rationals: nodes isolated in
   rationals, weights in interval arithmetic, each rule checked against the moments it integrates) hold the power
   statistics: half-width 3-8%. They bind: at 2 and 4 uses the equivalent's nuclear norm sat above the upper bound.

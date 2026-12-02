@@ -344,7 +344,7 @@ def test_formulas_refuse_the_laws_they_do_not_cover():
     """A row step needs Gaussian inputs (its rows are Gaussian given the signals only then), a column step Gaussian
     signals, an entry step one of them; a Sinkhorn's dropped rows (tau > 0) Gaussian inputs; a constant side
     independent uses. Each is refused by name, and the covered laws read."""
-    flat, correlated = spaces("flat"), spaces("correlated")
+    flat = spaces("flat")
     for block, laws in (("rows", CONSTANT_INPUTS), ("columns", CONSTANT_SIGNALS), ("entry", BOTH_CONSTANT)):
         with pytest.raises(FirstStepRefused, match="only for Gaussian"):
             use_limit.normalised_step(flat, *ones(16, 16), block, laws=laws)

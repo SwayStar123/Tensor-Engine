@@ -6,8 +6,10 @@ each statistic (Muon's gain; its size; the rank cap's count at each delta), budg
 shapes of |relative gap| + Z relative standard errors. Its output is frozen (`BUDGETS`, `COUNT_BUDGETS`): the
 draws are seeded, so the rule recomputed returns it to rounding (`reproduced`), and a comparison on HELD_OUT
 (CAP_HELD_OUT) shapes, each on its own seed, passes within the frozen budget + Z of its own standard errors,
-so a fault the law carries on every shape widens no band. A rank-one gradient of flat parts is exact (no model term,
-only the standard errors and float32's rounding)."""
+so a fault the law carries on every shape widens no band. The band has no level of its own: among exchangeable
+shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1) (findings 2026-12-02; the count at the claim's
+delta on (12, 12, 12) is inside by its sampling allowances alone). A rank-one gradient of flat parts is exact (no
+model term, only the standard errors and float32's rounding)."""
 from __future__ import annotations
 
 import functools
@@ -40,13 +42,14 @@ CAP_GRID = [(8, 8, 8), (16, 16, 16), (32, 32, 32), (4, 16, 16), (8, 4, 16), (16,
 CAP_HELD_OUT = [(12, 12, 12), (24, 24, 24), (6, 8, 16), (12, 6, 12), (6, 24, 24), (20, 10, 10)]
 CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction counts) and one that cuts a bulk's middle
 # the rule's output on CALIBRATION and, per delta, on CAP_GRID, frozen 2026-12-02: re-frozen only from those shapes,
-# with a change of the law
+# when the law, the seeds, Z or torch's generator changes
 BUDGETS = {"gain": 0.0200285, "size": 0.0214346}
 COUNT_BUDGETS = {None: 0.0160853, 0.15: 0.0404266}
 FAULT = 1.05                    # planted: a law 5% high on every shape
 PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
-# the file's sampled bands, one family: gain and size per held-out and rank-one shape; per delta and held-out shape
-# a count and the size's two ends; a norm root per profile and the flat one
+# the bands the file asserts with Z, one family: gain and size per held-out and rank-one shape; per delta and held-out
+# shape a count and the size's two ends (the upper end twice, and counts every draw fills: an overcount, so a wider
+# Z); a norm root per profile and the flat one
 COMPARISONS = 2 * (len(HELD_OUT) + len(RANK_ONE)) + 3 * len(CAP_DELTAS) * len(CAP_HELD_OUT) + len(PROFILES) + 1
 Z = bands.z(tests=COMPARISONS)  # two-sided normal quantile, Bonferroni over them
 
@@ -69,7 +72,7 @@ def calibrated(comparisons) -> float:
 
 
 def reproduced(comparisons, frozen: float) -> bool:
-    """Whether `calibrated` on ``comparisons`` returns ``frozen``, to the float32 quintic's rounding (seeded draws)."""
+    """Whether `calibrated` on ``comparisons`` returns ``frozen`` to rounding (seeded draws; `FLOAT32` covers it)."""
     return abs(calibrated(comparisons) - frozen) <= FLOAT32
 
 
@@ -81,10 +84,10 @@ def inside(case, comparison, budget: float) -> bool:
 
 @dataclass(frozen=True)
 class Draws:
-    """``DRAWS`` draws (seeded by the case and by ``held_out``) of G = scale Z1 Z2^T (uses columns
-    each, scale making E ||G||_F^2 the law's `grad_f2`): the executed quintic's <G, O(G)> and ||O(G)||_F^2, G's singular values and norm, and the same step normalised at sqrt(E ||G||_F^2)
-    (the fault: the equivalent's own normalisation) on the singular values, as it is and with each normalised singular
-    value capped at 1 (as `SpectralLaw.values` caps tau)."""
+    """``DRAWS`` draws (seeded by the case and by ``held_out``) of G = scale Z1 Z2^T (uses columns each, scale making
+    E ||G||_F^2 the law's `grad_f2`): the executed quintic's <G, O(G)> and ||O(G)||_F^2, G's singular values and norm,
+    and the same step normalised at sqrt(E ||G||_F^2) (the fault: the equivalent's own normalisation) on the singular
+    values, as it is and with each normalised singular value capped at 1 (as `SpectralLaw.values` caps tau)."""
     gain: np.ndarray
     square: np.ndarray
     s: np.ndarray
@@ -136,16 +139,10 @@ def muon_comparisons(case, held_out: bool = False, fault: float = 1.0) -> dict[s
     return {"gain": gain_gap(fault * response.gain, d.gain), "size": fro_gap(fault * response.fro, d.square)}
 
 
-def gain_error(case, gain: float, gains: np.ndarray) -> tuple[float, float]:
-    """The relative gap of ``gain`` to the draws' mean, and its band."""
-    gap, error = gain_gap(gain, gains)
-    return gap, tolerance(case, error, BUDGETS["gain"])
-
-
-def fro_error(case, fro: float, squares: np.ndarray) -> tuple[float, float]:
-    """The same for the size."""
-    gap, error = fro_gap(fro, squares)
-    return gap, tolerance(case, error, BUDGETS["size"])
+def muon_inside(case, response, gains: np.ndarray, squares: np.ndarray) -> tuple[bool, bool]:
+    """Whether ``response``'s gain and size lie inside their frozen bands against the draws' ``gains``, ``squares``."""
+    return (inside(case, gain_gap(response.gain, gains), BUDGETS["gain"]),
+            inside(case, fro_gap(response.fro, squares), BUDGETS["size"]))
 
 
 @pytest.mark.parametrize("name", BUDGETS)
@@ -175,18 +172,15 @@ def test_the_frozen_band_rejects_the_law_at_one_iteration_fewer(case):
     frozen gain band on held-out shapes of few uses. (The equivalent's own normalisation with values capped at 1
     does not on a bulk: its mean gain is inside the band of the reading on six of the seven held-out shapes, measured;
     the band tells the two normalisations apart on rank one and by the uncapped quintic's divergence only.)"""
-    response = SC.muon_spectrum_response(gradient_law(*case), steps=NEWTON_SCHULZ_STEPS - 1)
-    error, band = gain_error(case, response.gain, draws(case, held_out=True).gain)
-    assert abs(error) > band, (case, error, band)
+    response, d = SC.muon_spectrum_response(gradient_law(*case), steps=NEWTON_SCHULZ_STEPS - 1), draws(case, True)
+    assert not muon_inside(case, response, d.gain, d.square)[0], case
 
 
 @pytest.mark.parametrize("case", RANK_ONE)
 def test_muons_gain_and_size_are_exact_on_a_rank_one_gradient_of_flat_parts(case):
     """The same comparison with no model term: only the standard errors and float32's rounding."""
-    response = SC.muon_spectrum_response(gradient_law(*case))
     d = draws(case)
-    for error, band in (gain_error(case, response.gain, d.gain), fro_error(case, response.fro, d.square)):
-        assert abs(error) <= band, (case, error, band)
+    assert all(muon_inside(case, SC.muon_spectrum_response(gradient_law(*case)), d.gain, d.square)), case
 
 
 @pytest.mark.parametrize("case", [(8, 1, 64), (1, 16, 16), (8, 8, 8), (8, 4, 16)])
@@ -199,9 +193,7 @@ def test_the_equivalents_own_normalisation_is_not_the_executed_one(case):
     d = draws(case)
     assert not np.isfinite(d.fault_gain).all()
     with np.errstate(invalid="ignore"):
-        faults = (gain_error(case, response.gain, d.fault_gain), fro_error(case, response.fro, d.fault_square))
-    for error, band in faults:
-        assert not abs(error) <= band, (case, error, band)
+        assert not any(muon_inside(case, response, d.fault_gain, d.fault_square)), case
 
 
 @pytest.mark.parametrize("case", [(8, 1, 64), (1, 16, 16)])
@@ -211,8 +203,7 @@ def test_the_equivalents_normalisation_with_values_capped_at_one_is_not_the_exec
     response = SC.muon_spectrum_response(gradient_law(*case))
     d = draws(case)
     assert np.isfinite(d.capped_gain).all()
-    for error, band in (gain_error(case, response.gain, d.capped_gain), fro_error(case, response.fro, d.capped_square)):
-        assert abs(error) > band, (case, error, band)
+    assert not any(muon_inside(case, response, d.capped_gain, d.capped_square)), case
 
 
 @pytest.mark.parametrize("case", REFUSED)
