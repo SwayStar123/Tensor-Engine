@@ -447,9 +447,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
-    schedules = parameter_schedules(
-        d, optimizer, training,
-        None if training is None else {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()},
+    schedules = {} if training is None else parameter_schedules(
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()},
         base_betas=base_betas, base_eps=base_eps)
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}

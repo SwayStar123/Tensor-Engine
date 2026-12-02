@@ -84,10 +84,10 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                         base_eps: float | None = None) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, one per parameter, or None);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
-    `BATCH_COUPLED_STATISTICS` where the derivation states it. Base betas and eps are as in `schedule`."""
-    validate_base_coefficients(base_betas, base_eps)
+    `BATCH_COUPLED_STATISTICS` where the derivation states it. Base betas and eps only decide the moving-beta bound."""
     if training is None:
         return {}
+    validate_base_coefficients(base_betas, base_eps)
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
@@ -109,7 +109,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, betas=base_betas, eps=base_eps, exposure=exposures[name],
+            scheduled = schedule(data, group, bound_coefficients=(base_betas, base_eps), exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
@@ -1035,14 +1035,14 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and ``eps`` (`adam_clock_bound`), which
     `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas {betas[0]} < {betas[1]} and "
-                   f"eps {eps} > 0")
+                   f"{ADAM_CLOCK_BOUND.name}: Adam's real-arithmetic direction on one clock from base betas "
+                   f"{betas[0]} < {betas[1]} and eps {eps} > 0, with kappa from the rendered betas")
 
 
 def equal_beta_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """Adam's unit direction bound at equal positive rendered betas (`adam_direction_bound` (c))."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_DIRECTION_BOUND.name}: Adam's |step| <= 1 on one clock from base betas "
+                   f"{ADAM_DIRECTION_BOUND.name}: Adam's real-arithmetic |step| <= 1 on one clock from base betas "
                    f"{betas[0]} = {betas[1]} and eps {eps} > 0")
 
 
@@ -1051,16 +1051,17 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
     to stay in [1/2, 1)."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
-                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps {eps} > 0: |step| <= "
-                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
-                   ">= 1/2 but possibly astronomical (at b2 <= b1^2 the worst case itself grows like "
-                   "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
+                   f"{ADAM_HORIZON_BOUND.name}: Adam's real-arithmetic direction through the run's D/B steps, "
+                   f"both betas on the step clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and "
+                   f"eps {eps} > 0: |step| <= (1 + c1) e^(c2), c_i = (1 - rendered beta_i) x declared steps. "
+                   "The exact clock keeps c_i fixed. The bound can be astronomical (at b2 <= b1^2 the worst "
+                   "case grows like e^((c2 - 2 c1)/2)), under `run within its declared steps`")
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
-             parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
+             parameter_scale: Mono | None = None, zero_init: bool | None = None,
+             bound_coefficients: tuple[tuple[float, float] | None, float | None] | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
@@ -1075,7 +1076,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
-    ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
+    ``betas``, ``eps``: the param group's base values. ``bound_coefficients`` supplies them for the moving-beta
+    direction bound alone, defaulting to ``(betas, eps)``.
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
@@ -1134,15 +1136,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(BETA_CLOCK_KEPT)
     if data.second_moment_sized and second_moves:
         bound = None
-        if (data.transform.step_form is StepForm.ADAM and beta1 == beta2 and betas is not None
-                and eps is not None and eps > 0):
-            a, b = betas
+        bound_betas, bound_eps = (betas, eps) if bound_coefficients is None else bound_coefficients
+        if (data.transform.step_form is StepForm.ADAM and beta1 == beta2 and bound_betas is not None
+                and bound_eps is not None and bound_eps > 0):
+            a, b = bound_betas
             if 0 < a == b < 1:
-                bound = equal_beta_bound_record(betas, eps)
+                bound = equal_beta_bound_record(bound_betas, bound_eps)
             elif 0 <= a < b < 1:
-                bound = clock_bound_record(betas, eps)
+                bound = clock_bound_record(bound_betas, bound_eps)
             elif beta1 == horizon and 0.5 <= b < a < 1:
-                bound = horizon_bound_record(betas, eps)
+                bound = horizon_bound_record(bound_betas, bound_eps)
                 assumptions.append(RUN_WITHIN_STEPS)
         if bound is None:
             assumptions.append(MOVING_BETA_STEP_BOUND)

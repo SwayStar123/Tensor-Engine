@@ -58,7 +58,7 @@ class ExecutedCondition:
 def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> ExecutedCondition:
     if tokens % batch:
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
-    rules = parameterize(DERIVATION, RUN, training=FIXED_SCALE, base_betas=BASE_BETAS, base_eps=BASE_EPS)
+    rules = parameterize(DERIVATION, RUN, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
     groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=RUN, base_weight_decay=BASE_WEIGHT_DECAY,

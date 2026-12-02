@@ -119,7 +119,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
         equal_beta = bool(clock) and clock == [equal_beta_bound_record(tuple(base_betas), base_eps)]
         on_run_clock = bool(clock) and clock == [horizon_bound_record(tuple(base_betas), base_eps)]
-        if clock and not (equal_beta or on_run_clock or clock == [clock_bound_record(tuple(base_betas), base_eps)]):
+        ordered = bool(clock) and clock == [clock_bound_record(tuple(base_betas), base_eps)]
+        if clock and not (equal_beta or on_run_clock or ordered):
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
@@ -133,7 +134,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
-        if equal_beta and (rule.one_minus_beta1 != rule.one_minus_beta2 or not betas[0] == betas[1] > 0):
+        one_clock = rule.one_minus_beta1 == rule.one_minus_beta2
+        if ordered and (not one_clock or not 0 <= betas[0] < betas[1] < 1):
+            raise DerivationError(f"{name}: its ordered moving-beta step bound needs one clock and strictly ordered "
+                                  f"rendered betas in [0, 1), got {betas}")
+        if equal_beta and (not one_clock or not 0 < betas[0] == betas[1] < 1):
             raise DerivationError(f"{name}: its equal-beta step bound needs one clock and equal positive rendered "
                                   f"betas, got {betas}")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
@@ -156,9 +161,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
         rendered_eps = group.get("eps")
-        if clock and (rendered_eps is None or not torch.tensor(rendered_eps, dtype=p.dtype, device="cpu").item() > 0):
-            raise DerivationError(f"{name}: its moving-beta step bound needs positive rendered eps in {p.dtype}, "
-                                  f"got {rendered_eps}")
+        if clock:
+            eps_in_dtype = (None if rendered_eps is None else
+                            torch.tensor(rendered_eps, dtype=torch.float64, device="cpu").to(p.dtype).item())
+            if eps_in_dtype is None or not 0 < eps_in_dtype < float("inf"):
+                raise DerivationError(f"{name}: its moving-beta step bound needs positive rendered eps in {p.dtype}'s "
+                                      f"finite range, got {rendered_eps}")
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
@@ -171,6 +179,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if executed is not None and not stock:
             group["optimizer"] = executed
             group["contract"] = rule.contract.update
+            if clock:
+                group["moving_beta_bound"] = (clock[0], betas, rendered_eps)
             declared = executed.coupled_l2_decay(graph.params[name], geometry[name])
             if declared is not None and declared != (base_weight_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "

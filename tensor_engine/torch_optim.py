@@ -130,7 +130,8 @@ def layout_item(group) -> str:
     return item("layout", stored_layout(group))
 
 
-ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
+ENGINE_OBJECT_KEYS = ("transform", "optimizer")
+KEPT_GROUP_KEYS = (*ENGINE_OBJECT_KEYS, "moving_beta_bound")    # kept from the destination when loading state
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -149,8 +150,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     contract records (`_validate_contract`): derive for another update instead.
 
     ``load_state_dict`` resumes a group only from a saved group of the same ``contract`` whose saved settings pass the
-    same validation as an added group; hand-built groups (no contract: no derived coefficients to check) load only
-    into each other.
+    same validation as an added group. A group with a moving-beta decision keeps its rendered betas and eps.
+    Hand-built groups load into each other.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -214,6 +215,11 @@ class EngineOptimizer(torch.optim.Optimizer):
         self._validate_constraint(group)
         if group.get("contract") is not None:
             self._validate_contract(group)
+        if (bound := group.get("moving_beta_bound")) is not None:
+            decision, betas, eps = bound
+            if group.get("betas") != betas or group.get("eps") != eps:
+                raise ValueError(f"param group {group.get('name', '')!r}: its moving-beta step bound needs rendered "
+                                 f"betas {betas} and eps {eps} ({decision.reason})")
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -295,10 +301,10 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "its radius replaces decay, so it must be 0")
 
     def state_dict(self):
-        """torch's without the groups' transform and descriptor objects, so it is plain data."""
+        """torch's, with the groups' engine objects and moving-beta decisions kept on the optimizer."""
         state = super().state_dict()
         for group in state["param_groups"]:
-            for key in ENGINE_OBJECT_KEYS:
+            for key in KEPT_GROUP_KEYS:
                 group.pop(key, None)
         return state
 
@@ -324,11 +330,15 @@ class EngineOptimizer(torch.optim.Optimizer):
                 raise ValueError(f"param group {group.get('name', index)!r}: {why}; a saved state resumes only groups "
                                  "of its own optimizer contract (its lr, betas, eps and geometry are that contract's "
                                  "coefficients)")
-            kept = {key: group[key] for key in ENGINE_OBJECT_KEYS if key in group}
-            loaded.append({**copy.deepcopy(saved), "params": group["params"], **kept})   # the group as loaded
+            kept = {key: group[key] for key in KEPT_GROUP_KEYS if key in group}
+            settings = {key: value for key, value in saved.items() if key not in KEPT_GROUP_KEYS}
+            loaded.append({**copy.deepcopy(settings), "params": group["params"], **kept})
             self._validate(loaded[-1])
         super().load_state_dict(state_dict)
         for group, valid in zip(self.param_groups, loaded):
+            for key in KEPT_GROUP_KEYS:
+                if key not in valid:
+                    group.pop(key, None)
             group.update(valid)
 
     @staticmethod

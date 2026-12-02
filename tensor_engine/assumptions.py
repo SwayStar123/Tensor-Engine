@@ -1363,20 +1363,22 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
-    "duration rules, for the gradients training produces. For Adam on one clock, `adam_clock_bound` covers ordered "
-    "base betas 0 <= b1 < b2 < 1, and `adam_direction_bound` bounds each entry by 1 at constant equal betas in "
-    "(0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D from base and rendered betas in "
-    "[1/2, 1), under `run within its declared steps`. The decisions bind the base betas and eps at rendering, require "
-    "positive rendered eps in the denominator dtype, and retain `representable second moment`. Elsewhere the worst case can be "
-    "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
+    "duration rules, for the gradients training produces. Lean bounds Adam's real-arithmetic direction per entry. "
+    "On one clock, `adam_clock_bound` covers ordered betas 0 <= b1 < b2 < 1 and `adam_direction_bound` gives a "
+    "unit bound at constant equal betas in (0, 1). `adam_horizon_bound` covers reversed betas on the step clock B/D "
+    "in [1/2, 1), under `run within its declared steps`. Rendering checks the bound's base coefficients, clocks "
+    "and rendered betas, and requires finite positive eps in the denominator dtype. Transfer to execution retains "
+    "`representable second moment`. Elsewhere the worst case can be unbounded (b1^2 >= b2 past the run's steps, "
+    "different clocks, b1 fixed, a warmup moving b2 alone).",
     special_cases=("adam_clock_bound", "adam_direction_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
-    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
-    "it after the clock transfer).",
+    "At each step the executed second moment, its bias correction and the corrected moment stay within small "
+    "relative rounding error of their real-arithmetic values at the rendered coefficients. Eps is representable "
+    "and positive in the denominator dtype. The corrected first moment and the final direction arithmetic obey "
+    "the same accuracy, preserving zeros. This transfers the real bound up to rounding.",
 )
 
 RUN_WITHIN_STEPS = Stated(

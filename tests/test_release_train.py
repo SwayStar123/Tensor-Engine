@@ -1371,6 +1371,22 @@ def test_engine_init_does_not_depend_on_whether_the_trace_was_cached(tmp_path):
         torch.testing.assert_close(warm[name], parameter, rtol=0, atol=0)
 
 
+def test_engine_reuses_trace_and_derivation_when_eps_changes(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "cache-coefficients")
+    traced, derivation, rules = arms.derived(cfg)
+    other_traced, other_derivation, other_rules = arms.derived(replace(cfg, eps=1e-6))
+    assert other_traced is traced
+    assert other_derivation is derivation
+
+    def clock_decisions(rules):
+        return {name: item for name, rule in rules.items() for item in rule.decided
+                if item.name == MOVING_BETA_STEP_BOUND.name}
+
+    base, other = clock_decisions(rules), clock_decisions(other_rules)
+    assert base and base.keys() == other.keys()
+    assert all(base[name] != other[name] for name in base)
+
+
 def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=200)

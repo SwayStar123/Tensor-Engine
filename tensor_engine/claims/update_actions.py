@@ -120,9 +120,9 @@ ADAM_DIRECTION_BOUND = Claim(
     discharges=("moving-beta step bound",),
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
              "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
-             "`sde.schedule` uses (c) for Adam at renderer-checked equal positive betas and positive eps, with "
-             "representable second moments stated"),
-    statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
+             "`sde.schedule` uses (c) for Adam at renderer-checked equal positive betas and positive eps, under "
+             "`representable second moment` for transfer to execution"),
+    statement=("The real-arithmetic directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1, "
                "eps >= 0: Adam's step (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) has |step| <= (1 - b1) / ((1 - "
@@ -137,8 +137,9 @@ ADAM_DIRECTION_BOUND = Claim(
                "(b1^2/b2)^k, so when the duration rules move 1 - b1 and 1 - b2 together to 0 (1 - beta ~ B/D) it grows "
                "like (1 - beta)^(-1/2) (2/sqrt(1 - beta) at b1 = b2). With b1 = b2 the supremum of the step is 1 "
                "(c); for b1 != b2 S_t is exact and its t- and clock-uniform suprema are `adam_clock_bound`'s. The "
-               "exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. Lean "
-               "reads x/0 as 0 (torch: nan) so the bounds hold also at zero gradients."),
+               "exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. "
+               "Lean reads x/0 as 0, so the bounds hold also at zero gradients. Execution at a zero state needs "
+               "positive representable eps and transfer of the bounds up to rounding needs `representable second moment`."),
     terms=(),
     lean_identity="""
 (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
@@ -154,11 +155,11 @@ ADAM_DIRECTION_BOUND = Claim(
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from "
-             "base betas 0 <= b1 < b2 < 1 and base eps > 0 (part (e); at eps = 0 a zero state and gradient make the "
-             "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
-    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
-               "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
+    used_by=("`sde.schedule` uses (e) from ordered base betas on one clock with base eps > 0. Rendering checks "
+             "the common clock and strict order at the effective betas, which give kappa for the real direction. "
+             "Transfer to execution retains `representable second moment`"),
+    statement=("Adam's real-arithmetic direction with per-step betas a_i, b_i, one entry, every gradient sequence, "
+               "eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` equals `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
                "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
                "with per-step betas a mirror of `Elementwise.execute` checked only in Python "
@@ -213,10 +214,10 @@ ADAM_CLOCK_BOUND = Claim(
 ADAM_HORIZON_BOUND = Claim(
     name="adam_horizon_bound",
     discharges=("moving-beta step bound",),
-    used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the "
-             "run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where "
-             "`adam_clock_bound` (e) does not apply (b1 > b2)"),
-    statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
+    used_by=("`sde.schedule` uses (b) when both reversed betas run on the step clock (1 - beta ~ B/D), with "
+             "base and rendered betas in [1/2, 1), positive eps and `run within its declared steps`. Transfer "
+             "to execution retains `representable second moment`"),
+    statement=("Adam's real-arithmetic direction (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
                "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "
                "that the P59 prompt takes as given (from P45, P47) and its answer uses as (24) in its upper bracket "

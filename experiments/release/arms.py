@@ -283,7 +283,10 @@ def derived(cfg):
     """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
     included (`engine` refuses them)."""
     base_betas = None if cfg.engine_hold_betas else tuple(cfg.betas)
-    return _cached_engine(_engine_key(cfg), base_betas, cfg.eps)
+    traced, derivation = _cached_engine(_engine_key(cfg))
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
+                         base_betas=base_betas, base_eps=cfg.eps)
+    return traced, derivation, rules
 
 
 def engine(cfg):
@@ -404,8 +407,7 @@ def engine_conformance(cfg, **options):
     traced, derivation, _ = engine(cfg)
     options.setdefault("base_betas", tuple(cfg.betas))
     # The diagnostic normalizes eps at execution, so leave the clock bound stated here.
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
-                         base_betas=options["base_betas"])
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 
@@ -414,15 +416,14 @@ class EngineRefusal(RuntimeError):
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key, base_betas, base_eps):
+def _cached_engine(key):
     builder, example = _builders(key)
     axes = dict(key[7])
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
-    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation),
-                                            base_betas=base_betas, base_eps=base_eps)
+    return traced, derivation
 
 
 def engine_training(derivation):

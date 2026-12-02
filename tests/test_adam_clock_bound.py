@@ -19,8 +19,9 @@ from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HO
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (FILTERED_RMS, STEP_DIFFUSION_RESPONSE, Exposure, TrainingScale, clock_bound_record,
-                               equal_beta_bound_record, horizon_bound_record, schedule)
+from tensor_engine.sde import (FILTERED_RMS, STEP_DIFFUSION_RESPONSE, Exposure, TrainingScale, Undetermined,
+                               clock_bound_record, equal_beta_bound_record, horizon_bound_record, matched_horizon,
+                               schedule)
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -58,12 +59,63 @@ def test_parameterize_charges_the_clock_bound_exactly_where_it_is_stated(optimiz
             assert all({item.name for item in modelling} <= set(v.stated) for v in rule.verification.values())
 
 
-def _mlp_model(betas, eps, *, dtype=torch.float64, ratios=None):
+def _mlp_model(betas, eps, *, dtype=torch.float64, ratios=None, optimizer=ADAM, training=MATCHED_SCALE):
     graph = mlp(depth=1, biases=False)
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM, training=MATCHED_SCALE, base_betas=betas, base_eps=eps)
+    derivation = derive_for(graph, optimizer)
+    rules = parameterize(derivation, optimizer, training=training, base_betas=betas, base_eps=eps)
     shape = Shape({"in": 2, "hidden": 2, "out": 2}, {"width": 1, "batch": 1, "tokens": 1, **(ratios or {})}, {})
     return GraphModel(graph, derivation, rules, shape).to(dtype=dtype)
+
+
+def _last_mlp_direction(group, gradients):
+    """Read the final direction of one entry from the rendered group's update."""
+    (weight,) = group["params"]
+    opt = EngineOptimizer([group])
+    for g in gradients:
+        before = weight.detach().clone()
+        weight.grad = torch.zeros_like(weight)
+        weight.grad[0, 0] = g
+        opt.step()
+    return (before - weight.detach())[0, 0].item() / group["lr"]
+
+
+def _reversed_beta_history():
+    return (1e8 * g for g in _extremal(0.75, 0.5, 50))
+
+
+@pytest.mark.parametrize("batch", [1, 4])
+def test_ordered_beta_decision_refuses_changed_clock_expressions(batch):
+    betas, eps = (0.75, 0.875), 1e-8
+    decided = _mlp_model(betas, eps, ratios={"batch": batch})
+    rule = decided.rules["W_in"]
+    assert clock_bound_record(betas, eps) in rule.decided
+    decided.rules["W_in"] = replace(rule, one_minus_beta1=Mono())
+    with pytest.raises(DerivationError, match="ordered moving-beta step bound needs one clock"):
+        param_groups(decided, 1.0, eps, optimizer=ADAM, base_betas=betas)
+
+    control = _mlp_model(None, eps, ratios={"batch": batch})
+    rule = control.rules["W_in"]
+    control.rules["W_in"] = replace(rule, one_minus_beta1=Mono())
+    group = param_groups(control, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]
+    if batch == 1:
+        assert group["betas"] == betas
+    else:
+        assert group["betas"] == (0.75, 0.5)
+        assert _last_mlp_direction(group, _reversed_beta_history()) > 2 * math.exp(2)
+
+
+def test_ordered_beta_decision_refuses_same_clock_betas_that_round_equal():
+    betas, eps = (0.5, math.nextafter(0.5, 1.0)), 1e-8
+    ratios = {"tokens": 2}
+    decided = _mlp_model(betas, eps, ratios=ratios)
+    rule = decided.rules["W_in"]
+    assert clock_bound_record(betas, eps) in rule.decided
+    assert rule.one_minus_beta1 == rule.one_minus_beta2 == H
+    with pytest.raises(DerivationError, match="strictly ordered rendered betas"):
+        param_groups(decided, 1.0, eps, optimizer=ADAM, base_betas=betas)
+
+    control = _mlp_model(None, eps, ratios=ratios)
+    assert param_groups(control, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]["betas"] == (0.75, 0.75)
 
 
 def test_equal_beta_decision_binds_the_groups_and_the_executed_direction():
@@ -74,21 +126,34 @@ def test_equal_beta_decision_binds_the_groups_and_the_executed_direction():
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             param_groups(decided, 1.0, other_eps, optimizer=ADAM, base_betas=betas)
 
-    def last_step(model, betas):
-        group = param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]
-        (weight,) = group["params"]
-        opt = EngineOptimizer([group])
-        for g in _extremal(*reversed_betas, 50):
-            before = weight.detach().clone()
-            weight.grad = torch.zeros_like(weight)
-            weight.grad[0, 0] = 1e8 * g
-            opt.step()
-        return abs((weight.detach() - before)[0, 0].item() / group["lr"])
-
-    assert 0 < last_step(decided, equal) <= 1.0 + 1e-12
+    group = param_groups(decided, 1.0, eps, optimizer=ADAM, base_betas=equal)[0]
+    assert 0 < _last_mlp_direction(group, _reversed_beta_history()) <= 1.0 + 1e-12
     control = _mlp_model(None, eps)
     assert MOVING_BETA_STEP_BOUND in control.rules["W_in"].assumes
-    assert last_step(control, reversed_betas) > 2 * math.exp(2)
+    group = param_groups(control, 1.0, eps, optimizer=ADAM, base_betas=reversed_betas)[0]
+    assert _last_mlp_direction(group, _reversed_beta_history()) > 2 * math.exp(2)
+
+
+def test_checkpoint_cannot_override_the_rendered_moving_beta_coefficients():
+    betas, eps = (0.9, 0.9), 1e-8
+    decided = _mlp_model(betas, eps)
+    control = _mlp_model(None, eps)
+    assert equal_beta_bound_record(betas, eps) in decided.rules["W_in"].decided
+    assert MOVING_BETA_STEP_BOUND in control.rules["W_in"].assumes
+    opt = EngineOptimizer(param_groups(decided, 1.0, eps, optimizer=ADAM, base_betas=betas))
+
+    matching = EngineOptimizer(param_groups(control, 1.0, eps, optimizer=ADAM, base_betas=betas)).state_dict()
+    opt.load_state_dict(matching)
+    assert opt.state_dict() == matching
+    for saved_betas, saved_eps in (((0.75, 0.5), eps), (betas, 1e-6)):
+        groups = param_groups(control, 1.0, saved_eps, optimizer=ADAM, base_betas=saved_betas)
+        saved = EngineOptimizer(groups).state_dict()
+        assert [g["contract"] for g in saved["param_groups"]] == [g["contract"] for g in matching["param_groups"]]
+        with pytest.raises(ValueError, match="moving-beta step bound needs rendered betas .* and eps"):
+            opt.load_state_dict(saved)
+        assert opt.state_dict() == matching
+        if saved_betas != betas:
+            assert _last_mlp_direction(groups[0], _reversed_beta_history()) > 2 * math.exp(2)
 
 
 @pytest.mark.parametrize("different_clocks", [False, True], ids=["zero-rendered-betas", "different-clocks"])
@@ -125,6 +190,13 @@ def test_decided_adam_requires_eps_positive_in_the_executed_denominator_dtype():
             assert torch.isnan(weight[0, 0])
 
 
+def test_decided_adam_refuses_eps_that_overflows_the_denominator_dtype():
+    betas, eps = (0.9, 0.9), 2.0 ** 128
+    model = _mlp_model(betas, eps, dtype=torch.float32)
+    with pytest.raises(DerivationError, match="positive rendered eps in torch.float32's finite range"):
+        param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)
+
+
 @pytest.mark.parametrize("options, message", [
     ({"base_betas": (0.9,)}, "base_betas must contain beta1 and beta2"),
     ({"base_eps": float("inf")}, "base_eps must be finite"),
@@ -135,6 +207,29 @@ def test_parameterize_validates_base_optimizer_coefficients(options, message):
     with pytest.raises(ValueError, match=message):
         parameterize(derivation, ADAM, training=MATCHED_SCALE, **options)
 
+
+def test_parameterize_does_not_use_bound_coefficients_to_certify_a_filter_sign():
+    fast_clock = H * Fraction(1, 2)
+    transform = Corrected(Elementwise(damped=False, memory_class="slow"))
+    optimizer = Chain(transform, memory_clocks=MemoryClocks(fast_clock, fast_clock))
+    good, bad, eps = (0.95, 0.95), (0.9, 0.99), 1e-8
+    data = transform_rule_data(transform, memory_clocks=optimizer.memory_clocks)
+    scale = replace(MATCHED_SCALE, duration_exponent=None)
+    gamma = matched_horizon(schedule(data, scale, betas=good).lr)
+    assert gamma is not None
+    training = replace(scale, duration_exponent=gamma)
+    supported = schedule(data, training, betas=good)
+    refused = schedule(data, training, betas=bad)
+    assert isinstance(supported.lr, Mono)
+    assert isinstance(refused.lr, Undetermined) and "a negative weight" in refused.lr.reason
+
+    model = _mlp_model(good, eps, optimizer=optimizer, training=training)
+    with pytest.raises(DerivationError, match="depends on base betas"):
+        param_groups(model, 1.0, eps, optimizer=optimizer, base_betas=bad)
+    control = _mlp_model(None, None, optimizer=optimizer, training=None)
+    for betas, sign in ((good, 1), (bad, -1)):
+        group = param_groups(control, 1.0, optimizer=optimizer, base_betas=betas)[0]
+        assert _last_mlp_direction(group, [0, 1, 0]) == pytest.approx(sign)
 
 
 def _clock(scheduled) -> str:
@@ -492,6 +587,30 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
         scheduled = schedule(Elementwise(), scale, betas=betas, eps=eps)
         assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
         assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "equal")
+
+
+def test_a_positive_subnormal_second_moment_can_break_the_real_unit_bound():
+    betas, eps = (53 / 64, 53 / 64), 2.0 ** -100
+    model = _mlp_model(betas, eps, dtype=torch.float32)
+    rule = model.rules["W_in"]
+    assert equal_beta_bound_record(betas, eps) in rule.decided
+    assert REPRESENTABLE_SECOND_MOMENT in rule.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
+    group = param_groups(model, 1.0, eps, optimizer=ADAM, base_betas=betas)[0]
+    (weight,) = group["params"]
+    opt = EngineOptimizer([group])
+    g, delta = 2.0 ** -73, 2.0 ** -149
+    weight.grad = weight.new_tensor([[g, 1], [1, 1]])
+    before = weight.detach().clone()
+    opt.step()
+
+    v = opt.state[weight]["v"][0, 0]
+    assert weight.new_tensor(group["eps"]).item() == eps
+    assert v.item() == delta
+    assert (v / (1 - betas[1])).item() == 6 * delta
+    assert g / (g + eps) < 1
+    direction = abs((weight.detach() - before)[0, 0].item() / group["lr"])
+    assert direction > 1
+    assert direction == pytest.approx(g / (math.sqrt(6 * delta) + eps))
 
 
 def test_the_rendered_bfloat16_clock_keeps_representability_stated():

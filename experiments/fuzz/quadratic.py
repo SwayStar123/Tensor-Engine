@@ -182,13 +182,13 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
     if base_betas is None:
         base_betas = class_betas(chain, quad, base.steps)
     # The sweep may vary eps or betas after rendering.
-    rules = parameterize(d, chain, training=training, base_betas=base_betas)
+    rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
     if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
-        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma), base_betas=base_betas)
+        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma))
     reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
     if reason is not None:
-        rules = parameterize(d, chain, base_betas=base_betas)
+        rules = parameterize(d, chain)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
     groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=base_betas)
