@@ -554,7 +554,11 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
     "norm_floor_backward": "on the floor ms(u)/(8 eps) <= ms(vjp) <= ms(u)/eps",
-    "norm_floor_output": "on the floor lo ms(x)/(2 eps) <= ms(out) <= hi ms(x)/eps (lo <= g_i^2 <= hi)",
+}
+# reviewed: `Bounds.EXACT` from a sandwich, though the conclusion also holds equalities that are not the exponent's sides
+_SANDWICH_BESIDE_EQUALITIES = {
+    "norm_floor_output": "on the floor lo ms(x)/(2 eps) <= ms(out) <= hi ms(x)/eps (lo <= g_i^2 <= hi); its equalities "
+                         "are the output's linearity in the gain",
 }
 
 
@@ -564,6 +568,8 @@ def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
     found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
              and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
     assert found == set(_EXACT_BY_SANDWICH)
+    exact = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT}
+    assert set(_SANDWICH_BESIDE_EQUALITIES) <= exact - found
 
 
 _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text
