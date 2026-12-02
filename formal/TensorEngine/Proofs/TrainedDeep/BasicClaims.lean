@@ -2,8 +2,6 @@
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Ops
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.NormLip
 import TensorEngine.Proofs.TrainedDeep.Basic
 

@@ -1,7 +1,6 @@
 /- The real RMSNorm change relative to the base divisor or the product of both endpoint divisors. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Ops
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal
 
