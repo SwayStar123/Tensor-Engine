@@ -1,8 +1,10 @@
 """`use_limit` against Monte Carlo of the shipped transforms executed on `step_constants.gradient_ensemble`'s Gaussian
-ensemble (G = Delta X^T, the uses coloured by their covariance, `use_kernels.dense`), its closed forms and its refusals. Exact formulas must sit
-within a t-quantile band of the Monte Carlo standard error; limits within their stated order times a constant (twice
-the largest gap measured over the validated shapes) plus that band, and their gap must shrink when the sizes double.
-Each formula also has a planted fault (a wrong covariance or a wrong map) shown to fail its check."""
+ensemble (G = Delta X^T, the uses coloured by their covariance, `use_kernels.dense`), its closed forms and its refusals.
+Exact formulas must sit within a t-quantile band of the Monte Carlo standard error. A limit of stated order O(1/m + 1/n)
+(or O(K / min(m, n))) is held to a convergence statement at sizes s, 2s, 4s of fixed aspect, with no fitted constant: its
+gap at s is resolved by the draws, and the gap at 4s is at most half of that plus the draws' noise
+(`test_spectral_law.convergence_excess`). Each formula also has a planted fault (a wrong covariance or a wrong map)
+shown to fail its check."""
 import functools
 import math
 from dataclasses import dataclass
@@ -18,6 +20,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, chi_mean, dense_columns
 from tensor_engine.update_norms import Balanced, PostSecondMoment
 from tensor_engine.use_kernels import Uses, dense, equicorrelated
+from tests.test_spectral_law import convergence_excess, resolved
 
 BETAS = (0.9, 0.999)
 POST_BETA = 0.95
@@ -32,16 +35,6 @@ TRANSFORMS = {"rows": Elementwise(moment="rows"), "columns": Elementwise(moment=
               **{f"{name}_{b}": PostSecondMoment(inner, SecondMoment(b), beta=POST_BETA)
                  for name, inner in INNERS.items() for b in ("entry", "rows", "columns")}}
 BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
-# a limit's gap over its order: twice the largest measured over the validated shapes (scratch Monte Carlo, >= 300
-# seeds, (m, n, K) from (16, 16, 8) to (512, 512, 8), K up to 256, flat and correlated uses)
-FACTORED_CONSTANT = {"gain": 0.5, "size2": 0.7, "action": 2.0}     # measured 0.22, 0.35, 0.96 x (1/m + 1/n)
-BALANCED_CONSTANT = 0.6                                             # measured 0.28 x (1/m + 1/n)
-COLUMNS_ACTION_CONSTANT = 1.0                                       # measured 0.52 / m
-# measured on the polar factor: 0.27, exact, 0.88 x K / min(m, n). Muon's quintic sits inside it at this test's shapes
-# (32, 64; measured 0.19 gain, 0.58 action), but oscillates on its singular values' finite-size spread, so its gap
-# stays ~0.018 (gain) and ~0.037 (action) at (256, 256, 8), past this order (`use_limit.normalised_step`)
-MOMENT_CONSTANT = {"gain": 0.55, "size2": 0.0, "action": 1.8}
-
 
 def spaces(name: str, identity_inputs: bool = False):
     """`use_kernels.Block`'s invariant subspaces of the named uses: E with multiplicity B - 1, E + B F once
@@ -116,6 +109,10 @@ def within(estimate: Estimate, value: float, slack: float = 0.0) -> bool:
     return estimate.gap(value) <= BAND * estimate.se + slack * abs(value) + 1e-12 * abs(value)
 
 
+def closer(estimate: Estimate, reading: float, rival: float) -> bool:
+    return estimate.gap(reading) < estimate.gap(rival)
+
+
 # ----- exact at every size ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("shaped", [False, True])
@@ -144,17 +141,22 @@ def test_rows_action_needs_its_coherent_term():
 
 # ----- width limits ----------------------------------------------------------------------------------------------------
 
-def _limit(transform, formula, quantities, uses, sizes, seeds, order, constant):
-    """Each quantity's gap within ``constant`` x ``order(m, n)`` plus the band at every size; returns the relative gaps
-    and their standard errors per quantity (`_shrinks`)."""
-    gaps = {q: [] for q in quantities}
+def _series(transform, formula, quantities, uses, sizes, seeds):
+    """Per quantity, the formula's values and the draws' (mean, standard error) at each size, in the form of
+    `convergence_excess`."""
+    series = {q: ([], []) for q in quantities}
     for m, n in sizes:
         mc = executed(transform, m, n, uses, seeds)
         values = formula(m, n)
         for q in quantities:
-            assert within(mc[q], values[q], constant[q] * order(m, n)), (q, m, n, values[q], mc[q])
-            gaps[q].append(((mc[q].mean - values[q]) / values[q], mc[q].se / abs(values[q])))
-    return gaps
+            series[q][0].append(values[q])
+            series[q][1].append((mc[q].mean, mc[q].se))
+    return series
+
+
+def _converges(laws, estimates) -> bool:
+    """The limit's gap is resolved at the smallest size and falls at least like 1 / size to the largest (4x)."""
+    return resolved(laws, estimates) and convergence_excess(laws, estimates) <= 0.0
 
 
 def _shrinks(gaps):
@@ -169,63 +171,87 @@ def _factored(m, n, uses="correlated", identity=False):
             "action": use_limit.factored_action(spaces(uses, identity), np.ones(n))}
 
 
+DOUBLINGS = ((16, 16), (32, 32), (64, 64))
+
+
 def test_factored_limit():
-    """Adafactor's first step: within O(1/m + 1/n), its size and action gaps shrinking with the sizes."""
-    gaps = _limit("factored", _factored, ("gain", "size2", "action"), "correlated", ((16, 16), (64, 64)), 1000,
-                  lambda m, n: 1 / m + 1 / n, FACTORED_CONSTANT)
-    _shrinks(gaps["size2"])
-    _shrinks(gaps["action"])
-    mc = executed("factored", 64, 64, "correlated", 1000)
-    planted = _factored(64, 64, identity=True)
-    assert not within(mc["gain"], planted["gain"], FACTORED_CONSTANT["gain"] / 32)
-    assert not within(mc["action"], planted["action"], FACTORED_CONSTANT["action"] / 32)
+    """Adafactor's first step: gain, size and action converge as O(1/m + 1/n); planted C_x = I."""
+    series = _series("factored", _factored, ("gain", "size2", "action"), "correlated", DOUBLINGS, 4000)
+    planted = _series("factored", lambda m, n: _factored(m, n, identity=True), ("gain", "action"), "correlated",
+                      DOUBLINGS, 4000)
+    for quantity, (laws, estimates) in series.items():
+        assert _converges(laws, estimates), quantity
+    for quantity, (laws, estimates) in planted.items():
+        assert not _converges(laws, estimates), quantity
 
 
 def test_columns_action_limit():
-    """The columns step's action reads two columns' cosine at its limit: O(1/m), shrinking with m."""
-    def formula(m, n):
-        return {"action": use_limit.normalised_action(spaces("flat"), *ones(m, n), "columns")}
-    gaps = _limit("columns", formula, ("action",), "flat", ((16, 64), (64, 64)), 1500, lambda m, n: 1 / m,
-                  {"action": COLUMNS_ACTION_CONSTANT})
-    _shrinks(gaps["action"])
-    planted = use_limit.normalised_action(spaces("flat"), *ones(64, 64), "rows")
-    assert not within(executed("columns", 64, 64, "flat", 1500)["action"], planted, COLUMNS_ACTION_CONSTANT / 64)
+    """The columns step's action reads two columns' cosine at its limit, O(1/m); planted: the rows step's action."""
+    def formula(m, n, block="columns"):
+        return {"action": use_limit.normalised_action(spaces("flat"), *ones(m, n), block)}
+    laws, estimates = _series("columns", formula, ("action",), "flat", DOUBLINGS, 6000)["action"]
+    assert _converges(laws, estimates)
+    wrong, _ = _series("columns", lambda m, n: formula(m, n, "rows"), ("action",), "flat", DOUBLINGS, 6000)["action"]
+    assert not _converges(wrong, estimates)
 
 
 def test_balanced_limit():
-    """The Sinkhorn balance: size exact (no row dropped), gain within O(1/m + 1/n)."""
+    """The Sinkhorn balance: size exact (no row dropped), gain converging as O(1/m + 1/n); planted C_x = I."""
     def formula(m, n, identity=False):
         gain, size = use_limit.balanced_step(spaces("correlated", identity), *ones(m, n), 11, Balanced().tau)
         return {"gain": gain, "size2": size ** 2}
-    _limit("balanced", formula, ("gain", "size2"), "correlated", ((32, 32), (64, 64)), 400,
-           lambda m, n: 1 / m + 1 / n, {"gain": BALANCED_CONSTANT, "size2": 0.0})
-    mc = executed("balanced", 64, 64, "correlated", 400)
-    assert not within(mc["gain"], formula(64, 64, True)["gain"], BALANCED_CONSTANT / 32)
+    series = _series("balanced", formula, ("gain", "size2"), "correlated", DOUBLINGS, 2000)
+    assert _converges(*series["gain"])
+    assert all(within(Estimate(*estimate), law) for law, estimate in zip(*series["size2"]))
+    planted, _ = _series("balanced", lambda m, n: formula(m, n, True), ("gain",), "correlated", DOUBLINGS,
+                         2000)["gain"]
+    assert not _converges(planted, series["gain"][1])
 
 
-@pytest.mark.parametrize("block", ["entry", "rows", "columns"])
-@pytest.mark.parametrize("inner", ["polar", "newton_schulz"])
-def test_post_moment_limit(inner, block):
-    """An orthogonaliser's step over its block's first second moment, Psi deterministic at fixed K: within O(K / min(m,
-    n)) at these shapes, the polar factor's gap shrinking as the sizes double (the quintic's need not, past them:
-    `MOMENT_CONSTANT`). Planted: the inner's map dropped (Q read as G)."""
-    k = 4 * USES["correlated"][2]
+MAPPED_SIZES = ((32, 32), (64, 64), (128, 128))
+
+
+def _post_moment(inner, block, mapped=True):
+    """The formulas of an orthogonaliser's step over its block's first second moment, as functions of (m, n)."""
     scale = 1 / math.sqrt(1 - POST_BETA)
-    singular_map = INNERS[inner].orthogonaliser.rules.singular_value_map
+    chosen = INNERS[inner].orthogonaliser.rules.singular_value_map if mapped else None
 
-    def formula(m, n, mapped=True):
-        chosen = singular_map if mapped else None
+    def formula(m, n):
         gain, size = use_limit.normalised_step(spaces("correlated"), *ones(m, n), block, chosen)
         return {"gain": scale * gain, "size2": (scale * size) ** 2,
                 "action": use_limit.normalised_action(spaces("correlated"), *ones(m, n), block, chosen)}
-    def order(m, n):
-        return k / min(m, n)
-    gaps = _limit(f"{inner}_{block}", formula, ("gain", "size2", "action"), "correlated", ((32, 32), (64, 64)), 400,
-                  order, MOMENT_CONSTANT)
-    if inner == "polar":
-        _shrinks(gaps["gain"])
-    mc = executed(f"{inner}_{block}", 64, 64, "correlated", 400)
-    assert not within(mc["gain"], formula(64, 64, mapped=False)["gain"], MOMENT_CONSTANT["gain"] * order(64, 64))
+    return formula
+
+
+@pytest.mark.parametrize("block", ["entry", "rows", "columns"])
+def test_post_moment_limit_over_the_polar_factor(block):
+    """The polar factor's step over its block's first second moment, Psi deterministic at fixed K = 8 uses: size
+    exact, gain and action converging as O(K / min(m, n)) (K / min = 1/4 at the smallest size). Planted: the map
+    dropped (Q read as G)."""
+    series = _series(f"polar_{block}", _post_moment("polar", block), ("gain", "size2", "action"), "correlated",
+                     MAPPED_SIZES, 3000)
+    assert all(within(Estimate(*estimate), law) for law, estimate in zip(*series["size2"]))
+    for quantity in ("gain", "action"):
+        assert _converges(*series[quantity]), quantity
+    planted, _ = _series(f"polar_{block}", _post_moment("polar", block, mapped=False), ("gain",), "correlated",
+                         MAPPED_SIZES, 3000)["gain"]
+    assert not _converges(planted, series["gain"][1])
+
+
+@pytest.mark.parametrize("block", ["entry", "rows", "columns"])
+def test_post_moment_limit_over_the_quintic(block):
+    """Muon's quintic over the same step. Size exact; the gain and action readings are limits whose gap is not
+    asserted to converge: the quintic oscillates on the singular values' finite-size spread, so its relative gain gap
+    falls 4.4% -> 2.1% -> 1.9% over (32, 64, 128) and stays 1.7% at (256, 256) (measured: 8 uses, 1500 draws), a gap
+    that does not halve from 64 to 256. Asserted only: at (128, 128) the reading is closer to the draws than the map
+    dropped (Q read as G). Planted: the check with the two readings swapped."""
+    m = n = 128
+    mc = executed(f"newton_schulz_{block}", m, n, "correlated", 3000)
+    mapped, dropped = _post_moment("newton_schulz", block)(m, n), _post_moment("newton_schulz", block, False)(m, n)
+    assert within(mc["size2"], mapped["size2"])
+    for quantity in ("gain", "action"):
+        assert closer(mc[quantity], mapped[quantity], dropped[quantity]), quantity
+        assert not closer(mc[quantity], dropped[quantity], mapped[quantity]), quantity
 
 
 # ----- closed forms ----------------------------------------------------------------------------------------------------
@@ -273,24 +299,33 @@ def test_uncorrelated_uses_closed_forms(k):
 
 
 def test_independent_entries():
-    """Independent entries G_ij = (p_i s_j)^(1/2) z_ij (a lookup's columns), profiled with a zero row and column: the
-    rows step exact; factored and balanced within their limits' O(1/m + 1/n)."""
+    """Independent entries G_ij = (p_i s_j)^(1/2) z_ij (a lookup's columns), profiled with a zero row and column, at
+    sizes s, 2s, 4s: the rows step exact; factored and balanced converging as O(1/m + 1/n). Planted: the flat profile."""
     torch.set_num_threads(2)
-    m, n, seeds = 32, 48, 600
-    rows, cols = profile(m, True), profile(n, True)
-    gains = {name: [] for name in ("rows", "factored", "balanced")}
-    for seed in range(seeds):
-        g = np.sqrt(np.outer(rows, cols)) * np.random.default_rng(seed).standard_normal((m, n))
-        for name, values in gains.items():
-            u = TRANSFORMS[name].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
-            values.append(np.sum(g * np.where(np.isfinite(u), u, 0.0)))
-    mc = {name: Estimate(float(np.mean(v)), float(np.std(v, ddof=1) / math.sqrt(seeds))) for name, v in gains.items()}
-    order = 1 / m + 1 / n
-    assert within(mc["rows"], use_limit.normalised_step(None, rows, cols, "rows")[0])
-    assert within(mc["factored"], use_limit.factored_step(None, rows, cols)[0], FACTORED_CONSTANT["gain"] * order)
-    assert within(mc["balanced"], use_limit.balanced_step(None, rows, cols, 11, Balanced().tau)[0],
-                  BALANCED_CONSTANT * order)
-    assert not within(mc["rows"], use_limit.normalised_step(None, np.ones(m), np.ones(n), "rows")[0])
+    seeds, sizes = 3000, ((16, 24), (32, 48), (64, 96))
+    formulas = {"rows": lambda p, s: use_limit.normalised_step(None, p, s, "rows")[0],
+                "factored": lambda p, s: use_limit.factored_step(None, p, s)[0],
+                "balanced": lambda p, s: use_limit.balanced_step(None, p, s, 11, Balanced().tau)[0]}
+    laws = {name: [] for name in formulas}
+    flat_laws = {name: [] for name in formulas}
+    draws = {name: [] for name in formulas}
+    for m, n in sizes:
+        rows, cols = profile(m, True), profile(n, True)
+        gains = {name: [] for name in formulas}
+        for seed in range(seeds):
+            g = np.sqrt(np.outer(rows, cols)) * np.random.default_rng(seed).standard_normal((m, n))
+            for name, values in gains.items():
+                u = TRANSFORMS[name].execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+                values.append(np.sum(g * np.where(np.isfinite(u), u, 0.0)))
+        for name, formula in formulas.items():
+            laws[name].append(formula(rows, cols))
+            flat_laws[name].append(formula(np.ones(m), np.ones(n)))
+            draws[name].append((float(np.mean(gains[name])), float(np.std(gains[name], ddof=1) / math.sqrt(seeds))))
+    assert all(within(Estimate(*estimate), law) for law, estimate in zip(laws["rows"], draws["rows"]))
+    assert not any(within(Estimate(*estimate), law) for law, estimate in zip(flat_laws["rows"], draws["rows"]))
+    for name in ("factored", "balanced"):
+        assert _converges(laws[name], draws[name]), name
+        assert not _converges(flat_laws[name], draws[name]), name
 
 
 def test_a_spectral_map_acts_on_the_live_singular_values():

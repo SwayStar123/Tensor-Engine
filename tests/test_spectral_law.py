@@ -9,11 +9,13 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.special import gammaln
 
 from tensor_engine import gaussian_moments
 from tensor_engine import spectral_law as SL
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.spectral_law import Spectrum, spectral_law
+from tensor_engine.step_constants import chi_mean
 
 # The law is certified on its mass, mean and second moment to CERTIFIED (relative); the closed-form references below
 # are exact to 1e-12, so a smooth statistic of the law is compared to it at CERTIFIED relative.
@@ -275,6 +277,69 @@ def test_the_rows_response_has_its_closed_form_first_moment():
     assert float(np.max(np.abs(carried / expected - 1.0))) > 100 * RELATIVE
 
 
+# `_norm_rule`'s worst relative error over the checks below (mass, E x, E x^2, E sqrt x at the shapes of the test) was
+# 1.25e-6 (E x^2 at shape 1/2); the bound is one power of ten above it: 24 Gauss-Legendre nodes over 14 widths of a
+# smooth, Gaussian-like density in the root
+NORM_RULE_ACCURACY = 1e-5
+NORM_SHAPES = (0.5, 1.0, 1.5, 2.0, 8.0, 64.0, 2000.0)
+
+
+def norm_rule_error(shape: float) -> float:
+    """The rule's worst relative error against Gamma(shape) / shape's mass 1, mean 1, E x^2 = 1 + 1 / shape and
+    E sqrt(x) = Gamma(shape + 1/2) / (Gamma(shape) sqrt(shape))."""
+    x, w = SL._norm_rule(shape)
+    root = math.exp(gammaln(shape + 0.5) - gammaln(shape)) / math.sqrt(shape)
+    return max(abs(w.sum() - 1.0), abs(w @ x - 1.0), abs(w @ x ** 2 / (1.0 + 1.0 / shape) - 1.0),
+               abs(w @ np.sqrt(x) / root - 1.0))
+
+
+@pytest.mark.parametrize("shape", NORM_SHAPES)
+def test_the_norm_rule_integrates_the_gamma_moments(shape):
+    assert norm_rule_error(shape) <= NORM_RULE_ACCURACY
+
+
+def test_the_norm_rule_check_fails_for_a_rule_of_six_nodes(monkeypatch):
+    """Planted: 6 nodes instead of 24 leave the half-shape density's moments off by far more than the bound."""
+    monkeypatch.setattr(SL, "NORM_NODES", 6)
+    assert norm_rule_error(0.5) > NORM_RULE_ACCURACY
+
+
+def rank_one(*sizes: int) -> SL.SpectralLaw:
+    """One population eigenvalue, once, and flat Gaussian factors of the given sizes."""
+    return spectral_law(Spectrum.of([1.0]), tuple(flat(size) for size in sizes))
+
+
+def rank_one_gaps(law: SL.SpectralLaw, sizes: tuple[int, ...]) -> list[float]:
+    """The relative gaps of the single value's sums to their closed forms, per unit of its mass (the law holds it to
+    `SINGLE` of one): ||G||_F = |a_1| |a_2|, so E ||G||_F sum_j sqrt(tau_j) = E sqrt(xi) = prod E chi_k / sqrt(k); tau = 1
+    whatever xi, so f(tau) is f(1) (f(0) = 0: mass outside the value sits at tau ~ 0) and E ||G||_F^2 tau = E xi = 1."""
+    mass = float(law.weights[law.single].sum())
+    root = math.prod(chi_mean(k) / math.sqrt(k) for k in sizes)
+
+    def wave(tau):
+        return np.sin(3.0 * tau) + tau ** 2
+
+    return [abs(law.sum(np.sqrt, 0.5) / mass / root - 1.0), abs(law.sum(lambda tau: tau, 1.0) / mass - 1.0),
+            abs(law.sum(wave, 0.0) / mass / (math.sin(3.0) + 1.0) - 1.0)]
+
+
+@pytest.mark.parametrize("sizes", [(4, 4), (12, 20), (1, 7), (200, 300), (9,), (1,)])
+def test_a_rank_one_gradient_is_exact_under_the_norm_motion(sizes):
+    """One eigenvalue and flat factors: a single value at tau = 1; the factors' Gaussian norms enter exactly, to the
+    norm rule's accuracy once per factor (errors add at first order)."""
+    law = rank_one(*sizes)
+    assert law.single.sum() == 1 and abs(law.weights[law.single].sum() - 1.0) < SL.SINGLE
+    assert law.tau[law.single][0] == pytest.approx(1.0, rel=SL.CERTIFIED, abs=0.0)
+    assert max(rank_one_gaps(law, sizes)) <= len(sizes) * NORM_RULE_ACCURACY
+
+
+def test_the_rank_one_check_fails_without_the_norm_motion():
+    """Planted: the unmoved law reads E sqrt(xi) as 1, off by the factors' Jensen gap (1 - chi_4^2 / 4 = 0.12)."""
+    law = rank_one(4, 4)
+    unmoved = float(law.weights.sum(axis=1) @ np.sqrt(law.tau))
+    assert abs(unmoved / (chi_mean(4) ** 2 / 4.0) - 1.0) > 0.1
+
+
 def test_every_population_eigenvalue_carries_one_singular_value_when_the_uses_are_the_rank():
     """Uses 20 < rows, cols: no population direction has an atom at zero, so each carries mass one (to the mass
     certificate of the law)."""
@@ -532,3 +597,72 @@ def test_the_spike_checks_fail_for_a_wrong_aspect_and_a_wrong_spike(spiked):
         location.append(top_point(weak))
     assert convergence_excess(leak, [mean_estimate(d.leak) for d in spiked.draws]) > 0.0
     assert convergence_excess(location, [mean_estimate(d.top) for d in spiked.draws]) > 0.0
+
+
+def bumpy(tau):
+    """A statistic sensitive to where the top value sits: sqrt(tau) cos(6 sqrt(tau)), turning twice over [0, 1]."""
+    return np.sqrt(tau) * np.cos(6.0 * np.sqrt(tau))
+
+
+class MovedDraws:
+    """``count`` draws of G = Z1 M Z2^T (rows x K, cols x K Gaussian, M = diag(sqrt(c))): per draw the energy and
+    Sum_j bumpy(tau_j), tau_j the squared singular values over the energy (from the K x K factor of G's QR)."""
+
+    def __init__(self, rows, cols, population, count, seed):
+        rng = np.random.default_rng(seed)
+        root = np.sqrt(population)
+        self.energy, self.total = np.empty(count), np.empty(count)
+        for i in range(count):
+            left = np.linalg.qr(rng.standard_normal((rows, len(root))) * root, mode="r")
+            right = np.linalg.qr(rng.standard_normal((cols, len(root))), mode="r")
+            squares = np.linalg.svd(left @ right.T, compute_uv=False) ** 2
+            self.energy[i] = squares.sum()
+            self.total[i] = bumpy(squares / self.energy[i]).sum()
+
+
+def moved_spectra(scale: int):
+    return Spectrum.of([SPIKE, 1.0], [1, 20 * scale - 1]), (flat(40 * scale), flat(60 * scale))
+
+
+def moved_draws(scale: int, seed: int) -> MovedDraws:
+    return MovedDraws(40 * scale, 60 * scale, np.r_[SPIKE, np.ones(20 * scale - 1)], SPIKE_DRAWS, seed)
+
+
+@pytest.fixture(scope="module")
+def moved() -> Ensemble:
+    return Ensemble(moved_spectra, moved_draws, 4)
+
+
+MOVED_STATISTICS = {
+    "normalised": (0.0, lambda d: mean_estimate(d.total)),
+    "with the Frobenius norm": (0.5, lambda d: ratio_estimate(d.total * np.sqrt(d.energy), d.energy, 0.5)),
+}
+
+
+@pytest.mark.parametrize("name", MOVED_STATISTICS)
+def test_the_single_value_law_converges_to_the_draws_at_order_one_over_size(name, moved):
+    """E Sum_j bumpy(tau_j) (power 0) and E (||G||_F / sqrt(E ||G||_F^2)) Sum_j bumpy(tau_j) (power 1/2) of a spiked
+    two-factor ensemble, at sizes s, 2s, 4s: the law with the single value's motion (`SpectralLaw.sum`)."""
+    power, estimate_of = MOVED_STATISTICS[name]
+    laws = [law.sum(bumpy, power) for law in moved.laws]
+    estimates = [estimate_of(draws) for draws in moved.draws]
+    assert resolved(laws, estimates), "the smallest size's finite-size gap is below the draws' noise: nothing is tested"
+    assert convergence_excess(laws, estimates) <= 0.0
+
+
+@pytest.mark.parametrize("name", MOVED_STATISTICS)
+def test_the_unmoved_law_is_farther_from_the_draws_at_the_smallest_size(name, moved):
+    """Planted: the same sum without the motion (the law's limit) is off by more than the moved law's gap and the
+    draws' noise, so the check above can tell the difference."""
+    power, estimate_of = MOVED_STATISTICS[name]
+    law, (draw, error) = moved.laws[0], estimate_of(moved.draws[0])
+    unmoved = float(law.weights.sum(axis=1) @ bumpy(law.tau))
+    assert abs(unmoved - draw) - abs(law.sum(bumpy, power) - draw) > SIGMAS * error
+
+
+def test_a_response_that_misses_its_closed_form_first_moment_is_refused(monkeypatch, fresh):
+    """Planted: the rows' response scaled by 1.01 (non-flat rows, where it is solved rather than the carried density)."""
+    real = SL._Equations.response
+    monkeypatch.setattr(SL._Equations, "response", lambda self, x, y: 1.01 * real(self, x, y))
+    with pytest.raises(FirstStepRefused, match="mean response of a .* misses its closed-form first moment by 0.01"):
+        spectral_law(*nonflat(1))

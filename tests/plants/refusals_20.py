@@ -56,6 +56,14 @@ def _law(base: SL.Spectrum, factors, **patched):
         return SL.spectral_law(base, factors)
 
 
+def _law_with_response(factor: float):
+    """The law of a non-flat-rows ensemble whose solved rows' response is scaled by ``factor``."""
+    real = SL._Equations.response
+    SL.spectral_law.cache_clear()
+    with mock.patch.object(SL._Equations, "response", lambda self, x, y: factor * real(self, x, y)):
+        return SL.spectral_law(_flat(4), (SL.Spectrum.of([0.3, 1.0], [6, 9]), _flat(8)))
+
+
 _MOMENTS = SL._moments
 
 
@@ -112,5 +120,6 @@ PLANTS = {
         Plant(lambda: _law(_flat(30), (_flat(60),), PASSES=1), lambda: _law(_flat(30), (_flat(60),)),
               raises=FirstStepRefused),
         Plant(lambda: _law(_flat(30), (_flat(60),), _moments=_moments_off_by_a_thousandth),
-              lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused)),
+              lambda: _law(_flat(30), (_flat(60),)), raises=FirstStepRefused),
+        Plant(lambda: _law_with_response(1.01), lambda: _law_with_response(1.0), raises=FirstStepRefused)),
 }

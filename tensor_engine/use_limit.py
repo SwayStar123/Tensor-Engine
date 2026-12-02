@@ -112,8 +112,8 @@ def normalised_step(spaces, rows, cols, block: str, singular_map=None) -> tuple[
     G's row its regression on it plus independent noise); columns: transposed; entry: sqrt(2/pi) Sum p^(1/2) Sum s^(1/2)
     Phi. Y = G: exact at every size. A spectral map: a limit m, n -> inf at fixed K, refused for K > min(m, n); its error
     is O(K / min(m, n)) once the map is smooth on the singular values' finite-size spread O((K / min)^(1/2)), as the
-    polar factor (measured gain gap 0.27 K / min); Muon's quintic oscillates on that scale, so at m <= 512 its gap
-    stays ~2% (measured, tests/test_use_limit.py). Independent entries under a spectral map: Y -> G diag(w) as m -> inf
+    polar factor; Muon's quintic oscillates on the singular values' finite-size spread, so its gap does not shrink at
+    that order over practical sizes (measured at 8 uses, 256 rows: gain 1.7%, action 3.5%; tests/test_use_limit.py). Independent entries under a spectral map: Y -> G diag(w) as m -> inf
     at fixed live columns (`_mapped_row_mean`), so the column and entry steps are G's and the rows' read w."""
     if block not in BLOCKS:
         raise ValueError(f"block {block!r}: one of {BLOCKS}")
