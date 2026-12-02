@@ -1053,9 +1053,8 @@ class Primitive:
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def narrows(self, op: Op, own: "PairCounts") -> bool:
-        """Whether ``op``'s own mask shows its readers fewer pairs than the contraction behind its inputs holds, ``own``
-        counts (a causal mask's over more keys than queries, `softmax.causal_narrows`); the counts it declares are
-        compared apart (`record_read`)."""
+        """Whether ``op``'s own mask shows its readers fewer pairs than the contraction behind its logits holds,
+        ``own`` counts (a causal mask's over more keys than queries, `softmax.causal_narrows`)."""
         return False
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
@@ -2465,20 +2464,20 @@ def contracted_pairs(t) -> PairCounts | None:
 
 
 def whole_pairs(op) -> bool:
-    """Whether ``op``'s pair counts are its unrestricted scores' own, which are the derived position counts of the
-    operands (`Contract.contract`'s ``positions_match``), and no key mask or reader narrowed them (`record_read`'s
-    ``narrowed``); False where it has no such contraction. An input's scores are the logits its producer normalises
-    (`Primitive.normalises`)."""
+    """Whether ``op`` sums over all the pairs of its scores' contractions: each has its operands' derived position
+    counts (`Contract.contract`'s ``positions_match``), every consumer of its scores left them whole (`read_by`'s
+    ``narrowed``), and ``op`` declares its counts. ``op`` is the contraction, or reads the weights a normaliser makes of
+    contractions' scores directly (`Primitive.normalises`); False for anything else."""
     from . import of
 
-    def behind(t):
-        norm = None if t.producer is None else of(t.producer).normalises
-        return [c for x in ([t.producer.inputs[i] for i in norm[1]] if norm and norm[1] else [t])
-                for c in pairwise_contractions(x)]
-    contractions = (op,) if of(op).contracts_pairs else dict.fromkeys(c for x in op.inputs for c in behind(x))
-    own = [(c, own_counts(c)) for c in contractions]
-    return bool(own) and all(c.attrs.get("positions_match") and not c.attrs.get("narrowed")
-                             and (op.attrs.get("keys"), op.attrs.get("queries")) == p[:2] for c, p in own)
+    def behind(t):          # the contractions a normaliser makes ``t`` of; None in their place for other logits
+        logits = (of(t.producer).normalises or (None, None))[1] if t.producer is not None else None
+        return [c if c is not None and of(c).contracts_pairs else None
+                for c in (t.producer.inputs[i].producer for i in logits or ())]
+    contractions = [op] if of(op).contracts_pairs else [c for x in op.inputs for c in behind(x)]
+    return bool(contractions) and all(
+        c is not None and c.attrs.get("positions_match") and not c.attrs.get("narrowed")
+        and (op.attrs.get("keys"), op.attrs.get("queries")) == own_counts(c)[:2] for c in contractions)
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2503,30 +2502,31 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 
 def read_by(op) -> None:
-    """Record ``op``'s reads of the contractions behind its inputs (`record_read`; their pair counts only through the
-    inputs it sends a gradient to), unless it only passes their pairs on (`Primitive.pair_inputs`)."""
+    """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
+    passes their pairs on (`Primitive.pair_inputs`); and mark the contractions whose scores it consumes (`consume`)."""
     from . import of
+    for i, x in enumerate(op.inputs):
+        consume(x, op, i)
     if of(op).pair_inputs(op):
         return
     for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        record_read(x, op, counted=not stopped)
+        if not stopped:
+            read_pairs(x)
 
 
-def record_read(t, reader=None, counted: bool = True) -> None:
-    """Record a read of ``t`` (by op ``reader``, None: a loss): `read_pairs` where ``counted`` (a gradient flows), and
-    mark ``narrowed`` (never reset) each contraction behind it, gradient or not, unless the read leaves all its pairs to
-    the reader: no key mask on the way, the counts the reader declares (``keys`` / ``queries``) its own, and its mask
-    (`Primitive.narrows`) hiding none of them. A contraction a reader narrows stays narrowed for every later reader,
-    whatever they show."""
+def consume(t, reader=None, index: int | None = None) -> None:
+    """Mark ``narrowed`` (never reset) the contraction whose scores ``t`` are, unless ``reader`` (None: a loss) takes
+    them as input ``index`` to normalise (`Primitive.normalises`) at the contraction's own counts with a mask hiding
+    none of them (`Primitive.narrows`): any other consumer, gradient or not, may show a later reader fewer pairs."""
     from . import of
-    if counted:
-        read_pairs(t)
-    for c, shown in _reached(t, gradient=False):
-        own = own_counts(c)
-        declared = {} if reader is None else {k: reader.attrs[k] for k in ("keys", "queries") if k in reader.attrs}
-        if shown is not None or any(count != getattr(own, k) for k, count in declared.items()) or (
-                reader is not None and of(reader).narrows(reader, own)):
-            c.attrs["narrowed"] = True
+    c = t.producer
+    if c is None or not of(c).contracts_pairs:
+        return
+    own = own_counts(c)
+    primitive = None if reader is None else of(reader)
+    if primitive is None or index not in ((primitive.normalises or (None, None))[1] or ()) or (
+            reader.attrs.get("keys"), reader.attrs.get("queries")) != own[:2] or primitive.narrows(reader, own):
+        c.attrs["narrowed"] = True
 
 
 def read_pairs(t) -> None:

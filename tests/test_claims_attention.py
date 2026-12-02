@@ -671,25 +671,27 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
 
 
 def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False,
-                 detached: bool = False) -> Graph:
+                 between: str | None = None) -> Graph:
     """Two fixed query positions (recorded in the queries' layout) over the sequence's keys, softmax ``mask`` (its
     counts declared as the contraction's unless ``counts`` is False, which leaves them at the graph's sequence);
-    ``extra_reader``: a second, unmasked softmax and attend of the same scores; ``detached``: the softmax reads the
-    scores through a stop_gradient."""
+    ``extra_reader``: a second, unmasked softmax and attend of the same scores; ``between``: an op the softmax reads
+    the scores through ("stop_gradient", or "norm" over the heads)."""
     g = Graph(seq=Mono.of(seq=1))
-    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    width, heads, head, classes = g.dim("width"), g.dim("heads", base_size=4), g.dim("head"), g.dim("classes")
     x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
     g.position_extents[("query", 1)] = (2, Mono())
     x.layout = ("batch", ("input", "query", 1), *x.dims)
     given = dict(queries=ONE)
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", **given)
-    values = g.linear(memory, head, "W_v")
-    logits = g.stop_gradient(scores) if detached else scores
+    scores = g.contract(g.linear(x, (heads, head), "W_q"), g.linear(memory, (heads, head), "W_k"), over=head,
+                        name="scores", **given)
+    values = g.linear(memory, (heads, head), "W_v")
+    logits = {None: lambda: scores, "stop_gradient": lambda: g.stop_gradient(scores),
+              "norm": lambda: g.norm(scores, "normed", gain=False)}[between]()
     out = g.attend(g.softmax(logits, "probs", mask=mask, **(given if counts else {})), values, "attended", **given)
     if extra_reader:
         out = g.add(out, g.attend(g.softmax(scores, "all_probs", mask="none", **given), values, "all_attended",
                                   **given), "total")
-    g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.reshape(out, (g.dim("merged"),), "merge"), classes, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -750,7 +752,7 @@ def _assert_causal_shortfall() -> None:
 
 def test_a_causal_mask_over_more_keys_than_queries_breaks_the_one_term_reading_of_the_values_gradient():
     """Negative control of `ATTEND_BACKWARD_VALUES_ALIGNED` (executed numbers: `_assert_causal_shortfall`). The engine
-    marks the contraction behind the logits narrowed (`base.record_read`: its own counts keep more keys than queries,
+    marks the contraction behind the logits narrowed (`base.consume`: its own counts keep more keys than queries,
     which a causal mask hides), its counts untouched: the flag is false for it and the attend, which read no aligned
     position-sum claim; with no mask they are whole."""
     _assert_causal_shortfall()
@@ -781,16 +783,18 @@ def test_a_second_unmasked_reader_does_not_restore_a_causally_narrowed_contracti
     _assert_credit_given(_rectangular("none"))
 
 
-def test_a_causal_softmax_of_detached_scores_still_narrows_the_contraction():
-    """Negative control: the causal softmax reads the scores through a stop_gradient. No gradient reaches the
-    contraction, but the weights the attend reads are the masked ones (the executed numbers of
-    `_assert_causal_shortfall`), so the record follows the reads, not the gradients; unmasked, the same graph is
-    whole."""
+@pytest.mark.parametrize("between", ["stop_gradient", "norm"])
+def test_an_op_between_the_scores_and_their_causal_softmax_still_narrows_the_contraction(between):
+    """Negative controls: the causal softmax reads the scores through a stop_gradient (no gradient reaches the
+    contraction) or through a norm over the heads (which passes no pairs on). The weights are the masked ones either
+    way (at equal logits both ops leave them equal: the executed numbers of `_assert_causal_shortfall`). Only a
+    normaliser consuming the scores directly leaves a contraction whole, so any op between withholds the credit,
+    whatever the mask."""
     _assert_causal_shortfall()
-    graph = _rectangular(detached=True)
-    assert _op(graph, "contract").attrs["narrowed"]
-    _assert_credit_withheld(graph)
-    assert all(whole_pairs(op) for op in _rectangular("none", detached=True).ops if op.kind in ("contract", "attend"))
+    for mask in ("causal", "none"):
+        graph = _rectangular(mask, between=between)
+        assert _op(graph, "contract").attrs["narrowed"]
+        _assert_credit_withheld(graph)
 
 
 def test_a_declared_softmax_key_count_above_the_contractions_breaks_the_one_term_reading():

@@ -590,7 +590,7 @@ class Graph:
         """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its
         reductions over features, positions and batch; None: nothing declared, refused wherever a reader needs a
         field). Each reader checks the law against the boundary's dims (a cross-entropy reads one class dim)."""
-        from .primitives.base import record_read
+        from .primitives.base import consume, read_pairs
         objective = Objective() if objective is None else objective
         if not isinstance(objective, Objective):
             raise ValueError(f"{logits.name}: a loss objective is an `Objective`, not {objective!r}")
@@ -600,7 +600,8 @@ class Graph:
             raise ValueError(f"{logits.name} has no feature entries to mean over (a traced mean's twin)")
         self.loss_inputs.append(logits)
         self.objectives[logits] = objective
-        record_read(logits)
+        read_pairs(logits)
+        consume(logits)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod

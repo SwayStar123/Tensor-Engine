@@ -10,7 +10,7 @@ is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is ove
 Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
 ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
 position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
-stated as `no local concentration`. Ten executed counterexamples (shipped ops under autograd, deterministic):
+stated as `no local concentration`. Eleven executed counterexamples (shipped ops under autograd, deterministic):
 - A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
   on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
   gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
@@ -25,16 +25,16 @@ stated as `no local concentration`. Ten executed counterexamples (shipped ops un
   queries shows a query min(queries, keys) keys. Not covered by `no local concentration`: the softmax rule's weight
   scale is low there by at least (keys / queries)^1/2 for any tensors.
 - The same with the softmax's counts left at the default, with a second unmasked reader of the scores, and with the
-  softmax reading the scores through a stop_gradient: the contraction a causal (or counts-mismatched) reader narrowed
-  stays narrowed for every later reader, and the record follows reads, not gradients.
+  softmax reading the scores through a stop_gradient or a norm over the heads: only a normaliser consuming the scores
+  directly, at the contraction's own counts, with a mask hiding none of them, leaves a contraction whole; anything
+  else marks it for good.
 - A softmax declaring seq^2 keys over a contraction of seq keys: rms(p) = 1/T, rms(dv) = 1, reading 1/T: short by T.
 - Heads H = h with D = h value coordinates, both operands in one head at sqrt H: weights gradient RMS D sqrt H against
   the reading D: short by sqrt H, on a ray where the count D shrinks along heads yet K_eff is one.
 The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
-axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents,
-unnarrowed by a key mask, a declared count other than the contraction's own or a causal mask over more keys than
-queries, recorded on the contraction by every reader and never reset). With K_eff one outside them, the rule reads the
+axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and
+every consumer of the scores is such a normaliser). With K_eff one outside them, the rule reads the
 two-term claim, as on master, and the derivation states `no local concentration`.
 (`tests/test_claims_attention.py`)
 
