@@ -4197,6 +4197,7 @@ tests/test_parametric_lp.py
 tests/test_physical_layouts.py
 tests/test_piecewise.py
 tests/test_plants.py
+tests/test_pool_base_value.py
 tests/test_position_means.py
 tests/test_position_reduce.py
 tests/test_position_wise.py
