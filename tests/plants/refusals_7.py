@@ -118,6 +118,14 @@ def _recorder(kind: str = "residual") -> _ModuleRecorder:
     return recorder
 
 
+def _unread_stream() -> _ModuleRecorder:
+    """A recorder whose first block's stream input the observed forward left unread."""
+    recorder = _recorder()
+    node = recorder.stream_inputs[("blocks", recorder.blocks["blocks"][0])]
+    recorder.unread[node] = f"{node}: planted unread"
+    return recorder
+
+
 def _at(recorder, node: str):
     return recorder.positions[node]
 
@@ -257,8 +265,9 @@ VALIDATE = {
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
                                                       raises=ValueError),
     "tensor_engine.validate:_ModuleRecorder.run_node": Plant(lambda: _recorder("int"), _recorder, raises=U),
-    "tensor_engine.validate:_ModuleRecorder.stream_nodes": Plant(lambda: _recorder("plain").stream_nodes("blocks"),
-                                                                 lambda: _recorder().stream_nodes("blocks"), raises=U),
+    "tensor_engine.validate:_ModuleRecorder.stream_nodes": (
+        Plant(lambda: _recorder("plain").stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U),
+        Plant(lambda: _unread_stream().stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U)),
     "tensor_engine.validate:_classes": Plant(
         lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
         lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),

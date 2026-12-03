@@ -4804,7 +4804,7 @@ class _Planned:
     def __init__(self, model) -> None:
         self.model, self.asked = model, []
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         return getattr(self.model, name)
 
     def executions(self, ops, seed: int) -> dict:
