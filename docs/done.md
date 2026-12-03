@@ -2303,6 +2303,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stays, stated, where no law is enclosed (findings 2026-12-03).
 - **O17(c) activation moments and correlation maps enclosed (#562).** `act_rms` / `act_abs` / `act_kurtosis`, the
   derivative moments and C(rho) of f and f' are arb enclosures of each activation's declared form (`gaussian_forms`;
-  closed forms for the piecewise-linear, exponential and sine forms), read as the float the ball determines or refused
+  closed forms for the piecewise-linear, exponential and sine forms), read to within one float spacing or refused
   by name; correlations by conditioning on the common part (no Mehler series, SciPy quad or central differences).
   Every formed activation states `DECLARED_FORMS`.

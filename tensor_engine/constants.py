@@ -2,7 +2,7 @@
 
 The exponent engine says how scales grow; exact unit scaling also needs constants such as the RMS of ``silu(z)`` for a
 Gaussian ``z``. An activation's are read from its declared form (`Activation.gaussian_form`): closed forms, or arb
-enclosures (`gaussian_forms`), each read as the float it determines (`scalar_integrals.determined`), else refused.
+enclosures (`gaussian_forms`), each read to within one float spacing (`scalar_integrals.determined`), else refused.
 """
 from __future__ import annotations
 
@@ -55,11 +55,12 @@ def _named(fn: str, derivative: bool) -> str:
 
 
 def _value(ball, what: str, scale: float | None = None) -> float:
-    """The float the ball determines (`scalar_integrals.determined`, to the spacing at ``scale``, else at the value);
+    """The float nearest the ball's midpoint, within one spacing of the truth (`scalar_integrals.determined`; the
+    spacing at ``scale``, absolute, else at the value: a correlation read at 1 keeps no relative guarantee near 0);
     refused where it is not finite or, read at its own value, is not a normal float (an under- or overflow, not 0)."""
     from flint import arb
     if not ball.is_finite():
-        raise DerivationError(f"{what}: its enclosure is not finite, so it determines no finite float")
+        raise DerivationError(f"{what}: its enclosure is not finite")
     if scale is None and ball != 0 and not (2.2250738585072014e-308 <= abs(float(ball.mid())) < math.inf):
         raise DerivationError(f"{what}: {ball.str(6, radius=True)} is not a normal float")
     return determined(arb(ball), what, scale)

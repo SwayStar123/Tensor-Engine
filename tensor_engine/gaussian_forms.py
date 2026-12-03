@@ -30,7 +30,7 @@ PASSES = 24         # integrations to a relative goal: each refines the absolute
 SKETCH = 10_000     # acb.integral's budget where only a magnitude is wanted (an inner integral on a wide ball)
 WORK = 50_000_000   # evaluations of f a correlation's inner integrals may spend (~5 minutes); past it: indeterminate
 CORE = 96          # a correlation's |x| <= 2^-CORE of its span is bounded, not integrated (see `_conditional`)
-GOAL = 64           # a correlation's integrals aim at 2^-GOAL of its scale: 11 bits finer than the float it determines
+GOAL = 64           # a correlation's integrals aim at 2^-GOAL of its scale: 11 bits finer than a float's spacing
 
 
 def ball(value):

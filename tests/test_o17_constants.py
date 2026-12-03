@@ -575,7 +575,7 @@ def test_the_references_hold_the_generators_grid():
 @pytest.mark.parametrize("name,which,r", MOMENTS)
 def test_moment_enclosures_hold_the_independent_references(name, which, r):
     """E h(f(rZ)) of the declared form or derivative, h in (y, y^2, y^4, |y|): the enclosure overlaps the generator's
-    40-digit value (`tests/constant_references.py`) and determines its float (a mean: at the RMS)."""
+    40-digit value (`tests/constant_references.py`) and is read to within a float spacing (a mean: at the RMS)."""
     from tests.constant_references import enclosure_misses
     from tensor_engine.scalar_integrals import determined as reads
     form, bound = constants._form(name, which == "d")
@@ -592,9 +592,9 @@ def test_moment_enclosures_hold_the_independent_references(name, which, r):
 
 @pytest.mark.parametrize("name,which,r", MOMENTS)
 def test_moment_readers_against_the_independent_references(name, which, r):
-    """Every moment reader (act_moment, act_rms, act_abs, act_kurtosis and the derivative's) is the float its
-    enclosure determines (`determined`) of the 40-digit references; a claim or a pair of slopes is its float formula's
-    rounding (`rounded`); a value past the float range is refused."""
+    """Every moment reader (act_moment, act_rms, act_abs, act_kurtosis and the derivative's) is within one float
+    spacing (`determined`) of the 40-digit references; a claim or a pair of slopes is its float formula's rounding
+    (`rounded`); a value past the float range is refused."""
     with mp.workdps(40):
         m = {k: mp.mpf(v) for k, v in REFERENCES["moments"][name][f"{which} {r!r}"].items()}
     activation = ACTIVATIONS[name]
@@ -628,7 +628,7 @@ PAST_WORK = {"sqrt_softplus d 30.0 1e-08", "sqrt_softplus f 30.0 1e-08"}
 @pytest.mark.parametrize("entry", KERNELS)
 def test_correlations_against_the_independent_references(entry):
     """C(rho) of the activation or its derivative against the generator's reference (1-D mpmath at 40 digits, or a
-    long-double product rule within its recorded error): the float the enclosure determines at 1 (the map's range);
+    long-double product rule within its recorded error): within the float spacing at 1 (the map's range, absolute);
     a x + b |x|'s arc-cosine / arc-sine kernel, a float formula of 20 roundings (libm's counted twice) at most;
     C(1) = 1."""
     name, which, r, rho = entry.split()

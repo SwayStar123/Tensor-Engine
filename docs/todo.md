@@ -252,10 +252,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     transform; the Gamma match was up to 10.5 % off), `lerp.first_step`, `block_fractions`, `chi2_mean`,
     `finite_width._moment`. Stated: the norm root of a smooth or quadratic-piece law and of a fractional effective count
     (Gamma match, `MOMENT_MATCHED_NORM`). Activation moments, derivatives and correlation map: arb enclosures of the
-    declared forms (`DECLARED_FORMS` stated), correlations by conditioning on the common part. Open: refused by name
-    past `gaussian_forms.WORK` (`sqrt_softplus` at RMS 30, rho 1e-8; up to minutes before refusing) and at huge RMS
-    for tanh', relu6, hardsigmoid, softplus; no independent reference at RMS 30, |rho| >= 0.9 for the smooth forms
-    (about 5 min a point).
+    declared forms (`DECLARED_FORMS` stated), correlations by conditioning on the common part, read to within one
+    float spacing (a correlation at the spacing of 1: no relative guarantee near 0). Open: a correlation of
+    `sqrt_softplus`, `bounded_decay` or gelu' costs 40 s to minutes and is refused by name past
+    `gaussian_forms.WORK` (`sqrt_softplus` at RMS 30, rho 1e-8, listed in the test); route for small rho: the first
+    N Hermite terms with the Parseval tail |rho|^N (E f^2 - Sum a_n^2). Refused at huge RMS: tanh', relu6,
+    hardsigmoid, softplus. No independent reference at RMS 30, |rho| >= 0.9 for the smooth forms (5 min a point).
     (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so a crossing's
     counts (and its constant, L or 1) are read at stretch middles (`_lifted_crossings`); R below one per lag is
     unknown, not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and
