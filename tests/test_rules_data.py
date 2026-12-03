@@ -11,7 +11,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
-from tensor_engine.solve import _rederive, eps_sized_for, evaluate
+from tensor_engine.solve import _rederive, _shares_rederived, eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
@@ -692,18 +692,22 @@ def test_mlp_entry_provenance():
                for coefficient, entry in parameter["entries"].items()}
         for name, parameter in mlp_data["parameters"].items()
     }
+    # out's init-coherence alternative is not derived cleanly (`requires`): every coefficient rests on that knob
+    coherent = {"assumption:init_coherent"}
+    # the alignments move the built share the solve derives again under them, and so what reads it
+    shares = {"assumption:propagation", "assumption:update_alignment", "assumption:structures"}
     assert mlp_dependencies == {
         "in": {
-            "init_std": set(), "multiplier": set(), "lr": set(),
-            # eps at the run's smallest reading (`solve.size_eps`): the init one, which no alignment moves
-            "eps": {"assumption:propagation"},
-            "weight_decay": set(), "one_minus_beta1": set(), "one_minus_beta2": set(),
+            "init_std": coherent, "multiplier": coherent, "lr": coherent,
+            # eps at the run's smallest reading (`solve.size_eps`): the init one, at the built share
+            "eps": coherent | shares,
+            "weight_decay": coherent, "one_minus_beta1": coherent, "one_minus_beta2": coherent,
         },
         "out": {
-            "init_std": {"assumption:propagation"}, "multiplier": set(),
-            "lr": {"assumption:update_alignment", "assumption:structures"}, "eps": set(),
-            "weight_decay": {"assumption:update_alignment", "assumption:structures"},
-            "one_minus_beta1": set(), "one_minus_beta2": set(),
+            "init_std": coherent | shares, "multiplier": coherent,
+            "lr": coherent | {"assumption:update_alignment", "assumption:structures"}, "eps": coherent,
+            "weight_decay": coherent | {"assumption:update_alignment", "assumption:structures"},
+            "one_minus_beta1": coherent, "one_minus_beta2": coherent,
         },
     }
     loaded = load_rules(json.loads(json.dumps(mlp_data)))
@@ -948,7 +952,8 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
     derivation = derive(_hand_graph())
     rules = parameterize(derivation, ADAM)
-    expected = [resolve_assumptions(derivation.graph, assumptions)
+    # each alternative with the derivation's derived shares left to derive again (`solve._shares_rederived`)
+    expected = [resolve_assumptions(derivation.graph, _shares_rederived(derivation, assumptions))
                 for _, assumptions in _ablations(derivation)
                 if resolve_assumptions(derivation.graph, assumptions) != derivation.assumptions]
     assert len(expected) == len(set(expected))

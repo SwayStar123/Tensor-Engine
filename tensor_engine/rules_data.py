@@ -25,8 +25,8 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, eps_sized_for,
-                    gradient_coefficients, resolve_assumptions)
+from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, _shares_rederived,
+                    eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import (Level, Outcome as Conformance, Part, Verification, charged, exists, follows, open_decisions,
                            verified, weakest)
 
@@ -438,10 +438,10 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 run: DecayRun | None) -> tuple[dict, dict]:
     """By rule and coefficient, the knobs (`_ablations`, of the derivation and of each pretraining run) whose
     single-toggle ablation moves it, each applied wherever it is a knob: the derivation's and each run's own resolved
-    assumptions, every other member held there, derived shares included (`propagation` is a knob of its own, so a
-    toggle moves one knob; `depth_law` derives them again instead, a regime change); and by knob, what its ablation
-    could not derive. Pretraining runs with runs of their own leave every
-    coefficient's not computed: a nested run's baseline would not reproduce from its resolved assumptions."""
+    assumptions, their derived shares derived again (`_shares_rederived`: a knob may move them); and by knob, what its
+    ablation could not derive, which every coefficient then rests on (it is not shown not to). Pretraining runs with
+    runs of their own leave every coefficient's not computed: a nested run's baseline would not reproduce from its
+    resolved assumptions."""
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
         why = (f"not computed: the pretraining runs of {nested} have their own, whose baseline a re-derivation from "
                "resolved assumptions would not reproduce")
@@ -450,41 +450,46 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     init = derivation.derived_with[1]
     outer = dict(_ablations(derivation))
-    in_runs = {key: dict(_ablations(sub)) for key, sub in _pretraining_runs(derivation)}
+    subs = dict(_pretraining_runs(derivation))
+    in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
+
+    every = [(name, c) for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None]
+
+    def rests_on(dependency: str, entries) -> None:
+        for name, coefficient in entries:
+            if dependency not in result[name][coefficient]:
+                result[name][coefficient].append(dependency)
     for label in dict.fromkeys([*outer, *(label for found in in_runs.values() for label in found)]):
         assumptions = outer.get(label, derivation.assumptions)     # a run-only knob leaves the derivation's as it is
-        runs = {key: found[label] for key, found in in_runs.items() if label in found}   # the same knob there
+        runs = {key: _shares_rederived(subs[key], found[label]) for key, found in in_runs.items() if label in found}
+        dependency = ":".join(label.split(":")[:2])
         try:
             with memoized(dict(init)):              # the derivation's zero set
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions and not runs:
                 continue
-            ablated = _rederive(derivation, assumptions, optimizer, runs=runs)
+            ablated = _rederive(derivation, _shares_rederived(derivation, assumptions), optimizer, runs=runs)
         except CertificateValidationError:
             raise
         except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
             geometry = param_geometry(derivation.graph)
             for name in error.params & rules.keys():
-                for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):
-                    if (dependency := ":".join(label.split(":")[:2])) not in result[name][coefficient]:
-                        result[name][coefficient].append(dependency)
+                rests_on(dependency, [(name, c) for c in gradient_coefficients(derivation, optimizer, geometry, name)])
             continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
+            rests_on(dependency, every)
             continue
         diagnostics = _diagnostics(ablated)
         if diagnostics:
             requires[label] = diagnostics
+            rests_on(dependency, every)
             continue
         changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
-        dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
                 raise ValueError(f"provenance ablation {label} omitted parameter {name!r}")
-            for coefficient in COEFFICIENTS:
-                if getattr(rule, coefficient) != getattr(changed[name], coefficient):
-                    if dependency not in result[name][coefficient]:
-                        result[name][coefficient].append(dependency)
+            rests_on(dependency, [(name, c) for c in COEFFICIENTS if getattr(rule, c) != getattr(changed[name], c)])
     dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
                     for name, entries in result.items()}
     return dependencies, requires
