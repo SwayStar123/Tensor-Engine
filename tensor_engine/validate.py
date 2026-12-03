@@ -4568,15 +4568,15 @@ class UserModule:
         return found
 
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
-        """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
-        marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
+        """(a fresh instance at ``seed`` (or the ``instance``) run on its example, cast to ``dtype`` (None: as built),
+        its recorder, the marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
         why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not,
         where the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked
         (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
-        if self.instance is not None and seed:
-            raise ValueError(f"an instance is one draw, read at seed 0, not {seed}")
+        if self.instance is not None and (seed or dtype is not None):
+            raise ValueError(f"an instance is one draw, read as it is at seed 0, not cast or at seed {seed}")
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
         with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
@@ -4876,7 +4876,7 @@ floor_branch.checks = CHECKS[floor_branch.__name__]
 
 def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
     """The floored divisors whose crossover location rests on premised base values (`assumptions.lower_premise`), with
-    the ops those premises are about (`primitives.base.lower_premises`)."""
+    the ops those premises are about (`_premised`: its own and those inherited from upstream divisors)."""
     return {op: [d.graph.tensors[p.source].producer for p in premises] for op, premises in _premised(d).items()}
 
 
@@ -4906,8 +4906,8 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
-    base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of its derived bound H* to
-    the largest executed |logit| (inf for zero logits), then the stream values its premise places (`_premised_values`):
+    base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of
+    its derived bound H* to the largest executed |logit| (inf for zero logits), then the stream values its premise places (`_premised_values`):
     held where every one is at least 1; ``failures`` names the side that fails. A non-finite logit raises."""
     graph = model.derivation.graph
     bounds: dict = {}       # a Sinkhorn under several premises (streams of other depths) is held to the tightest
@@ -4942,8 +4942,8 @@ def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first
 
 pool_output_floor.checks = CHECKS[pool_output_floor.__name__]
 
-# each premise check (`assumptions.PREMISE_CHECKS`) and whether it reads the base build (its premise is about the base
-# value a location is placed from) rather than the build a target applies at (`parameterization.require_branch`)
+# each premise check (`assumptions.PREMISE_CHECKS`) and whether it also reads the base build (its premise is about the
+# base value a location is placed from) beside the build a target applies at (`parameterization.require_branch`)
 PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RANGE_CHECK: (sinkhorn_logit_range, True),
                     POOL_OUTPUT_CHECK: (pool_output_floor, True)}
 
@@ -5007,6 +5007,8 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
                 value = moved(exponent, {axis: ratios.get(axis, 1) for axis in exponent.axes}, t.name, base.value)
             except OpenBranchConstants as error:
                 why = why or f"{t.name}: {error}"
+            else:
+                why = why or (None if value > 0 else f"{t.name}: its premised value moves to 0 at the build")
             if why is not None:
                 unmeasured[p.source] = why
                 continue

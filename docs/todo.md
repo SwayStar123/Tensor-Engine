@@ -313,7 +313,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stochastic mixing or a checked logit bound for the executed Sinkhorn, started from copies or another premised
     stream's output (`stream.spread_bounded`), and the compressor pool under a checked logit scale
     (claims.POOLED_BASE_LOWER); every DeepSeek-V4.1 norm is located given its premises (findings 2026-12-02). The release
-    harness confirms them at init on the run's own draw and first windows, base values at the base build and the target (`validate.premise_readings`, `arms.premises_confirmed`): no premise is shown past those windows or init. Open: (b) a norm's
+    harness confirms them at init on the run's own draw and first windows, base values at the base build and the
+    target (`validate.premise_readings`, `arms.premises_confirmed`): no premise is shown past those windows or init.
+    Open: (b) a norm's
     lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 /
     (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which retires `upstream floored
     rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at execution without

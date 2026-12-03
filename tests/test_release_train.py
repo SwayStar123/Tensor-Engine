@@ -1720,8 +1720,8 @@ def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premise
 
 @pytest.mark.parametrize("arm", ["sp", "engine"])
 def test_a_four_window_run_of_one_batch_trains(tmp_path, monkeypatch, arm):
-    """A run needing every one of its four windows: SP reads no premise, so no window past them; an engine arm's checks
-    read the windows that exist, and its evidence says how many."""
+    """A run needing every one of its four windows reads no window past them: SP reads no premise; Llama's engine arm
+    has no location resting on one, and its evidence says none is read."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=4)
     cfg, path = _tiny_config(tmp_path, f"four-windows-{arm}", "llama", arm, batch_seqs=4, micro_seqs=4,
@@ -1729,14 +1729,13 @@ def test_a_four_window_run_of_one_batch_trains(tmp_path, monkeypatch, arm):
     assert train_main(path) == 0
     assert _records(tmp_path, cfg.name, "train")
     evidence = _records(tmp_path, cfg.name, "start")[0]["engine"].get("premise_evidence")
-    assert (evidence is None) == (arm == "sp")
-    assert arm == "sp" or "the run's first 4 training windows" in evidence
+    assert evidence == (None if arm == "sp" else "no location rests on a premise: none read")
 
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_the_premises_are_read_on_the_runs_own_draw(tmp_path, monkeypatch, nested):
-    """The harness reads DeepSeek-V4.1's premises once (seeds=1) on the run's own initialised weights at its seed, nested
-    init included, and the base build drawn at that seed, under the trainer's execution context; the evidence names
+    """The harness reads DeepSeek-V4.1's premises once (seeds=1) on the run's own initialised weights at its seed,
+    nested init included, and the base build drawn at that seed, under the trainer's autocast; the evidence names
     that scope."""
     from tensor_engine.validate import premise_readings
     read = []
@@ -1750,9 +1749,11 @@ def test_the_premises_are_read_on_the_runs_own_draw(tmp_path, monkeypatch, neste
     model, _, info = build(cfg, data=data)
     target = [model_ for model_, _, _ in read if model_.scale.get("width") == cfg.width]
     assert target and all(options == {"seeds": 1} for _, _, options in read)
+    assert all(isinstance(model_.execution(), torch.autocast) for model_, _, _ in read)
     stored = {name: value.detach().cpu() for name, value in target[0].instance.state_dict().items()}
     assert stored.keys() == model.state_dict().keys()
     assert all(torch.equal(stored[name], value) for name, value in model.state_dict().items())
-    assert all(base.instance is not None and base.scale.get("width") == 64 for _, base, _ in read)
+    width = info["traced"].bases["width"]
+    assert all(base.instance is not None and base.scale.get("width") == width for _, base, _ in read)
     assert f"seed {cfg.seed}{', nested' if nested else ''}" in info["premise_evidence"]
     assert f"the run's first {arms.TRACE_BATCH} training windows" in info["premise_evidence"]

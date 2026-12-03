@@ -1943,10 +1943,10 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*."""
     bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
     return Stated("sinkhorn logits within the retention bound",
-                  f"{name}: at the base build every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
+                  f"{name}: every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
                   "where the spread invariant holds and the stream's mean keeps at least 1/2 of its start's mean "
                   "square over the base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so "
-                  "the stream's base value is at least its start's times sqrt(1/2), held as executed there. "
+                  "the stream's base value is at least its start's times sqrt(1/2), held as executed. "
                   f"{AT_BOTH_BUILDS}", check=SINKHORN_RANGE_CHECK)
 
 
@@ -1956,7 +1956,7 @@ def pool_output_floored(name: str, premises: list) -> Stated:
     from .primitives.pool import LOGIT_SHARE
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool output at its premised base value",
-                  f"{name}: at the base build the executed pooled outputs {floors} have RMS at least the lower base "
+                  f"{name}: the executed pooled outputs {floors} have RMS at least the lower base "
                   f"value read, claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} "
                   "of their base RMS. That claim bounds a population moment over Gaussian logit-map entries (the "
                   "logits given the input Gaussian; under another `init_law.InitLaw` only this check confirms it), "
@@ -1976,7 +1976,8 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
                   f"{name}: every row of {', '.join(sources)} has its normalising second moment above its epsilon at "
                   "the trace and target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their "
                   "output base value, else only an upper bound, is one from below too. It places this crossover's "
-                  "location only.", check=FLOOR_ROWS_CHECK)
+                  "location only; it is read at init at the build applying it, on the inputs read: nothing past them "
+                  "or past init is shown.", check=FLOOR_ROWS_CHECK)
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:

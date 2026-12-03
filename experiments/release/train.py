@@ -458,7 +458,7 @@ def main(path):
     # an engine arm's premise checks read the run's first windows in its order (`arms.premises_confirmed`)
     data = None if cfg.arm in {"sp", "mup"} else torch.from_numpy(np.stack(
         [train.window(order.index(k), cfg.seq)[:-1] for k in range(min(arms.TRACE_BATCH, train.windows(cfg.seq)))]))
-    info = arms.initialize(cfg, model, data, device)
+    info = arms.initialize(cfg, model, data, device, arms.param_dtype(cfg, world, device))
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
@@ -480,9 +480,10 @@ def main(path):
             from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
 
             # bf16 compute on GPU; CPU/gloo runs keep fp32, matching their fp32 single-process reference
+            dtype = arms.param_dtype(cfg, world, device)
             policy = (
-                MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
-                if device.type == "cuda" else MixedPrecisionPolicy()
+                MixedPrecisionPolicy(param_dtype=dtype, reduce_dtype=torch.float32)
+                if dtype is not None else MixedPrecisionPolicy()
             )
             for block in stacks:
                 fully_shard(block, mp_policy=policy)

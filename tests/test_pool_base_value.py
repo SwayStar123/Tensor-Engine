@@ -311,6 +311,17 @@ def test_a_pool_cancelling_only_at_the_target_build_is_refused_there():
     assert both.refuted == (pooled,) and not both.held
 
 
+def test_a_premised_value_off_the_base_is_its_base_value_moved_by_the_derived_exponent():
+    """At 4x width a premised value read at the target is the base value times 4^a, a its tensor's derived forward
+    exponent along width (here declared 1 on the pool's output): the same executions read 4x smaller margins there."""
+    _, d, executions = _checked()
+    pooled = next(o for o in d.graph.ops if o.kind == "pool").output.name
+    grown = replace(d, forward={**d.forward, pooled: Mono.of(width=1)})
+    at_base = pool_output_floor(Replayed(grown, executions), seeds=2).margins[pooled]
+    at_target = pool_output_floor(_AtWidth(grown, executions), seeds=2).margins[pooled]
+    assert at_target == pytest.approx(tuple(m / 4 for m in at_base), rel=1e-12)
+
+
 def _clipped():
     """A floored norm kv reading a stream whose base ignores its branch, a linear map of c_norm (floored) of a pool:
     the derivation and the pool's output name."""
