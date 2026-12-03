@@ -80,6 +80,7 @@ from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
@@ -159,7 +160,17 @@ def repeated_selection_graph() -> Graph:
     return g
 
 
-def keymask_graph() -> Graph:
+def concat_scatter_graph() -> Graph:
+    """A feature concat of a width-wide part and a fixed one: their counts are not proportional, so its backward reads
+    the scatter arm (`concat_counts`)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    parts = [g.linear(x, g.dim("wide", width=1), "W_a"), g.linear(x, g.dim("one"), "W_b")]
+    g.loss(g.linear(g.concat(parts, (g.dim("cat", width=1),), "cat"), g.dim("out"), "W_out"))
+    return g
+
+
+def keymask_sink_graph() -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -503,6 +514,8 @@ GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
+    "frontier_keymask_sink": keymask_sink_graph,
+    "frontier_concat_scatter": concat_scatter_graph,
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,
