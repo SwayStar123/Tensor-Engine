@@ -948,27 +948,28 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_row_law_at_init_too(
                 assert NO_LOCAL_CONCENTRATION not in {regime for _, regime in _stated(_op(graph, kind), a)}, kind
 
 
-def test_a_causal_attends_whole_tensor_reading_needs_no_operator_norm():
-    """The values' gradient behind a causal softmax over growing keys: executed (shipped causal softmax, zero logits),
-    the weights' energy is exactly sum_q 1/K_q (claims.SOFTMAX_ROW_COUNT (i)), H_T square, so whole-tensor
-    Cauchy-Schwarz bounds the values' gradient of unit output gradients by it (no operator norm, which grows as
-    T^1/2 for T^2 queries over T keys). The engine reads the attend and its contraction whole, square and over T^2
-    queries (count T); over a fixed count too."""
+def test_a_causal_attend_reads_whole_at_its_rows_exact_weight_energy():
+    """The values' gradient behind a causal softmax over growing keys, square and over T^2 queries: the attend reads
+    whole-tensor Cauchy-Schwarz at the weights' energy, which is exactly sum_q 1/K_q (executed, shipped causal softmax
+    at zero logits; claims.SOFTMAX_ROW_COUNT (i)), no operator norm (it grows as T^1/2 over T^2 queries). Per visible
+    pair that energy is the derived count's T^-2e within the claim's log factor, e the softmax's keys exponent along
+    the sequence (1 both: T^2 queries see min(q + 1, T) keys); the engine reads the attend and its contraction whole
+    there, and over a fixed count."""
+    import math
     import torch
     from tensor_engine.primitives.softmax import softmax
-    for T in SIZES[:3]:
-        for queries in (T, T * T):
-            probs = softmax(torch.zeros(1, queries, T, dtype=torch.float64), "causal")
-            energy = sum(1 / min(q, T) for q in range(1, queries + 1))
-            assert float(probs.square().sum()) == pytest.approx(energy, rel=1e-12)
-            values = torch.zeros(1, T, 1, dtype=torch.float64, requires_grad=True)
-            out = attend(probs, values)
-            (dv,) = torch.autograd.grad(out, values, torch.ones_like(out))
-            assert float(dv.square().sum()) <= energy * queries
-    for graph in (_sequence_attention(mask="causal"), _rectangular(queries=Mono.of(seq=2))):
+    for graph, rows in ((_sequence_attention(mask="causal"), lambda T: T),
+                        (_rectangular(queries=Mono.of(seq=2)), lambda T: T * T)):
         contract, attend_op = _op(graph, "contract"), _op(graph, "attend")
-        assert contract.attrs["keys"].le(contract.attrs["queries"])
-        assert whole_pairs(contract) and whole_pairs(attend_op)
+        e = _op(graph, "softmax").attrs["keys"].get("seq")
+        assert e == 1 and whole_pairs(contract) and whole_pairs(attend_op)
+        for T in SIZES[:3]:
+            probs = softmax(torch.zeros(1, rows(T), T, dtype=torch.float64), "causal")
+            visible = [min(q, T) for q in range(1, rows(T) + 1)]
+            energy = float(probs.square().sum())
+            assert energy == pytest.approx(sum(1 / K for K in visible), rel=1e-12)
+            per_pair = energy / sum(visible)
+            assert 1 / (2 * (1 + math.log(T))) <= per_pair * T ** (2 * e) <= 2 * (1 + math.log(T))
     _assert_credit_given(_sequence_attention(mask="causal", seq=ONE))
 
 
@@ -1081,7 +1082,7 @@ def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
     t + t^2 (executed through the shipped contract, n + n^2 positions, unit queries and score gradients: the keys'
     gradient is n + n^2 per entry against the reading count (n) * 1 * 1, short by n + 1). Gained, on a ray fixing b
     or a: a prefix of a * b positions no longer outgrows the tokens, a softmax's declared a * b keys become the
-    contraction's a, a causal mask's keys stop growing. An extent recorded after the ops is read where a derivation
+    contraction's a. An extent recorded after the ops is read where a derivation
     starts, whether it breaks a match (the tokens' as seq^2) or makes one (a memory input's, not derived before)."""
     import torch
     from tensor_engine import torch_ops
@@ -1100,9 +1101,7 @@ def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
     assert _records(outgrown) == _records(_prefixed_attention(Mono.of(t=2), t))
     _assert_credit_withheld(outgrown)
     for graph, rates, built in ((_prefixed_attention(ab, a), {"a": F(1), "b": F(0)}, _prefixed_attention(t, t)),
-                                (_sequence_attention(ab, seq=a), {"a": F(1), "b": F(0)}, _sequence_attention(t, seq=t)),
-                                (_sequence_attention(mask="causal", seq=a), {"a": F(0)},
-                                 _sequence_attention(mask="causal", seq=ONE))):
+                                (_sequence_attention(ab, seq=a), {"a": F(1), "b": F(0)}, _sequence_attention(t, seq=t))):
         _assert_credit_withheld(graph)
         gained = graph.along(rates)
         assert _records(gained) == _records(built)

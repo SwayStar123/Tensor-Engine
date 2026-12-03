@@ -285,7 +285,8 @@ theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
         ≤ Real.exp (4 * M) / (((r i : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0) := h
       _ = Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by ring
   refine ⟨fun R T r c => ?_, fun R T r s v M hM => ?_, fun R T r s v M ρ hM hρ => ?_,
-    fun R T r s v b pmax hP => ?_, fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T,
+    fun R T r s v b pmax hP => ?_, fun T q s b M hM k hk => AttnCalc.sink_row_le q s b M hM k hk,
+    fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T,
       AttnCalc.sum_fin_succ_real T⟩⟩
   · refine Finset.sum_congr rfl fun i _ => ?_
     simp only [softmax_uniform_init_identity_holds.1 T (r i) c]

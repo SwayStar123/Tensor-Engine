@@ -1055,7 +1055,7 @@ class Primitive:
 
     # a normaliser whose declared counts are the pairs its mask shows (`softmax.row_count`), so `consume` sees a mask
     # hiding pairs as counts below the contraction's own
-    counts_shown_pairs: bool = False    # Top: pairs hidden, `whole_pairs` then holds for no reader
+    counts_shown_pairs: bool = False    # Top: counts not the pairs shown, `whole_pairs` then holds for no reader
 
     # (input, own count, pairwise): the inputs whose contracted axis's exact derived extent the op declares that
     # count for (`executed`): a positioned tensor's first position axis, a pairwise one's key or query axis

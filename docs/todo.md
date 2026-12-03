@@ -178,8 +178,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with fixed head slices and whole pairs: elsewhere the rule reads the two-term claim, as before, stated as `no local
     concentration` where K_eff is one); a causal softmax reads its rows' aggregate (`softmax.row_count`, under the
     stated row cotangent law). Open: an attend broadcasting an operand over the other's keys is refused (no rule reads
-    that sum); `softmax_row_count` proves neither the sink rows' pmax ~ 1/K nor the rectangular rows' min(queries,
-    keys) asymptotic; causal rows over independently scaled queries and keys refuse (their count is an envelope, which
+    that sum); `softmax_row_count` does not prove the rectangular rows' min(queries, keys)
+    asymptotic; causal rows over independently scaled queries and keys refuse (their count is an envelope, which
     the Mono-only rules do not read). `contract_init_forward`
     and `attend_mean_plus_noise` stay conditional (the moments premise, the values' beta): crediting a claim whose
     premises a use decides (`Derivation.decided`) needs credit per use, which `verification.credited` does not have.

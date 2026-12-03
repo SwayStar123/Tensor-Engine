@@ -13,7 +13,8 @@ map). So the rules read the count K with K^2 = sum_q K_q / sum_q 1/K_q, which is
 ms(dq) matches the aggregate sum_q (K_q - 1) / K_q^2 within its seed band at T = 16-256 and rejects the full rows'
 (~ln T off). Consequences: the square causal exponent was right (the log is not an exponent); the rectangular one
 (top-left, keys outgrowing queries) was low by (keys / queries) per pair and now reads queries; a causal contraction
-over growing keys is whole again (`short_rows` removed), its softmax stating `row cotangent law`. A cotangent on one
+over growing keys is whole again (no longer `narrowed`), its softmax stating `row cotangent law`; a sink row's
+weights are at most e^{2M} / K_q whatever the sink logit, so the sink reads alike. A cotangent on one
 2-key row breaks the law in both branches (training: #539's control; init, random keys: rms(dq) ~ T^-1/2 against
 T^-1). The attend's whole reading needs no operator norm: Cauchy-Schwarz at the weights' exact energy.
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)

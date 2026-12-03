@@ -357,7 +357,7 @@ def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     1/K_q ~ max(1, queries / keys) up to a log, so K = min(queries, keys) up to a log (square: T / (2 H_T)^1/2)."""
     if mask == "none":
         return keys
-    if "row_law_aggregate" not in SOFTMAX_ROW_COUNT.facts:
+    if "row_law_aggregate" not in SOFTMAX_ROW_COUNT.facts:      # the claim declares it; its Lean proof is checked there
         raise DerivationError("a causal softmax's rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
     count = mono_min([keys, queries])
     if not is_mono(count):
@@ -367,7 +367,7 @@ def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
 
 
 def row_stated(op) -> tuple[Stated, ...]:
-    """`ROW_LAW` where ``op``'s rows see key counts growing apart: a causal mask over growing keys."""
+    """`ROW_LAW` for a causal mask whose rows' count (`row_count`) grows."""
     return (ROW_LAW,) if _mask(op) == "causal" and provenance.count_grows(op.attrs["keys"]) else ()
 
 

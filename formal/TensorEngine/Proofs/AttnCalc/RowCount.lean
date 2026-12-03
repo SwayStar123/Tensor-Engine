@@ -1,5 +1,5 @@
 /- Lemmas of the `softmax_row_count` claim (`Proofs/Attention.lean` assembles it): the sink softmax's rows are
-   sub-stochastic and obey the pmax bound, the constant-score row energy, the two-key row, and the harmonic and
+   sub-stochastic, obey the pmax bound and have pmax <= e^{2M}/(q+1), the constant-score row energy, the two-key row, and the harmonic and
    arithmetic sums of the square causal rows. -/
 import Mathlib.NumberTheory.Harmonic.Bounds
 import TensorEngine.Proofs.AttentionBasic
@@ -80,6 +80,46 @@ theorem sink_back_sq_le {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (b : ℝ) (v :
   have h := substochastic_back_sq_le q (causalSinkRow q s b) v pmax h0 hm h1 hmax
   simp only [causalSinkBackRow_apply]
   exact h
+
+/-- A sink row's visible weights are at most e^{2M}/(q+1) when its visible scores span at most 2M: the sink slot only
+adds to the denominator. -/
+theorem sink_row_le {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (b M : ℝ)
+    (hM : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) (k : Fin T) (hk : k ≤ q) :
+    causalSinkRow q s b k ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1) := by
+  have hP : causalSinkRow q s b k
+      = Real.exp (s k - sinkMax q s b)
+        / ((∑ j, if j ≤ q then Real.exp (s j - sinkMax q s b) else 0) + Real.exp (b - sinkMax q s b)) := by
+    simp only [causalSinkRow, causalSinkDenom, sumFin_eq_sum, exp_real, if_pos hk]
+  set A := Real.exp (s k - sinkMax q s b) with hA
+  set S := ∑ j, if j ≤ q then Real.exp (s j - sinkMax q s b) else 0 with hS
+  have hK : 0 < ((q : ℕ) : ℝ) + 1 := by positivity
+  have hpt : ∀ j : Fin T, (if j ≤ q then A * Real.exp (-(2 * M)) else 0)
+      ≤ (if j ≤ q then Real.exp (s j - sinkMax q s b) else 0) := fun j => by
+    split_ifs with hj
+    · rw [hA, ← Real.exp_add]
+      exact Real.exp_le_exp.mpr (by linarith [hM k j hk hj])
+    · exact le_refl _
+  have hc : ∀ j : Fin T, (if j ≤ q then A * Real.exp (-(2 * M)) else 0)
+      = A * Real.exp (-(2 * M)) * (if j ≤ q then (1 : ℝ) else 0) := fun j => by
+    split_ifs <;> simp
+  have hsum : A * Real.exp (-(2 * M)) * (((q : ℕ) : ℝ) + 1) ≤ S := by
+    calc A * Real.exp (-(2 * M)) * (((q : ℕ) : ℝ) + 1)
+        = ∑ j : Fin T, (if j ≤ q then A * Real.exp (-(2 * M)) else 0) := by
+          rw [Finset.sum_congr rfl fun j _ => hc j, ← Finset.mul_sum, sum_ite_le_one q]
+      _ ≤ S := Finset.sum_le_sum fun j _ => hpt j
+  have hApos : 0 < A := Real.exp_pos _
+  have hE : 0 < Real.exp (b - sinkMax q s b) := Real.exp_pos _
+  have hSpos : 0 < S := lt_of_lt_of_le (by positivity) hsum
+  have hone : Real.exp (2 * M) * Real.exp (-(2 * M)) = 1 := by rw [← Real.exp_add]; simp
+  have h1 : Real.exp (2 * M) * (A * Real.exp (-(2 * M)) * (((q : ℕ) : ℝ) + 1)) ≤ Real.exp (2 * M) * S :=
+    mul_le_mul_of_nonneg_left hsum (Real.exp_pos _).le
+  have h2 : Real.exp (2 * M) * (A * Real.exp (-(2 * M)) * (((q : ℕ) : ℝ) + 1)) = A * (((q : ℕ) : ℝ) + 1) := by
+    calc Real.exp (2 * M) * (A * Real.exp (-(2 * M)) * (((q : ℕ) : ℝ) + 1))
+        = A * (((q : ℕ) : ℝ) + 1) * (Real.exp (2 * M) * Real.exp (-(2 * M))) := by ring
+      _ = A * (((q : ℕ) : ℝ) + 1) := by rw [hone, mul_one]
+  have h3 : 0 ≤ Real.exp (2 * M) * Real.exp (b - sinkMax q s b) := by positivity
+  rw [hP, div_le_div_iff₀ (by linarith) hK, mul_add]
+  linarith
 
 /-- Constant scores: the weights' energy of row q is 1/(q+1). -/
 theorem const_row_energy {T : ℕ} (q : Fin T) :

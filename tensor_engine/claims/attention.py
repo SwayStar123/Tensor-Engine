@@ -318,10 +318,9 @@ CONTRACT_BACKWARD_KEYS_ALIGNED = Claim(
                "positions ms(da) <= factor^2 S Tk^2 ms(dS) ms(b), every mean square over its whole tensor (masked "
                "score gradients count as zeros). Exponent grad + factor + count + operand, the inputs' tracked scales "
                "read as their whole-tensor RMS (for the score gradient, the softmax rule's 1 / keys under spread "
-               "attention; a causal mask's first rows over growing keys are shorter, a gradient on them exceeds that "
-               "reading, by keys^1/2 with the keys' energy in their visible prefix, and the rule does not read this "
-               "claim there), where count is all the key positions (the operands' derived extents, the scores "
-               "consumed only by their normaliser, with a mask hiding none and no row shorter than growing keys) and "
+               "attention; under a causal mask, at its rows' aggregate count, `softmax_row_count`, an upper bound under "
+               "the stated row law), where count is all the key positions (the operands' derived extents, the scores "
+               "consumed only by their normaliser at the contraction's own counts) and "
                "the slices do not grow: the rule reads this claim only there; elsewhere it reads the two-term claim's "
                "exponent, resting on `no local concentration` where K_eff is one or count is not all of them. Locally, "
                "with V the keys query q sees in slice s (dS = 0 off V): da_sqc^2 <= factor^2 (sum_{k in V} dS^2)(sum_{k in V} "
@@ -366,7 +365,7 @@ CONTRACT_BACKWARD_QUERIES_ALIGNED = Claim(
                "gradient and any queries. Over the whole tensor, no law assumed: sum_skc db^2 <= factor^2 (sum_sqk "
                "dS^2)(sum_sqc a^2), i.e. ms(db) <= factor^2 S Tq^2 ms(dS) ms(a) with Tq query positions: exponent "
                "grad + factor + count + operand (tracked scales read as whole-tensor RMS, as for the keys) where "
-               "count is all the query positions (derived, whole, no row shorter than growing keys) and the slices "
+               "count is all the query positions (derived, whole) and the slices "
                "do not grow: the rule reads this claim only there; elsewhere it reads the two-term claim's exponent, "
                "resting on `no local concentration` where K_eff is one or count is not all of them. Locally, with V "
                "the queries that see key k in slice s (dS = 0 off V; causal: q >= k, "
@@ -725,7 +724,8 @@ SOFTMAX_ROW_COUNT = Claim(
                "energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the row law (each "
                "row's visible cotangent energy at most K_i rho^2, one rho for all rows) it is at most e^{4M} rho^2 "
                "sum_i 1/K_i: an upper bound. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible "
-               "cotangent energy) for any bound pmax_i on row i's visible weights (pmax_i ~ 1/K_i is not proved here). "
+               "cotangent energy) for any bound pmax_i on row i's visible weights; at scores whose range on its visible keys is at most 2M, "
+               "pmax_i = e^{2M}/K_i bounds them, whatever the sink logit (it only adds to the denominator). "
                "(v) Without the row law the aggregate fails: a cotangent (1, -1) on a 2-key row at constant scores keeps "
                "energy 1/2, a quarter of its own 2, whatever T. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and "
                "sum_q (q+1) = T(T+1)/2, so the per-visible-pair mean square (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log "
@@ -745,6 +745,9 @@ SOFTMAX_ROW_COUNT = Claim(
     (∀ i k, k ≤ r i → Ops.causalSinkRow (r i) (s i) b k ≤ pmax i) →
     ∑ i, ∑ k, Ops.causalSinkBackRow (r i) (s i) b (v i) k ^ 2
       ≤ ∑ i, pmax i ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0)) ∧
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b M : ℝ),
+    (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
+    ∀ k, k ≤ q → Ops.causalSinkRow q s b k ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1)) ∧
   (∀ (T : ℕ) (q : Fin T) (c : ℝ), (q : ℕ) = 1 →
     ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c)
         (fun k => if (k : ℕ) = 0 then 1 else if (k : ℕ) = 1 then -1 else 0) k ^ 2 = 1 / 2) ∧
