@@ -152,15 +152,18 @@ def test_the_weights_sum_to_one_as_a_moment_identity(row):
 @pytest.mark.parametrize("sink", [-800.0, -746.0, -745.0, 700.0, 800.0])
 def test_a_sink_past_the_float_range_of_e_sink_is_enclosed(sink):
     """One Gaussian key and a sink whose e^sink underflows or overflows: E[q^l Z^-e] in the enclosure, against mpmath
-    quadrature over the key's score (with its error estimate); E Z^-1 of a sink alone, e^-sink, past the largest float
-    is refused, typed."""
+    quadrature over the key's score (with its error estimate, of an integrand scaled by (1 + K)^m to O(1): quad's
+    tolerance is absolute); E Z^-1 of a sink alone, e^-sink, past the largest float is refused, typed."""
     with mp.workdps(40):
+        mass = mp.exp(mp.mpf(sink))
         for powers, e in (((1,), 0), ((2,), 0), ((1,), 1), ((), 1)):
+            scale = (1 + mass) ** (sum(powers) + e)
+
             def f(z):
                 x = mp.exp(z)
-                return mp.npdf(z) * (x / (x + mp.exp(sink))) ** sum(powers) * (x + mp.exp(sink)) ** -e
+                return mp.npdf(z) * x ** sum(powers) * scale / (x + mass) ** (sum(powers) + e)
             value, error = mp.quad(f, [-mp.inf, *range(-40, 41), mp.inf], error=True)
-            assert _inside(moment(Row(1, 0, 1.0, sink), powers, e), value, error)
+            assert _inside(moment(Row(1, 0, 1.0, sink), powers, e), value / scale, error / scale)
     if sink < 0:
         with pytest.raises(QuadratureRefused):
             moment(Row(0, 0, 1.0, sink), (), 1)
