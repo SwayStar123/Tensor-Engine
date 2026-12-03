@@ -290,7 +290,8 @@ def coord_passed(result) -> Passed:
     one."""
     rows = result.get("criteria", [])
     gated = result.get("gated")
-    gated = gated if isinstance(gated, dict) else {}
+    gated = {arm: tensors for arm, tensors in (gated.items() if isinstance(gated, dict) else ())
+             if isinstance(tensors, list) and all(isinstance(tensor, str) for tensor in tensors)}
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []

@@ -750,10 +750,10 @@ def test_gate_1a1_fails_a_result_not_stating_every_gated_arm(tmp_path, stated):
                          "so what their pass rests on is unknown; llama engine stated: premise | **FAIL** |"), line
 
 
-@pytest.mark.parametrize("gated", [None, 3])
+@pytest.mark.parametrize("gated", [None, 3, {"sp": 3, "mup": ["out.weight"], "engine": [["out.weight"]]}])
 def test_gate_1a1_fails_a_result_whose_gated_tensors_are_no_map(tmp_path, gated):
-    """Every arm stated and every row passing: a ``gated`` that maps no arm to its tensors is a failed coordinate
-    result (a9a0bb4: `coord.unstated_arms` raised on it)."""
+    """Every arm stated and every row passing: a ``gated`` that does not map every arm to its tensors' names is a
+    failed coordinate result (a9a0bb4: `coord.unstated_arms` or `collect.coord_passed` raised on it)."""
     _write_coord(tmp_path, "llama", _coord_result())
     _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"), "gated": gated})
     assert coord.unstated_arms({**_coord_result("deepseek"), "gated": gated}) == []

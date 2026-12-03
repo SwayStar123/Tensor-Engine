@@ -8516,9 +8516,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
     not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
     `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose forward and change rows two derivations give
-    (`Derivation.reach_on`) has each part probed as its own one probes itself, on that one's sweep under that one's
-    crossovers and those the part's rows list (the other part's are the other sweep's claims), every premise stated on
-    the reading."""
+    (`Derivation.reach_on`) has each part probed on its source's sweep under the source's crossovers and those its
+    rows list (the other part's are the other sweep's claims), every premise stated on the reading."""
     def above(of: Derivation, part: Callable = lambda key: key[0] != "param") -> list:
         return [c for key, cs in of.crossovers.items() if part(key) for c in cs
                 if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR]

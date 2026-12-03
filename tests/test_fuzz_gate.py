@@ -237,16 +237,19 @@ def test_a_readings_forward_rows_take_the_reach_of_the_derivation_they_come_from
 def test_a_readings_rows_are_probed_under_the_crossovers_they_list(rows, listed):
     """A crossover only the other derivation's rows list is that sweep's claim: a ``rows`` row's crossover at another
     ratio, listed on a ``listed`` row alone (planted, as an evaluation at other scales gives it), is not probed on the
-    ``rows`` rows' sweep, whose reach stays (a9a0bb4: read onto them a second time)."""
+    ``rows`` rows' sweep, whose reach stays (a9a0bb4: read onto them a second time); the ``listed`` row's own, listed
+    on it at another ratio, is probed on its sweep and reaches it."""
     _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
     reading = validate.held_reading(d)
     reached = reading.crossover_reach("width")
     mine, theirs = (next(key for key, found in reached.items() if key[0] == part and found) for part in (rows, listed))
-    twin = dataclasses.replace(reached[mine][0].crossover, crossover=2 * reached[mine][0].crossover.crossover)
+    twin, own = (dataclasses.replace(reached[key][0].crossover, crossover=2 * reached[key][0].crossover.crossover)
+                 for key in (mine, theirs))
     planted = dataclasses.replace(reading, reach={}, crossovers={
-        **reading.crossovers, theirs: reading.crossovers[theirs] + (twin,)}).crossover_reach("width")
+        **reading.crossovers, theirs: reading.crossovers[theirs] + (twin, own)}).crossover_reach("width")
     assert {key: found for key, found in planted.items() if key[0] == rows} == {
         key: found for key, found in reached.items() if key[0] == rows}
+    assert own in [r.crossover for r in planted[theirs]]
 
 
 def test_a_readings_forward_reach_does_not_rest_on_its_rows_lists():
