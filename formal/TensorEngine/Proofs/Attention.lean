@@ -12,7 +12,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Attention
-import TensorEngine.Proofs.AttnCalc.RowCount
+import TensorEngine.Proofs.AttnCalc.CausalRows
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract
 import TensorEngine.Proofs.AttnCond.Gaussian
@@ -273,41 +273,85 @@ theorem softmax_derivative_identity_holds : softmax_derivative_identity := by
     · rw [e4]; exact causalSoftmaxBackRow_sq_le q s dP _ fun k hk => (hsp k hk).2
     · rw [e4']; exact causalSoftmaxBackRow_sq_ge q s dP _ (by positivity) fun k hk => (hsp k hk).1
 
+/-- (ii) of `softmax_row_count`: each row within e^{4M}/K² of its visible cotangent energy. -/
+theorem softmax_row_count_rows_le (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M : ℝ)
+    (hM : ∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) :
+    ∑ i, ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+      ≤ ∑ i, Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by
+  refine Finset.sum_le_sum fun i _ => ?_
+  have h := (softmax_derivative_identity_holds.2.2.2.2.1 T (r i) (s i) (v i) M (hM i)).1
+  calc ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+      ≤ Real.exp (4 * M) / (((r i : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0) := h
+    _ = Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by ring
+
+/-- A row's energy bound e^{4M} E_i / K_i² under the row law E_i ≤ K_i ρ²: e^{4M} ρ² / K_i. -/
+theorem softmax_row_count_law_row (K E M ρ : ℝ) (hK : 0 < K) (hE : E ≤ K * ρ ^ 2) :
+    Real.exp (4 * M) * (E / K ^ 2) ≤ Real.exp (4 * M) * ρ ^ 2 * (1 / K) := by
+  have h1 : E / K ^ 2 ≤ K * ρ ^ 2 / K ^ 2 := div_le_div_of_nonneg_right hE (by positivity)
+  have h2 : K * ρ ^ 2 / K ^ 2 = ρ ^ 2 * (1 / K) := by field_simp
+  calc Real.exp (4 * M) * (E / K ^ 2) ≤ Real.exp (4 * M) * (ρ ^ 2 * (1 / K)) :=
+        mul_le_mul_of_nonneg_left (h1.trans_eq h2) (Real.exp_pos _).le
+    _ = Real.exp (4 * M) * ρ ^ 2 * (1 / K) := by ring
+
+theorem softmax_row_count_row_law_aggregate_holds : softmax_row_count_row_law_aggregate := by
+  intro R T r s v M ρ hM hρ
+  refine (softmax_row_count_rows_le R T r s v M hM).trans ?_
+  rw [Finset.mul_sum]
+  exact Finset.sum_le_sum fun i _ => softmax_row_count_law_row _ _ M ρ (by positivity) (hρ i)
+
+/-- (i) of `softmax_row_count`: constant scores give the rows' weights energy Σ 1/K_i. -/
+theorem softmax_row_count_const (R T : ℕ) (r : Fin R → Fin T) (c : ℝ) :
+    ∑ i, ∑ k, causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) := by
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [softmax_uniform_init_identity_holds.1 T (r i) c]
+  exact AttnCalc.const_row_energy (r i)
+
+theorem softmax_row_count_causal_rows_holds : softmax_row_count_causal_rows := by
+  intro Tq Tk r hq hr
+  refine ⟨fun c => ?_, fun s v M ρ hM hρ => ?_⟩
+  · rw [softmax_row_count_const]
+    exact AttnCalc.rows_weights r hq hr
+  · exact AttnCalc.rows_agg_le r hq hr _ _ (by positivity)
+      (softmax_row_count_row_law_aggregate_holds Tq Tk r s v M ρ hM hρ)
+
+theorem softmax_row_count_causal_sink_rows_holds : softmax_row_count_causal_sink_rows := by
+  intro Tq Tk r hq hr
+  refine ⟨fun s v b M ρ hM hρ => ?_, fun s b M hM hb => ?_⟩
+  · refine AttnCalc.rows_agg_le r hq hr _ _ (by positivity) ?_
+    have hrow : ∀ i, ∑ k, causalSinkBackRow (r i) (s i) b (v i) k ^ 2
+        ≤ Real.exp (4 * M) * ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := fun i => by
+      have hK : 0 < ((r i : ℕ) : ℝ) + 1 := by positivity
+      have h := AttnCalc.sink_back_sq_le (r i) (s i) b (v i) _
+        (AttnCalc.sink_row_le (r i) (s i) b M (hM i))
+      have he : Real.exp (2 * M) ^ 2 = Real.exp (4 * M) := by rw [← Real.exp_nat_mul]; ring_nf
+      refine h.trans (le_trans (le_of_eq ?_) (softmax_row_count_law_row _ _ M ρ hK (hρ i)))
+      rw [div_pow, he]
+      ring
+    calc ∑ i, ∑ k, causalSinkBackRow (r i) (s i) b (v i) k ^ 2
+        ≤ ∑ i, Real.exp (4 * M) * ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := Finset.sum_le_sum fun i _ => hrow i
+      _ = Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) := by rw [Finset.mul_sum]
+  · have hle : ∑ i, ∑ k, (causalSinkRow (r i) (s i) b k * causalSinkWeight (r i) (s i) b) ^ 2
+        ≤ Real.exp (8 * M) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 3 := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_le_sum fun i _ => ?_
+      rw [← div_eq_mul_one_div]
+      exact AttnCalc.sink_change_row_le (r i) (s i) b M (hM i) fun j hj => (hb i j hj).1
+    have hge : Real.exp (-(8 * M)) / 16 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 3
+        ≤ ∑ i, ∑ k, (causalSinkRow (r i) (s i) b k * causalSinkWeight (r i) (s i) b) ^ 2 := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_le_sum fun i _ => ?_
+      refine le_trans (le_of_eq ?_) (AttnCalc.sink_change_row_ge (r i) (s i) b M (hM i) (hb i))
+      field_simp
+    exact ⟨(AttnCalc.rows_cube_agg r hq hr _ _ (Real.exp_pos _).le).1 hle,
+      (AttnCalc.rows_cube_agg r hq hr _ _ (by positivity)).2 hge⟩
+
 theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
-  have hrows : ∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → Fin T → ℝ) (M : ℝ),
-      (∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M) →
-      ∑ i, ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
-        ≤ ∑ i, Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by
-    intro R T r s v M hM
-    refine Finset.sum_le_sum fun i _ => ?_
-    have h := (softmax_derivative_identity_holds.2.2.2.2.1 T (r i) (s i) (v i) M (hM i)).1
-    calc ∑ k, causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
-        ≤ Real.exp (4 * M) / (((r i : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ r i then v i k ^ 2 else 0) := h
-      _ = Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2) := by ring
-  refine ⟨fun R T r c => ?_, fun R T r s v M hM => ?_, fun R T r s v M ρ hM hρ => ?_,
+  refine ⟨softmax_row_count_const, fun R T r s v M hM => ?_, softmax_row_count_row_law_aggregate_holds,
     fun R T r s v b pmax hP => ?_, fun T q s b M hM k hk => AttnCalc.sink_row_le q s b M hM k hk,
-    fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T,
-      AttnCalc.sum_fin_succ_real T⟩⟩
-  · refine Finset.sum_congr rfl fun i _ => ?_
-    simp only [softmax_uniform_init_identity_holds.1 T (r i) c]
-    exact AttnCalc.const_row_energy (r i)
-  · refine (hrows R T r s v M hM).trans (le_of_eq ?_)
+    fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T, AttnCalc.sum_fin_succ_real T⟩,
+    softmax_row_count_causal_rows_holds, softmax_row_count_causal_sink_rows_holds⟩
+  · refine (softmax_row_count_rows_le R T r s v M hM).trans (le_of_eq ?_)
     rw [Finset.mul_sum]
-  · refine (hrows R T r s v M hM).trans ?_
-    rw [Finset.mul_sum]
-    refine Finset.sum_le_sum fun i _ => ?_
-    have hK : 0 < ((r i : ℕ) : ℝ) + 1 := by positivity
-    have h1 : (∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2
-        ≤ (((r i : ℕ) : ℝ) + 1) * ρ ^ 2 / (((r i : ℕ) : ℝ) + 1) ^ 2 :=
-      div_le_div_of_nonneg_right (hρ i) (by positivity)
-    have h2 : (((r i : ℕ) : ℝ) + 1) * ρ ^ 2 / (((r i : ℕ) : ℝ) + 1) ^ 2
-        = ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := by
-      have hK' : ((r i : ℕ) : ℝ) + 1 ≠ 0 := hK.ne'
-      field_simp <;> ring
-    calc Real.exp (4 * M) * ((∑ k, if k ≤ r i then v i k ^ 2 else 0) / (((r i : ℕ) : ℝ) + 1) ^ 2)
-        ≤ Real.exp (4 * M) * (ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1))) :=
-          mul_le_mul_of_nonneg_left (h1.trans_eq h2) (Real.exp_pos _).le
-      _ = Real.exp (4 * M) * ρ ^ 2 * (1 / (((r i : ℕ) : ℝ) + 1)) := by ring
   · exact Finset.sum_le_sum fun i _ => AttnCalc.sink_back_sq_le (r i) (s i) b (v i) (pmax i) (hP i)
   · refine (softmax_derivative_identity_holds.2.1 T q c _).2.1.trans ?_
     obtain ⟨hQ, hS⟩ := AttnCalc.two_key_sums q hq
@@ -316,9 +360,6 @@ theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
       norm_num
     rw [hQ, hS, hK]
     norm_num
-
-theorem softmax_row_count_row_law_aggregate_holds : softmax_row_count_row_law_aggregate :=
-  softmax_row_count_identity_holds.2.2.1
 
 theorem attend_backward_values_scaling_holds : attend_backward_values_scaling := by
   intro N t w μ σ hN

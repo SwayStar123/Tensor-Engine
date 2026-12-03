@@ -1761,8 +1761,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             forward_terms = [ctx.sound(t) for t in raw_forward_terms]
             ctx.operands = None
             forward_frozen = ctx.used_known
-            # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
-            claims_attained = not any(claim.unattained for claim in used)
+            # per op, not per term: any unattained claim the op reads where it says so (`Primitive.unattained_inputs`)
+            # marks all its terms unattained (conservative)
+            claims_attained = not any(claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)
+                                      for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
             upper = bool(readings.inputs(op, used, "forward")) or _reads_upper(affine_terms, op, forward_typed)
             # each term's claim classification below also takes its inputs' and updates' types: an upper-only term is

@@ -532,6 +532,14 @@ def shortconvBackward : Expr :=
 def sinkSoftmaxWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
 
+/-- `primitives.sink_softmax.SINK_KEYS` -/
+def sinkSoftmaxSinkKeys : Expr :=
+  (.need (.attr .sinkKeys) "attrs[sink_keys]")
+
+/-- `primitives.sink_softmax.SINK_WEIGHT` -/
+def sinkSoftmaxSinkWeight : Expr :=
+  (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" sinkSoftmaxSinkKeys .nil) false) 0 (some 1))
+
 /-- `act` -/
 @[simp] def act : RuleSet where
   forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.ite (.flag .nonpositiveInput) (.claim Claims.ACT_EXP_NONPOSITIVE_FORWARD (.cons "x" (.input 0) .nil) false) (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false))) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["leaky_relu"] (.claim Claims.ACT_LEAKY_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))))
@@ -766,7 +774,7 @@ def sinkSoftmaxWeight : Expr :=
 /-- `sink_softmax` -/
 @[simp] def sink_softmax : RuleSet where
   forward := (.seq (.regime (.input 0) .unit true) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
-  delta := (.cat (.seq (.require (.change 0) .unit) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none) .unit) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sinkSoftmaxWeight) sinkSoftmaxWeight)))
+  delta := (.cat (.seq (.require (.change 0) .unit) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none) .unit) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sinkSoftmaxSinkWeight) sinkSoftmaxSinkWeight)))
   backward := .inputs [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
   paramActivation := some (.sum sinkSoftmaxWeight (.ite (.flag .initCoherent) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))))
 

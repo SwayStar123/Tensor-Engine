@@ -105,6 +105,7 @@ structure OpInfo where
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
+  sinkKeys : Option Exp := none      -- attrs.get("sink_keys"): a sink row's count for its sink change
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier

@@ -3,7 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, Callable, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, NO_LOCAL_CONCENTRATION, Stated
 
@@ -271,9 +271,10 @@ class Do(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
-    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
-    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
-    stated: tuple
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`), or on those a function of
+    the op returns where they depend on its attributes; ``over`` (one term): the count of the sum they are statements
+    about, if they are. Lean reads ``e``: its model states no assumptions."""
+    stated: tuple | Callable
     e: Expr
     over: Expr | None = None
     python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips

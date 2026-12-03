@@ -1,9 +1,11 @@
 """Conformance of a causal softmax's rows' aggregate (`softmax.row_count`, claims.SOFTMAX_ROW_COUNT) along the
 sequence, executed through every traced route to a triangular mask (`tests/test_frontend.py`'s `GrowingCausal`) and
-through the shipped ops over rectangular causal rows."""
+through the shipped ops over rectangular causal rows; the sink rows' change from their sink logit (`softmax.sink_count`)
+and the causal score gradient's premises and upper-only reading."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -12,6 +14,8 @@ import torch.nn.functional as F
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
+from tensor_engine.assumptions import SPREAD_ATTENTION
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.primitives.softmax import ROW_LAW, softmax
 from tests.slope_null import Mean
@@ -121,3 +125,100 @@ def _score_gradient_ratio(queries: int, keys: int, seed: int) -> float:
     (ds,) = torch.autograd.grad(weights, scores, torch.randn(weights.shape, dtype=torch.float64, generator=g))
     pairs = float(torch.ones(queries, keys, dtype=torch.bool).tril().sum())
     return float(ds.square().sum()) / (batch * pairs)
+
+
+GRID = ((1, 7), (7, 1), (5, 5), (16, 64), (64, 16), (100, 10), (10, 100), (257, 33))
+
+
+def _executed_counts(Tq: int, Tk: int):
+    """The visible counts K_q of the shipped causal ops' tril over Tq x Tk."""
+    return torch.ones(Tq, Tk, dtype=torch.bool).tril().sum(1).double()
+
+
+@pytest.mark.parametrize("Tq, Tk", GRID)
+def test_the_executed_rows_lie_in_the_proved_aggregate_bands(Tq, Tk):
+    """The rules' counts read claims.SOFTMAX_ROW_COUNT's facts about the executed map (`causal_rows`,
+    `causal_sink_rows`), not the any-prefix `row_law_aggregate`; on the shipped ops at zero logits and a zero sink,
+    the constant-score weights' and the sink change's mean squares per visible pair lie in (vii)'s and (viii)'s bands
+    around m^-2 and min(Tq m, m^4)^-1."""
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    from tensor_engine.primitives.softmax import SOFTMAX_ROW_COUNT, row_count, sink_count
+    assert {"causal_rows", "causal_sink_rows"} <= set(SOFTMAX_ROW_COUNT.facts)
+    m, K = min(Tq, Tk), _executed_counts(Tq, Tk)
+    assert K.tolist() == [min(q + 1, Tk) for q in range(Tq)]
+    weights = softmax(torch.zeros(1, Tq, Tk, dtype=torch.float64), "causal")
+    per_pair = float(weights.square().sum() / K.sum())
+    assert 1 <= per_pair * m ** 2 <= 2 * (2 + math.log(Tq))
+    sink = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+    change = torch.autograd.functional.jacobian(
+        lambda b: sink_softmax(torch.zeros(1, 1, Tq, Tk, dtype=torch.float64), b, causal=True), sink)
+    sink_pair = float(change.square().sum() / K.sum())
+    assert 1 / 16 <= sink_pair * min(Tq * m, m ** 4) <= 6
+    seq = lambda e: Mono.of(seq=e)
+    for e_q, e_k in ((1, 1), (2, 1), (Fraction(1, 2), 1), (1, 2)):
+        e_m = min(e_q, e_k)
+        assert row_count("causal", seq(e_k), seq(e_q)) == seq(e_m)
+        assert sink_count("causal", seq(e_k), seq(e_q)) == seq(min(e_q + e_m, 4 * e_m) / 4)
+
+
+def _causal_attention(kind: str, mask: str = "causal") -> Graph:
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, hd = g.dim("heads", width=1), g.dim("head_dim", width=1)
+    a = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k = (g.linear(a, (heads, hd), f"W_{c}") for c in "qk")
+    probs = getattr(g, kind)(g.contract(q, k, over=hd, name="scores"), "probs", mask=mask)
+    g.loss(g.linear(probs, vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("kind", ["softmax", "sink_softmax"])
+def test_causal_score_gradients_log_their_premises_and_are_upper_only(kind):
+    """The causal rows' score gradient rests on spread attention (the logit range M) and `ROW_LAW`, both logged on
+    W_q's and W_k's gradients, and it is an upper bound: executed at zero logits, a row-constant unit cotangent (the
+    row law with rho = 1) meets it with an exactly zero score gradient, so the scores and both maps are unattained.
+    Unmasked softmax rows (one count, no row law) are attained."""
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    from tensor_engine.provenance import backward_regimes
+    from tensor_engine.solve import derive
+    d = derive(_causal_attention(kind))
+    regimes = backward_regimes(d.graph, d.assumptions, d.scales)
+    for name in ("W_q", "W_k"):
+        assert {SPREAD_ATTENTION, ROW_LAW} <= set(regimes[name])
+    assert {"W_q", "W_k"} <= d.unattained_grads[0] and "scores" in d.unattained_grads[1]
+    if kind == "softmax":       # the sink's derivative is upper-only on any rows (claims.BLOCK_SOFTMAX_DERIVATIVE)
+        params, tensors = derive(_causal_attention(kind, "none")).unattained_grads
+        assert not {"W_q", "W_k", "scores"} & (params | tensors)
+    scores = torch.zeros(1, 1, 64, 64, dtype=torch.float64, requires_grad=True)
+    weights = (softmax(scores, "causal") if kind == "softmax"
+               else sink_softmax(scores, torch.zeros(1, dtype=torch.float64), causal=True))
+    (ds,) = torch.autograd.grad(weights, scores, torch.ones_like(weights))
+    assert float(ds.abs().max()) < 1e-15
+
+
+@pytest.mark.parametrize("e_q", [1, 2, Fraction(1, 2)], ids=["square", "squared_queries", "root_queries"])
+def test_the_sink_change_reads_its_own_aggregate(e_q):
+    """A sink logit's unit change moves the executed causal sink rows by -p_k p_sink: per visible pair its RMS is
+    sink_count^-2 = min(Tq m, m^4)^(-1/2) within (viii)'s band, which the rule reads; reading the rows' count twice
+    (m^-2, the square rows' T^-2) leaves the band."""
+    from tensor_engine import rules
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    from tests.test_claims_attention import _Ctx
+    queries = Mono.of(seq=e_q)
+    g = Graph(seq=Mono.of(seq=1))
+    x, head = g.input("x", g.dim("width"), encoding="dense"), g.dim("head")
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
+    op = g.sink_softmax(scores, "probs", mask="causal", queries=queries).producer
+    (read,) = rules.delta(op, [ONE], [None], rules.ParamScales(ONE, ONE, ONE), _Ctx())
+    e_m = min(e_q, 1)
+    assert read == Mono.of(seq=-min(e_q + e_m, 4 * e_m) / 2)
+    for T in (16, 32, 64):
+        Tq = round(T ** e_q)
+        m = min(Tq, T)
+        change = torch.autograd.functional.jacobian(
+            lambda b: sink_softmax(torch.zeros(1, 1, Tq, T, dtype=torch.float64), b, causal=True),
+            torch.zeros(1, dtype=torch.float64))
+        ms = float(change.square().sum() / _executed_counts(Tq, T).sum())
+        assert 1 / 16 <= ms * min(Tq * m, m ** 4) <= 6
+        if e_q >= 1 and T == 64:          # the count read twice, m^4: a power off where Tq m < m^4
+            assert ms * m ** 4 > 6

@@ -18,7 +18,7 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
-from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
+from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, Under, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation,
@@ -70,6 +70,34 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
     "whether a loss gradient is shared")
 
 
+ROW_LAW = Stated(
+    "row cotangent law",
+    "a causal mask's rows see different key counts K_q; the score gradient's (and, from a score change, the weights' "
+    "change's) mean square per visible pair is read at their aggregate (`row_count`) as an upper bound: rho^2, the "
+    "largest of the rows' mean squares on their visible keys, is at most a constant independent of the scaling axes "
+    "times the cotangent's mean square over the visible pairs (a uniform row RMS bound, claims.SOFTMAX_ROW_COUNT "
+    "`causal_rows`). Upper only (`Softmax.unattained_inputs`): a cotangent constant along each row (all ones at zero "
+    "logits) meets it exactly and has zero score gradient. A cotangent concentrated on the first rows breaks it (a "
+    "2-key row's gain is 1/4 whatever the keys; executed: short by (keys / 2)^1/2, tests/test_claims_attention.py)",
+    consequence=("softmax_row_count", "softmax_derivative"))
+
+
+def causal_rows(op) -> bool:
+    """Whether ``op``'s own causal mask gives its rows different key counts that grow (`ROW_LAW`)."""
+    return _mask(op) == "causal" and provenance.count_grows(op.attrs["keys"])
+
+
+def row_stated(op) -> tuple[Stated, ...]:
+    """`ROW_LAW` over `causal_rows`."""
+    return (ROW_LAW,) if causal_rows(op) else ()
+
+
+def row_premises(op) -> tuple[Stated, ...]:
+    """What a softmax-like op's derivative reading rests on at every read: spread attention, and `ROW_LAW` over
+    `causal_rows` (logged where its rows' count grows, `rulelang.Under`)."""
+    return (SPREAD_ATTENTION,) + ((ROW_LAW,) if _mask(op) == "causal" else ())
+
+
 class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
@@ -115,6 +143,10 @@ class Softmax(Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + row_stated(op)
 
+    def unattained_inputs(self, op, claim, graph):
+        """`ROW_LAW`'s reading of `causal_rows` is an upper bound."""
+        return frozenset({0}) if claim.name == "softmax_derivative" and causal_rows(op) else frozenset()
+
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 
@@ -127,10 +159,11 @@ class Softmax(Primitive):
         forward=rulelang.Do(rulelang.Regime(0, "input"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
         # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
         delta=If(Absent(DX), NOTHING,
-                 Do(Require(DX, BOUNDED_CHANGE), claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
+                 Do(Require(DX, BOUNDED_CHANGE), Under(row_premises, claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE),
+                                                       VISIBLE))),
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
-        backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
+        backward=(Under(row_premises, claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE), VISIBLE),))
     claims = rule_set.claims() + ("KEY_POSITION_NULL", "SOFTMAX_ROW_COUNT")   # its invariance, its rows
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -339,26 +372,8 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
     return None
 
 
-ROW_LAW = Stated(
-    "row cotangent law",
-    "a causal mask's rows see different key counts K_q; the score gradient's mean square is read, as an upper bound, "
-    "at their aggregate (`row_count`): each row's cotangent energy on its visible keys is at most K_q rho^2 for one "
-    "rho, the cotangent's per-pair scale. A cotangent concentrated on the first rows breaks it (a 2-key row's gain is "
-    "1/4 whatever the keys, claims.SOFTMAX_ROW_COUNT; executed: short by (keys / 2)^1/2, "
-    "tests/test_claims_attention.py)",
-    consequence=("softmax_row_count", "softmax_derivative"))
-
-
-def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
-    """The keys a softmax's rules read for its rows (``keys`` the key extent, ``queries`` the queries per key): K with
-    K^2 = sum_q K_q / sum_q 1/K_q over its rows' visible counts K_q, so 1/K^2 is the weights' mean square per visible
-    pair at constant scores and, under `ROW_LAW`, the score gradient's over the cotangent's (claims.SOFTMAX_ROW_COUNT).
-    Unmasked rows see ``keys``. Causal row q sees min(q + 1, keys): sum_q K_q ~ queries min(queries, keys) and sum_q
-    1/K_q ~ max(1, queries / keys) up to a log, so K = min(queries, keys) up to a log (square: T / (2 H_T)^1/2)."""
-    if mask == "none":
-        return keys
-    if "row_law_aggregate" not in SOFTMAX_ROW_COUNT.facts:      # the claim declares it; its Lean proof is checked there
-        raise DerivationError("a causal softmax's rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
+def _causal_min(keys: Mono, queries: Mono) -> Mono:
+    """m = min(queries, keys): the executed rows' count scale (claims.SOFTMAX_ROW_COUNT `causal_rows`)."""
     count = mono_min([keys, queries])
     if not is_mono(count):
         raise DerivationError(f"a causal softmax's rows see min({keys}, {queries}) keys, which differs by ray "
@@ -366,30 +381,60 @@ def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     return count
 
 
-def row_stated(op) -> tuple[Stated, ...]:
-    """`ROW_LAW` for a causal mask whose rows' count (`row_count`) grows."""
-    return (ROW_LAW,) if _mask(op) == "causal" and provenance.count_grows(op.attrs["keys"]) else ()
+def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
+    """The keys a softmax's rules read for its rows (``keys`` the key extent, ``queries`` the query rows), K with K^2 =
+    sum_q K_q / sum_q 1/K_q over its rows' visible counts K_q: 1/K^2 is the weights' mean square per visible pair at
+    constant scores and bounds the score gradient's under `ROW_LAW`. Unmasked rows see ``keys``. The executed causal
+    rows (top-left, as `causal_softmax`'s tril) see K_q = min(q + 1, keys): claims.SOFTMAX_ROW_COUNT's `causal_rows`
+    puts K^2 within [m^2 / (2 (2 + log queries)), m^2] for m = min(queries, keys), so K = m up to a log."""
+    if mask == "none":
+        return keys
+    if "causal_rows" not in SOFTMAX_ROW_COUNT.facts:      # the executed map's fact; its Lean proof is checked there
+        raise DerivationError("the executed causal rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
+    return _causal_min(keys, queries)
+
+
+def sink_count(mask: str, keys: Mono, queries: Mono) -> Mono:
+    """The count C whose C^-2 a sink row's change from its sink logit (-p_k p_sink db) reads per visible pair: C^4 =
+    sum_q K_q / sum_q 1/K_q^3. Unmasked: ``keys``. The executed causal rows: claims.SOFTMAX_ROW_COUNT's
+    `causal_sink_rows` puts C^4 within a constant of min(queries m, m^4), m = min(queries, keys)."""
+    if mask == "none":
+        return keys
+    if "causal_sink_rows" not in SOFTMAX_ROW_COUNT.facts:
+        raise DerivationError("the executed causal sink rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
+    m = _causal_min(keys, queries)
+    return _causal_min(queries + m, m * 4) / 4
 
 
 def check_rows(graph: Graph) -> None:
-    """Refuse a causal softmax whose `row_count` on ``graph``'s own scales (after `Graph.along`) is not its mapped
-    count: its readers (an attend) took that count at build."""
+    """Refuse a causal softmax whose counts (`row_count`, `sink_count`) on ``graph``'s own scales (after `Graph.along`)
+    are not its mapped ones: its readers (an attend) took them at build."""
     for op in graph.ops:
-        if "key_extent" in op.attrs and row_count(_mask(op), op.attrs["key_extent"], op.attrs["queries"]) != op.attrs[
-                "keys"]:
+        if "key_extent" not in op.attrs:
+            continue
+        counts = row_pairs(_mask(op), op.attrs["key_extent"], op.attrs["queries"], "sink_keys" in op.attrs)
+        if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows see min(keys, queries) keys, which on this ray is "
                                   f"not the {op.attrs['keys']} its readers took at build")
 
 
-def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> dict:
-    """The pair attributes of a softmax over ``x``: its rows' `row_count` over the pairs it normalises over
-    (`pairs_of` its masked logits) and, under a causal mask, their key extent to check it on a ray (`check_rows`).
-    A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:
+    """A softmax-like op's row counts over ``keys`` x ``queries`` pairs (`row_count`; with a ``sink``, `sink_count`)."""
+    out = {"keys": row_count(mask, keys, queries)}
+    return out | ({"sink_keys": sink_count(mask, keys, queries)} if sink else {})
+
+
+def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None,
+                  sink: bool = False) -> dict:
+    """The pair attributes of a softmax over ``x`` (with a ``sink``: a sink softmax's): its `row_pairs` over the pairs
+    it normalises over (`pairs_of` its masked logits) and, under a causal mask, their key extent to check them on a
+    ray (`check_rows`). A restricted input already sets which keys each query sees, so its softmax takes no mask of
+    its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     shown = pairs_of(graph, x, keys, queries, MASKED)
     extent = {} if mask == "none" else {"key_extent": shown.keys}
-    return {"keys": row_count(mask, shown.keys, shown.queries), "queries": shown.queries, **extent}
+    return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries, **extent}
 
 
 def causal_softmax(scores):

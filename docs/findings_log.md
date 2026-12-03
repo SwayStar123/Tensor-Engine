@@ -6,17 +6,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — A causal softmax's rows read as their aggregate: K^2 = sum K_q / sum 1/K_q
 
 Row q of a causal mask sees K_q = min(q + 1, keys) keys. At constant scores the weights' energy is exactly sum_q 1/K_q,
-and under the row law (each row's visible cotangent energy at most K_q times the per-pair mean square) the score
-gradient's is at most e^{4M} rho^2 sum_q 1/K_q (claims.SOFTMAX_ROW_COUNT, proved on the executed rows for any row
-map). So the rules read the count K with K^2 = sum_q K_q / sum_q 1/K_q, which is min(queries, keys) up to a log
-(`softmax.row_count`; square: T / (2 H_T)^1/2). Executed (all four traced routes, zero queries, i.i.d. cotangent):
-ms(dq) matches the aggregate sum_q (K_q - 1) / K_q^2 within its seed band at T = 16-256 and rejects the full rows'
-(~ln T off). Consequences: the square causal exponent was right (the log is not an exponent); the rectangular one
-(top-left, keys outgrowing queries) was low by (keys / queries) per pair and now reads queries; a causal contraction
-over growing keys is whole again (no longer `narrowed`), its softmax stating `row cotangent law`; a sink row's
-weights are at most e^{2M} / K_q whatever the sink logit, so the sink reads alike. A cotangent on one
-2-key row breaks the law in both branches (training: #539's control; init, random keys: rms(dq) ~ T^-1/2 against
-T^-1). The attend's whole reading needs no operator norm: Cauchy-Schwarz at the weights' exact energy.
+and under the row law (rho^2 a uniform bound on each row's visible cotangent mean square) the score gradient's is at
+most e^{4M} rho^2 sum_q 1/K_q. For the executed map (Tq queries, Tk keys, m = min(Tq, Tk)) the per-pair aggregate is
+proved within [1, 2 (2 + log Tq)] / m^2 (claims.SOFTMAX_ROW_COUNT `causal_rows`), so the rules read keys = m
+(`softmax.row_count`). It is an upper bound only: a row-constant cotangent meets the law with zero score gradient, so
+W_q / W_k are unattained and their gradients log spread attention and the row law. Executed (four traced routes, zero
+queries, i.i.d. cotangent): ms(dq) matches sum_q (K_q - 1) / K_q^2 within its seed band at T = 16-256 and rejects the
+full rows'. The square exponent was right; the rectangular one (keys outgrowing queries) was low by keys / queries
+and now reads queries, its contraction narrowed (visible-pair and whole-tensor RMS a power apart). A sink's change
+-p_k p_sink db has its own aggregate, C^4 = sum K_q / sum K_q^-3 ~ min(Tq m, m^4) (`causal_sink_rows`, within
+[e^{-8M} / 16, 6 e^{8M}]): square rms T^-1, not the T^-2 of reading the count twice (`softmax.sink_count`).
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
@@ -62,11 +61,10 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   one is not derived no aligned claim is read (the two-term reading is then low for any tensors if it broadcasts).
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
-  square causal case. `along` retakes `positions_match` and the consumers' marks on the mapped scales.
-The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (fixed: the next entry above).
-  against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
-  on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.
-The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
+  square causal case. `along` and the start of a derivation retake every record on the graph's own scales
+  (`base.retake`), lost or gained, as a graph built there has them.
+The softmax rule's weight exponent -keys was also wrong under a causal mask whose keys outgrow its queries (fixed: the
+next entry above).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and
 every consumer of the scores is such a normaliser). With K_eff one outside them, the rule reads the

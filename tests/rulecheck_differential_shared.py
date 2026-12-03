@@ -722,6 +722,7 @@ def _op_fields(op, a: Assumptions) -> dict:
     f["memory"] = _o(at.get("memory"))
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = _o(at.get("defect"))
+    f["sink_keys"] = _o(at.get("sink_keys"))
     f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
     f["copy_axis_size"] = _o(at["copy_axis"].size) if "copy_axis" in at else "_"
     fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []

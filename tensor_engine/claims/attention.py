@@ -435,6 +435,9 @@ SOFTMAX_UNIFORM_INIT = Claim(
 SOFTMAX_DERIVATIVE = Claim(
     name="softmax_derivative",
     bounds=Bounds.EXACT,
+    unattained=("causal rows over a growing count are read at their aggregate under the row cotangent law, an upper "
+                "bound: a cotangent constant along each row meets it with zero score gradient "
+                "(`Softmax.unattained_inputs`)"),
     used_by="rules.backward (softmax) and rules.delta (softmax)",
     statement=("The causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (v_k - "
                "sum_j v_j P_j), autograd of `primitives.softmax.causal_softmax`) is the adjoint of the row's "
@@ -451,9 +454,10 @@ SOFTMAX_DERIVATIVE = Claim(
                "[e^{-2M}/K, e^{2M}/K] (`softmax_uniform_init`), so e^{-4M} sum_{k<=q} (v_k - mean v)^2 / K^2 "
                "<= sum_k dS_k^2 <= e^{4M} sum_{k<=q} v_k^2 / K^2: the exponent (RMS over the K keys) v - keys "
                "holds two-sided (v not concentrated on its mean) with constants e^{+-4M}, reading K = N^keys "
-               "for its rows' aggregate (`softmax_row_count`, under its row law). Assumption of the rule (spread "
-               "attention): M bounded independently of the "
-               "scaling axes. "
+               "for a row. Causal rows over a growing count (different K_q) are read at their aggregate "
+               "(`softmax_row_count` (vii)) under its row law, an upper bound only: a cotangent constant along each "
+               "row meets the law with zero score gradient (`unattained`, `Softmax.unattained_inputs`). Assumption "
+               "of the rule (spread attention): M bounded independently of the scaling axes. "
                "Any scores (round 3), with P the row's weights, D = sum_j v_j P_j and sums over the K unmasked "
                "keys: (i) exactly sum_k dS_k^2 = sum_k P_k^2 (v_k - D)^2; (ii) sum_k dS_k^2 <= (1/4) sum_k v_k^2 "
                "(the derivative's operator norm is at most 1/2; best constant: K = 2, constant scores, v = (1, -1) "
@@ -636,9 +640,13 @@ ATTEND_BACKWARD_VALUES_ALIGNED = Claim(
                "output gradient. Over the whole tensor, no law assumed: sum_skc dv^2 <= (sum_sqk p^2)(sum_sqc g^2), "
                "i.e. ms(dv) <= S Tq^2 ms(p) ms(g) with Tq query positions, every mean square over its whole tensor "
                "(masked weights count as zeros): exponent weight + count + grad, the tracked scales read as "
-               "whole-tensor RMS (the weights': the softmax rule's spread-attention reading; a causal mask's weights "
-               "have whole-tensor energy sum_q 1/K_q exactly, `softmax_row_count` (i), read at its rows' aggregate "
-               "count), where count is all the query positions (derived, whole), the weights' and the values' key axes have the keys' exact derived extent (an operand "
+               "whole-tensor RMS (the weights': the softmax rule's spread-attention reading; a causal mask's sink-free "
+               "weights at constant scores have whole-tensor energy sum_q 1/K_q exactly, `softmax_row_count` (i), "
+               "spread scores within e^{+-4M} of it and a sink's at most e^{4M} times it, read at its rows' aggregate "
+               "count, which is a mean square per visible pair: the whole-tensor one where the rows' count is the "
+               "contraction's keys, as the whole reading requires; keys outgrowing queries leave them a power apart "
+               "and their contraction narrowed, `base.consume`), where count is all the query positions (derived, "
+               "whole), the weights' and the values' key axes have the keys' exact derived extent (an operand "
                "broadcast over the other's keys is refused: no claim reads the sum that adds) and the slices do not "
                "grow: the rule reads this claim only there; elsewhere it reads the two-term claim's exponent, resting "
                "on `no local concentration` where K_eff is one or count is not all of them. Locally, with V the "
@@ -714,25 +722,56 @@ _ROW_LAW_AGGREGATE = """∀ (R T : ℕ) (r : Fin R → Fin T) (s v : Fin R → F
     ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
       ≤ Real.exp (4 * M) * ρ ^ 2 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)"""
 
+# the executed rows: Tq queries over Tk keys, row i seeing the keys k <= min(i, Tk - 1) (`softmax.causal_softmax`'s
+# tril); K_i = r i + 1, m = min(Tq, Tk), the row law with rho a uniform row RMS bound
+_EXECUTED = """∀ (Tq Tk : ℕ) (r : Fin Tq → Fin Tk), 0 < Tq → (∀ i, (r i : ℕ) = min (i : ℕ) (Tk - 1)) →"""
+_K, _M = "(((r i : ℕ) : ℝ) + 1)", "((min Tq Tk : ℕ) : ℝ)"
+_RANGE = "(∀ i j k, j ≤ r i → k ≤ r i → s i j - s i k ≤ 2 * M)"
+_LAW = f"(∀ i, (∑ k, if k ≤ r i then v i k ^ 2 else 0) ≤ {_K} * ρ ^ 2)"
+_CAUSAL_ROWS = f"""{_EXECUTED}
+    (∀ c : ℝ, ∑ i, {_K} ≤ {_M} ^ 2 * ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 ∧
+      {_M} ^ 2 * ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2
+        ≤ 2 * (2 + Real.log Tq) * ∑ i, {_K}) ∧
+    ∀ (s v : Fin Tq → Fin Tk → ℝ) (M ρ : ℝ), {_RANGE} → {_LAW} →
+      {_M} ^ 2 * ∑ i, ∑ k, Ops.causalSoftmaxBackRow (r i) (s i) (v i) k ^ 2
+        ≤ 2 * (2 + Real.log Tq) * (Real.exp (4 * M) * ρ ^ 2) * ∑ i, {_K}"""
+_SINK_MIN = f"min ((Tq : ℝ) * {_M}) ({_M} ^ 4)"
+_SINK_CHANGE = "(Ops.causalSinkRow (r i) (s i) b k * Ops.causalSinkWeight (r i) (s i) b)"
+_CAUSAL_SINK_ROWS = f"""{_EXECUTED}
+    (∀ (s v : Fin Tq → Fin Tk → ℝ) (b M ρ : ℝ), {_RANGE} → {_LAW} →
+      {_M} ^ 2 * ∑ i, ∑ k, Ops.causalSinkBackRow (r i) (s i) b (v i) k ^ 2
+        ≤ 2 * (2 + Real.log Tq) * (Real.exp (4 * M) * ρ ^ 2) * ∑ i, {_K}) ∧
+    ∀ (s : Fin Tq → Fin Tk → ℝ) (b M : ℝ), {_RANGE} →
+      (∀ i j, j ≤ r i → b - s i j ≤ 2 * M ∧ s i j - b ≤ 2 * M) →
+      {_SINK_MIN} * ∑ i, ∑ k, {_SINK_CHANGE} ^ 2 ≤ 6 * Real.exp (8 * M) * ∑ i, {_K} ∧
+      Real.exp (-(8 * M)) / 16 * ∑ i, {_K} ≤ {_SINK_MIN} * ∑ i, ∑ k, {_SINK_CHANGE} ^ 2"""
+
 SOFTMAX_ROW_COUNT = Claim(
     name="softmax_row_count",
-    used_by="primitives.softmax.row_count (the keys a causal softmax or sink softmax's rules read)",
+    used_by=("primitives.softmax.row_count and sink_count (the counts a causal softmax's or sink softmax's rules "
+             "read)"),
     statement=("Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = "
-               "r i + 1 keys k <= r i; r = the identity for square causal rows, r i = min(i, Tk - 1) for Tq queries "
-               "over Tk keys, top-left as torch's is_causal). (i) At constant scores the weights' energy is exactly "
-               "sum_i 1/K_i. (ii) At scores whose range on each row's visible keys is at most 2M the score gradient's "
-               "energy is at most e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the row law (each "
-               "row's visible cotangent energy at most K_i rho^2, one rho for all rows) it is at most e^{4M} rho^2 "
-               "sum_i 1/K_i: an upper bound. (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible "
-               "cotangent energy) for any bound pmax_i on row i's visible weights; at scores whose range on its visible keys is at most 2M, "
-               "pmax_i = e^{2M}/K_i bounds them, whatever the sink logit (it only adds to the denominator). "
-               "(v) Without the row law the aggregate fails: a cotangent (1, -1) on a 2-key row at constant scores keeps "
-               "energy 1/2, a quarter of its own 2, whatever T. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and "
-               "sum_q (q+1) = T(T+1)/2, so the per-visible-pair mean square (sum_i 1/K_i)/(sum_i K_i) <= 2(1 + log "
-               "T)/(T(T+1)). The rules read keys = K with K^2 = sum_i K_i / sum_i 1/K_i, min(queries, keys) up to a "
-               "log; for rectangular rows that asymptotic is not proved here."),
+               "r i + 1 keys k <= r i). (i) At constant scores the weights' energy is exactly sum_i 1/K_i. (ii) At "
+               "scores whose range on each row's visible keys is at most 2M the score gradient's energy is at most "
+               "e^{4M} sum_i (row i's visible cotangent energy)/K_i^2. (iii) Under the row law (each row's visible "
+               "cotangent energy at most K_i rho^2, rho^2 one uniform bound on the rows' visible mean squares) it is "
+               "at most e^{4M} rho^2 sum_i 1/K_i: an upper bound only (a cotangent constant along each row meets the "
+               "law with zero score gradient). (iv) The sink softmax's rows: at most sum_i pmax_i^2 (row i's visible "
+               "cotangent energy) for any bound pmax_i on row i's visible weights; at scores whose range on its "
+               "visible keys is at most 2M, pmax_i = e^{2M}/K_i bounds them, whatever the sink logit. (v) Without the "
+               "row law the aggregate fails: a cotangent (1, -1) on a 2-key row at constant scores keeps energy 1/2, a "
+               "quarter of its own 2, whatever T. (vi) Square causal rows: sum_q 1/(q+1) <= 1 + log T and sum_q "
+               "(q+1) = T(T+1)/2. (vii) `causal_rows`, the executed map (Tq queries over Tk keys, top-left as "
+               "torch's tril: r i = min(i, Tk - 1)), with m = min(Tq, Tk): per visible pair (sum_i K_i of them) the "
+               "weights' mean square at constant scores lies in [1, 2 (2 + log Tq)] / m^2, and under the row law the "
+               "score gradient's is at most 2 (2 + log Tq) e^{4M} rho^2 / m^2: the rules read keys = m. (viii) "
+               "`causal_sink_rows`: the sink rows' score gradient alike; their change from the sink logit, "
+               "-p_k p_sink per unit db, with the sink logit within 2M of every visible score, has per visible pair a "
+               "mean square in [e^{-8M} / 16, 6 e^{8M}] / min(Tq m, m^4): the rules read sink_keys = min(Tq m, "
+               "m^4)^1/4: sum_i 1/K_i^3 is Theta(max(1, Tq / m^3)), carried by the first rows, not the Tq / m^3 that "
+               "reading the rows' count m twice gives."),
     terms=(),
-    facts={"row_law_aggregate": _ROW_LAW_AGGREGATE},
+    facts={"row_law_aggregate": _ROW_LAW_AGGREGATE, "causal_rows": _CAUSAL_ROWS, "causal_sink_rows": _CAUSAL_SINK_ROWS},
     lean_identity="""
 (∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),
     ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
@@ -751,8 +790,10 @@ SOFTMAX_ROW_COUNT = Claim(
   (∀ (T : ℕ) (q : Fin T) (c : ℝ), (q : ℕ) = 1 →
     ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c)
         (fun k => if (k : ℕ) = 0 then 1 else if (k : ℕ) = 1 then -1 else 0) k ^ 2 = 1 / 2) ∧
-  ∀ T : ℕ, (∑ q : Fin T, 1 / (((q : ℕ) : ℝ) + 1)) ≤ 1 + Real.log T ∧
-    ∑ q : Fin T, (((q : ℕ) : ℝ) + 1) = (T : ℝ) * (T + 1) / 2
+  (∀ T : ℕ, (∑ q : Fin T, 1 / (((q : ℕ) : ℝ) + 1)) ≤ 1 + Real.log T ∧
+    ∑ q : Fin T, (((q : ℕ) : ℝ) + 1) = (T : ℝ) * (T + 1) / 2) ∧
+  (""" + _CAUSAL_ROWS + """) ∧
+  (""" + _CAUSAL_SINK_ROWS + """)
 """,
 )
 

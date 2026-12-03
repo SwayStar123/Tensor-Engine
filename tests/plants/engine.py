@@ -38,7 +38,7 @@ from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives import softmax
-from tensor_engine.primitives.softmax import check_rows, row_count
+from tensor_engine.primitives.softmax import check_rows, row_count, sink_count
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
@@ -590,11 +590,11 @@ def _stacked_support():
     return per_entry_support(y.producer, frozenset(y.producer.attrs))
 
 
-def _unproved_rows():
-    """`row_count` of causal rows with claims.SOFTMAX_ROW_COUNT missing its `row_law_aggregate` fact."""
-    unproved = replace(softmax.SOFTMAX_ROW_COUNT, facts={})
-    with mock.patch.object(softmax, "SOFTMAX_ROW_COUNT", unproved):
-        return row_count("causal", Mono.of(seq=1), ONE)
+def _unproved(count, fact: str):
+    """``count`` of causal rows with claims.SOFTMAX_ROW_COUNT missing its executed map's ``fact``."""
+    facts = {k: v for k, v in softmax.SOFTMAX_ROW_COUNT.facts.items() if k != fact}
+    with mock.patch.object(softmax, "SOFTMAX_ROW_COUNT", replace(softmax.SOFTMAX_ROW_COUNT, facts=facts)):
+        return count("causal", Mono.of(seq=1), ONE)
 
 
 def _rows_on_ray(queries: Mono):
@@ -611,8 +611,14 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.softmax:row_count": (
         Plant(lambda: row_count("causal", Mono.of(seq=1), Mono.of(heads=1)),
               lambda: row_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
-        # the claim without its proved row-law aggregate
-        Plant(_unproved_rows, lambda: row_count("causal", Mono.of(seq=1), ONE), raises=DerivationError)),
+        # the claim with only the any-prefix aggregate, not the executed map's
+        Plant(lambda: _unproved(row_count, "causal_rows"), lambda: row_count("causal", Mono.of(seq=1), ONE),
+              raises=DerivationError)),
+    "tensor_engine.primitives.softmax:sink_count": (
+        Plant(lambda: sink_count("causal", Mono.of(seq=1), Mono.of(heads=1)),
+              lambda: sink_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
+        Plant(lambda: _unproved(sink_count, "causal_sink_rows"), lambda: sink_count("causal", Mono.of(seq=1), ONE),
+              raises=DerivationError)),
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray
     "tensor_engine.primitives.softmax:check_rows": Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)),
                                                         raises=DerivationError),

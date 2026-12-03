@@ -5,186 +5,170 @@ namespace TensorEngine.Solver.AttentionScaledAdam
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique_checks. Axis width: 152 rows, 71 variables, 17 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis width: 136 rows, 66 variables, 17 steps. -/
 def lp1 : Certificate where
-  names := ["Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_v]", "Ashared[attn]", "Ashared[attn_scale]", "Ashared[ln_f]", "Ashared[merge]", "Ashared[probs]", "Ashared[res]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_v]", "Dlocal[attn]", "Dlocal[attn_scale]", "Dlocal[ln_f]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_v]", "Dshared[attn]", "Dshared[attn_scale]", "Dshared[embed]", "Dshared[ln]", "Dshared[ln_f]", "Dshared[merge]", "Dshared[probs]", "Dshared[res]", "Dshared[scores]", "Dshared[unembed]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_v]", "F[attn]", "F[attn_scale]", "F[embed]", "F[ln]", "F[ln_f]", "F[merge]", "F[probs]", "F[res]", "F[scores]", "F[unembed]", "M[ln:shared]", "alpha[attn_scale]", "alpha[scores]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_v]", "mu[embed]", "mu[ln]", "mu[ln_f]", "mu[unembed]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_v]", "sigma[embed]", "sigma[ln]", "sigma[ln_f]", "sigma[unembed]"]
-  baseRowCount := 141
+  names := ["Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_v]", "Ashared[ln_f]", "Ashared[res]", "Ashared[unembed]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_v]", "Dlocal[attn]", "Dlocal[attn_scale]", "Dlocal[ln_f]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_v]", "Dshared[attn]", "Dshared[attn_scale]", "Dshared[embed]", "Dshared[ln]", "Dshared[ln_f]", "Dshared[merge]", "Dshared[probs]", "Dshared[res]", "Dshared[scores]", "Dshared[unembed]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_v]", "F[attn]", "F[attn_scale]", "F[embed]", "F[ln]", "F[ln_f]", "F[merge]", "F[probs]", "F[res]", "F[scores]", "F[unembed]", "M[ln:shared]", "alpha[attn_scale]", "alpha[scores]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_v]", "mu[embed]", "mu[ln]", "mu[ln_f]", "mu[unembed]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_v]", "sigma[embed]", "sigma[ln]", "sigma[ln_f]", "sigma[unembed]"]
+  baseRowCount := 126
   rows := [
-    ⟨[(44, (-1)), (67, 1)], 0⟩,  -- 0: term of F[embed]
-    ⟨[(44, 1)], 0⟩,  -- 1: embed is O(1) at init
-    ⟨[(30, (-1)), (59, 1)], 0⟩,  -- 2: term of Dshared[embed]
-    ⟨[(30, 1)], 0⟩,  -- 3: embed changes by O(1) per step
-    ⟨[(45, (-1)), (68, 1)], 0⟩,  -- 4: term of F[ln]
-    ⟨[(45, 1)], 0⟩,  -- 5: ln is O(1) at init
-    ⟨[(30, (-1)), (52, 1), (67, 1), (68, (-1))], 0⟩,  -- 6: saturated change of ln
-    ⟨[(52, 1), (68, (-1))], 0⟩,  -- 7: saturated change of ln
-    ⟨[(31, (-1)), (52, 1)], 0⟩,  -- 8: term of Dshared[ln]
-    ⟨[(31, (-1)), (60, 1)], 0⟩,  -- 9: term of Dshared[ln]
-    ⟨[(31, 1)], 0⟩,  -- 10: ln changes by O(1) per step
-    ⟨[(40, (-1)), (45, 1), (65, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
-    ⟨[(40, 1)], 0⟩,  -- 12: W_q is O(1) at init
-    ⟨[(26, (-1)), (45, 1), (57, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
-    ⟨[(26, (-1)), (31, 1), (57, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
-    ⟨[(26, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
-    ⟨[(14, (-1)), (31, 1), (65, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
-    ⟨[(14, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
-    ⟨[(2, (-1)), (45, 1), (57, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
-    ⟨[(2, (-1)), (31, 1), (57, 1)], (-1)⟩,  -- 19: term of Ashared[W_q]
-    ⟨[(2, 1)], 0⟩,  -- 20: W_q's attained change is O(1) per step
-    ⟨[(38, (-1)), (45, 1), (63, 1)], (-1/2)⟩,  -- 21: term of F[W_k]
-    ⟨[(38, 1)], 0⟩,  -- 22: W_k is O(1) at init
-    ⟨[(24, (-1)), (45, 1), (55, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
-    ⟨[(24, (-1)), (31, 1), (55, 1)], (-1)⟩,  -- 24: term of Dshared[W_k]
-    ⟨[(24, 1)], 0⟩,  -- 25: W_k changes by O(1) per step
-    ⟨[(12, (-1)), (31, 1), (63, 1)], (-1/2)⟩,  -- 26: term of Dlocal[W_k]
-    ⟨[(12, 1)], 0⟩,  -- 27: W_k changes by O(1) per step
-    ⟨[(0, (-1)), (45, 1), (55, 1)], (-1)⟩,  -- 28: term of Ashared[W_k]
-    ⟨[(0, (-1)), (31, 1), (55, 1)], (-1)⟩,  -- 29: term of Ashared[W_k]
-    ⟨[(0, 1)], 0⟩,  -- 30: W_k's attained change is O(1) per step
-    ⟨[(41, (-1)), (45, 1), (66, 1)], (-1/2)⟩,  -- 31: term of F[W_v]
-    ⟨[(41, 1)], 0⟩,  -- 32: W_v is O(1) at init
-    ⟨[(27, (-1)), (45, 1), (58, 1)], (-1)⟩,  -- 33: term of Dshared[W_v]
-    ⟨[(27, (-1)), (31, 1), (58, 1)], (-1)⟩,  -- 34: term of Dshared[W_v]
-    ⟨[(27, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
-    ⟨[(15, (-1)), (31, 1), (66, 1)], (-1/2)⟩,  -- 36: term of Dlocal[W_v]
-    ⟨[(15, 1)], 0⟩,  -- 37: W_v changes by O(1) per step
-    ⟨[(3, (-1)), (45, 1), (58, 1)], (-1)⟩,  -- 38: term of Ashared[W_v]
-    ⟨[(3, (-1)), (31, 1), (58, 1)], (-1)⟩,  -- 39: term of Ashared[W_v]
-    ⟨[(3, 1)], 0⟩,  -- 40: W_v's attained change is O(1) per step
-    ⟨[(38, 1), (40, 1), (50, (-1)), (54, 1)], 0⟩,  -- 41: term of F[scores]
-    ⟨[(50, 1)], 0⟩,  -- 42: scores is O(1) at init
-    ⟨[(26, 1), (36, (-1)), (38, 1), (54, 1)], 0⟩,  -- 43: term of Dshared[scores]
-    ⟨[(24, 1), (36, (-1)), (40, 1), (54, 1)], 0⟩,  -- 44: term of Dshared[scores]
-    ⟨[(24, 1), (26, 1), (36, (-1)), (54, 1)], 0⟩,  -- 45: term of Dshared[scores]
-    ⟨[(36, 1)], 0⟩,  -- 46: scores changes by O(1) per step
-    ⟨[(14, 1), (22, (-1)), (38, 1), (54, 1)], 0⟩,  -- 47: term of Dlocal[scores]
-    ⟨[(12, 1), (22, (-1)), (40, 1), (54, 1)], 0⟩,  -- 48: term of Dlocal[scores]
-    ⟨[(12, 1), (14, 1), (22, (-1)), (54, 1)], 0⟩,  -- 49: term of Dlocal[scores]
-    ⟨[(22, 1)], 0⟩,  -- 50: scores changes by O(1) per step
-    ⟨[(2, 1), (10, (-1)), (38, 1), (54, 1)], 0⟩,  -- 51: term of Ashared[scores]
-    ⟨[(0, 1), (10, (-1)), (40, 1), (54, 1)], 0⟩,  -- 52: term of Ashared[scores]
-    ⟨[(0, 1), (2, 1), (10, (-1)), (54, 1)], 0⟩,  -- 53: term of Ashared[scores]
-    ⟨[(10, 1)], 0⟩,  -- 54: scores's attained change is O(1) per step
-    ⟨[(50, 1)], 0⟩,  -- 55: input of softmax probs must be O(1)
-    ⟨[(54, 1), (63, 1), (65, 1), (68, 2)], (-1)⟩,  -- 56: input of softmax probs must be O(1)
-    ⟨[(48, (-1))], 0⟩,  -- 57: term of F[probs]
-    ⟨[(48, 1)], 0⟩,  -- 58: probs is O(1) at init
-    ⟨[(36, 1)], 0⟩,  -- 59: input change of softmax probs must be O(1)
-    ⟨[(22, 1)], 0⟩,  -- 60: input change of softmax probs must be O(1)
-    ⟨[(34, (-1)), (36, 1)], 0⟩,  -- 61: term of Dshared[probs]
-    ⟨[(34, 1)], 0⟩,  -- 62: probs changes by O(1) per step
-    ⟨[(20, (-1)), (22, 1)], 0⟩,  -- 63: term of Dlocal[probs]
-    ⟨[(20, 1)], 0⟩,  -- 64: probs changes by O(1) per step
-    ⟨[(8, (-1)), (10, 1)], 0⟩,  -- 65: term of Ashared[probs]
-    ⟨[(8, 1)], 0⟩,  -- 66: probs's attained change is O(1) per step
-    ⟨[(41, 1), (42, (-1)), (48, 1)], 0⟩,  -- 67: term of F[attn]
-    ⟨[(41, 1), (42, (-1)), (48, 1), (50, 1)], 0⟩,  -- 68: term of F[attn]
-    ⟨[(42, 1)], 0⟩,  -- 69: attn is O(1) at init
-    ⟨[(28, (-1)), (34, 1), (41, 1)], 0⟩,  -- 70: term of Dshared[attn]
-    ⟨[(27, 1), (28, (-1)), (48, 1)], 0⟩,  -- 71: term of Dshared[attn]
-    ⟨[(27, 1), (28, (-1)), (34, 1)], 0⟩,  -- 72: term of Dshared[attn]
-    ⟨[(28, 1)], 0⟩,  -- 73: attn changes by O(1) per step
-    ⟨[(16, (-1)), (20, 1), (41, 1)], 0⟩,  -- 74: term of Dlocal[attn]
-    ⟨[(15, 1), (16, (-1)), (48, 1)], 0⟩,  -- 75: term of Dlocal[attn]
-    ⟨[(15, 1), (16, (-1)), (20, 1)], 0⟩,  -- 76: term of Dlocal[attn]
-    ⟨[(16, 1)], 0⟩,  -- 77: attn changes by O(1) per step
-    ⟨[(3, 1), (4, (-1)), (8, 1)], 0⟩,  -- 78: term of Ashared[attn]
-    ⟨[(4, 1)], 0⟩,  -- 79: attn's attained change is O(1) per step
-    ⟨[(42, 1), (47, (-1))], 0⟩,  -- 80: term of F[merge]
-    ⟨[(47, 1)], 0⟩,  -- 81: merge is O(1) at init
-    ⟨[(28, 1), (33, (-1))], 0⟩,  -- 82: term of Dshared[merge]
-    ⟨[(33, 1)], 0⟩,  -- 83: merge changes by O(1) per step
-    ⟨[(16, 1), (19, (-1))], 0⟩,  -- 84: term of Dlocal[merge]
-    ⟨[(19, 1)], 0⟩,  -- 85: merge changes by O(1) per step
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 86: term of Ashared[merge]
-    ⟨[(7, 1)], 0⟩,  -- 87: merge's attained change is O(1) per step
-    ⟨[(43, (-1)), (47, 1), (53, 1)], 0⟩,  -- 88: term of F[attn_scale]
-    ⟨[(43, 1)], 0⟩,  -- 89: attn_scale is O(1) at init
-    ⟨[(29, (-1)), (33, 1), (53, 1)], 0⟩,  -- 90: term of Dshared[attn_scale]
-    ⟨[(29, 1)], 0⟩,  -- 91: attn_scale changes by O(1) per step
-    ⟨[(17, (-1)), (19, 1), (53, 1)], 0⟩,  -- 92: term of Dlocal[attn_scale]
-    ⟨[(17, 1)], 0⟩,  -- 93: attn_scale changes by O(1) per step
-    ⟨[(5, (-1)), (7, 1), (53, 1)], 0⟩,  -- 94: term of Ashared[attn_scale]
-    ⟨[(5, 1)], 0⟩,  -- 95: attn_scale's attained change is O(1) per step
-    ⟨[(39, (-1)), (43, 1), (64, 1)], (-1/2)⟩,  -- 96: term of F[W_o]
-    ⟨[(39, 1)], 0⟩,  -- 97: W_o is O(1) at init
-    ⟨[(25, (-1)), (43, 1), (56, 1)], (-1)⟩,  -- 98: term of Dshared[W_o]
-    ⟨[(25, (-1)), (29, 1), (56, 1)], (-1)⟩,  -- 99: term of Dshared[W_o]
-    ⟨[(25, 1)], 0⟩,  -- 100: W_o changes by O(1) per step
-    ⟨[(13, (-1)), (17, 1), (64, 1)], (-1/2)⟩,  -- 101: term of Dlocal[W_o]
-    ⟨[(13, (-1)), (17, 1), (56, 1)], (-1)⟩,  -- 102: term of Dlocal[W_o]
-    ⟨[(13, (-1)), (29, 1), (64, 1)], (-1/2)⟩,  -- 103: term of Dlocal[W_o]
-    ⟨[(13, 1)], 0⟩,  -- 104: W_o changes by O(1) per step
-    ⟨[(1, (-1)), (43, 1), (56, 1)], (-1)⟩,  -- 105: term of Ashared[W_o]
-    ⟨[(1, (-1)), (5, 1), (56, 1)], (-1)⟩,  -- 106: term of Ashared[W_o]
-    ⟨[(1, 1)], 0⟩,  -- 107: W_o's attained change is O(1) per step
-    ⟨[(44, 1), (49, (-1))], 0⟩,  -- 108: term of F[res]
-    ⟨[(39, 1), (49, (-1))], 0⟩,  -- 109: term of F[res]
-    ⟨[(49, 1)], 0⟩,  -- 110: res is O(1) at init
-    ⟨[(30, 1), (35, (-1))], 0⟩,  -- 111: term of Dshared[res]
-    ⟨[(25, 1), (35, (-1))], 0⟩,  -- 112: term of Dshared[res]
-    ⟨[(35, 1)], 0⟩,  -- 113: res changes by O(1) per step
-    ⟨[(13, 1), (21, (-1))], 0⟩,  -- 114: term of Dlocal[res]
-    ⟨[(21, 1)], 0⟩,  -- 115: res changes by O(1) per step
-    ⟨[(9, (-1)), (30, 1)], 0⟩,  -- 116: term of Ashared[res]
-    ⟨[(1, 1), (9, (-1))], 0⟩,  -- 117: term of Ashared[res]
-    ⟨[(9, 1)], 0⟩,  -- 118: res's attained change is O(1) per step
-    ⟨[(46, (-1)), (69, 1)], 0⟩,  -- 119: term of F[ln_f]
-    ⟨[(46, 1)], 0⟩,  -- 120: ln_f is O(1) at init
-    ⟨[(32, (-1)), (35, 1), (69, 1)], 0⟩,  -- 121: term of Dshared[ln_f]
-    ⟨[(32, (-1)), (61, 1)], 0⟩,  -- 122: term of Dshared[ln_f]
-    ⟨[(32, 1)], 0⟩,  -- 123: ln_f changes by O(1) per step
-    ⟨[(18, (-1)), (21, 1), (69, 1)], 0⟩,  -- 124: term of Dlocal[ln_f]
-    ⟨[(18, 1)], 0⟩,  -- 125: ln_f changes by O(1) per step
-    ⟨[(6, (-1)), (9, 1), (69, 1)], 0⟩,  -- 126: term of Ashared[ln_f]
-    ⟨[(6, (-1)), (61, 1)], 0⟩,  -- 127: term of Ashared[ln_f]
-    ⟨[(6, 1)], 0⟩,  -- 128: ln_f's attained change is O(1) per step
-    ⟨[(46, 1), (51, (-1)), (70, 1)], (-1/2)⟩,  -- 129: term of F[unembed]
-    ⟨[(51, 1)], 0⟩,  -- 130: unembed is O(1) at init
-    ⟨[(37, (-1)), (46, 1), (62, 1)], (-1)⟩,  -- 131: term of Dshared[unembed]
-    ⟨[(32, 1), (37, (-1)), (62, 1)], (-1)⟩,  -- 132: term of Dshared[unembed]
-    ⟨[(37, 1)], 0⟩,  -- 133: unembed changes by O(1) per step
-    ⟨[(18, 1), (23, (-1)), (70, 1)], (-1)⟩,  -- 134: term of Dlocal[unembed]
-    ⟨[(18, 1), (23, (-1)), (62, 1)], (-1)⟩,  -- 135: term of Dlocal[unembed]
-    ⟨[(23, (-1)), (32, 1), (70, 1)], (-1)⟩,  -- 136: term of Dlocal[unembed]
-    ⟨[(23, 1)], 0⟩,  -- 137: unembed changes by O(1) per step
-    ⟨[(11, (-1)), (46, 1), (62, 1)], (-1)⟩,  -- 138: term of Ashared[unembed]
-    ⟨[(6, 1), (11, (-1)), (62, 1)], (-1)⟩,  -- 139: term of Ashared[unembed]
-    ⟨[(11, 1)], 0⟩,  -- 140: unembed's attained change is O(1) per step
-    ⟨[(59, (-1)), (67, 1)], 0⟩,  -- 141: embed's own change is not below its init scale
-    ⟨[(30, 1), (52, (-1)), (67, (-1)), (68, 1)], 0⟩,  -- 142: selected alternative: saturated change of ln
-    ⟨[(52, (-1)), (68, 1)], 0⟩,  -- 143: selected alternative: ln's own change is not below its init scale
-    ⟨[(26, (-1)), (65, 1), (68, 1)], (-1/2)⟩,  -- 144: selected alternative: scores's own change is not below its init scale
-    ⟨[(54, (-1)), (63, (-1)), (65, (-1)), (68, (-2))], 1⟩,  -- 145: selected alternative: scores is Theta(1) in training (read by probs)
-    ⟨[(36, (-1))], 0⟩,  -- 146: selected alternative: probs's own change is not below its init scale
-    ⟨[(28, (-1)), (42, 1)], 0⟩,  -- 147: selected alternative: merge's own change is not below its init scale
-    ⟨[(33, (-1)), (47, 1)], 0⟩,  -- 148: selected alternative: attn_scale's own change is not below its init scale
-    ⟨[(30, (-1)), (44, 1)], 0⟩,  -- 149: selected alternative: res's own change is not below its init scale
-    ⟨[(30, (-1)), (39, 1)], 0⟩,  -- 150: selected alternative: res's own change is not below its init scale
-    ⟨[(35, (-1))], 0⟩  -- 151: selected alternative: ln_f's own change is not below its init scale
+    ⟨[(39, (-1)), (62, 1)], 0⟩,  -- 0: term of F[embed]
+    ⟨[(39, 1)], 0⟩,  -- 1: embed is O(1) at init
+    ⟨[(25, (-1)), (54, 1)], 0⟩,  -- 2: term of Dshared[embed]
+    ⟨[(25, 1)], 0⟩,  -- 3: embed changes by O(1) per step
+    ⟨[(40, (-1)), (63, 1)], 0⟩,  -- 4: term of F[ln]
+    ⟨[(40, 1)], 0⟩,  -- 5: ln is O(1) at init
+    ⟨[(25, (-1)), (47, 1), (62, 1), (63, (-1))], 0⟩,  -- 6: saturated change of ln
+    ⟨[(47, 1), (63, (-1))], 0⟩,  -- 7: saturated change of ln
+    ⟨[(26, (-1)), (47, 1)], 0⟩,  -- 8: term of Dshared[ln]
+    ⟨[(26, (-1)), (55, 1)], 0⟩,  -- 9: term of Dshared[ln]
+    ⟨[(26, 1)], 0⟩,  -- 10: ln changes by O(1) per step
+    ⟨[(35, (-1)), (40, 1), (60, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
+    ⟨[(35, 1)], 0⟩,  -- 12: W_q is O(1) at init
+    ⟨[(21, (-1)), (40, 1), (52, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
+    ⟨[(21, (-1)), (26, 1), (52, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
+    ⟨[(21, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
+    ⟨[(9, (-1)), (26, 1), (60, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
+    ⟨[(9, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
+    ⟨[(2, (-1)), (26, 1), (52, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
+    ⟨[(2, 1)], 0⟩,  -- 19: W_q's attained change is O(1) per step
+    ⟨[(33, (-1)), (40, 1), (58, 1)], (-1/2)⟩,  -- 20: term of F[W_k]
+    ⟨[(33, 1)], 0⟩,  -- 21: W_k is O(1) at init
+    ⟨[(19, (-1)), (40, 1), (50, 1)], (-1)⟩,  -- 22: term of Dshared[W_k]
+    ⟨[(19, (-1)), (26, 1), (50, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
+    ⟨[(19, 1)], 0⟩,  -- 24: W_k changes by O(1) per step
+    ⟨[(7, (-1)), (26, 1), (58, 1)], (-1/2)⟩,  -- 25: term of Dlocal[W_k]
+    ⟨[(7, 1)], 0⟩,  -- 26: W_k changes by O(1) per step
+    ⟨[(0, (-1)), (26, 1), (50, 1)], (-1)⟩,  -- 27: term of Ashared[W_k]
+    ⟨[(0, 1)], 0⟩,  -- 28: W_k's attained change is O(1) per step
+    ⟨[(36, (-1)), (40, 1), (61, 1)], (-1/2)⟩,  -- 29: term of F[W_v]
+    ⟨[(36, 1)], 0⟩,  -- 30: W_v is O(1) at init
+    ⟨[(22, (-1)), (40, 1), (53, 1)], (-1)⟩,  -- 31: term of Dshared[W_v]
+    ⟨[(22, (-1)), (26, 1), (53, 1)], (-1)⟩,  -- 32: term of Dshared[W_v]
+    ⟨[(22, 1)], 0⟩,  -- 33: W_v changes by O(1) per step
+    ⟨[(10, (-1)), (26, 1), (61, 1)], (-1/2)⟩,  -- 34: term of Dlocal[W_v]
+    ⟨[(10, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
+    ⟨[(3, (-1)), (40, 1), (53, 1)], (-1)⟩,  -- 36: term of Ashared[W_v]
+    ⟨[(3, (-1)), (26, 1), (53, 1)], (-1)⟩,  -- 37: term of Ashared[W_v]
+    ⟨[(3, 1)], 0⟩,  -- 38: W_v's attained change is O(1) per step
+    ⟨[(33, 1), (35, 1), (45, (-1)), (49, 1)], 0⟩,  -- 39: term of F[scores]
+    ⟨[(45, 1)], 0⟩,  -- 40: scores is O(1) at init
+    ⟨[(21, 1), (31, (-1)), (33, 1), (49, 1)], 0⟩,  -- 41: term of Dshared[scores]
+    ⟨[(19, 1), (31, (-1)), (35, 1), (49, 1)], 0⟩,  -- 42: term of Dshared[scores]
+    ⟨[(19, 1), (21, 1), (31, (-1)), (49, 1)], 0⟩,  -- 43: term of Dshared[scores]
+    ⟨[(31, 1)], 0⟩,  -- 44: scores changes by O(1) per step
+    ⟨[(9, 1), (17, (-1)), (33, 1), (49, 1)], 0⟩,  -- 45: term of Dlocal[scores]
+    ⟨[(7, 1), (17, (-1)), (35, 1), (49, 1)], 0⟩,  -- 46: term of Dlocal[scores]
+    ⟨[(7, 1), (9, 1), (17, (-1)), (49, 1)], 0⟩,  -- 47: term of Dlocal[scores]
+    ⟨[(17, 1)], 0⟩,  -- 48: scores changes by O(1) per step
+    ⟨[(45, 1)], 0⟩,  -- 49: input of softmax probs must be O(1)
+    ⟨[(49, 1), (58, 1), (60, 1), (63, 2)], (-1)⟩,  -- 50: input of softmax probs must be O(1)
+    ⟨[(43, (-1))], 0⟩,  -- 51: term of F[probs]
+    ⟨[(43, 1)], 0⟩,  -- 52: probs is O(1) at init
+    ⟨[(31, 1)], 0⟩,  -- 53: input change of softmax probs must be O(1)
+    ⟨[(17, 1)], 0⟩,  -- 54: input change of softmax probs must be O(1)
+    ⟨[(29, (-1)), (31, 1)], 0⟩,  -- 55: term of Dshared[probs]
+    ⟨[(29, 1)], 0⟩,  -- 56: probs changes by O(1) per step
+    ⟨[(15, (-1)), (17, 1)], 0⟩,  -- 57: term of Dlocal[probs]
+    ⟨[(15, 1)], 0⟩,  -- 58: probs changes by O(1) per step
+    ⟨[(36, 1), (37, (-1)), (43, 1)], 0⟩,  -- 59: term of F[attn]
+    ⟨[(36, 1), (37, (-1)), (43, 1), (45, 1)], 0⟩,  -- 60: term of F[attn]
+    ⟨[(37, 1)], 0⟩,  -- 61: attn is O(1) at init
+    ⟨[(23, (-1)), (29, 1), (36, 1)], 0⟩,  -- 62: term of Dshared[attn]
+    ⟨[(22, 1), (23, (-1)), (43, 1)], 0⟩,  -- 63: term of Dshared[attn]
+    ⟨[(22, 1), (23, (-1)), (29, 1)], 0⟩,  -- 64: term of Dshared[attn]
+    ⟨[(23, 1)], 0⟩,  -- 65: attn changes by O(1) per step
+    ⟨[(11, (-1)), (15, 1), (36, 1)], 0⟩,  -- 66: term of Dlocal[attn]
+    ⟨[(10, 1), (11, (-1)), (43, 1)], 0⟩,  -- 67: term of Dlocal[attn]
+    ⟨[(10, 1), (11, (-1)), (15, 1)], 0⟩,  -- 68: term of Dlocal[attn]
+    ⟨[(11, 1)], 0⟩,  -- 69: attn changes by O(1) per step
+    ⟨[(37, 1), (42, (-1))], 0⟩,  -- 70: term of F[merge]
+    ⟨[(42, 1)], 0⟩,  -- 71: merge is O(1) at init
+    ⟨[(23, 1), (28, (-1))], 0⟩,  -- 72: term of Dshared[merge]
+    ⟨[(28, 1)], 0⟩,  -- 73: merge changes by O(1) per step
+    ⟨[(11, 1), (14, (-1))], 0⟩,  -- 74: term of Dlocal[merge]
+    ⟨[(14, 1)], 0⟩,  -- 75: merge changes by O(1) per step
+    ⟨[(38, (-1)), (42, 1), (48, 1)], 0⟩,  -- 76: term of F[attn_scale]
+    ⟨[(38, 1)], 0⟩,  -- 77: attn_scale is O(1) at init
+    ⟨[(24, (-1)), (28, 1), (48, 1)], 0⟩,  -- 78: term of Dshared[attn_scale]
+    ⟨[(24, 1)], 0⟩,  -- 79: attn_scale changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (48, 1)], 0⟩,  -- 80: term of Dlocal[attn_scale]
+    ⟨[(12, 1)], 0⟩,  -- 81: attn_scale changes by O(1) per step
+    ⟨[(34, (-1)), (38, 1), (59, 1)], (-1/2)⟩,  -- 82: term of F[W_o]
+    ⟨[(34, 1)], 0⟩,  -- 83: W_o is O(1) at init
+    ⟨[(20, (-1)), (38, 1), (51, 1)], (-1)⟩,  -- 84: term of Dshared[W_o]
+    ⟨[(20, (-1)), (24, 1), (51, 1)], (-1)⟩,  -- 85: term of Dshared[W_o]
+    ⟨[(20, 1)], 0⟩,  -- 86: W_o changes by O(1) per step
+    ⟨[(8, (-1)), (12, 1), (59, 1)], (-1/2)⟩,  -- 87: term of Dlocal[W_o]
+    ⟨[(8, (-1)), (12, 1), (51, 1)], (-1)⟩,  -- 88: term of Dlocal[W_o]
+    ⟨[(8, (-1)), (24, 1), (59, 1)], (-1/2)⟩,  -- 89: term of Dlocal[W_o]
+    ⟨[(8, 1)], 0⟩,  -- 90: W_o changes by O(1) per step
+    ⟨[(1, (-1)), (38, 1), (51, 1)], (-1)⟩,  -- 91: term of Ashared[W_o]
+    ⟨[(1, 1)], 0⟩,  -- 92: W_o's attained change is O(1) per step
+    ⟨[(39, 1), (44, (-1))], 0⟩,  -- 93: term of F[res]
+    ⟨[(34, 1), (44, (-1))], 0⟩,  -- 94: term of F[res]
+    ⟨[(44, 1)], 0⟩,  -- 95: res is O(1) at init
+    ⟨[(25, 1), (30, (-1))], 0⟩,  -- 96: term of Dshared[res]
+    ⟨[(20, 1), (30, (-1))], 0⟩,  -- 97: term of Dshared[res]
+    ⟨[(30, 1)], 0⟩,  -- 98: res changes by O(1) per step
+    ⟨[(8, 1), (16, (-1))], 0⟩,  -- 99: term of Dlocal[res]
+    ⟨[(16, 1)], 0⟩,  -- 100: res changes by O(1) per step
+    ⟨[(5, (-1)), (25, 1)], 0⟩,  -- 101: term of Ashared[res]
+    ⟨[(1, 1), (5, (-1))], 0⟩,  -- 102: term of Ashared[res]
+    ⟨[(5, 1)], 0⟩,  -- 103: res's attained change is O(1) per step
+    ⟨[(41, (-1)), (64, 1)], 0⟩,  -- 104: term of F[ln_f]
+    ⟨[(41, 1)], 0⟩,  -- 105: ln_f is O(1) at init
+    ⟨[(27, (-1)), (30, 1), (64, 1)], 0⟩,  -- 106: term of Dshared[ln_f]
+    ⟨[(27, (-1)), (56, 1)], 0⟩,  -- 107: term of Dshared[ln_f]
+    ⟨[(27, 1)], 0⟩,  -- 108: ln_f changes by O(1) per step
+    ⟨[(13, (-1)), (16, 1), (64, 1)], 0⟩,  -- 109: term of Dlocal[ln_f]
+    ⟨[(13, 1)], 0⟩,  -- 110: ln_f changes by O(1) per step
+    ⟨[(4, (-1)), (5, 1), (64, 1)], 0⟩,  -- 111: term of Ashared[ln_f]
+    ⟨[(4, (-1)), (56, 1)], 0⟩,  -- 112: term of Ashared[ln_f]
+    ⟨[(4, 1)], 0⟩,  -- 113: ln_f's attained change is O(1) per step
+    ⟨[(41, 1), (46, (-1)), (65, 1)], (-1/2)⟩,  -- 114: term of F[unembed]
+    ⟨[(46, 1)], 0⟩,  -- 115: unembed is O(1) at init
+    ⟨[(32, (-1)), (41, 1), (57, 1)], (-1)⟩,  -- 116: term of Dshared[unembed]
+    ⟨[(27, 1), (32, (-1)), (57, 1)], (-1)⟩,  -- 117: term of Dshared[unembed]
+    ⟨[(32, 1)], 0⟩,  -- 118: unembed changes by O(1) per step
+    ⟨[(13, 1), (18, (-1)), (65, 1)], (-1)⟩,  -- 119: term of Dlocal[unembed]
+    ⟨[(13, 1), (18, (-1)), (57, 1)], (-1)⟩,  -- 120: term of Dlocal[unembed]
+    ⟨[(18, (-1)), (27, 1), (65, 1)], (-1)⟩,  -- 121: term of Dlocal[unembed]
+    ⟨[(18, 1)], 0⟩,  -- 122: unembed changes by O(1) per step
+    ⟨[(6, (-1)), (41, 1), (57, 1)], (-1)⟩,  -- 123: term of Ashared[unembed]
+    ⟨[(4, 1), (6, (-1)), (57, 1)], (-1)⟩,  -- 124: term of Ashared[unembed]
+    ⟨[(6, 1)], 0⟩,  -- 125: unembed's attained change is O(1) per step
+    ⟨[(54, (-1)), (62, 1)], 0⟩,  -- 126: embed's own change is not below its init scale
+    ⟨[(49, (-1)), (58, (-1)), (60, (-1)), (63, (-2))], 1⟩,  -- 127: scores is Theta(1) in training (read by probs)
+    ⟨[(25, 1), (47, (-1)), (62, (-1)), (63, 1)], 0⟩,  -- 128: selected alternative: saturated change of ln
+    ⟨[(47, (-1)), (63, 1)], 0⟩,  -- 129: selected alternative: ln's own change is not below its init scale
+    ⟨[(21, (-1)), (60, 1), (63, 1)], (-1/2)⟩,  -- 130: selected alternative: scores's own change is not below its init scale
+    ⟨[(23, (-1)), (37, 1)], 0⟩,  -- 131: selected alternative: merge's own change is not below its init scale
+    ⟨[(28, (-1)), (42, 1)], 0⟩,  -- 132: selected alternative: attn_scale's own change is not below its init scale
+    ⟨[(25, (-1)), (39, 1)], 0⟩,  -- 133: selected alternative: res's own change is not below its init scale
+    ⟨[(25, (-1)), (34, 1)], 0⟩,  -- 134: selected alternative: res's own change is not below its init scale
+    ⟨[(30, (-1))], 0⟩  -- 135: selected alternative: ln_f's own change is not below its init scale
   ]
-  pins := [53]
-  frozen := [121, 122, 123, 124, 125, 126, 127, 128]
-  loss := [11, 23, 37, 51]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1), (-1), (-1), (-1), 0, 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, (-1)]
+  pins := [48]
+  frozen := [106, 107, 108, 109, 110, 111, 112, 113]
+  loss := [6, 18, 32, 46]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1), (-1), (-1), (-1), 0, 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, (-1)]
   steps := [
-    ⟨67, [(0, 1), (3, 1), (149, 1)]⟩,  -- max sigma[embed] = 0
-    ⟨59, [(2, 1), (3, 1)]⟩,  -- max mu[embed] = 0
-    ⟨68, [(8, 1), (10, 1), (143, 1)]⟩,  -- max sigma[ln] = 0
-    ⟨60, [(9, 1), (10, 1)]⟩,  -- max mu[ln] = 0
-    ⟨65, [(15, 1), (144, 1)]⟩,  -- max sigma[W_q] = -1/2
-    ⟨57, [(4, 1), (13, 1), (15, 1)]⟩,  -- max mu[W_q] = -1
-    ⟨63, [(8, 1), (26, 1), (27, 1), (143, 1)]⟩,  -- max sigma[W_k] = -1/2
-    ⟨55, [(8, 1), (29, 1), (30, 1), (143, 1)]⟩,  -- max mu[W_k] = -1
-    ⟨66, [(8, 1), (36, 1), (37, 1), (143, 1)]⟩,  -- max sigma[W_v] = -1/2
-    ⟨58, [(8, 1), (34, 1), (35, 1), (143, 1)]⟩,  -- max mu[W_v] = -1
-    ⟨54, [(56, 1)]⟩,  -- max alpha[scores] = 0
-    ⟨64, [(4, 1), (31, 1), (57, 1), (67, 1), (80, 1), (88, 1), (96, 1), (97, 1)]⟩,  -- max sigma[W_o] = -1/2
-    ⟨56, [(4, 1), (33, 1), (61, 1), (72, 1), (82, 1), (90, 1), (99, 1), (100, 1), (146, 1)]⟩,  -- max mu[W_o] = -1
-    ⟨69, [(2, 1), (116, 1), (126, 1), (128, 1)]⟩,  -- max sigma[ln_f] = 0
-    ⟨61, [(122, 1), (123, 1)]⟩,  -- max mu[ln_f] = 0
-    ⟨70, [(122, 1), (136, 1), (137, 1)]⟩,  -- max sigma[unembed] = -1
-    ⟨62, [(127, 1), (139, 1), (140, 1)]⟩  -- max mu[unembed] = -1
+    ⟨62, [(2, 1), (3, 1), (126, 1)]⟩,  -- max sigma[embed] = 0
+    ⟨54, [(2, 1), (3, 1)]⟩,  -- max mu[embed] = 0
+    ⟨63, [(4, 1), (5, 1)]⟩,  -- max sigma[ln] = 0
+    ⟨55, [(9, 1), (10, 1)]⟩,  -- max mu[ln] = 0
+    ⟨60, [(15, 1), (130, 1)]⟩,  -- max sigma[W_q] = -1/2
+    ⟨52, [(4, 1), (13, 1), (15, 1)]⟩,  -- max mu[W_q] = -1
+    ⟨58, [(4, 1), (20, 1), (21, 1)]⟩,  -- max sigma[W_k] = -1/2
+    ⟨50, [(8, 1), (27, 1), (28, 1), (129, 1)]⟩,  -- max mu[W_k] = -1
+    ⟨61, [(8, 1), (34, 1), (35, 1), (129, 1)]⟩,  -- max sigma[W_v] = -1/2
+    ⟨53, [(4, 1), (36, 1), (38, 1)]⟩,  -- max mu[W_v] = -1
+    ⟨49, [(50, 1)]⟩,  -- max alpha[scores] = 0
+    ⟨59, [(4, 1), (29, 1), (51, 1), (59, 1), (70, 1), (76, 1), (82, 1), (83, 1)]⟩,  -- max sigma[W_o] = -1/2
+    ⟨51, [(4, 1), (31, 1), (51, 1), (63, 1), (72, 1), (78, 1), (85, 1), (86, 1)]⟩,  -- max mu[W_o] = -1
+    ⟨64, [(2, 1), (101, 1), (111, 1), (113, 1)]⟩,  -- max sigma[ln_f] = 0
+    ⟨56, [(107, 1), (108, 1)]⟩,  -- max mu[ln_f] = 0
+    ⟨65, [(107, 1), (121, 1), (122, 1)]⟩,  -- max sigma[unembed] = -1
+    ⟨57, [(112, 1), (124, 1), (125, 1)]⟩  -- max mu[unembed] = -1
   ]
 
 namespace lp1.col
@@ -193,228 +177,221 @@ abbrev «Ashared[W_k]» : ℕ := 0
 abbrev «Ashared[W_o]» : ℕ := 1
 abbrev «Ashared[W_q]» : ℕ := 2
 abbrev «Ashared[W_v]» : ℕ := 3
-abbrev «Ashared[attn]» : ℕ := 4
-abbrev «Ashared[attn_scale]» : ℕ := 5
-abbrev «Ashared[ln_f]» : ℕ := 6
-abbrev «Ashared[merge]» : ℕ := 7
-abbrev «Ashared[probs]» : ℕ := 8
-abbrev «Ashared[res]» : ℕ := 9
-abbrev «Ashared[scores]» : ℕ := 10
-abbrev «Ashared[unembed]» : ℕ := 11
-abbrev «Dlocal[W_k]» : ℕ := 12
-abbrev «Dlocal[W_o]» : ℕ := 13
-abbrev «Dlocal[W_q]» : ℕ := 14
-abbrev «Dlocal[W_v]» : ℕ := 15
-abbrev «Dlocal[attn]» : ℕ := 16
-abbrev «Dlocal[attn_scale]» : ℕ := 17
-abbrev «Dlocal[ln_f]» : ℕ := 18
-abbrev «Dlocal[merge]» : ℕ := 19
-abbrev «Dlocal[probs]» : ℕ := 20
-abbrev «Dlocal[res]» : ℕ := 21
-abbrev «Dlocal[scores]» : ℕ := 22
-abbrev «Dlocal[unembed]» : ℕ := 23
-abbrev «Dshared[W_k]» : ℕ := 24
-abbrev «Dshared[W_o]» : ℕ := 25
-abbrev «Dshared[W_q]» : ℕ := 26
-abbrev «Dshared[W_v]» : ℕ := 27
-abbrev «Dshared[attn]» : ℕ := 28
-abbrev «Dshared[attn_scale]» : ℕ := 29
-abbrev «Dshared[embed]» : ℕ := 30
-abbrev «Dshared[ln]» : ℕ := 31
-abbrev «Dshared[ln_f]» : ℕ := 32
-abbrev «Dshared[merge]» : ℕ := 33
-abbrev «Dshared[probs]» : ℕ := 34
-abbrev «Dshared[res]» : ℕ := 35
-abbrev «Dshared[scores]» : ℕ := 36
-abbrev «Dshared[unembed]» : ℕ := 37
-abbrev «F[W_k]» : ℕ := 38
-abbrev «F[W_o]» : ℕ := 39
-abbrev «F[W_q]» : ℕ := 40
-abbrev «F[W_v]» : ℕ := 41
-abbrev «F[attn]» : ℕ := 42
-abbrev «F[attn_scale]» : ℕ := 43
-abbrev «F[embed]» : ℕ := 44
-abbrev «F[ln]» : ℕ := 45
-abbrev «F[ln_f]» : ℕ := 46
-abbrev «F[merge]» : ℕ := 47
-abbrev «F[probs]» : ℕ := 48
-abbrev «F[res]» : ℕ := 49
-abbrev «F[scores]» : ℕ := 50
-abbrev «F[unembed]» : ℕ := 51
-abbrev «M[ln:shared]» : ℕ := 52
-abbrev «alpha[attn_scale]» : ℕ := 53
-abbrev «alpha[scores]» : ℕ := 54
-abbrev «mu[W_k]» : ℕ := 55
-abbrev «mu[W_o]» : ℕ := 56
-abbrev «mu[W_q]» : ℕ := 57
-abbrev «mu[W_v]» : ℕ := 58
-abbrev «mu[embed]» : ℕ := 59
-abbrev «mu[ln]» : ℕ := 60
-abbrev «mu[ln_f]» : ℕ := 61
-abbrev «mu[unembed]» : ℕ := 62
-abbrev «sigma[W_k]» : ℕ := 63
-abbrev «sigma[W_o]» : ℕ := 64
-abbrev «sigma[W_q]» : ℕ := 65
-abbrev «sigma[W_v]» : ℕ := 66
-abbrev «sigma[embed]» : ℕ := 67
-abbrev «sigma[ln]» : ℕ := 68
-abbrev «sigma[ln_f]» : ℕ := 69
-abbrev «sigma[unembed]» : ℕ := 70
+abbrev «Ashared[ln_f]» : ℕ := 4
+abbrev «Ashared[res]» : ℕ := 5
+abbrev «Ashared[unembed]» : ℕ := 6
+abbrev «Dlocal[W_k]» : ℕ := 7
+abbrev «Dlocal[W_o]» : ℕ := 8
+abbrev «Dlocal[W_q]» : ℕ := 9
+abbrev «Dlocal[W_v]» : ℕ := 10
+abbrev «Dlocal[attn]» : ℕ := 11
+abbrev «Dlocal[attn_scale]» : ℕ := 12
+abbrev «Dlocal[ln_f]» : ℕ := 13
+abbrev «Dlocal[merge]» : ℕ := 14
+abbrev «Dlocal[probs]» : ℕ := 15
+abbrev «Dlocal[res]» : ℕ := 16
+abbrev «Dlocal[scores]» : ℕ := 17
+abbrev «Dlocal[unembed]» : ℕ := 18
+abbrev «Dshared[W_k]» : ℕ := 19
+abbrev «Dshared[W_o]» : ℕ := 20
+abbrev «Dshared[W_q]» : ℕ := 21
+abbrev «Dshared[W_v]» : ℕ := 22
+abbrev «Dshared[attn]» : ℕ := 23
+abbrev «Dshared[attn_scale]» : ℕ := 24
+abbrev «Dshared[embed]» : ℕ := 25
+abbrev «Dshared[ln]» : ℕ := 26
+abbrev «Dshared[ln_f]» : ℕ := 27
+abbrev «Dshared[merge]» : ℕ := 28
+abbrev «Dshared[probs]» : ℕ := 29
+abbrev «Dshared[res]» : ℕ := 30
+abbrev «Dshared[scores]» : ℕ := 31
+abbrev «Dshared[unembed]» : ℕ := 32
+abbrev «F[W_k]» : ℕ := 33
+abbrev «F[W_o]» : ℕ := 34
+abbrev «F[W_q]» : ℕ := 35
+abbrev «F[W_v]» : ℕ := 36
+abbrev «F[attn]» : ℕ := 37
+abbrev «F[attn_scale]» : ℕ := 38
+abbrev «F[embed]» : ℕ := 39
+abbrev «F[ln]» : ℕ := 40
+abbrev «F[ln_f]» : ℕ := 41
+abbrev «F[merge]» : ℕ := 42
+abbrev «F[probs]» : ℕ := 43
+abbrev «F[res]» : ℕ := 44
+abbrev «F[scores]» : ℕ := 45
+abbrev «F[unembed]» : ℕ := 46
+abbrev «M[ln:shared]» : ℕ := 47
+abbrev «alpha[attn_scale]» : ℕ := 48
+abbrev «alpha[scores]» : ℕ := 49
+abbrev «mu[W_k]» : ℕ := 50
+abbrev «mu[W_o]» : ℕ := 51
+abbrev «mu[W_q]» : ℕ := 52
+abbrev «mu[W_v]» : ℕ := 53
+abbrev «mu[embed]» : ℕ := 54
+abbrev «mu[ln]» : ℕ := 55
+abbrev «mu[ln_f]» : ℕ := 56
+abbrev «mu[unembed]» : ℕ := 57
+abbrev «sigma[W_k]» : ℕ := 58
+abbrev «sigma[W_o]» : ℕ := 59
+abbrev «sigma[W_q]» : ℕ := 60
+abbrev «sigma[W_v]» : ℕ := 61
+abbrev «sigma[embed]» : ℕ := 62
+abbrev «sigma[ln]» : ℕ := 63
+abbrev «sigma[ln_f]» : ℕ := 64
+abbrev «sigma[unembed]» : ℕ := 65
 
 end lp1.col
 
 set_option maxRecDepth 100000 in
 /-- Each `lp1.col` constant is its name's index in `lp1.names`. -/
-theorem lp1.col_idxOf : [lp1.col.«Ashared[W_k]», lp1.col.«Ashared[W_o]», lp1.col.«Ashared[W_q]», lp1.col.«Ashared[W_v]», lp1.col.«Ashared[attn]», lp1.col.«Ashared[attn_scale]», lp1.col.«Ashared[ln_f]», lp1.col.«Ashared[merge]», lp1.col.«Ashared[probs]», lp1.col.«Ashared[res]», lp1.col.«Ashared[scores]», lp1.col.«Ashared[unembed]», lp1.col.«Dlocal[W_k]», lp1.col.«Dlocal[W_o]», lp1.col.«Dlocal[W_q]», lp1.col.«Dlocal[W_v]», lp1.col.«Dlocal[attn]», lp1.col.«Dlocal[attn_scale]», lp1.col.«Dlocal[ln_f]», lp1.col.«Dlocal[merge]», lp1.col.«Dlocal[probs]», lp1.col.«Dlocal[res]», lp1.col.«Dlocal[scores]», lp1.col.«Dlocal[unembed]», lp1.col.«Dshared[W_k]», lp1.col.«Dshared[W_o]», lp1.col.«Dshared[W_q]», lp1.col.«Dshared[W_v]», lp1.col.«Dshared[attn]», lp1.col.«Dshared[attn_scale]», lp1.col.«Dshared[embed]», lp1.col.«Dshared[ln]», lp1.col.«Dshared[ln_f]», lp1.col.«Dshared[merge]», lp1.col.«Dshared[probs]», lp1.col.«Dshared[res]», lp1.col.«Dshared[scores]», lp1.col.«Dshared[unembed]», lp1.col.«F[W_k]», lp1.col.«F[W_o]», lp1.col.«F[W_q]», lp1.col.«F[W_v]», lp1.col.«F[attn]», lp1.col.«F[attn_scale]», lp1.col.«F[embed]», lp1.col.«F[ln]», lp1.col.«F[ln_f]», lp1.col.«F[merge]», lp1.col.«F[probs]», lp1.col.«F[res]», lp1.col.«F[scores]», lp1.col.«F[unembed]», lp1.col.«M[ln:shared]», lp1.col.«alpha[attn_scale]», lp1.col.«alpha[scores]», lp1.col.«mu[W_k]», lp1.col.«mu[W_o]», lp1.col.«mu[W_q]», lp1.col.«mu[W_v]», lp1.col.«mu[embed]», lp1.col.«mu[ln]», lp1.col.«mu[ln_f]», lp1.col.«mu[unembed]», lp1.col.«sigma[W_k]», lp1.col.«sigma[W_o]», lp1.col.«sigma[W_q]», lp1.col.«sigma[W_v]», lp1.col.«sigma[embed]», lp1.col.«sigma[ln]», lp1.col.«sigma[ln_f]», lp1.col.«sigma[unembed]»] = ["Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_v]", "Ashared[attn]", "Ashared[attn_scale]", "Ashared[ln_f]", "Ashared[merge]", "Ashared[probs]", "Ashared[res]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_v]", "Dlocal[attn]", "Dlocal[attn_scale]", "Dlocal[ln_f]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_v]", "Dshared[attn]", "Dshared[attn_scale]", "Dshared[embed]", "Dshared[ln]", "Dshared[ln_f]", "Dshared[merge]", "Dshared[probs]", "Dshared[res]", "Dshared[scores]", "Dshared[unembed]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_v]", "F[attn]", "F[attn_scale]", "F[embed]", "F[ln]", "F[ln_f]", "F[merge]", "F[probs]", "F[res]", "F[scores]", "F[unembed]", "M[ln:shared]", "alpha[attn_scale]", "alpha[scores]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_v]", "mu[embed]", "mu[ln]", "mu[ln_f]", "mu[unembed]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_v]", "sigma[embed]", "sigma[ln]", "sigma[ln_f]", "sigma[unembed]"].map lp1.names.idxOf := by decide +kernel
+theorem lp1.col_idxOf : [lp1.col.«Ashared[W_k]», lp1.col.«Ashared[W_o]», lp1.col.«Ashared[W_q]», lp1.col.«Ashared[W_v]», lp1.col.«Ashared[ln_f]», lp1.col.«Ashared[res]», lp1.col.«Ashared[unembed]», lp1.col.«Dlocal[W_k]», lp1.col.«Dlocal[W_o]», lp1.col.«Dlocal[W_q]», lp1.col.«Dlocal[W_v]», lp1.col.«Dlocal[attn]», lp1.col.«Dlocal[attn_scale]», lp1.col.«Dlocal[ln_f]», lp1.col.«Dlocal[merge]», lp1.col.«Dlocal[probs]», lp1.col.«Dlocal[res]», lp1.col.«Dlocal[scores]», lp1.col.«Dlocal[unembed]», lp1.col.«Dshared[W_k]», lp1.col.«Dshared[W_o]», lp1.col.«Dshared[W_q]», lp1.col.«Dshared[W_v]», lp1.col.«Dshared[attn]», lp1.col.«Dshared[attn_scale]», lp1.col.«Dshared[embed]», lp1.col.«Dshared[ln]», lp1.col.«Dshared[ln_f]», lp1.col.«Dshared[merge]», lp1.col.«Dshared[probs]», lp1.col.«Dshared[res]», lp1.col.«Dshared[scores]», lp1.col.«Dshared[unembed]», lp1.col.«F[W_k]», lp1.col.«F[W_o]», lp1.col.«F[W_q]», lp1.col.«F[W_v]», lp1.col.«F[attn]», lp1.col.«F[attn_scale]», lp1.col.«F[embed]», lp1.col.«F[ln]», lp1.col.«F[ln_f]», lp1.col.«F[merge]», lp1.col.«F[probs]», lp1.col.«F[res]», lp1.col.«F[scores]», lp1.col.«F[unembed]», lp1.col.«M[ln:shared]», lp1.col.«alpha[attn_scale]», lp1.col.«alpha[scores]», lp1.col.«mu[W_k]», lp1.col.«mu[W_o]», lp1.col.«mu[W_q]», lp1.col.«mu[W_v]», lp1.col.«mu[embed]», lp1.col.«mu[ln]», lp1.col.«mu[ln_f]», lp1.col.«mu[unembed]», lp1.col.«sigma[W_k]», lp1.col.«sigma[W_o]», lp1.col.«sigma[W_q]», lp1.col.«sigma[W_v]», lp1.col.«sigma[embed]», lp1.col.«sigma[ln]», lp1.col.«sigma[ln_f]», lp1.col.«sigma[unembed]»] = ["Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_v]", "Ashared[ln_f]", "Ashared[res]", "Ashared[unembed]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_v]", "Dlocal[attn]", "Dlocal[attn_scale]", "Dlocal[ln_f]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_v]", "Dshared[attn]", "Dshared[attn_scale]", "Dshared[embed]", "Dshared[ln]", "Dshared[ln_f]", "Dshared[merge]", "Dshared[probs]", "Dshared[res]", "Dshared[scores]", "Dshared[unembed]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_v]", "F[attn]", "F[attn_scale]", "F[embed]", "F[ln]", "F[ln_f]", "F[merge]", "F[probs]", "F[res]", "F[scores]", "F[unembed]", "M[ln:shared]", "alpha[attn_scale]", "alpha[scores]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_v]", "mu[embed]", "mu[ln]", "mu[ln_f]", "mu[unembed]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_v]", "sigma[embed]", "sigma[ln]", "sigma[ln_f]", "sigma[unembed]"].map lp1.names.idxOf := by decide +kernel
 
-def pruningBase1 : List Row := [⟨[(44, (-1)), (67, 1)], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(30, (-1)), (59, 1)], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(45, (-1)), (68, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(30, (-1)), (52, 1), (67, 1), (68, (-1))], 0⟩, ⟨[(52, 1), (68, (-1))], 0⟩, ⟨[(31, (-1)), (52, 1)], 0⟩, ⟨[(31, (-1)), (60, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(40, (-1)), (45, 1), (65, 1)], (-1/2)⟩, ⟨[(40, 1)], 0⟩, ⟨[(26, (-1)), (45, 1), (57, 1)], (-1)⟩, ⟨[(26, (-1)), (31, 1), (57, 1)], (-1)⟩, ⟨[(26, 1)], 0⟩, ⟨[(14, (-1)), (31, 1), (65, 1)], (-1/2)⟩, ⟨[(14, 1)], 0⟩, ⟨[(2, (-1)), (45, 1), (57, 1)], (-1)⟩, ⟨[(2, (-1)), (31, 1), (57, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(38, (-1)), (45, 1), (63, 1)], (-1/2)⟩, ⟨[(38, 1)], 0⟩, ⟨[(24, (-1)), (45, 1), (55, 1)], (-1)⟩, ⟨[(24, (-1)), (31, 1), (55, 1)], (-1)⟩, ⟨[(24, 1)], 0⟩, ⟨[(12, (-1)), (31, 1), (63, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(0, (-1)), (45, 1), (55, 1)], (-1)⟩, ⟨[(0, (-1)), (31, 1), (55, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(41, (-1)), (45, 1), (66, 1)], (-1/2)⟩, ⟨[(41, 1)], 0⟩, ⟨[(27, (-1)), (45, 1), (58, 1)], (-1)⟩, ⟨[(27, (-1)), (31, 1), (58, 1)], (-1)⟩, ⟨[(27, 1)], 0⟩, ⟨[(15, (-1)), (31, 1), (66, 1)], (-1/2)⟩, ⟨[(15, 1)], 0⟩, ⟨[(3, (-1)), (45, 1), (58, 1)], (-1)⟩, ⟨[(3, (-1)), (31, 1), (58, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(38, 1), (40, 1), (50, (-1)), (54, 1)], 0⟩, ⟨[(50, 1)], 0⟩, ⟨[(26, 1), (36, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(24, 1), (36, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(24, 1), (26, 1), (36, (-1)), (54, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(14, 1), (22, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(12, 1), (22, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(12, 1), (14, 1), (22, (-1)), (54, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(2, 1), (10, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(0, 1), (10, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(0, 1), (2, 1), (10, (-1)), (54, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(50, 1)], 0⟩, ⟨[(54, 1), (63, 1), (65, 1), (68, 2)], (-1)⟩, ⟨[(48, (-1))], 0⟩, ⟨[(48, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(34, (-1)), (36, 1)], 0⟩, ⟨[(34, 1)], 0⟩, ⟨[(20, (-1)), (22, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, (-1)), (10, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(41, 1), (42, (-1)), (48, 1)], 0⟩, ⟨[(41, 1), (42, (-1)), (48, 1), (50, 1)], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(28, (-1)), (34, 1), (41, 1)], 0⟩, ⟨[(27, 1), (28, (-1)), (48, 1)], 0⟩, ⟨[(27, 1), (28, (-1)), (34, 1)], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(16, (-1)), (20, 1), (41, 1)], 0⟩, ⟨[(15, 1), (16, (-1)), (48, 1)], 0⟩, ⟨[(15, 1), (16, (-1)), (20, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(3, 1), (4, (-1)), (8, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(42, 1), (47, (-1))], 0⟩, ⟨[(47, 1)], 0⟩, ⟨[(28, 1), (33, (-1))], 0⟩, ⟨[(33, 1)], 0⟩, ⟨[(16, 1), (19, (-1))], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(43, (-1)), (47, 1), (53, 1)], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(29, (-1)), (33, 1), (53, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(17, (-1)), (19, 1), (53, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(5, (-1)), (7, 1), (53, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(39, (-1)), (43, 1), (64, 1)], (-1/2)⟩, ⟨[(39, 1)], 0⟩, ⟨[(25, (-1)), (43, 1), (56, 1)], (-1)⟩, ⟨[(25, (-1)), (29, 1), (56, 1)], (-1)⟩, ⟨[(25, 1)], 0⟩, ⟨[(13, (-1)), (17, 1), (64, 1)], (-1/2)⟩, ⟨[(13, (-1)), (17, 1), (56, 1)], (-1)⟩, ⟨[(13, (-1)), (29, 1), (64, 1)], (-1/2)⟩, ⟨[(13, 1)], 0⟩, ⟨[(1, (-1)), (43, 1), (56, 1)], (-1)⟩, ⟨[(1, (-1)), (5, 1), (56, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(44, 1), (49, (-1))], 0⟩, ⟨[(39, 1), (49, (-1))], 0⟩, ⟨[(49, 1)], 0⟩, ⟨[(30, 1), (35, (-1))], 0⟩, ⟨[(25, 1), (35, (-1))], 0⟩, ⟨[(35, 1)], 0⟩, ⟨[(13, 1), (21, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(9, (-1)), (30, 1)], 0⟩, ⟨[(1, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(46, (-1)), (69, 1)], 0⟩, ⟨[(46, 1)], 0⟩, ⟨[(32, (-1)), (35, 1), (69, 1)], 0⟩, ⟨[(32, (-1)), (61, 1)], 0⟩, ⟨[(32, 1)], 0⟩, ⟨[(18, (-1)), (21, 1), (69, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(6, (-1)), (9, 1), (69, 1)], 0⟩, ⟨[(6, (-1)), (61, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(46, 1), (51, (-1)), (70, 1)], (-1/2)⟩, ⟨[(51, 1)], 0⟩, ⟨[(37, (-1)), (46, 1), (62, 1)], (-1)⟩, ⟨[(32, 1), (37, (-1)), (62, 1)], (-1)⟩, ⟨[(37, 1)], 0⟩, ⟨[(18, 1), (23, (-1)), (70, 1)], (-1)⟩, ⟨[(18, 1), (23, (-1)), (62, 1)], (-1)⟩, ⟨[(23, (-1)), (32, 1), (70, 1)], (-1)⟩, ⟨[(23, 1)], 0⟩, ⟨[(11, (-1)), (46, 1), (62, 1)], (-1)⟩, ⟨[(6, 1), (11, (-1)), (62, 1)], (-1)⟩, ⟨[(11, 1)], 0⟩]
+def pruningBase1 : List Row := [⟨[(39, (-1)), (62, 1)], 0⟩, ⟨[(39, 1)], 0⟩, ⟨[(25, (-1)), (54, 1)], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(40, (-1)), (63, 1)], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(25, (-1)), (47, 1), (62, 1), (63, (-1))], 0⟩, ⟨[(47, 1), (63, (-1))], 0⟩, ⟨[(26, (-1)), (47, 1)], 0⟩, ⟨[(26, (-1)), (55, 1)], 0⟩, ⟨[(26, 1)], 0⟩, ⟨[(35, (-1)), (40, 1), (60, 1)], (-1/2)⟩, ⟨[(35, 1)], 0⟩, ⟨[(21, (-1)), (40, 1), (52, 1)], (-1)⟩, ⟨[(21, (-1)), (26, 1), (52, 1)], (-1)⟩, ⟨[(21, 1)], 0⟩, ⟨[(9, (-1)), (26, 1), (60, 1)], (-1/2)⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, (-1)), (26, 1), (52, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(33, (-1)), (40, 1), (58, 1)], (-1/2)⟩, ⟨[(33, 1)], 0⟩, ⟨[(19, (-1)), (40, 1), (50, 1)], (-1)⟩, ⟨[(19, (-1)), (26, 1), (50, 1)], (-1)⟩, ⟨[(19, 1)], 0⟩, ⟨[(7, (-1)), (26, 1), (58, 1)], (-1/2)⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, (-1)), (26, 1), (50, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(36, (-1)), (40, 1), (61, 1)], (-1/2)⟩, ⟨[(36, 1)], 0⟩, ⟨[(22, (-1)), (40, 1), (53, 1)], (-1)⟩, ⟨[(22, (-1)), (26, 1), (53, 1)], (-1)⟩, ⟨[(22, 1)], 0⟩, ⟨[(10, (-1)), (26, 1), (61, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (40, 1), (53, 1)], (-1)⟩, ⟨[(3, (-1)), (26, 1), (53, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(33, 1), (35, 1), (45, (-1)), (49, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(21, 1), (31, (-1)), (33, 1), (49, 1)], 0⟩, ⟨[(19, 1), (31, (-1)), (35, 1), (49, 1)], 0⟩, ⟨[(19, 1), (21, 1), (31, (-1)), (49, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(9, 1), (17, (-1)), (33, 1), (49, 1)], 0⟩, ⟨[(7, 1), (17, (-1)), (35, 1), (49, 1)], 0⟩, ⟨[(7, 1), (9, 1), (17, (-1)), (49, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(49, 1), (58, 1), (60, 1), (63, 2)], (-1)⟩, ⟨[(43, (-1))], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(29, (-1)), (31, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(15, (-1)), (17, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(36, 1), (37, (-1)), (43, 1)], 0⟩, ⟨[(36, 1), (37, (-1)), (43, 1), (45, 1)], 0⟩, ⟨[(37, 1)], 0⟩, ⟨[(23, (-1)), (29, 1), (36, 1)], 0⟩, ⟨[(22, 1), (23, (-1)), (43, 1)], 0⟩, ⟨[(22, 1), (23, (-1)), (29, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (36, 1)], 0⟩, ⟨[(10, 1), (11, (-1)), (43, 1)], 0⟩, ⟨[(10, 1), (11, (-1)), (15, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(37, 1), (42, (-1))], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(23, 1), (28, (-1))], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(38, (-1)), (42, 1), (48, 1)], 0⟩, ⟨[(38, 1)], 0⟩, ⟨[(24, (-1)), (28, 1), (48, 1)], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(12, (-1)), (14, 1), (48, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(34, (-1)), (38, 1), (59, 1)], (-1/2)⟩, ⟨[(34, 1)], 0⟩, ⟨[(20, (-1)), (38, 1), (51, 1)], (-1)⟩, ⟨[(20, (-1)), (24, 1), (51, 1)], (-1)⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (59, 1)], (-1/2)⟩, ⟨[(8, (-1)), (12, 1), (51, 1)], (-1)⟩, ⟨[(8, (-1)), (24, 1), (59, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(1, (-1)), (38, 1), (51, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(39, 1), (44, (-1))], 0⟩, ⟨[(34, 1), (44, (-1))], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(25, 1), (30, (-1))], 0⟩, ⟨[(20, 1), (30, (-1))], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(8, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(5, (-1)), (25, 1)], 0⟩, ⟨[(1, 1), (5, (-1))], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(41, (-1)), (64, 1)], 0⟩, ⟨[(41, 1)], 0⟩, ⟨[(27, (-1)), (30, 1), (64, 1)], 0⟩, ⟨[(27, (-1)), (56, 1)], 0⟩, ⟨[(27, 1)], 0⟩, ⟨[(13, (-1)), (16, 1), (64, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (64, 1)], 0⟩, ⟨[(4, (-1)), (56, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(41, 1), (46, (-1)), (65, 1)], (-1/2)⟩, ⟨[(46, 1)], 0⟩, ⟨[(32, (-1)), (41, 1), (57, 1)], (-1)⟩, ⟨[(27, 1), (32, (-1)), (57, 1)], (-1)⟩, ⟨[(32, 1)], 0⟩, ⟨[(13, 1), (18, (-1)), (65, 1)], (-1)⟩, ⟨[(13, 1), (18, (-1)), (57, 1)], (-1)⟩, ⟨[(18, (-1)), (27, 1), (65, 1)], (-1)⟩, ⟨[(18, 1)], 0⟩, ⟨[(6, (-1)), (41, 1), (57, 1)], (-1)⟩, ⟨[(4, 1), (6, (-1)), (57, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩]
 
 def pruning1 : PruningTrace where
-  before := [[⟨[(59, (-1)), (67, 1)], 0⟩], [⟨[(52, (-1)), (68, 1)], 0⟩, ⟨[(60, (-1)), (68, 1)], 0⟩], [⟨[(26, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (26, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩, ⟨[(14, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (14, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩], [⟨[(54, (-1)), (63, (-1)), (65, (-1)), (68, (-2))], 1⟩, ⟨[(2, (-1)), (54, (-1)), (63, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (54, (-1)), (65, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (2, (-1)), (54, (-1))], 0⟩], [⟨[(36, (-1))], 0⟩, ⟨[(22, (-1))], 0⟩], [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(16, (-1)), (42, 1)], 0⟩], [⟨[(33, (-1)), (47, 1)], 0⟩, ⟨[(19, (-1)), (47, 1)], 0⟩], [⟨[(30, (-1)), (44, 1)], 0⟩, ⟨[(25, (-1)), (44, 1)], 0⟩, ⟨[(13, (-1)), (44, 1)], 0⟩], [⟨[(30, (-1)), (39, 1)], 0⟩, ⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(13, (-1)), (39, 1)], 0⟩], [⟨[(35, (-1))], 0⟩, ⟨[(61, (-1)), (69, 1)], 0⟩, ⟨[(21, (-1))], 0⟩]]
-  after := [[⟨[(59, (-1)), (67, 1)], 0⟩], [⟨[(52, (-1)), (68, 1)], 0⟩, ⟨[(60, (-1)), (68, 1)], 0⟩], [⟨[(26, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (26, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩, ⟨[(14, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (14, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩], [⟨[(54, (-1)), (63, (-1)), (65, (-1)), (68, (-2))], 1⟩, ⟨[(2, (-1)), (54, (-1)), (63, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (54, (-1)), (65, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (2, (-1)), (54, (-1))], 0⟩], [⟨[(36, (-1))], 0⟩, ⟨[(22, (-1))], 0⟩], [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(16, (-1)), (42, 1)], 0⟩], [⟨[(33, (-1)), (47, 1)], 0⟩, ⟨[(19, (-1)), (47, 1)], 0⟩], [⟨[(30, (-1)), (44, 1)], 0⟩, ⟨[(25, (-1)), (44, 1)], 0⟩, ⟨[(13, (-1)), (44, 1)], 0⟩], [⟨[(30, (-1)), (39, 1)], 0⟩, ⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(13, (-1)), (39, 1)], 0⟩], [⟨[(35, (-1))], 0⟩, ⟨[(61, (-1)), (69, 1)], 0⟩, ⟨[(21, (-1))], 0⟩]]
+  before := [[⟨[(54, (-1)), (62, 1)], 0⟩], [⟨[(47, (-1)), (63, 1)], 0⟩, ⟨[(55, (-1)), (63, 1)], 0⟩], [⟨[(21, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (21, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩, ⟨[(9, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (9, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩], [⟨[(49, (-1)), (58, (-1)), (60, (-1)), (63, (-2))], 1⟩], [⟨[(23, (-1)), (37, 1)], 0⟩, ⟨[(11, (-1)), (37, 1)], 0⟩], [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(14, (-1)), (42, 1)], 0⟩], [⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(20, (-1)), (39, 1)], 0⟩, ⟨[(8, (-1)), (39, 1)], 0⟩], [⟨[(25, (-1)), (34, 1)], 0⟩, ⟨[(20, (-1)), (34, 1)], 0⟩, ⟨[(8, (-1)), (34, 1)], 0⟩], [⟨[(30, (-1))], 0⟩, ⟨[(56, (-1)), (64, 1)], 0⟩, ⟨[(16, (-1))], 0⟩]]
+  after := [[⟨[(54, (-1)), (62, 1)], 0⟩], [⟨[(47, (-1)), (63, 1)], 0⟩, ⟨[(55, (-1)), (63, 1)], 0⟩], [⟨[(21, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (21, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩, ⟨[(9, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (9, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩], [⟨[(49, (-1)), (58, (-1)), (60, (-1)), (63, (-2))], 1⟩], [⟨[(23, (-1)), (37, 1)], 0⟩, ⟨[(11, (-1)), (37, 1)], 0⟩], [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(14, (-1)), (42, 1)], 0⟩], [⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(20, (-1)), (39, 1)], 0⟩, ⟨[(8, (-1)), (39, 1)], 0⟩], [⟨[(25, (-1)), (34, 1)], 0⟩, ⟨[(20, (-1)), (34, 1)], 0⟩, ⟨[(8, (-1)), (34, 1)], 0⟩], [⟨[(30, (-1))], 0⟩, ⟨[(56, (-1)), (64, 1)], 0⟩, ⟨[(16, (-1))], 0⟩]]
   steps := []
 
 set_option maxRecDepth 1000000 in
 theorem pruning1_check : pruningCheck pruningBase1 lp1 pruning1 = true := by decide +kernel
 
-def u1_lp : Certificate := {lp1 with rows := [⟨[(44, (-1)), (67, 1)], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(30, (-1)), (59, 1)], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(45, (-1)), (68, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(30, (-1)), (52, 1), (67, 1), (68, (-1))], 0⟩, ⟨[(52, 1), (68, (-1))], 0⟩, ⟨[(31, (-1)), (52, 1)], 0⟩, ⟨[(31, (-1)), (60, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(40, (-1)), (45, 1), (65, 1)], (-1/2)⟩, ⟨[(40, 1)], 0⟩, ⟨[(26, (-1)), (45, 1), (57, 1)], (-1)⟩, ⟨[(26, (-1)), (31, 1), (57, 1)], (-1)⟩, ⟨[(26, 1)], 0⟩, ⟨[(14, (-1)), (31, 1), (65, 1)], (-1/2)⟩, ⟨[(14, 1)], 0⟩, ⟨[(2, (-1)), (45, 1), (57, 1)], (-1)⟩, ⟨[(2, (-1)), (31, 1), (57, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(38, (-1)), (45, 1), (63, 1)], (-1/2)⟩, ⟨[(38, 1)], 0⟩, ⟨[(24, (-1)), (45, 1), (55, 1)], (-1)⟩, ⟨[(24, (-1)), (31, 1), (55, 1)], (-1)⟩, ⟨[(24, 1)], 0⟩, ⟨[(12, (-1)), (31, 1), (63, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(0, (-1)), (45, 1), (55, 1)], (-1)⟩, ⟨[(0, (-1)), (31, 1), (55, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(41, (-1)), (45, 1), (66, 1)], (-1/2)⟩, ⟨[(41, 1)], 0⟩, ⟨[(27, (-1)), (45, 1), (58, 1)], (-1)⟩, ⟨[(27, (-1)), (31, 1), (58, 1)], (-1)⟩, ⟨[(27, 1)], 0⟩, ⟨[(15, (-1)), (31, 1), (66, 1)], (-1/2)⟩, ⟨[(15, 1)], 0⟩, ⟨[(3, (-1)), (45, 1), (58, 1)], (-1)⟩, ⟨[(3, (-1)), (31, 1), (58, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(38, 1), (40, 1), (50, (-1)), (54, 1)], 0⟩, ⟨[(50, 1)], 0⟩, ⟨[(26, 1), (36, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(24, 1), (36, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(24, 1), (26, 1), (36, (-1)), (54, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(14, 1), (22, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(12, 1), (22, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(12, 1), (14, 1), (22, (-1)), (54, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(2, 1), (10, (-1)), (38, 1), (54, 1)], 0⟩, ⟨[(0, 1), (10, (-1)), (40, 1), (54, 1)], 0⟩, ⟨[(0, 1), (2, 1), (10, (-1)), (54, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(50, 1)], 0⟩, ⟨[(54, 1), (63, 1), (65, 1), (68, 2)], (-1)⟩, ⟨[(48, (-1))], 0⟩, ⟨[(48, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(34, (-1)), (36, 1)], 0⟩, ⟨[(34, 1)], 0⟩, ⟨[(20, (-1)), (22, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, (-1)), (10, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(41, 1), (42, (-1)), (48, 1)], 0⟩, ⟨[(41, 1), (42, (-1)), (48, 1), (50, 1)], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(28, (-1)), (34, 1), (41, 1)], 0⟩, ⟨[(27, 1), (28, (-1)), (48, 1)], 0⟩, ⟨[(27, 1), (28, (-1)), (34, 1)], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(16, (-1)), (20, 1), (41, 1)], 0⟩, ⟨[(15, 1), (16, (-1)), (48, 1)], 0⟩, ⟨[(15, 1), (16, (-1)), (20, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(3, 1), (4, (-1)), (8, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(42, 1), (47, (-1))], 0⟩, ⟨[(47, 1)], 0⟩, ⟨[(28, 1), (33, (-1))], 0⟩, ⟨[(33, 1)], 0⟩, ⟨[(16, 1), (19, (-1))], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(43, (-1)), (47, 1), (53, 1)], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(29, (-1)), (33, 1), (53, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(17, (-1)), (19, 1), (53, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(5, (-1)), (7, 1), (53, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(39, (-1)), (43, 1), (64, 1)], (-1/2)⟩, ⟨[(39, 1)], 0⟩, ⟨[(25, (-1)), (43, 1), (56, 1)], (-1)⟩, ⟨[(25, (-1)), (29, 1), (56, 1)], (-1)⟩, ⟨[(25, 1)], 0⟩, ⟨[(13, (-1)), (17, 1), (64, 1)], (-1/2)⟩, ⟨[(13, (-1)), (17, 1), (56, 1)], (-1)⟩, ⟨[(13, (-1)), (29, 1), (64, 1)], (-1/2)⟩, ⟨[(13, 1)], 0⟩, ⟨[(1, (-1)), (43, 1), (56, 1)], (-1)⟩, ⟨[(1, (-1)), (5, 1), (56, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(44, 1), (49, (-1))], 0⟩, ⟨[(39, 1), (49, (-1))], 0⟩, ⟨[(49, 1)], 0⟩, ⟨[(30, 1), (35, (-1))], 0⟩, ⟨[(25, 1), (35, (-1))], 0⟩, ⟨[(35, 1)], 0⟩, ⟨[(13, 1), (21, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(9, (-1)), (30, 1)], 0⟩, ⟨[(1, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(46, (-1)), (69, 1)], 0⟩, ⟨[(46, 1)], 0⟩, ⟨[(32, (-1)), (35, 1), (69, 1)], 0⟩, ⟨[(32, (-1)), (61, 1)], 0⟩, ⟨[(32, 1)], 0⟩, ⟨[(18, (-1)), (21, 1), (69, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(6, (-1)), (9, 1), (69, 1)], 0⟩, ⟨[(6, (-1)), (61, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(46, 1), (51, (-1)), (70, 1)], (-1/2)⟩, ⟨[(51, 1)], 0⟩, ⟨[(37, (-1)), (46, 1), (62, 1)], (-1)⟩, ⟨[(32, 1), (37, (-1)), (62, 1)], (-1)⟩, ⟨[(37, 1)], 0⟩, ⟨[(18, 1), (23, (-1)), (70, 1)], (-1)⟩, ⟨[(18, 1), (23, (-1)), (62, 1)], (-1)⟩, ⟨[(23, (-1)), (32, 1), (70, 1)], (-1)⟩, ⟨[(23, 1)], 0⟩, ⟨[(11, (-1)), (46, 1), (62, 1)], (-1)⟩, ⟨[(6, 1), (11, (-1)), (62, 1)], (-1)⟩, ⟨[(11, 1)], 0⟩, ⟨[(59, (-1)), (67, 1)], 0⟩]}
+def u1_lp : Certificate := {lp1 with rows := [⟨[(39, (-1)), (62, 1)], 0⟩, ⟨[(39, 1)], 0⟩, ⟨[(25, (-1)), (54, 1)], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(40, (-1)), (63, 1)], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(25, (-1)), (47, 1), (62, 1), (63, (-1))], 0⟩, ⟨[(47, 1), (63, (-1))], 0⟩, ⟨[(26, (-1)), (47, 1)], 0⟩, ⟨[(26, (-1)), (55, 1)], 0⟩, ⟨[(26, 1)], 0⟩, ⟨[(35, (-1)), (40, 1), (60, 1)], (-1/2)⟩, ⟨[(35, 1)], 0⟩, ⟨[(21, (-1)), (40, 1), (52, 1)], (-1)⟩, ⟨[(21, (-1)), (26, 1), (52, 1)], (-1)⟩, ⟨[(21, 1)], 0⟩, ⟨[(9, (-1)), (26, 1), (60, 1)], (-1/2)⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, (-1)), (26, 1), (52, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(33, (-1)), (40, 1), (58, 1)], (-1/2)⟩, ⟨[(33, 1)], 0⟩, ⟨[(19, (-1)), (40, 1), (50, 1)], (-1)⟩, ⟨[(19, (-1)), (26, 1), (50, 1)], (-1)⟩, ⟨[(19, 1)], 0⟩, ⟨[(7, (-1)), (26, 1), (58, 1)], (-1/2)⟩, ⟨[(7, 1)], 0⟩, ⟨[(0, (-1)), (26, 1), (50, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(36, (-1)), (40, 1), (61, 1)], (-1/2)⟩, ⟨[(36, 1)], 0⟩, ⟨[(22, (-1)), (40, 1), (53, 1)], (-1)⟩, ⟨[(22, (-1)), (26, 1), (53, 1)], (-1)⟩, ⟨[(22, 1)], 0⟩, ⟨[(10, (-1)), (26, 1), (61, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (40, 1), (53, 1)], (-1)⟩, ⟨[(3, (-1)), (26, 1), (53, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(33, 1), (35, 1), (45, (-1)), (49, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(21, 1), (31, (-1)), (33, 1), (49, 1)], 0⟩, ⟨[(19, 1), (31, (-1)), (35, 1), (49, 1)], 0⟩, ⟨[(19, 1), (21, 1), (31, (-1)), (49, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(9, 1), (17, (-1)), (33, 1), (49, 1)], 0⟩, ⟨[(7, 1), (17, (-1)), (35, 1), (49, 1)], 0⟩, ⟨[(7, 1), (9, 1), (17, (-1)), (49, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(49, 1), (58, 1), (60, 1), (63, 2)], (-1)⟩, ⟨[(43, (-1))], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(31, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(29, (-1)), (31, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(15, (-1)), (17, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(36, 1), (37, (-1)), (43, 1)], 0⟩, ⟨[(36, 1), (37, (-1)), (43, 1), (45, 1)], 0⟩, ⟨[(37, 1)], 0⟩, ⟨[(23, (-1)), (29, 1), (36, 1)], 0⟩, ⟨[(22, 1), (23, (-1)), (43, 1)], 0⟩, ⟨[(22, 1), (23, (-1)), (29, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (36, 1)], 0⟩, ⟨[(10, 1), (11, (-1)), (43, 1)], 0⟩, ⟨[(10, 1), (11, (-1)), (15, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(37, 1), (42, (-1))], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(23, 1), (28, (-1))], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(11, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(38, (-1)), (42, 1), (48, 1)], 0⟩, ⟨[(38, 1)], 0⟩, ⟨[(24, (-1)), (28, 1), (48, 1)], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(12, (-1)), (14, 1), (48, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(34, (-1)), (38, 1), (59, 1)], (-1/2)⟩, ⟨[(34, 1)], 0⟩, ⟨[(20, (-1)), (38, 1), (51, 1)], (-1)⟩, ⟨[(20, (-1)), (24, 1), (51, 1)], (-1)⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (59, 1)], (-1/2)⟩, ⟨[(8, (-1)), (12, 1), (51, 1)], (-1)⟩, ⟨[(8, (-1)), (24, 1), (59, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(1, (-1)), (38, 1), (51, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(39, 1), (44, (-1))], 0⟩, ⟨[(34, 1), (44, (-1))], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(25, 1), (30, (-1))], 0⟩, ⟨[(20, 1), (30, (-1))], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(8, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(5, (-1)), (25, 1)], 0⟩, ⟨[(1, 1), (5, (-1))], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(41, (-1)), (64, 1)], 0⟩, ⟨[(41, 1)], 0⟩, ⟨[(27, (-1)), (30, 1), (64, 1)], 0⟩, ⟨[(27, (-1)), (56, 1)], 0⟩, ⟨[(27, 1)], 0⟩, ⟨[(13, (-1)), (16, 1), (64, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (64, 1)], 0⟩, ⟨[(4, (-1)), (56, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(41, 1), (46, (-1)), (65, 1)], (-1/2)⟩, ⟨[(46, 1)], 0⟩, ⟨[(32, (-1)), (41, 1), (57, 1)], (-1)⟩, ⟨[(27, 1), (32, (-1)), (57, 1)], (-1)⟩, ⟨[(32, 1)], 0⟩, ⟨[(13, 1), (18, (-1)), (65, 1)], (-1)⟩, ⟨[(13, 1), (18, (-1)), (57, 1)], (-1)⟩, ⟨[(18, (-1)), (27, 1), (65, 1)], (-1)⟩, ⟨[(18, 1)], 0⟩, ⟨[(6, (-1)), (41, 1), (57, 1)], (-1)⟩, ⟨[(4, 1), (6, (-1)), (57, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(54, (-1)), (62, 1)], 0⟩, ⟨[(49, (-1)), (58, (-1)), (60, (-1)), (63, (-2))], 1⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
-  [⟨[(30, 1), (52, (-1)), (67, (-1)), (68, 1)], 0⟩, ⟨[(52, (-1)), (68, 1)], 0⟩],  -- 0: saturated change of ln
-  [⟨[(52, (-1)), (68, 1)], 0⟩, ⟨[(60, (-1)), (68, 1)], 0⟩],  -- 1: ln's own change is not below its init scale
-  [⟨[(26, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(24, (-1)), (26, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩, ⟨[(14, (-1)), (65, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (63, 1), (68, 1)], (-1/2)⟩, ⟨[(12, (-1)), (14, (-1)), (63, 1), (65, 1), (68, 2)], (-1)⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(54, (-1)), (63, (-1)), (65, (-1)), (68, (-2))], 1⟩, ⟨[(2, (-1)), (54, (-1)), (63, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (54, (-1)), (65, (-1)), (68, (-1))], (1/2)⟩, ⟨[(0, (-1)), (2, (-1)), (54, (-1))], 0⟩],  -- 3: scores is Theta(1) in training (read by probs)
-  [⟨[(36, (-1))], 0⟩, ⟨[(22, (-1))], 0⟩],  -- 4: probs's own change is not below its init scale
-  [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(16, (-1)), (42, 1)], 0⟩],  -- 5: merge's own change is not below its init scale
-  [⟨[(33, (-1)), (47, 1)], 0⟩, ⟨[(19, (-1)), (47, 1)], 0⟩],  -- 6: attn_scale's own change is not below its init scale
-  [⟨[(30, (-1)), (44, 1)], 0⟩, ⟨[(25, (-1)), (44, 1)], 0⟩, ⟨[(13, (-1)), (44, 1)], 0⟩],  -- 7: res's own change is not below its init scale
-  [⟨[(30, (-1)), (39, 1)], 0⟩, ⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(13, (-1)), (39, 1)], 0⟩],  -- 8: res's own change is not below its init scale
-  [⟨[(35, (-1))], 0⟩, ⟨[(61, (-1)), (69, 1)], 0⟩, ⟨[(21, (-1))], 0⟩]  -- 9: ln_f's own change is not below its init scale
+  [⟨[(25, 1), (47, (-1)), (62, (-1)), (63, 1)], 0⟩, ⟨[(47, (-1)), (63, 1)], 0⟩],  -- 0: saturated change of ln
+  [⟨[(47, (-1)), (63, 1)], 0⟩, ⟨[(55, (-1)), (63, 1)], 0⟩],  -- 1: ln's own change is not below its init scale
+  [⟨[(21, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(19, (-1)), (21, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩, ⟨[(9, (-1)), (60, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (58, 1), (63, 1)], (-1/2)⟩, ⟨[(7, (-1)), (9, (-1)), (58, 1), (60, 1), (63, 2)], (-1)⟩],  -- 2: scores's own change is not below its init scale
+  [⟨[(23, (-1)), (37, 1)], 0⟩, ⟨[(11, (-1)), (37, 1)], 0⟩],  -- 3: merge's own change is not below its init scale
+  [⟨[(28, (-1)), (42, 1)], 0⟩, ⟨[(14, (-1)), (42, 1)], 0⟩],  -- 4: attn_scale's own change is not below its init scale
+  [⟨[(25, (-1)), (39, 1)], 0⟩, ⟨[(20, (-1)), (39, 1)], 0⟩, ⟨[(8, (-1)), (39, 1)], 0⟩],  -- 5: res's own change is not below its init scale
+  [⟨[(25, (-1)), (34, 1)], 0⟩, ⟨[(20, (-1)), (34, 1)], 0⟩, ⟨[(8, (-1)), (34, 1)], 0⟩],  -- 6: res's own change is not below its init scale
+  [⟨[(30, (-1))], 0⟩, ⟨[(56, (-1)), (64, 1)], 0⟩, ⟨[(16, (-1))], 0⟩]  -- 7: ln_f's own change is not below its init scale
 ]
 
 /-- Union max sigma[embed] given the earlier objectives: at most 0 (leaf). -/
-def u1_l0 : Bnd := ⟨[(67, 1)], [], Proof.leaf [(2, 1), (3, 1), (141, 1)]⟩
+def u1_l0 : Bnd := ⟨[(62, 1)], [], Proof.leaf [(2, 1), (3, 1), (126, 1)]⟩
 
 /-- Union max mu[embed] given the earlier objectives: at most 0 (leaf). -/
-def u1_l1 : Bnd := ⟨[(59, 1)], [67], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_l1 : Bnd := ⟨[(54, 1)], [62], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- Union max sigma[ln] given the earlier objectives: at most 0 (leaf). -/
-def u1_l2 : Bnd := ⟨[(68, 1)], [67, 59], Proof.leaf [(4, 1), (5, 1)]⟩
+def u1_l2 : Bnd := ⟨[(63, 1)], [62, 54], Proof.leaf [(4, 1), (5, 1)]⟩
 
 /-- Union max mu[ln] given the earlier objectives: at most 0 (leaf). -/
-def u1_l3 : Bnd := ⟨[(60, 1)], [67, 59, 68], Proof.leaf [(9, 1), (10, 1)]⟩
+def u1_l3 : Bnd := ⟨[(55, 1)], [62, 54, 63], Proof.leaf [(9, 1), (10, 1)]⟩
 
 /-- Union max sigma[W_q] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l4 : Bnd := ⟨[(65, 1)], [67, 59, 68, 60], Proof.leaf [(9, 1), (16, 1), (17, 1)]⟩
+def u1_l4 : Bnd := ⟨[(60, 1)], [62, 54, 63, 55], Proof.leaf [(9, 1), (16, 1), (17, 1)]⟩
 
 /-- Union max mu[W_q] given the earlier objectives: at most -1 (leaf). -/
-def u1_l5 : Bnd := ⟨[(57, 1)], [67, 59, 68, 60, 65], Proof.leaf [(9, 1), (19, 1), (20, 1)]⟩
+def u1_l5 : Bnd := ⟨[(52, 1)], [62, 54, 63, 55, 60], Proof.leaf [(9, 1), (18, 1), (19, 1)]⟩
 
 /-- Union max sigma[W_k] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l6 : Bnd := ⟨[(63, 1)], [67, 59, 68, 60, 65, 57], Proof.leaf [(9, 1), (26, 1), (27, 1)]⟩
+def u1_l6 : Bnd := ⟨[(58, 1)], [62, 54, 63, 55, 60, 52], Proof.leaf [(4, 1), (20, 1), (21, 1)]⟩
 
 /-- Union max mu[W_k] given the earlier objectives: at most -1 (leaf). -/
-def u1_l7 : Bnd := ⟨[(55, 1)], [67, 59, 68, 60, 65, 57, 63], Proof.leaf [(9, 1), (29, 1), (30, 1)]⟩
+def u1_l7 : Bnd := ⟨[(50, 1)], [62, 54, 63, 55, 60, 52, 58], Proof.leaf [(9, 1), (27, 1), (28, 1)]⟩
 
 /-- Union max sigma[W_v] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l8 : Bnd := ⟨[(66, 1)], [67, 59, 68, 60, 65, 57, 63, 55], Proof.leaf [(9, 1), (36, 1), (37, 1)]⟩
+def u1_l8 : Bnd := ⟨[(61, 1)], [62, 54, 63, 55, 60, 52, 58, 50], Proof.leaf [(4, 1), (29, 1), (30, 1)]⟩
 
 /-- Union max mu[W_v] given the earlier objectives: at most -1 (leaf). -/
-def u1_l9 : Bnd := ⟨[(58, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66], Proof.leaf [(9, 1), (39, 1), (40, 1)]⟩
+def u1_l9 : Bnd := ⟨[(53, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61], Proof.leaf [(9, 1), (37, 1), (38, 1)]⟩
 
 /-- Union max alpha[scores] given the earlier objectives: at most 0 (leaf). -/
-def u1_l10 : Bnd := ⟨[(54, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58], Proof.leaf [(56, 1)]⟩
+def u1_l10 : Bnd := ⟨[(49, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53], Proof.leaf [(50, 1)]⟩
 
 /-- Union max sigma[W_o] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l11 : Bnd := ⟨[(64, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54], Proof.leaf [(4, 1), (31, 1), (57, 1), (67, 1), (80, 1), (88, 1), (96, 1), (97, 1)]⟩
+def u1_l11 : Bnd := ⟨[(59, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49], Proof.leaf [(4, 1), (29, 1), (51, 1), (59, 1), (70, 1), (76, 1), (82, 1), (83, 1)]⟩
 
 /-- Union max mu[W_o] given the earlier objectives: at most -1 (leaf). -/
-def u1_l12 : Bnd := ⟨[(56, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54, 64], Proof.leaf [(9, 1), (36, 1), (57, 1), (75, 1), (84, 1), (92, 1), (102, 1), (104, 1)]⟩
+def u1_l12 : Bnd := ⟨[(51, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49, 59], Proof.leaf [(9, 1), (34, 1), (51, 1), (67, 1), (74, 1), (80, 1), (88, 1), (90, 1)]⟩
 
 /-- Union max sigma[ln_f] given the earlier objectives: at most 0 (leaf). -/
-def u1_l13 : Bnd := ⟨[(69, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54, 64, 56], Proof.leaf [(2, 1), (116, 1), (126, 1), (128, 1)]⟩
+def u1_l13 : Bnd := ⟨[(64, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49, 59, 51], Proof.leaf [(2, 1), (101, 1), (111, 1), (113, 1)]⟩
 
 /-- Union max mu[ln_f] given the earlier objectives: at most 0 (leaf). -/
-def u1_l14 : Bnd := ⟨[(61, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54, 64, 56, 69], Proof.leaf [(127, 1), (128, 1)]⟩
+def u1_l14 : Bnd := ⟨[(56, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49, 59, 51, 64], Proof.leaf [(112, 1), (113, 1)]⟩
 
 /-- Union max sigma[unembed] given the earlier objectives: at most -1 (leaf). -/
-def u1_l15 : Bnd := ⟨[(70, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54, 64, 56, 69, 61], Proof.leaf [(122, 1), (136, 1), (137, 1)]⟩
+def u1_l15 : Bnd := ⟨[(65, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49, 59, 51, 64, 56], Proof.leaf [(107, 1), (121, 1), (122, 1)]⟩
 
 /-- Union max mu[unembed] given the earlier objectives: at most -1 (leaf). -/
-def u1_l16 : Bnd := ⟨[(62, 1)], [67, 59, 68, 60, 65, 57, 63, 55, 66, 58, 54, 64, 56, 69, 61, 70], Proof.leaf [(127, 1), (139, 1), (140, 1)]⟩
+def u1_l16 : Bnd := ⟨[(57, 1)], [62, 54, 63, 55, 60, 52, 58, 50, 61, 53, 49, 59, 51, 64, 56, 65], Proof.leaf [(112, 1), (124, 1), (125, 1)]⟩
 
 /-- sigma[embed] given []: at most 0 (leaf). -/
-def u1_b0 : Bnd := ⟨[(67, 1)], [], Proof.leaf [(2, 1), (3, 1), (141, 1)]⟩
+def u1_b0 : Bnd := ⟨[(62, 1)], [], Proof.leaf [(2, 1), (3, 1), (126, 1)]⟩
 
 /-- mu[embed] given []: at most 0 (leaf). -/
-def u1_b1 : Bnd := ⟨[(59, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_b1 : Bnd := ⟨[(54, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[ln] given []: at most 0 (leaf). -/
-def u1_b2 : Bnd := ⟨[(68, 1)], [], Proof.leaf [(4, 1), (5, 1)]⟩
+def u1_b2 : Bnd := ⟨[(63, 1)], [], Proof.leaf [(4, 1), (5, 1)]⟩
 
 /-- mu[ln] given []: at most 0 (leaf). -/
-def u1_b3 : Bnd := ⟨[(60, 1)], [], Proof.leaf [(9, 1), (10, 1)]⟩
+def u1_b3 : Bnd := ⟨[(55, 1)], [], Proof.leaf [(4, 2), (5, 1), (9, 1), (11, 1), (25, 1), (46, 1), (48, 1), (127, 1)]⟩
 
 /-- sigma[W_q] given ['sigma[ln]']: at most -1/2 (leaf). -/
-def u1_b4 : Bnd := ⟨[(65, 1)], [68], Proof.leaf [(4, 1), (11, 1), (12, 1)]⟩
+def u1_b4 : Bnd := ⟨[(60, 1)], [63], Proof.leaf [(4, 1), (11, 1), (12, 1)]⟩
 
 /-- mu[W_q] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (leaf). -/
-def u1_b5 : Bnd := ⟨[(57, 1)], [68, 65, 63, 66, 69], Proof.leaf [(4, 1), (18, 1), (20, 1)]⟩
+def u1_b5 : Bnd := ⟨[(52, 1)], [63, 60, 58, 61, 64], Proof.leaf [(4, 3), (13, 1), (20, 1), (29, 1), (41, 1), (55, 1), (62, 1), (65, 1), (127, 1)]⟩
 
 /-- sigma[W_k] given ['sigma[ln]', 'sigma[W_q]']: at most -1/2 (leaf). -/
-def u1_b6 : Bnd := ⟨[(63, 1)], [68, 65], Proof.leaf [(4, 1), (21, 1), (22, 1)]⟩
+def u1_b6 : Bnd := ⟨[(58, 1)], [63, 60], Proof.leaf [(4, 1), (20, 1), (21, 1)]⟩
 
 /-- mu[W_k] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (leaf). -/
-def u1_b7 : Bnd := ⟨[(55, 1)], [68, 65, 63, 66, 69], Proof.leaf [(4, 1), (28, 1), (30, 1)]⟩
+def u1_b7 : Bnd := ⟨[(50, 1)], [63, 60, 58, 61, 64], Proof.leaf [(4, 3), (11, 1), (22, 1), (29, 1), (42, 1), (55, 1), (62, 1), (65, 1), (127, 1)]⟩
 
 /-- sigma[W_v] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]']: at most -1/2 (leaf). -/
-def u1_b8 : Bnd := ⟨[(66, 1)], [68, 65, 63], Proof.leaf [(4, 1), (31, 1), (57, 1), (67, 1), (69, 1)]⟩
+def u1_b8 : Bnd := ⟨[(61, 1)], [63, 60, 58], Proof.leaf [(4, 1), (29, 1), (30, 1)]⟩
 
 /-- mu[W_v] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (leaf). -/
-def u1_b9 : Bnd := ⟨[(58, 1)], [68, 65, 63, 66, 69], Proof.leaf [(4, 1), (33, 1), (57, 1), (71, 1), (73, 1)]⟩
+def u1_b9 : Bnd := ⟨[(53, 1)], [63, 60, 58, 61, 64], Proof.leaf [(4, 1), (31, 1), (51, 1), (63, 1), (65, 1)]⟩
 
 /-- alpha[scores] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most 0 (leaf). -/
-def u1_b10 : Bnd := ⟨[(54, 1)], [68, 65, 63, 66, 69], Proof.leaf [(56, 1)]⟩
+def u1_b10 : Bnd := ⟨[(49, 1)], [63, 60, 58, 61, 64], Proof.leaf [(50, 1)]⟩
 
 /-- sigma[W_o] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1/2 (leaf). -/
-def u1_b11 : Bnd := ⟨[(64, 1)], [68, 65, 63, 66, 69], Proof.leaf [(4, 1), (31, 1), (57, 1), (67, 1), (80, 1), (88, 1), (96, 1), (97, 1)]⟩
+def u1_b11 : Bnd := ⟨[(59, 1)], [63, 60, 58, 61, 64], Proof.leaf [(4, 1), (29, 1), (51, 1), (59, 1), (70, 1), (76, 1), (82, 1), (83, 1)]⟩
 
 /-- mu[W_o] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (leaf). -/
-def u1_b12 : Bnd := ⟨[(56, 1)], [68, 65, 63, 66, 69], Proof.leaf [(4, 1), (31, 1), (57, 1), (67, 1), (80, 1), (88, 1), (105, 1), (107, 1)]⟩
+def u1_b12 : Bnd := ⟨[(51, 1)], [63, 60, 58, 61, 64], Proof.leaf [(4, 1), (29, 1), (51, 1), (59, 1), (70, 1), (76, 1), (84, 1), (86, 1)]⟩
 
 /-- sigma[ln_f] given []: at most 0 (leaf). -/
-def u1_b13 : Bnd := ⟨[(69, 1)], [], Proof.leaf [(119, 1), (120, 1)]⟩
+def u1_b13 : Bnd := ⟨[(64, 1)], [], Proof.leaf [(104, 1), (105, 1)]⟩
 
 /-- mu[ln_f] given []: at most 0 (leaf). -/
-def u1_b14 : Bnd := ⟨[(61, 1)], [], Proof.leaf [(127, 1), (128, 1)]⟩
+def u1_b14 : Bnd := ⟨[(56, 1)], [], Proof.leaf [(112, 1), (113, 1)]⟩
 
 /-- sigma[unembed] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (split). -/
-def u1_b15 : Bnd := ⟨[(70, 1)], [68, 65, 63, 66, 69], Proof.split 9 [Proof.leaf [(121, 1), (136, 1), (137, 1), (142, 1)], Proof.leaf [(122, 1), (136, 1), (137, 1), (142, 1)], Proof.leaf [(124, 1), (134, 1), (137, 1), (142, 1)]]⟩
+def u1_b15 : Bnd := ⟨[(65, 1)], [63, 60, 58, 61, 64], Proof.split 7 [Proof.leaf [(106, 1), (121, 1), (122, 1), (128, 1)], Proof.leaf [(107, 1), (121, 1), (122, 1), (128, 1)], Proof.leaf [(109, 1), (119, 1), (122, 1), (128, 1)]]⟩
 
 /-- mu[unembed] given ['sigma[ln]', 'sigma[W_q]', 'sigma[W_k]', 'sigma[W_v]', 'sigma[ln_f]']: at most -1 (leaf). -/
-def u1_b16 : Bnd := ⟨[(62, 1)], [68, 65, 63, 66, 69], Proof.leaf [(119, 1), (138, 1), (140, 1)]⟩
+def u1_b16 : Bnd := ⟨[(57, 1)], [63, 60, 58, 61, 64], Proof.leaf [(104, 1), (123, 1), (125, 1)]⟩
 
 /-- A symmetry that lowers sigma[ln]. -/
-def u1_g0 : Gauge := ⟨68, dense 71 [(0, -1), (2, -1), (3, -1), (4, -1), (5, -1), (7, -1), (12, -1), (14, -1), (15, -1), (16, -1), (17, -1), (19, -1), (24, -1), (26, -1), (27, -1), (28, -1), (29, -1), (31, -1), (33, -1), (38, -1), (40, -1), (41, -1), (42, -1), (43, -1), (45, -1), (47, -1), (52, -1), (54, 2), (56, 1), (60, -1), (64, 1), (68, -1)]⟩
+def u1_g0 : Gauge := ⟨63, dense 66 [(0, -1), (2, -1), (3, -1), (7, -1), (9, -1), (10, -1), (11, -1), (12, -1), (14, -1), (19, -1), (21, -1), (22, -1), (23, -1), (24, -1), (26, -1), (28, -1), (33, -1), (35, -1), (36, -1), (37, -1), (38, -1), (40, -1), (42, -1), (47, -1), (49, 2), (51, 1), (55, -1), (59, 1), (63, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_q]. -/
-def u1_g1 : Gauge := ⟨65, dense 71 [(2, -1), (14, -1), (26, -1), (40, -1), (54, 1), (57, -1), (65, -1)]⟩
+def u1_g1 : Gauge := ⟨60, dense 66 [(2, -1), (9, -1), (21, -1), (35, -1), (49, 1), (52, -1), (60, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_k]. -/
-def u1_g2 : Gauge := ⟨63, dense 71 [(0, -1), (12, -1), (24, -1), (38, -1), (54, 1), (55, -1), (63, -1)]⟩
+def u1_g2 : Gauge := ⟨58, dense 66 [(0, -1), (7, -1), (19, -1), (33, -1), (49, 1), (50, -1), (58, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_v]. -/
-def u1_g3 : Gauge := ⟨66, dense 71 [(3, -1), (4, -1), (5, -1), (7, -1), (15, -1), (16, -1), (17, -1), (19, -1), (27, -1), (28, -1), (29, -1), (33, -1), (41, -1), (42, -1), (43, -1), (47, -1), (56, 1), (58, -1), (64, 1), (66, -1)]⟩
+def u1_g3 : Gauge := ⟨61, dense 66 [(3, -1), (10, -1), (11, -1), (12, -1), (14, -1), (22, -1), (23, -1), (24, -1), (28, -1), (36, -1), (37, -1), (38, -1), (42, -1), (51, 1), (53, -1), (59, 1), (61, -1)]⟩
 
 /-- A symmetry that lowers sigma[ln_f]. -/
-def u1_g4 : Gauge := ⟨69, dense 71 [(6, -1), (18, -1), (32, -1), (46, -1), (61, -1), (62, 1), (69, -1), (70, 1)]⟩
+def u1_g4 : Gauge := ⟨64, dense 66 [(4, -1), (13, -1), (27, -1), (41, -1), (56, -1), (57, 1), (64, -1), (65, 1)]⟩
 
 /-- Uniqueness data of `lp1`: 5 pivots (5 moved by a symmetry, 0 trade-offs), 17 bounds, 36 face bounds. -/
 def u1 : Uniqueness where
   lp := u1_lp
   disjunctions := u1_disj
-  pivots := [68, 65, 63, 66, 69]
+  pivots := [63, 60, 58, 61, 64]
   lex := [
     u1_l0,  -- sigma[embed]
     u1_l1,  -- mu[embed]
@@ -462,42 +439,42 @@ def u1 : Uniqueness where
   ]
   tradeoffs := []
   face := [
-    ⟨[(53, 1)], []⟩,  -- 1 alpha[attn_scale] <= 0
-    ⟨[(53, (-1))], []⟩,  -- (-1) alpha[attn_scale] <= 0
-    ⟨[(54, 1)], []⟩,  -- 1 alpha[scores] <= 0
-    ⟨[(54, (-1))], []⟩,  -- (-1) alpha[scores] <= 0
-    ⟨[(55, 1)], []⟩,  -- 1 mu[W_k] <= -1
-    ⟨[(55, (-1))], []⟩,  -- (-1) mu[W_k] <= 1
-    ⟨[(56, 1)], []⟩,  -- 1 mu[W_o] <= -1
-    ⟨[(56, (-1))], []⟩,  -- (-1) mu[W_o] <= 1
-    ⟨[(57, 1)], []⟩,  -- 1 mu[W_q] <= -1
-    ⟨[(57, (-1))], []⟩,  -- (-1) mu[W_q] <= 1
-    ⟨[(58, 1)], []⟩,  -- 1 mu[W_v] <= -1
-    ⟨[(58, (-1))], []⟩,  -- (-1) mu[W_v] <= 1
-    ⟨[(59, 1)], []⟩,  -- 1 mu[embed] <= 0
-    ⟨[(59, (-1))], []⟩,  -- (-1) mu[embed] <= 0
-    ⟨[(60, 1)], []⟩,  -- 1 mu[ln] <= 0
-    ⟨[(60, (-1))], []⟩,  -- (-1) mu[ln] <= 0
-    ⟨[(61, 1)], []⟩,  -- 1 mu[ln_f] <= 0
-    ⟨[(61, (-1))], []⟩,  -- (-1) mu[ln_f] <= 0
-    ⟨[(62, 1)], []⟩,  -- 1 mu[unembed] <= -1
-    ⟨[(62, (-1))], []⟩,  -- (-1) mu[unembed] <= 1
-    ⟨[(63, 1)], []⟩,  -- 1 sigma[W_k] <= -1/2
-    ⟨[(63, (-1))], []⟩,  -- (-1) sigma[W_k] <= 1/2
-    ⟨[(64, 1)], []⟩,  -- 1 sigma[W_o] <= -1/2
-    ⟨[(64, (-1))], []⟩,  -- (-1) sigma[W_o] <= 1/2
-    ⟨[(65, 1)], []⟩,  -- 1 sigma[W_q] <= -1/2
-    ⟨[(65, (-1))], []⟩,  -- (-1) sigma[W_q] <= 1/2
-    ⟨[(66, 1)], []⟩,  -- 1 sigma[W_v] <= -1/2
-    ⟨[(66, (-1))], []⟩,  -- (-1) sigma[W_v] <= 1/2
-    ⟨[(67, 1)], []⟩,  -- 1 sigma[embed] <= 0
-    ⟨[(67, (-1))], []⟩,  -- (-1) sigma[embed] <= 0
-    ⟨[(68, 1)], []⟩,  -- 1 sigma[ln] <= 0
-    ⟨[(68, (-1))], []⟩,  -- (-1) sigma[ln] <= 0
-    ⟨[(69, 1)], []⟩,  -- 1 sigma[ln_f] <= 0
-    ⟨[(69, (-1))], []⟩,  -- (-1) sigma[ln_f] <= 0
-    ⟨[(70, 1)], []⟩,  -- 1 sigma[unembed] <= -1
-    ⟨[(70, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
+    ⟨[(48, 1)], []⟩,  -- 1 alpha[attn_scale] <= 0
+    ⟨[(48, (-1))], []⟩,  -- (-1) alpha[attn_scale] <= 0
+    ⟨[(49, 1)], []⟩,  -- 1 alpha[scores] <= 0
+    ⟨[(49, (-1))], []⟩,  -- (-1) alpha[scores] <= 0
+    ⟨[(50, 1)], []⟩,  -- 1 mu[W_k] <= -1
+    ⟨[(50, (-1))], []⟩,  -- (-1) mu[W_k] <= 1
+    ⟨[(51, 1)], []⟩,  -- 1 mu[W_o] <= -1
+    ⟨[(51, (-1))], []⟩,  -- (-1) mu[W_o] <= 1
+    ⟨[(52, 1)], []⟩,  -- 1 mu[W_q] <= -1
+    ⟨[(52, (-1))], []⟩,  -- (-1) mu[W_q] <= 1
+    ⟨[(53, 1)], []⟩,  -- 1 mu[W_v] <= -1
+    ⟨[(53, (-1))], []⟩,  -- (-1) mu[W_v] <= 1
+    ⟨[(54, 1)], []⟩,  -- 1 mu[embed] <= 0
+    ⟨[(54, (-1))], []⟩,  -- (-1) mu[embed] <= 0
+    ⟨[(55, 1)], []⟩,  -- 1 mu[ln] <= 0
+    ⟨[(55, (-1))], []⟩,  -- (-1) mu[ln] <= 0
+    ⟨[(56, 1)], []⟩,  -- 1 mu[ln_f] <= 0
+    ⟨[(56, (-1))], []⟩,  -- (-1) mu[ln_f] <= 0
+    ⟨[(57, 1)], []⟩,  -- 1 mu[unembed] <= -1
+    ⟨[(57, (-1))], []⟩,  -- (-1) mu[unembed] <= 1
+    ⟨[(58, 1)], []⟩,  -- 1 sigma[W_k] <= -1/2
+    ⟨[(58, (-1))], []⟩,  -- (-1) sigma[W_k] <= 1/2
+    ⟨[(59, 1)], []⟩,  -- 1 sigma[W_o] <= -1/2
+    ⟨[(59, (-1))], []⟩,  -- (-1) sigma[W_o] <= 1/2
+    ⟨[(60, 1)], []⟩,  -- 1 sigma[W_q] <= -1/2
+    ⟨[(60, (-1))], []⟩,  -- (-1) sigma[W_q] <= 1/2
+    ⟨[(61, 1)], []⟩,  -- 1 sigma[W_v] <= -1/2
+    ⟨[(61, (-1))], []⟩,  -- (-1) sigma[W_v] <= 1/2
+    ⟨[(62, 1)], []⟩,  -- 1 sigma[embed] <= 0
+    ⟨[(62, (-1))], []⟩,  -- (-1) sigma[embed] <= 0
+    ⟨[(63, 1)], []⟩,  -- 1 sigma[ln] <= 0
+    ⟨[(63, (-1))], []⟩,  -- (-1) sigma[ln] <= 0
+    ⟨[(64, 1)], []⟩,  -- 1 sigma[ln_f] <= 0
+    ⟨[(64, (-1))], []⟩,  -- (-1) sigma[ln_f] <= 0
+    ⟨[(65, 1)], []⟩,  -- 1 sigma[unembed] <= -1
+    ⟨[(65, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
   ]
 
 end TensorEngine.Solver.AttentionScaledAdam

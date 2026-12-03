@@ -10,7 +10,8 @@ over the keys and one more slot whose weight is discarded.
 
 Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE): with a bounded sink logit every weight is
 ~ 1/(keys + 1), so the forward reading is softmax's, -keys; the scores' gradient and the weights' change from a score
-change are the softmax derivative (v - keys); a sink change moves each weight by -p_k p_sink db (db - 2 keys). The sink
+change are the softmax derivative (v - keys); a sink change moves each weight by -p_k p_sink db (db - 2 keys unmasked; causal rows aggregate at
+`softmax.sink_count`). The sink
 logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
 combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
 a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
@@ -33,20 +34,23 @@ from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
-from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
-                        present)
+from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Attr, Cat, Do, Need, Regime, Require, Sum, Term, Under,
+                        broadcast_pick, claim, present)
 from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
                    visible_keys, weight_gradient, use_positions)
-from .softmax import (MASKS, Mask, RowLaw, readable, row_stated, row_visibility, softmax_forward, softmax_pairs,
-                      softmax_sums)
+from .softmax import (MASKS, Mask, RowLaw, readable, row_premises, row_stated, row_visibility, softmax_forward,
+                      softmax_pairs, softmax_sums)
 from .attend import mean_cosine
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
+# a row's p_k and p_sink at the count its sink change's rows aggregate to (`softmax.sink_count`)
+SINK_KEYS = Need(Attr("sink_keys"), "attrs[sink_keys]")
+SINK_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_KEYS), 0, 1)
 
 
 class SinkSoftmax(Primitive):
@@ -91,7 +95,7 @@ class SinkSoftmax(Primitive):
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, mask=mask, uses=uses,
-                         **softmax_pairs(graph, x, mask, keys, queries))
+                         **softmax_pairs(graph, x, mask, keys, queries, sink=True))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def own_stated(self, op, assumptions=None):
@@ -105,12 +109,14 @@ class SinkSoftmax(Primitive):
         forward=Do(Regime(0, "input"),
                    Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
         # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
-        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
-        delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
+        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION), its rows aggregated at `SINK_KEYS`
+        delta=Cat(Do(Require(DX, BOUNDED_CHANGE),
+                     Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
+                           softmax.VISIBLE)),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Sum(UPDATE, WEIGHT, WEIGHT))),
+                     Under((SPREAD_ATTENTION,), Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
-        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
+        backward=(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE), softmax.VISIBLE),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
         # sink's copies, one per key's weight), whose common part is all of it once training aligns the terms, else of
         # relative size keys^-1/2
