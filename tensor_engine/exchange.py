@@ -31,7 +31,7 @@ def order_point(d: Derivation, optimizer, assumptions, init_independent_of, init
     maximal point instead of the mean."""
     token = exchange_orders.set({exchange.params: order})
     try:
-        return derive_uncertified(d.source, optimizer, assumptions, init_independent_of, init)
+        return derive_uncertified(d.source, optimizer, assumptions, init_independent_of, init, d.pretrain)
     finally:
         exchange_orders.reset(token)
 

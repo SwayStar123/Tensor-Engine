@@ -135,7 +135,8 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     from .solve import derive
     independent, init = derivation.derived_with
     d = derivation if how == derivation.assumptions.depth_coherence else derive(
-        derivation.source, replace(derivation.assumptions, depth_coherence=how), independent, init, optimizer)
+        derivation.source, replace(derivation.assumptions, depth_coherence=how), independent, init, optimizer,
+        derivation.pretrain)
 
     def depth(value, refused=()):
         return (ABSENT if value is None else None if refused else

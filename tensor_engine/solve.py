@@ -502,6 +502,9 @@ class Derivation(DesiderataReport):
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
     # the derivations whose results its LP reads (`_pretraining`'s): it rests on what they rest on
     upstream: tuple[Derivation, ...] = field(default=(), repr=False, compare=False)
+    # (optimizer, assumptions) its pretraining runs derive from: `derive_for`'s optimizer (None: `derive`'s) and the
+    # caller's assumptions, pruned and unresolved; a re-derivation from its resolved ``assumptions`` passes it
+    pretrain: tuple | None = field(default=None, repr=False, compare=False)
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
@@ -3380,7 +3383,8 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
-               init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
+               init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None,
+               pretrain: tuple | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
 
     Args:
@@ -3389,6 +3393,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         assumptions: Explicit alignment, propagation, and gradient-scale assumptions.
         init_independent_of: Axes forbidden from changing effective initialization.
         init: Optional effective initialization overrides, or ``"zero"`` by parameter.
+        pretrain: What its pretraining runs derive from (`Derivation.pretrain`; None: ``optimizer`` and
+            ``assumptions``): a re-derivation from a derivation's resolved assumptions passes the derivation's.
 
     Returns:
         The maximal stable :class:`Derivation`, including every assumption read. Where its fixed points were not
@@ -3408,7 +3414,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
-        d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init, pretrain)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
@@ -3836,10 +3842,10 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                init: dict[str, Mono | str] | None) -> Derivation:
+                init: dict[str, Mono | str] | None, pretrain: tuple | None = None) -> Derivation:
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer,
-                        (optimizer, assumptions))
+                        pretrain or (optimizer, assumptions))
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -4507,15 +4513,16 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
-           init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
+           init: dict[str, Mono | str] | None = None, optimizer=None, pretrain: tuple | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`) and the eps sizes
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
-    them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
-    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    them and sizes the eps for its own. ``pretrain``: as `derive_for`'s (None: no optimizer and ``assumptions``). An
+    unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params`` / ``factors`` are not usable
+    coefficients (`parameterize` / `export_rules` refuse it)."""
     with claims_computed() as read:
         d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer,
-                            (None, assumptions))
+                            pretrain or (None, assumptions))
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
         d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
                                                         for s in reading or ())))
@@ -4543,6 +4550,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init, pretrain=pretrain)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+            derivation.pretrain = pretrain
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
                        f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
@@ -5333,7 +5341,8 @@ def _pretraining(graph: Graph, pretrain: tuple, init_independent_of, init,
     ``upstream``: filled with each pretraining derivation (`Derivation.upstream`). Each is `derive_for`'s under the
     optimizer it was trained with (its declared one, else the outermost derivation's: ``pretrain``'s, even in a nested
     pretraining run), from the caller's unresolved assumptions (``pretrain``'s), resolved on the copy it trains, so it
-    applies and states its own optimizer's defaults; with none, `derive`'s."""
+    applies and states its own optimizer's defaults; with none, `derive`'s. A field the caller supplied explicitly
+    (an outer graph's resolved one, its ``propagation`` included) passes into the copy verbatim."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:

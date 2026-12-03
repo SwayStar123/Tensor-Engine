@@ -257,6 +257,34 @@ def test_derive_and_derive_for_resolve_a_pretraining_run_on_the_copy_it_trains(b
         assert {name: d.given_inits[name] for name in names} == {name: full.params[name].sigma for name in names}
 
 
+def _scales(d):
+    return {name: (r.sigma, r.mu) for name, r in d.params.items()}, d.given_inits, d.scales
+
+
+def _rederivations(build, optimizer):
+    """A derivation of ``build()`` (`derive` if ``optimizer`` is None) and its re-derivations from its recorded
+    assumptions (`Derivation.pretrain`) and, as the consumers re-derive (`rescaling`, `uniqueness`, `depth_law`,
+    `rules_data._provenance`), from its resolved ones with that record."""
+    if optimizer is None:
+        d = derive(build())
+        return d, (derive(d.source, d.pretrain[1], *d.derived_with),
+                   derive(d.source, d.assumptions, *d.derived_with, pretrain=d.pretrain))
+    d = derive_for(build(), optimizer)
+    return d, (derive_for(d.source, optimizer, d.pretrain[1], *d.derived_with),
+               derive_for(d.source, optimizer, d.assumptions, *d.derived_with, pretrain=d.pretrain))
+
+
+@pytest.mark.parametrize("build, optimizer", [
+    (lambda: _pretrained_but(parallel_block, "embed"), None), (lambda: _pretrained_but(parallel_block, "embed"), ADAM),
+    (lambda: _pretrained_but(multi_stream, "embed"), None), (lambda: mlp(2), None), (lambda: mlp(2), ADAM)],
+    ids=["parallel_block", "parallel_block-adam", "multi_stream", "mlp", "mlp-adam"])
+def test_re_deriving_a_derivation_reproduces_it(build, optimizer):
+    """A pretraining run resolves only what the caller left unresolved: a re-derivation from the derivation's resolved
+    assumptions alone would pass the outer graph's values into the copy; from the recorded ones it reproduces it."""
+    d, again = _rederivations(build, optimizer)
+    assert all(_scales(found) == _scales(d) for found in again)
+
+
 @pytest.mark.parametrize("outer", [None, SGD], ids=["derive", "sgd"])
 def test_pretrained_true_inside_a_nested_run_is_the_outermost_derivation_s_optimizer(outer):
     """``pretrained=True`` names the optimizer derived for (none for `derive`), also in the pretraining run of a block

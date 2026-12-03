@@ -149,8 +149,9 @@ def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None
     """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
     from tensor_engine import solve
     with solve._certifying():
-        return solve._derive(graph, solve._for(graph, optimizer, assumptions or Assumptions()), independent_of, None,
-                             start)
+        caller = assumptions or Assumptions()
+        return solve._derive(graph, solve._for(graph, optimizer, caller), independent_of, None, start,
+                             (optimizer, caller))
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *, robust: int, steps: int = 3,

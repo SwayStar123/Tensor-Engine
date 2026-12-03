@@ -445,7 +445,8 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions:
                 continue
-            ablated = derive(derivation.source, assumptions, independent, init, optimizer)
+            # the knob is the resolved outer assumptions'; the pretraining runs stay the derivation's
+            ablated = derive(derivation.source, assumptions, independent, init, optimizer, derivation.pretrain)
         except CertificateValidationError:
             raise
         except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
