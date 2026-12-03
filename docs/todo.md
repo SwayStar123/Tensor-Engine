@@ -253,14 +253,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       step: Gaussian inputs, and the signals' form as a Gaussian's or, at kurtosis 1 where both sides' uses are
       uncorrelated, its constant), refused where a side's kurtosis, declared E|x| or atom contradicts it: most
       nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn at K > 1; a lookup's entries are read Gaussian). The
-      sign step's own action ratio is gated the same way: its refusal is raised by rms, curvature and the greedy lr,
-      which read the ratio, and leaves the gain (`Readings`), so those readings refuse on Adam wherever a weight's
-      inputs are not Gaussian. On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed
-      step and a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals, shared
-      means, atoms; an undeclared atom at kurtosis 3 passes unseen). A row step's Gaussian inputs could be a width
-      limit in the columns instead of a refusal. Until then no shipped-path conformance of these gains at K > 1 runs
-      (every cross-entropy fixture refuses; on a linear squared-error MLP `measure_first_step` and `predict` sit 10x =
-      out apart for every optimizer, Adam included: resolve that scale, then add the fixture).
+      sign step's and SGD's own action ratios are gated the same way: a refused ratio is raised by rms, curvature and
+      the greedy lr, which read it, and leaves the gain (`Readings`), so those readings refuse on Adam, Lion and SGD
+      wherever a weight's inputs are not Gaussian; Shampoo, SOAP, Dual and a longer Sinkhorn balance have no ratio
+      rule and state the isotropic reading (`ISOTROPIC_ACTION`). On a 64-class cross-entropy readout at 8 uses the
+      Gaussian reading is 2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry the use
+      vectors' law (two-point signals, shared means, atoms; an undeclared atom at kurtosis 3 passes unseen). A row
+      step's Gaussian inputs could be a width limit in the columns instead of a refusal. Until then no shipped-path
+      conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear squared-error MLP
+      `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included: resolve that scale,
+      then add the fixture).
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
       ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
       calibrated budget only, which one held-out count refutes (a listed miss, `tests/known_misses.py`): O34.
