@@ -826,8 +826,10 @@ def test_widths_beyond_float_range_are_exact_integers():
     # W_h1 reads tanh of W_in's unit-variance output (the residual claim, one block): sigma cancels from
     # uoRead^2 / r^2 = (x / sqrt(g) + sqrt 2)^2, g = E tanh(Z)^2, x^2 = (E tanh(Z)^4 - g^2) / g, at every weight scale
     with mpmath.workdps(30):
-        g, fourth = (mpmath.quad(lambda z: mpmath.tanh(z) ** p * mpmath.npdf(z), [-mpmath.inf, 0, mpmath.inf]) for p in (2, 4))
-        least = int(mpmath.ceil((mpmath.sqrt((fourth - g * g) / g) / mpmath.sqrt(g) + mpmath.sqrt(2)) ** 2 / (0.25 * 0.5 ** 2)))
+        g, fourth = (mpmath.quad(lambda z: mpmath.tanh(z) ** p * mpmath.npdf(z), [-mpmath.inf, 0, mpmath.inf])
+                     for p in (2, 4))
+        read = mpmath.sqrt((fourth - g * g) / g) / mpmath.sqrt(g) + mpmath.sqrt(2)
+        least = int(mpmath.ceil(read ** 2 / (0.25 * 0.5 ** 2)))         # delta (1 - 1 / F)^2 at F = 2, delta = 1/4
     for std in (1e12, 1e100):
         cert = saturated(std)["W_h1"]["init"]
         assert (cert.claim, cert.width) == (RESIDUAL_INIT_WINDOW.name, least), std
