@@ -532,6 +532,44 @@ def test_rounds_falling_only_past_their_solution_are_solved(monkeypatch):
     assert ctx.settled and set(ctx.deviations.values()) == set(plain.values()) == {w * 10, w}
 
 
+def test_a_fall_between_the_orbits_points_is_refused_without_calling_it_reached(monkeypatch):
+    """Rounds x -> min(x n, n^10), y -> min(n, max(x^2 / n^13, n^13 / x^2)) from (1, n): every round has x a whole
+    power of n and y = n, the limit (n^10, n). Between the iterate and the solution y's round dips at x = n^6.5, which
+    no round visits; the solve covers every state there, so it refuses, saying so (not that the dip is reached)."""
+    w = n(width=1)
+    step = _two(lambda x, y: mono_min([x + w, w * 10]),
+                lambda x, y: mono_min([w, mono_max([x * 2 - w * 13, w * 13 - x * 2])]), w)
+    plain = {"x": None, "y": None}
+    for _ in range(12):
+        plain = step(plain)
+    assert plain == {"x": w * 10, "y": w}
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and solve.FALLS in why and "reach" not in solve.FALLS
+
+
+@pytest.mark.parametrize("falling", [False, True])
+def test_a_reading_falling_in_the_state_is_not_read_at_the_states_bound(monkeypatch, falling):
+    """The stream sweep x -> max(1, min(x w / d, w^10)) jumps (w^10 where w > d, 1 elsewhere); inside
+    `fixpoint.bounded` it is read at its threshold w^10, above the limit where w <= d. A reading rising with x (z = x)
+    is bounded by its value there; one falling with x (z = w^10 / x, which is w^10 at the limit where w = d) is not:
+    refused, the bound unread."""
+    def stream_pass(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
+        x = streams["s"]["c"] if streams else ONE
+        ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
+        after = mono_max([ONE, mono_min([x + n(width=1, depth=-1), n(width=10)])])
+        return ctx, {"z": n(width=10) - x if falling else x}, {}, {"s": {"c": after}}
+    monkeypatch.setattr(solve, "_pass", stream_pass)
+    with fixpoint.bounded() as raised:
+        ctx, fwd, _, _ = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {},
+                                              weak=(set(), set()))
+    if falling:
+        (why,) = ctx.unsettled
+        assert ctx.unreached[why] == solve.REFUSED and solve.READS_FALL in why and raised == []
+    else:
+        assert ctx.settled and fwd == {"z": n(width=10)} and len(raised) == 1
+
+
 def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):
     """Rounds x -> max(1, min(x + w - d, 10 w)) from exact copies: the limit is 10 w where w > d and 1 elsewhere, a
     jump (derived). Inside `fixpoint.bounded` the solve reads the group at its threshold 10 w, above the limit where

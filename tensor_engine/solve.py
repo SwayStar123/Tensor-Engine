@@ -7084,8 +7084,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         bound, mark = _bound_read(), len(fixpoint.bounds() or ())
         solved = None if bound is not None else _solved(rounds, _by_name(deviations))
         if isinstance(solved, tuple):
-            if (bound := _bound_read()) is None:
+            if not solved[2]:
                 return solved[1][:4]
+            bound = _bound_read()
             del fixpoint.bounds()[mark:]        # the solve's own: its result is not read
         with message():
             why, kind = _outcome(solved) if isinstance(solved, Exception) else (
@@ -7226,23 +7227,19 @@ def _outcome(error: Exception) -> Unreached:
 
 
 def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) -> dict:
-    """The limit of ``sweep``'s orbit from the iterate ``streams``, its least fixed point above it (nothing is claimed
-    of fixed points below the iterate), in the changes at the paths ``solved``, the others held, solved exactly
-    (``solve`` False: ``streams``, once the map is checked). ``sweep(state, False)``:
-    a sweep's results, its certifying context first and the next state last (`_pass`; `_backward`'s gradients).
-
-    Each solved change x_j becomes b_j + s_j, b_j a monomial below x_j (a floor keeps the state a monomial: x_j + s_j
-    would carry x_j's pieces through the pass) and s_j an `exponents.free` axis. One sweep of that state (requirements
-    off) computes the sweep's map on every state above b at once, as scales over the axes and the s_j: substituting a
-    state for the s_j commutes with the pass's arithmetic while both take the same branches, and each read of a scale
-    carrying an s_j answers alike on every state or raises `NotUniform` (`exponents.free`). Premises: the rules'
-    requirements, off here, only record issues, and no branch reads an `exponents.message`'s text. Solved is the
-    system s_j -> max(x_j - b_j, sweep_j - b_j) in s = x - b, checked monotone (`fixpoint.check_monotone`), by
-    `fixpoint.least_fixed_point`: its orbit from the iterate rises to its least fixed point. That orbit is the
-    sweep's while the sweep of each of its states is above the iterate, checked on every state between the iterate
-    and the solution (on every state above the iterate, for a derived divergence or jump and for ``solve`` False: a
-    fall anywhere above refuses those, reachable or not); else refused (`FALLS`; `Unsolved`; `NotUniform` from the
-    pass). Per solve: nothing is assumed of the graph."""
+    """The limit of ``sweep``'s orbit from the iterate ``streams``: its least fixed point above it (nothing is claimed
+    of fixed points below), in the changes at the paths ``solved``, the others held (``solve`` False: ``streams``,
+    once the checks hold). ``sweep(state, False)``: its certifying context, its readings, the next state.
+    Run: one sweep of the state b + s (b a monomial floor of each solved change, s its `exponents.free` axis,
+    requirements off, which only record issues): the map and the readings on every state above b, each read alike on
+    all of them or `NotUniform`.
+    Must hold: the map certified, with the same live leaves; the iterate below its sweep; the system
+    s -> max(iterate, sweep) monotone (`fixpoint.check_monotone`); the sweep of every state between the iterate and
+    the solution above the iterate (of every state above the iterate, for a derived divergence or jump and for
+    ``solve`` False); and, where the state is read at a bound (``solve`` False, a threshold inside
+    `fixpoint.bounded`), every reading nondecreasing in the state.
+    Then the system's orbit from the iterate is the sweep's and rises to the solution, and a bound of the state
+    bounds each reading. Else refused (`Unsolved`: `FALLS`, `READS_FALL`, the solver's reason)."""
     current = _leaves(streams)
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}
@@ -7257,7 +7254,7 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
     refused = None      # why the sweep's map is not solved (raised below, outside the renaming of a callee's)
     try:
         with free(axes.values()), rule_memo.suspended():
-            swept_ctx, *_, swept_state = sweep(state, False)
+            swept_ctx, *readings, swept_state = sweep(state, False)
         mapped = _leaves(swept_state)
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
 
@@ -7279,9 +7276,9 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                 system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
                 if not solve:
                     fixpoint.check_monotone(system)
-                    if stays(None):
+                    if stays(None) and _rising(readings, axes.values()):
                         return streams
-                    refused = FALLS
+                    refused = READS_FALL if stays(None) else FALLS
                 else:
                     bounds = fixpoint.bounds()
                     mark = None if bounds is None else len(bounds)
@@ -7289,6 +7286,8 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                         found = fixpoint._stream_solve(system, base)
                         if not stays(found):
                             refused = FALLS
+                        elif mark is not None and len(bounds) > mark and not _rising(readings, axes.values()):
+                            refused = READS_FALL
                     except (Diverges, Jumps) as error:      # the system's, the orbit's only while it stays
                         if stays(None):
                             raise
@@ -7309,8 +7308,19 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
     return _with_leaves(streams, {p: base[p] + found[axes[p]] for p in solved})
 
 
-# why a solved system is not the sweep's map where its orbit goes (`_least_fixed_point`)
-FALLS = "the sweep of a state the orbit can reach from the iterate falls below the iterate"
+# `_least_fixed_point`'s refusals: the solved system is not shown to be the sweep's map on the orbit (the states
+# checked hold the orbit, which need not visit the one that falls); a bound of the state bounds no such reading
+FALLS = "the sweep of a state the solve must cover above the iterate falls below the iterate"
+READS_FALL = "a reading of the sweep falls as the state rises, so the state's bound bounds no reading"
+
+
+def _rising(readings, axes) -> bool:
+    """Whether no scale among ``readings`` (nested dicts and sequences) has a monomial falling in one of ``axes``."""
+    if isinstance(readings, dict):
+        readings = readings.values()
+    if isinstance(readings, (Mono, Envelope)):
+        return not any(m.get(axis) < 0 for m in fixpoint._monomials(readings) for axis in axes)
+    return isinstance(readings, str) or not isinstance(readings, Iterable) or all(_rising(r, axes) for r in readings)
 
 
 def _floor(x) -> Mono:

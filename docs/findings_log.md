@@ -32,6 +32,11 @@ Todo O14, review of #538.
   divergence or jump is called derived: a fall anywhere above refuses those, reachable or not, so some derived
   jumps are now refusals); else refused. The same hole derived a false divergence (x -> x y, y -> min(n, max(n^8 /
   x, 1)) settles at (n^9, 1)). The value is the orbit's limit; nothing is claimed of fixed points below the iterate.
+- **A bound of the state bounds a reading only if the reading rises with the state.** Inside `fixpoint.bounded` the
+  streams can be read at a pre-fixed point above their limit; x -> max(1, min(x w / d, w^10)) read at w^10 gave the
+  reading z = w^10 / x as 1 where the limit has w^10 (Codex, #538), and `built_parts` reads such readings as upper
+  bounds. A bound read is now accepted only where every reading of the sweep is nondecreasing in the state on the
+  states the map was read on; else refused (the built share falls back to the whole change).
 - **A sampled hop reading qualifies every row.** Where a probe's hops are read sampled (`CYCLE_PERSISTS`), which rows
   the crossover reaches, and how, rests on the sample: every reach read with it is marked, every row of that
   derivation states it (coord rows, design records), and the fuzz gate leaves its rows unresolved. A settled row
