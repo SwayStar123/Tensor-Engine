@@ -87,11 +87,12 @@ def _dense(act: str | None, dropout: bool = False):
     per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
     across x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis,
     times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
-    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each;
-    "shrink": a dense per-position gain over width / heads copied across 4 heads, times dense features over both,
-    regrouped to 32; "spread": a dense per-position gain over width copied across 4 copies growing with width, times
-    dense features over both, regrouped; "duplicated": x copied into 2 fixed heads, W read over width at each) -> W
-    (width) -> (``dropout``) -> head, 128 uses per step (times W's broadcast heads), derived."""
+    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each
+    ("split_heads": W read over width / heads, broadcast on heads); "shrink": a dense per-position gain over width /
+    heads copied across 4 heads, times dense features over both, regrouped to 32; "spread": a dense per-position gain
+    over width copied across 4 copies growing with width, times dense features over both, regrouped; "duplicated": x
+    copied into 2 fixed heads, W read over width at each) -> W (width) -> (``dropout``) -> head, 128 uses per step
+    (times W's broadcast heads), derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -115,7 +116,7 @@ def _dense(act: str | None, dropout: bool = False):
     elif act == "regroup":
         heads = g.input("heads", (g.dim("h", base_size=4), g.dim("dh", width=1, base_size=8)), encoding="dense")
         x = g.reshape(heads, (d,), "regrouped")
-    elif act == "split":
+    elif act in ("split", "split_heads"):
         x = g.reshape(x, (g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)), "split")
     elif act == "shrink":
         h, dh = g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)
@@ -132,8 +133,8 @@ def _dense(act: str | None, dropout: bool = False):
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
         x = g.act(x, act, "act")
-    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128,
-                 over=(d,) if act == "duplicated" else None)
+    over = {"duplicated": (d,), "split_heads": x.dims[1:]}.get(act)
+    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128, over=over)
     h = g.dropout(h, name="drop") if dropout else h
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
     return derive_for(g, ADAM)

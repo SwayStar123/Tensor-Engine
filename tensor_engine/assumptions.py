@@ -2231,6 +2231,8 @@ class DataLaw:
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
+        if not (type(self.concentrated) is tuple and all(type(n) is str for n in self.concentrated)):
+            raise ValueError(f"DataLaw.concentrated: {self.concentrated!r}, not a tuple of read names")
         for name in ("tokens", "targets"):
             law = getattr(self, name)
             if law is not None and not (type(law) is tuple and law

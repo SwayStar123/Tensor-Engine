@@ -1013,7 +1013,7 @@ ASSUMPTION_DISPOSITIONS = {
                                "`effective_positions.ISOTROPIC_COTANGENTS`), not derived from the graph"),
     "Gram concentration": ("user declaration — `assumptions.DataLaw.concentrated` given to `finite_width.counted` "
                            "declares a read's normalized input Gram concentrated on the identity along the ray "
-                           "(`effective_positions.GRAM_CONCENTRATION`), not derived; structure only refutes it"),
+                           "(`effective_positions.GRAM_CONCENTRATION`), not derived; structure can only refuse it"),
     "isotropic cotangents": ("conditional modelling assumption, not proved — a read's cotangents are "
                              "rotation-invariant across its uses (an isotropic covariance alone is not enough), "
                              "independent of its inputs, their mean input energy independent of the uses' count, so "

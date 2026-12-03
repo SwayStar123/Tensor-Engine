@@ -277,9 +277,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: a read's input Gram past token mixing at init (repeated ids plus attention's shared means) and its
     cotangent law from structure, which would turn the interval into a P_eff (`step_constants`' use kernels carry the
     Gram but refuse the dense Llama's gated norm).
-    A dense read's T rests on the user's declared Gram concentration (`DataLaw.concentrated`); structure only refutes
-    it. Route to deriving it: #556's covariance propagation along fixed axes (equal energy per use, vanishing cross
-    terms, no duplicated uses along the read's ray).
+    A dense read's T rests on the user's declared Gram concentration (`DataLaw.concentrated`); structure can only
+    refuse it. Route to deriving it: #556's covariance propagation along fixed axes (equal energy per use, vanishing
+    cross terms, no duplicated uses along the read's ray).
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

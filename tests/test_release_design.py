@@ -287,8 +287,8 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
 def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
     """A crossover with no declared interval, certified past the largest float (inf, `Crossover.crossover`), has no
     finite ratio, above or below (none printed): its row is refused as saturated, not as at or above a width, and it
-    proposes no count (no division by inf); beside an interval without an upper end (a premise undeclared) the row's first reason is
-    that one, undetermined."""
+    proposes no count (no division by inf); beside an interval without an upper end (a premise undeclared) the row's
+    first reason is that one, undetermined."""
     from types import SimpleNamespace
     from tensor_engine import Mono
     from tensor_engine.assumptions import Stated

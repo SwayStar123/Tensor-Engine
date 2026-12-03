@@ -855,11 +855,11 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff); a token law naming no
                 # input, a tensor the graph lacks or a produced tensor (W_a: binds no lookup), a Gram concentration
-                # declared for no read; clean: their own, a law naming its one-hot input
+                # declared for no read or a lookup read (W_a); clean: their own, a law naming its one-hot input
                 "tensor_engine.finite_width:counted": (
                     *guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
-                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",),
-                                                                  ("ids_a", ("no_read",))], DerivationError)),
+                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",), ("ids_a", ("no_read",)),
+                                                      ("ids_a", ("W_a",))], DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

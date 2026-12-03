@@ -229,16 +229,16 @@ WHITE_COTANGENTS = Stated(
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
     "its uses' normalized input Gram concentrates on the identity along the ray (equal energy at every use, vanishing "
-    "cross terms, no duplicated uses), so P_eff is the routed count T; structure only refutes it (`refuted`)")
+    "cross terms, no duplicated uses), so P_eff is the routed count T; structure can only refuse it (`refuted`)")
 
 
 def refuted(graph, op, init: dict) -> str | None:
-    """Why structure refutes the read ``op``'s declarable Gram concentration (`GRAM_CONCENTRATION`) at init ``init``
-    (`derive`'s zero set), or None: necessary conditions (no mean its uses share, `provenance.position_mean`; no source
-    entry read at several uses along an axis the parameter is broadcast on, `lineage.repeated_along`; no per-position
-    gain the graph introduces: a table, a position index, an entry copied across coordinates, `_copies`) and
-    conservative ones (a position-wise map, `PositionMap.rows` 1, of sign-symmetric data alone through ops carrying
-    every input's coordinates, `Primitive.carried`). Passing certifies nothing: the premise is the user's."""
+    """Why structure refuses the read ``op``'s declarable Gram concentration (`GRAM_CONCENTRATION`) at init ``init``
+    (`derive`'s zero set), or None. Necessary: no mean its uses share (`provenance.position_mean`), no fixed
+    per-position table or position index. Conservative (a failure may still concentrate): no source entry read at
+    several uses along an axis the parameter is broadcast on (`lineage.repeated_along`), no entry copied across
+    coordinates (`_copies`), a position-wise map (`PositionMap.rows` 1) of sign-symmetric data alone through ops
+    carrying every input's coordinates (`Primitive.carried`). Passing certifies nothing: the premise is the user's."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -292,12 +292,12 @@ def _copies(op) -> bool:
 def correlated(positions: int, exposure: float, why: str, against: str | None = None,
                declaration: Stated | None = None) -> EffectivePositions:
     """P_eff of a read over ``positions`` uses per step at ``exposure`` (`routed`'s) whose uses structure does not
-    establish uncorrelated (``why``: undeclared or `refuted`): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
+    establish uncorrelated (``why``: why not): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
     routed count) under `ISOTROPIC_COTANGENTS`, which ``against`` says structure does not establish. Certified:
     [1, the routed count] where ``declaration`` (the user's) declares that premise, else only [1, inf], the routed
     count's interval `conditional`; no value inside derived."""
     count = routed(positions, exposure)
-    found = f"uncorrelated uses not established by structure ({why})"
+    found = f"uncorrelated uses not established ({why})"
     unestablished = "" if against is None else f"; isotropy not established: {against}"
     selection = (BALANCED_EXPOSURE,) if exposure < 1 else ()
     upper = EffectivePositions(
@@ -353,19 +353,26 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
                                       "the declared target law is skewed (a shared cotangent mean)" if skewed
                                       else None, "white cotangents leave the uses' mean energy across their count "
                                       "open" if white and exposure < 1 else None))) or None
+    declared = data is not None and op.output.name in data.concentrated
+    if exposure < 1 and declared:
+        raise DerivationError(f"{op.output.name}: a Gram concentration declared on a routed member, whose P_eff it "
+                              "does not decide (`DataLaw.concentrated` is for dense reads)")
     if exposure < 1:
         return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}): its selection follows "
                           "its router's read of the input", against, isotropic)
     lookup, rejected = _lookup(op, zero_params(graph, init))
     if lookup is None:
-        declared = data is not None and op.output.name in data.concentrated
         found = refuted(graph, op, init)
         if declared and found is None:
             law = routed(positions, 1.0)
-            return dataclasses.replace(law, stated=(*law.stated, GRAM_CONCENTRATION))
-        why = (f"its declared Gram concentration refuted by structure: {found}" if declared else
-               f"Gram concentration not declared (`DataLaw.concentrated`){f'; refuted: {found}' if found else ''}")
+            return dataclasses.replace(law, stated=tuple(GRAM_CONCENTRATION if s is UNCORRELATED_INPUTS else s
+                                                         for s in law.stated))
+        why = (f"its declared Gram concentration refused by structure: {found}" if declared else
+               f"Gram concentration not declared (`DataLaw.concentrated`){f'; refused: {found}' if found else ''}")
         return correlated(positions, 1.0, f"{why}; no collision law: {rejected}", against, isotropic)
+    if declared:
+        raise DerivationError(f"{op.output.name}: a Gram concentration declared on a lookup read, whose P_eff its "
+                              "ids' collisions decide (`DataLaw.concentrated` is for dense reads)")
     dims = lookup.inputs[0].dims
     if any(d.base_size is None for d in dims):
         return correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown", against,
