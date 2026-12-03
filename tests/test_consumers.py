@@ -129,12 +129,12 @@ RECORDS = {
         "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits", "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "row_floors", "gradient_sized", "claims_read",
-        "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
-        "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
-        "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
-        "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
-        "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
-        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
+        "capture", "pretraining", "upstream", "noise", "deviation", "streams", "grown_operators", "gradient_uses",
+        "tensor_layers", "derived_with", "source", "unstepped", "unreached", "given_inits", "scales",
+        "evaluated_factors", "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding",
+        "coupled_unmet", "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning",
+        "uniqueness_report", "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach",
+        "exchanges", "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 

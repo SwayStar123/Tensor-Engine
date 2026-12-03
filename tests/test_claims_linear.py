@@ -832,27 +832,15 @@ def test_lookup_claim_drives_the_rule(monkeypatch):
 
 
 @pytest.mark.parametrize("override,expected", [(None, True), ("explicit", True), ((), False)])
-def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, expected):
+def test_pretraining_deepcopy_retains_init_coherence(override, expected):
     from tensor_engine import ADAM, Assumptions, derive_for
-    from tensor_engine import solve
 
     graph = deep_transformer(tied=True)
     graph.freeze("embed", pretrained=True)
     outputs = coherent(graph, "unembed") if override == "explicit" else override
-    captured = []
-    original = solve.derive
-
-    def capture(pre, *args, **kwargs):
-        result = original(pre, *args, **kwargs)
-        if pre is not graph:
-            captured.append(result)
-        return result
-
-    monkeypatch.setattr(solve, "derive", capture)
     result = derive_for(graph, ADAM, Assumptions(init_coherent=outputs))
     assert "embed" in result.pretraining
-    assert len(captured) == 1
-    pre = captured[0]
+    (pre,) = result.upstream        # the pretraining run, on its deep copy of the graph (`Derivation.upstream`)
     op = pre.graph.tensors["unembed"].producer
     assert op.output is not graph.tensors["unembed"]
     assert rules.init_coherent(op, pre.assumptions) is expected
