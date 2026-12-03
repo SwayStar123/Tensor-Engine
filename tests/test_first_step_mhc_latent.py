@@ -159,7 +159,10 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     weights = [w for w, _ in steps[("p", 0)].drawn]
     per_draw = sum(w * energy({key: step.drawn[d][1] for key, step in steps.items()}) for d, w in enumerate(weights))
     assert energy(steps) == pytest.approx(per_draw, rel=1e-12)
-    blended = energy({key: dataclasses.replace(step, drawn=()) for key, step in steps.items()})
+    with pytest.raises(FirstStepRefused, match="pooled over a latent's draws"):     # the pooled ratio is not computed
+        energy({key: dataclasses.replace(step, drawn=()) for key, step in steps.items()})
+    blended = energy({key: dataclasses.replace(step, drawn=(), action_ratio=entries[key].action(step.law, None))
+                      for key, step in steps.items()})
     assert abs(blended / per_draw - 1.0) > 0.01
 
 

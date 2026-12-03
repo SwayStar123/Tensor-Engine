@@ -88,6 +88,18 @@ def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
     return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
 
 
+def _white_inputs(slope: float):
+    """`SC.white_inputs` of a dense law of 4 uses on 8 inputs whose probe spectrum runs from 1 - slope to 1 + slope."""
+    x = SC.Stat(1.0, spectrum=np.linspace(1.0 - slope, 1.0 + slope, 8))
+    return SC.white_inputs(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1), 4.0, True, x), "a reading")
+
+
+def _fixed_support(mass: float):
+    """`SC.fixed_support` of one dense use on 8 inputs, each zero with probability ``mass``."""
+    x = SC.Stat(1.0, atom=SC.PointMass(mass, zero=True) if mass else None)
+    return SC.fixed_support(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x), "a reading")
+
+
 def _sign_step(input_kurt: float):
     """The sign step's `ParamStep` on `_dense_law` of Gaussian signals, as `_Entry.step` composes it (its action ratio
     refused off Gaussian inputs)."""
@@ -212,6 +224,8 @@ PLANTS = {
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
+    "tensor_engine.step_constants:white_inputs": guards(_white_inputs, (0.0,), [(0.5,)], FirstStepRefused),
+    "tensor_engine.step_constants:fixed_support": guards(_fixed_support, (0.0,), [(0.5,)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.incoherent": guards(
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(

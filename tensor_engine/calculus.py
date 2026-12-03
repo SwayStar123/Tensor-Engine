@@ -1125,16 +1125,18 @@ class Identity(Transform):
         """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1)
         E <x_u', x_u>^2] with E |x|^4 = n (n + 2) S^2 and E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian
         inputs of pair correlation rho): the isotropic value times 1 + (n + 1) (rho^2 + (1 - rho^2) / K) (a lookup:
-        1). The fourth moments are the Gaussian inputs': gated on their law as the readers of `use_limit`
-        (`step_constants.gaussian_sides`). One use reads E |x|^4 alone, n (n - 1 + kurt) S^2 for independent
+        1). The fourth moments are the white Gaussian inputs': gated on their law as the readers of `use_limit`
+        (`step_constants.gaussian_sides`) and on a declared covariance between their coordinates
+        (`step_constants.white_inputs`). One use reads E |x|^4 alone, n (n - 1 + kurt) S^2 for independent
         coordinates: n - 1 + kurt, no law read (`step_constants.own_inputs`)."""
         if law.x is None:
             return 1.0
-        from .step_constants import gaussian_sides, own_inputs
+        from .step_constants import gaussian_sides, own_inputs, white_inputs
         n, k, rho = law.cols, law.uses, law.corr
         if (x := own_inputs(law)) is not None:
             return n - 1 + x.kurt
         gaussian_sides(law, "SGD's action ratio", (1,))
+        white_inputs(law, "SGD's action ratio")
         # the correlated backward signals and any correlation structure of the uses are the coherence's
         shared = rho ** 2 + (1.0 - rho ** 2) / max(k, 1.0) if law.coherence is None else law.coherence.sign_action
         return 1.0 + (n + 1) * shared
@@ -1624,7 +1626,8 @@ class Elementwise(Transform):
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it), gated on its inputs' law as the readers of `use_limit`
-        (`step_constants.gaussian_sides`). One use is rank one, Sum_j x_j sign G_ij = +-Sum_j |x_j|: 1 + (n - 1)
+        (`step_constants.gaussian_sides`) and on a declared covariance between their coordinates
+        (`step_constants.white_inputs`). One use is rank one, Sum_j x_j sign G_ij = +-Sum_j |x_j|: 1 + (n - 1)
         (E|x|)^2 / S at a declared E|x|, no law read (`step_constants.own_inputs`; the sign limit's; an input's
         zeros leave the sum, the isotropic value counting every entry as the step's size does). The factored step
         is the sign step on one use; a vector in one block is a scalar rescaling of g, SGD's ratio; the other
@@ -1642,10 +1645,11 @@ class Elementwise(Transform):
             return use_action(law, functools.partial(use_limit.normalised_action, block=self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if n > 1:       # one column pairs with none: the ratio is 1 whatever the inputs' law
-            from .step_constants import gaussian_sides, own_inputs
+            from .step_constants import gaussian_sides, own_inputs, white_inputs
             if (x := own_inputs(law, magnitude=True)) is not None:
-                return 1.0 + (n - 1) * (x.abs / x.rms) ** 2
+                return 1.0 + (n - 1) * (x.known_abs / x.rms) ** 2
             gaussian_sides(law, "the sign step's action ratio", (1,))
+            white_inputs(law, "the sign step's action ratio")
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)

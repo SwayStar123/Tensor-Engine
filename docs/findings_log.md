@@ -26,6 +26,14 @@ the term was counted twice. It now reads only a spread the uses themselves carry
   not i.i.d. draws or the constant 1 (`Stat.white`: a dense input, a lookup of independent Gaussian rows). No
   calibrated band, so not a known miss.
 - **The tests' GPT (2 layers, 8 x 16 uses, 3 seeds, Adam):** readout 0.93 (1.05 before), hidden 0.79 (0.79).
+- **The rms reading's other measured errors** (from `function_space`'s docstring): up to 3x low where the uses
+  are correlated (matrices that feed attention or are fed by repeated tokens).
+- **What the white, declared-moment readings had let through (external review of 4421fc19d):** one use of x = (Z,
+  Z) has ratios 6 (SGD) and 2 (sign), read 4 and 1 + 2/pi: a declared covariance between the coordinates now
+  refuses both. Two unit Laplace factors' product has E|x| = 1/2, declared 2/pi from the Gaussian default (sign
+  ratio 7.08 for 4.75 at 16 inputs): a law that declares no E|x| and is neither Gaussian nor of one magnitude
+  declares none through a product, a mixture or a dropout. Newton-Schulz of Sign(G) on two inputs zero half the
+  time acts at 8/3 of the isotropic value, read as the sign step's 1.5: the step divides by its realised support.
 
 ## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid
 

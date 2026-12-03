@@ -249,12 +249,22 @@ class Stat:
             object.__setattr__(self, "key_uses", uses)
 
     @property
-    def abs(self) -> float:
-        """E|x|: given; else the RMS at kurtosis 1 (one magnitude: E x^4 = (E x^2)^2 only then), else that of a
-        Gaussian of this RMS."""
+    def known_abs(self) -> float | None:
+        """E|x| where the statistics fix it: declared; the RMS at kurtosis 1 (one magnitude: E x^4 = (E x^2)^2 only
+        then); a Gaussian's at kurtosis 3, the law such a tensor is read as (`_uncontradicted`). None for any other
+        law that declares none."""
         if self.abs_mean is not None:
             return self.abs_mean
-        return self.rms if math.isclose(self.kurt, 1.0) else sign_mean() * self.rms
+        if math.isclose(self.kurt, 1.0):
+            return self.rms
+        return sign_mean() * self.rms if math.isclose(self.kurt, 3.0) else None
+
+    @property
+    def abs(self) -> float:
+        """E|x| as the gain reads it: `known_abs`, else that of a Gaussian of this RMS (an undeclared law's is not
+        known: nothing may declare it from here)."""
+        known = self.known_abs
+        return sign_mean() * self.rms if known is None else known
 
 
 def profile_root(stat: Stat) -> float:
@@ -327,13 +337,21 @@ def passed_abs(stat: Stat, factor: float = 1.0) -> float | None:
 
 
 def product_abs(*factors: Stat, scale: float = 1.0) -> float | None:
-    """The E|x| a product of independent factors times ``scale`` declares, E|a| E|b| ... (`Stat.abs`); none where at
-    most one factor varies in magnitude (kurtosis not 1) and it declares none: the product is then that factor's law
-    at another scale, a pass-through (`passed_abs`)."""
+    """The E|x| a product of independent factors times ``scale`` declares, E|a| E|b| ... (`Stat.known_abs`); none
+    where a factor's is not known, or where at most one factor varies in magnitude (kurtosis not 1) and it declares
+    none: the product is then that factor's law at another scale, a pass-through (`passed_abs`)."""
     varying = [f for f in factors if not math.isclose(f.kurt, 1.0)]
-    if len(varying) <= 1 and all(f.abs_mean is None for f in varying):
+    known = [f.known_abs for f in factors]
+    if None in known or (len(varying) <= 1 and all(f.abs_mean is None for f in varying)):
         return None
-    return abs(scale) * math.prod(f.abs for f in factors)
+    return abs(scale) * math.prod(known)
+
+
+def mixture_abs(parts: Sequence[Stat], mean: Callable = np.mean) -> float | None:
+    """The E|x| a mixture of ``parts`` declares, the ``mean`` of theirs (`Stat.known_abs`); none where one is not
+    known."""
+    known = [part.known_abs for part in parts]
+    return None if None in known else float(mean(known))
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -884,6 +902,12 @@ class StepRule:
     white: bool = False                 # its output's `Stat.white`
 
 
+def identity_rule(x: Stat, **rule) -> StepRule:
+    """The rule of an op that executes as its input ``x``: every law declared or derived of x is its output's."""
+    return StepRule(lambda g: (g,), abs_mean=x.abs_mean, kurt=x.kurt, inherit=True, structured=True, along=x.along,
+                    row=x.row, white=x.white, **rule)
+
+
 @dataclass
 class StepContext:
     """What a first-step rule needs besides statistics: the model's context (sizes, factors, multipliers, init scales at
@@ -1058,8 +1082,9 @@ WHITE_USES = Stated(
     "uses' inputs white at the read",
     "a parameter's rms, curvature and greedy lr (its action ratio and coherent energy) read its inputs' coordinates "
     "as i.i.d. at the correlations S its uses carry. Derived for i.i.d. draws (a dense input, a lookup of "
-    "independent Gaussian rows) and the constant 1 (`Stat.white`); assumed behind any other layer, where a frozen map "
-    "passes on the realised correlations of its own n_prev inputs (variance (1 + S^2) / n_prev more), not read")
+    "independent Gaussian rows) and the constant 1 (`Stat.white`); assumed behind any other layer (a frozen map "
+    "passes on its n_prev inputs' realised correlations, variance (1 + S^2) / n_prev more, not read). SGD's and "
+    "the sign step's ratios refuse a declared covariance between coordinates")
 
 INDEPENDENT_COORDINATES = Stated(
     "independent input coordinates",
@@ -1492,13 +1517,37 @@ def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
     from .use_limit import GAUSSIAN
     x = law.x
     known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
-    tied = (any(mark is not None for mark in (x.spectrum, x.profile, x.row_atom, x.row, x.value)) or x.gated
-            or structured(x.along))
-    if law.uses > 1 or not x.rms or not known or tied or _uncontradicted(x) == GAUSSIAN:
+    if (law.uses > 1 or not x.rms or not known or _tied(x) or x.spectrum is not None or x.profile is not None
+            or _uncontradicted(x) == GAUSSIAN):
         return None
     if law.context is not None:
         law.context.state(INDEPENDENT_COORDINATES)
     return x
+
+
+def white_inputs(law: GradientLaw, reading: str) -> None:
+    """Refuses ``reading``, which takes the inputs' coordinates white (`WHITE_USES`), where the law declares a
+    covariance between them: a probe spectrum that is not flat, or a covariance along fixed axes."""
+    cov = None if law.x.along is None else law.x.along.cov
+    if (not np.allclose(_spectrum(law.x, int(law.cols)), 1.0)
+            or (cov is not None and not np.allclose(cov, cov[0, 0] * np.eye(len(cov))))):
+        raise FirstStepRefused(
+            f"{reading} on inputs with a declared covariance between their coordinates (a probe spectrum that is not "
+            "flat, or a covariance along fixed axes): it is read for white coordinates only (`WHITE_USES` "
+            "contradicted)")
+
+
+def fixed_support(law: GradientLaw, reading: str, sides: tuple[int, ...] = (0, 1)) -> None:
+    """Refuses ``reading``, of a step that is a sign step rescaled by the realised count of nonzero entries on
+    ``sides`` (0: the signals, 1: the inputs), where such a side declares an atom: the count then varies per draw,
+    and the rescaled step's action ratio is not the sign step's."""
+    from .use_limit import SIDES
+    for side in sides:
+        stat = (law.delta, law.x)[side]
+        if stat.atom is not None or stat.row_atom is not None:
+            raise FirstStepRefused(
+                f"{reading}: the step is the sign step over the root of its {SIDES[side]}' realised nonzero count, "
+                "which a declared atom makes random; the ratio under that per-draw normalisation is not derived")
 
 
 def use_law(law: GradientLaw, side: int) -> str:
@@ -1822,21 +1871,16 @@ class StepConstants:
     def function_space(self, names=None) -> "Readings":
         """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V
         logits of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the
-        change of the logits along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of
-        the whole change over uses and logits, from the aligned part and the incoherent parts of the parameters
-        (`ParamStep.incoherent`: independent uses). An estimate, not a bound: the coherence ratios it reads are
-        estimates (`mean_response`, `GRADIENT_ENSEMBLE`), two parameters' overlap (`ParamStep.cross_factor`) drops a
-        covariance of either sign, and a parameter's own term subtracts one proportional to its ratio; measured up to
-        3x low where the uses are correlated (matrices that feed attention or are fed by repeated tokens), 0.9 for
-        the readout and the vector parameters of the tests' GPT, lower behind a narrow frozen map (`WHITE_USES`).
-        ``curvature``: the Gauss-Newton second-order term of the
-        loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
-        is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and independent
-        of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
-        squared error's is 2 s / K, so 2 V s rms^2; an estimate as rms is. ``greedy``: gain / curvature, the lr that
-        minimises this quadratic model: an estimate of the best one-step lr of the group alone (rms's error, and the
-        dropped term dL/df . d2f[u, u], have either sign). What ``rms``, ``curvature`` and ``greedy`` alone read (the
-        action ratios, two parameters' overlap) refuses them when read (`Readings`), not ``gain`` or ``aligned``."""
+        change of the logits along -dL/df (exact to first order, `first_step_descent`). ``rms``: the RMS of the whole
+        change over uses and logits, from the aligned part and the parameters' incoherent parts
+        (`ParamStep.incoherent`): an estimate, not a bound (`mean_response`, `GRADIENT_ENSEMBLE`, `WHITE_USES`; two
+        parameters' overlap drops a covariance of either sign; measured errors: docs/findings_log.md, 2026-12-03).
+        ``curvature``: the Gauss-Newton second-order term of the loss along the step, per unit lr squared, for a
+        change isotropic over the classes and independent of p: (1 - E|p|^2) s rms^2 for the mean cross-entropy (s
+        its objective's seed, E|p|^2 from the loss gradient's mean square), 2 V s rms^2 for a squared error.
+        ``greedy``: gain / curvature, the lr that minimises this quadratic model. What ``rms``, ``curvature`` and
+        ``greedy`` alone read (the action ratios, two parameters' overlap) refuses them when read (`Readings`), not
+        ``gain`` or ``aligned``."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
@@ -1998,7 +2042,7 @@ class _Entry:
             ratio = self.transform.action_ratio(replace(law, context=sc), self.betas)
         except FirstStepRefused as refusal:
             return refusal
-        if law.x is not None and not law.x.white:        # repeated per draw of a latent: stating is idempotent
+        if sc is not None and law.x is not None and not law.x.white:
             sc.state(WHITE_USES)
         return ratio
 
@@ -2007,8 +2051,12 @@ class _Entry:
         return self.transform.first_step(replace(law, context=sc), self.betas)
 
     def step(self, key: tuple[str, int], law: GradientLaw, sc: StepContext) -> ParamStep:
+        """The parameter's step on ``law``. Over a latent's draws the energy readings average each draw's own action
+        ratio (`ParamStep.drawn`), so the pooled law's is not computed: read without its draws, it refuses."""
+        pooled = self.action(law, sc) if not self.draws else FirstStepRefused(
+            "the action ratio of a law pooled over a latent's draws: the readings average each draw's own")
         step = ParamStep(key[0], key[1], law, self.response(law, sc), self.lr, self.sphere, self.transform.name, self.jacobian,
-                         self.action(law, sc), self.mixed, self.share, law.coherence, self.transform.spectral,
+                         pooled, self.mixed, self.share, law.coherence, self.transform.spectral,
                          self.logit_moment, self.anisotropic)
         return replace(step, drawn=tuple(
             (w, replace(step, law=e.law, coherence=e.law.coherence, jacobian_ms=e.jacobian, mixed=e.mixed, share=e.share,

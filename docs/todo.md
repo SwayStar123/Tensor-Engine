@@ -256,7 +256,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       sign step's and SGD's own action ratios are gated the same way: a refused ratio is raised by rms, curvature and
       the greedy lr, which read it, and leaves the gain (`Readings`), so those readings refuse on Adam, Lion and SGD
       wherever a weight's inputs are not Gaussian over several uses (one use reads the inputs' declared E|x| or
-      kurtosis, `INDEPENDENT_COORDINATES`; several need the pairs' law across uses); Shampoo, SOAP, Dual,
+      kurtosis, `INDEPENDENT_COORDINATES`; several need the pairs' law across uses), or declare a covariance
+      between their coordinates (a probe spectrum that is not flat, one along fixed axes: `white_inputs`). A sign
+      step over the root of a side's realised nonzero count (Newton-Schulz of Sign(G), a balanced step, a row or
+      column moment over Sign(G), on one use) refuses an atom on that side (`fixed_support`): for independent
+      coordinates the count is binomial and the ratio derivable, not derived. Shampoo, SOAP, Dual,
       grafting and a longer Sinkhorn balance have no ratio rule and state the isotropic reading
       (`ISOTROPIC_ACTION`). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed
       step and a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals,

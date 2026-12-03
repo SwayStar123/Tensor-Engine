@@ -2317,3 +2317,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   squares as uncorrelated whatever its law declared; a rows' atom, a row law, a gate, a latent's value or a
   covariance along fixed axes (`step_constants._tied`) now refuses that side. `spectral_law.moment_bounds` is the
   second moment itself at p = 2.
+- **Action ratios: declared covariance, realised support, undeclared magnitudes (2026-12-03, external review).**
+  SGD's and the sign step's ratios refuse a declared covariance between the inputs' coordinates (`white_inputs`);
+  a sign step rescaled by a side's realised nonzero count refuses an atom there (`fixed_support`); a product, a
+  mixture or a dropout of a law whose E|x| is not known declares none (`Stat.known_abs`); a dropout, a stream or a
+  zero bias that executes as its input passes every law of it (`identity_rule`); a law pooled over a latent's draws
+  computes no action ratio.

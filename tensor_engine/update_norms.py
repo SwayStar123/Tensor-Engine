@@ -431,12 +431,14 @@ class Balanced(Transform):
         under ``tau`` move it by O(their share), as the step, whose refusal of a larger share precedes it."""
         if law.x is None:
             return 1.0
+        from . import use_limit
+        from .step_constants import fixed_support, use_action
         if law.uses == 1 and _rank_one_is_sign(self.iterations):
+            # the sign step times sqrt(n / n_b), n_b the summed side's nonzero count (claim `balanced_rank_one_sign`)
+            fixed_support(law, "a balanced step's action ratio on one use", (0,) if self.side == "out" else (1,))
             return Elementwise().action_ratio(law, betas)
         if self.iterations > 1:
             return super().action_ratio(law, betas)
-        from . import use_limit
-        from .step_constants import use_action
         block = SecondMoment.COLUMNS if self.side == "out" else SecondMoment.ROWS
         return use_action(law, functools.partial(use_limit.normalised_action, block=block.value))
 
@@ -617,13 +619,16 @@ class SignOrthogonal(Orthogonal):
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
     def action_ratio(self, law, betas):
-        """One use: the step is a positive multiple of Sign(G) (`first_step`), so its ratio is the sign step's. Several
-        uses: refused (`_several_uses`; Sign(M) leaves G's row space, so Muon's rule does not carry over,
+        """One use: the step is Sign(G) over the root of its realised nonzero count (`first_step`), the sign step's
+        ratio where that count is fixed (`step_constants.fixed_support`: no atom on either side). Several uses:
+        refused (`_several_uses`; Sign(M) leaves G's row space, so Muon's rule does not carry over,
         `SIGN_SHARED_INPUT`); a lookup's is 1."""
         if law.x is None:
             return 1.0
         if law.uses > 1:
             raise self._several_uses()
+        from .step_constants import fixed_support
+        fixed_support(law, "the action ratio of Newton-Schulz of Sign(G)")
         return Elementwise().action_ratio(law, betas)
 
     @staticmethod
@@ -847,18 +852,22 @@ class PostSecondMoment(Wrapper):
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(law.nonzero()))
 
     def action_ratio(self, law, betas):
-        """One use where `first_step` has a closed form: its step is a positive multiple of the sign step (per entry, or
-        a row or column block of a multiple of Sign(G)) or of the block step (a row or column block of a multiple of
-        G), whose ratio it has. Otherwise read in the uses' width limit (`use_limit.normalised_action`) over a spectral
-        inner, refused over any other; a lookup's is 1."""
+        """One use where `first_step` has a closed form: its step is the sign step (per entry), the sign step over the
+        root of a side's realised nonzero count (a row or column block of a multiple of Sign(G): the sign step's ratio
+        where that count is fixed, `step_constants.fixed_support`), or the block step (a row or column block of a
+        multiple of G), whose ratio it has. Otherwise read in the uses' width limit (`use_limit.normalised_action`)
+        over a spectral inner, refused over any other; a lookup's is 1."""
+        from . import use_limit
+        from .step_constants import fixed_support, use_action
         if law.x is None:
             return 1.0
         if self._one_use_closed_form(law):
             along = self.inner.one_use_direction is OneUseDirection.GRADIENT
             block = self.stored_block if along else SecondMoment.ENTRY
+            if not along and self.stored_block is not SecondMoment.ENTRY:   # Sign(x) sqrt(n) / ||Sign(x)||, or delta's
+                fixed_support(law, "a block second moment's action ratio over a multiple of Sign(G) on one use",
+                              (1,) if self.stored_block is SecondMoment.ROWS else (0,))
             return Elementwise(moment=block).action_ratio(law, betas)
-        from . import use_limit
-        from .step_constants import use_action
         singular_map, block = self._spectral_inner(), self.stored_block.value
         return use_action(law, functools.partial(use_limit.normalised_action, block=block, singular_map=singular_map))
 

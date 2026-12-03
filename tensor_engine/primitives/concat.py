@@ -374,7 +374,7 @@ class Concat(Gather, Primitive):
     def _features_first_step(self, op, xs, sc):
         """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its
         coordinates of the gradient (`Stat.profile`)."""
-        from ..step_constants import StepRule, with_profile
+        from ..step_constants import StepRule, mixture_abs, with_profile
         from ..use_kernels import Uses
         dims, axis = op.output.dims, op.attrs["joined"]
         ms = [x.rms ** 2 for x in xs]
@@ -412,7 +412,7 @@ class Concat(Gather, Primitive):
         # the size-weighted mean square (claims.CONCAT_FORWARD), and so of every per-coordinate moment
         # parts of one undeclared law concatenate to it; any other mixture's E|x| is declared
         alike = all(x.abs_mean is None for x in xs) and len({(x.rms, x.kurt) for x in xs}) == 1
-        return StepRule(backward, abs_mean=None if alike else mean(x.abs for x in xs),
+        return StepRule(backward, abs_mean=None if alike else mixture_abs(xs, mean),
                         kurt=mean(x.kurt for x in xs), uses=mixed,
                         positions=xs[0].positions, rms=math.sqrt(mean(ms)))
 

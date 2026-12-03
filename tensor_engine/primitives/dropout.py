@@ -192,13 +192,13 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, identity_rule
         from ..use_kernels import Uses
         import numpy as np
 
         x = xs[0]
         if not sc.ctx.training or rate(op, sc.ctx) == 0:      # executes as x, whatever the mask's kind
-            return StepRule(lambda g: (g,), abs_mean=x.abs_mean, kurt=x.kurt, inherit=True)
+            return identity_rule(x)
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                    "example's gradient at once, so the gradient entries are not independent given the mask")
@@ -214,7 +214,7 @@ class Dropout(Primitive):
             u = sc.uses_of(stat)
             within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
             across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
+            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.known_abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
