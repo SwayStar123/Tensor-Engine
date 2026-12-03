@@ -823,8 +823,14 @@ def test_widths_beyond_float_range_are_exact_integers():
 
     def saturated(std):
         return min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_std={"W_h1": std, "W_h2": std}), 2.0, 0.25)
-    # tanh(sqrt(Q) Z) is sign(Z) to float precision at both scales, so the width no longer moves with the scale
-    assert saturated(1e12)["W_h1"]["init"].width == saturated(1e100)["W_h1"]["init"].width
+    # W_h1 reads tanh of W_in's unit-variance output (the residual claim, one block): sigma cancels from
+    # uoRead^2 / r^2 = (x / sqrt(g) + sqrt 2)^2, g = E tanh(Z)^2, x^2 = (E tanh(Z)^4 - g^2) / g, at every weight scale
+    with mpmath.workdps(30):
+        g, fourth = (mpmath.quad(lambda z: mpmath.tanh(z) ** p * mpmath.npdf(z), [-mpmath.inf, 0, mpmath.inf]) for p in (2, 4))
+        least = int(mpmath.ceil((mpmath.sqrt((fourth - g * g) / g) / mpmath.sqrt(g) + mpmath.sqrt(2)) ** 2 / (0.25 * 0.5 ** 2)))
+    for std in (1e12, 1e100):
+        cert = saturated(std)["W_h1"]["init"]
+        assert (cert.claim, cert.width) == (RESIDUAL_INIT_WINDOW.name, least), std
     assert "not a representable positive float" in saturated(1e200)["W_h1"]["init"].reason       # q = rms^2 overflows
     dense = model_of(dense_mlp(2, "tanh"))
     for stated in (1e-300, 1e300):
