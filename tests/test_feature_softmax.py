@@ -747,6 +747,9 @@ OWN_STEP_REFUSALS = {
                                         axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
     "logits not one matrix use": Refusal(
         lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x"),
+    "logits not one matrix use, one member at some sizes": Refusal(
+        lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x",
+        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
     "logits read by a second softmax": Refusal(lambda: own_step_router(_linear, _second_softmax),
                                                "logits W are also read by feature_softmax p2"),
     "logits read by a linear": Refusal(lambda: own_step_router(_linear, _read_by_linear),
@@ -754,7 +757,8 @@ OWN_STEP_REFUSALS = {
     "logits on the loss": Refusal(lambda: own_step_router(_linear, _on_the_loss), "logits W are also read by the loss"),
     "weight tied": Refusal(tied_router, "its weight W_logits is read by 2 uses", base=SETTINGS["base"]),
     "weights on the loss": Refusal(_weights_on_the_loss, "its weights are read by the loss"),
-    "weights on the loss, sizes fixed": Refusal(lambda: _weights_on_the_loss(False), "its weights are read by the loss"),
+    "weights on the loss, sizes fixed": Refusal(lambda: _weights_on_the_loss(False),
+                                                "its weights are read by the loss"),
     "input not Gaussian": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(g.act(x, "tanh"), m, "W")),
                                   "its input is not Gaussian at init"),
     "weights selected on by a route": Refusal(lambda: moe_block("softmax", normalize=False),
@@ -793,10 +797,11 @@ def _own_step_refusal(case: Refusal) -> str | None:
 @pytest.mark.parametrize("case", OWN_STEP_REFUSALS.values(), ids=OWN_STEP_REFUSALS)
 def test_the_own_step_change_is_refused_where_a_premise_of_its_model_fails(case):
     """`softmax_change_audit.change_factor` refuses each premise of its model that `_refusal` reads, on the smallest
-    graph breaking only it, before reading any size: logits read by anything but their softmax (their gradient is no
-    longer its backward), a weight another use reads, weights a route, the loss or any non-matrix use reads, a weight
-    not stored as members x one fan-in dim, a use count growing with the axis, a step on a sphere, an input not
-    Gaussian at init; a stepped bias or a fixed-size sweep is refused too (`tests/plants/refusals_9.py`)."""
+    graph breaking only it, the structural premises before any size: logits read by anything but their softmax (their
+    gradient is no longer its backward), a weight another use reads, weights a route, the loss or any non-matrix use
+    reads, a weight not stored as members x one fan-in dim, a use count growing with the axis, a step on a sphere, an
+    input not Gaussian at init; a stepped bias (also at one member) or a fixed-size sweep is refused too
+    (`tests/plants/refusals_9.py`)."""
     assert re.search(case.message, _own_step_refusal(case) or ""), _own_step_refusal(case)
 
 

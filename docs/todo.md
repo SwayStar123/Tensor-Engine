@@ -313,7 +313,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
     conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
-    of p breaks that (a `value` objective on R p keeps it constant in p). Derive the cotangent's dependence on p and the
+    R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset

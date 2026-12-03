@@ -9,7 +9,8 @@ An empirical comparison, not a derivation of the 2026-11-28 miss (`joint_router`
 -0.49, Muon -0.47 against 0). Model (`tests/softmax_change_audit.py`, test code only): one step of the logits' weight
 alone, logits Gaussian at their predicted RMS, the logits' gradient the softmax's backward of a weights' cotangent
 independent of p, the transform executed on the drawn gradient; F = N rms(dp) / rms(ds) by fixed-seed quadrature (400
-draws). Its premise fails on the router measured: the readout's cross-entropy on R p makes the cotangent depend on p.
+draws). The router's readout R p under cross-entropy makes that cotangent depend on p, so the premise does not hold
+there.
 Measured with that weight stepped alone on the shipped path, 24 seeds, ratios (1, 2, 4):
 
 | own step alone | model slope (quadrature SE) | measured | apart |
@@ -20,7 +21,7 @@ Measured with that weight stepped alone on the shipped path, 24 seeds, ratios (1
 | Muon, ray (historical) | +0.432 (0.006) | +0.482 ± 0.030 | 1.6 SE |
 
 - Ray rows: an earlier head; the model now refuses the ray (`provenance` classifies init laws along the width only).
-- The model with the logits' gradient independent of p reads about -0.16 and fails the audit (a plant).
+- The model with the logits' gradient independent of p fails the audit (a slow plant).
 - No gate reads the model. The whole step's gap is unexplained: Adam -0.49 against the own step's -0.33; the rows keep
   their bound, and Muon's joint-ray miss stays listed.
 

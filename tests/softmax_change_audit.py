@@ -19,10 +19,10 @@ from scipy.special import softmax as weights
 
 from tensor_engine import CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph, derive_for, parameterize
 from tensor_engine.checks import Fired
-from tensor_engine.effective_positions import read_scope
+from tensor_engine.effective_positions import _lookup
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import joint_ray
-from tensor_engine.provenance import init_provenance
+from tensor_engine.provenance import init_provenance, zero_params
 from tensor_engine.step_constants import _executed_first
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -50,7 +50,8 @@ def joint_router() -> Graph:
 
 
 def frozen_input_router() -> Graph:
-    """`joint_router` with its logits' input frozen (embedding and norm gain): the logits' own step is the whole step."""
+    """`joint_router` with its logits' input frozen (embedding and norm gain): its logits' own step is its whole
+    step."""
     g = joint_router()
     g.freeze("embed", "ln")
     return g
@@ -135,15 +136,13 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
     """Why the model does not apply to feature softmax ``op``'s logits, None where it does."""
     logits, over = op.inputs[0], op.attrs["over"]
     producer = logits.producer
-    param, members = producer.param, [model.ctx.size(over) for model in models]
+    param = producer.param
     others = [o.kind + " " + o.output.name for o in d.graph.ops if logits in o.inputs and o is not op]
     others += ["the loss"] * (logits in d.graph.loss_inputs)
     routes = [o.kind + " " + o.output.name for o in d.graph.ops
               if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
     routes += ["the loss"] * (op.output in d.graph.loss_inputs)
     uses = len(param_uses(d.graph, param.name)) if param is not None else 0
-    if min(members) == 1:
-        return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
     if param is None or len(producer.inputs) != 1 or not of(producer).applies_matrix(producer):
         return f"{producer.kind} {logits.name} is not one matrix use W x"
     if others:
@@ -156,7 +155,9 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
                 "cotangent's independence of p is assumed)")
     if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1 or producer.attrs.get("transpose"):
         return f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
-    if (why := read_scope(d.graph, producer, {})[1]) is not None:
+    if min(members := [model.ctx.size(over) for model in models]) == 1:
+        return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
+    if (why := _scope(d.graph, producer)[1]) is not None:
         return why
     if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
         return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
@@ -167,6 +168,21 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
     if group["step"] != "raw" or group["sphere"]:
         return f"its step is {group['step']}{', on a sphere' if group['sphere'] else ''}, not its transform's raw step"
     return None
+
+
+def _scope(graph, producer) -> tuple:
+    """((ids, uses per step), None) of the read ``producer`` whose input is a coordinate-carrying odd map of a fresh
+    one-hot lookup over a fixed id count (`effective_positions._lookup`), or (None, why not)."""
+    lookup, why = _lookup(producer, zero_params(graph, {}))
+    if why is not None:
+        return None, why
+    dims = lookup.inputs[0].dims
+    if grows := [d.name for d in dims if d.size.axes]:
+        return None, f"its ids' count ({', '.join(grows)}) grows along an axis"
+    uses = next((c.base for c in of(producer).base_counts(producer, graph) if c.input == "positions"), None)
+    if uses is None or any(d.base_size is None for d in dims):
+        return None, f"its {'uses per step' if uses is None else 'ids'} at the base build are unknown"
+    return (math.prod(d.base_size for d in dims), uses), None
 
 
 def _own_group(model, optimizer, param) -> dict:
@@ -193,8 +209,8 @@ def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tupl
         rms = tuple(math.sqrt(np.mean(np.square(model.predicted_rms(settings["seq"], batch=settings["batch"])[
             producer.output.name]))) for model in models)
         fan_in = tuple(math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models)
-        group, scope = _own_group(models[0], optimizer, param), read_scope(d.graph, producer, {})[0]
-        found = change_factor_slope(members, rms, fan_in, scope.uses, scope.ids, group["transform"], group["betas"],
+        group, (ids, uses) = _own_group(models[0], optimizer, param), _scope(d.graph, producer)[0]
+        found = change_factor_slope(members, rms, fan_in, uses, ids, group["transform"], group["betas"],
                                     tuple(settings["ratios"]))
         if found[1] > CHANGE_SE_BOUND:
             why = f"its slope's quadrature SE {found[1]:.3f} exceeds {CHANGE_SE_BOUND}"
@@ -217,8 +233,8 @@ def _logit_gradient(rng, p: np.ndarray) -> np.ndarray:
 @lru_cache(maxsize=None)
 def change_draws(members: int, logit_rms: float, fan_in: int, positions: int, ids: int, transform, betas,
                  draws: int) -> np.ndarray:
-    """(|dp|^2, |ds|^2) per draw under the model, summed over one step's ``positions`` (ids uniform over ``ids``) and the
-    ``members`` weights: ds = U x with U ``transform``'s executed first step on G = Sum_t a_t x_t^T, a the logits'
+    """(|dp|^2, |ds|^2) per draw under the model, summed over one step's ``positions`` (ids uniform over ``ids``) and
+    the ``members`` weights: ds = U x with U ``transform``'s executed first step on G = Sum_t a_t x_t^T, a the logits'
     gradient (`_logit_gradient`). Draw k is seeded k at every size."""
     out = np.empty((draws, 2))
     for k in range(draws):

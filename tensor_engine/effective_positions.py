@@ -109,33 +109,24 @@ class EffectivePositions:
         or None."""
         if self.scope is None:
             return None
-        scope, why = read_scope(graph, op, init)
+        lookup, why = _lookup(op, zero_params(graph, init))
         law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
-        elif why is None and scope.ids != self.scope.ids:
-            why = f"its lookup reads {scope.ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
-        elif why is None and scope.uses != self.scope.uses:
-            why = (f"it is traced at {scope.uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
-                   "computed for: trace at, or compute it for, the run's shape")
+        elif why is None:
+            dims = lookup.inputs[0].dims
+            ids = None if any(d.base_size is None for d in dims) else math.prod(d.base_size for d in dims)
+            uses = next((c.base for c in of(op).base_counts(op, graph) if c.input == "positions"), None)
+            if grows := [d.name for d in dims if d.size.axes]:
+                why = f"its ids' count ({', '.join(grows)}) grows along an axis, so P_eff is not fixed along it"
+            elif ids is None or uses is None:
+                why = f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
+            elif ids != self.scope.ids:
+                why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
+            elif uses != self.scope.uses:
+                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
+                       "computed for: trace at, or compute it for, the run's shape")
         return why
-
-
-def read_scope(graph, op, init: dict) -> tuple[IdScope | None, str | None]:
-    """(the `IdScope` the read ``op`` has by structure at init ``init``, None), or (None, why it has none): its input a
-    coordinate-carrying odd map of a fresh one-hot lookup (`_lookup`) over a fixed id count, its ids and uses per step
-    known at the base build. Its input's law is not read."""
-    lookup, why = _lookup(op, zero_params(graph, init))
-    if why is not None:
-        return None, why
-    dims = lookup.inputs[0].dims
-    ids = None if any(d.base_size is None for d in dims) else math.prod(d.base_size for d in dims)
-    uses = next((c.base for c in of(op).base_counts(op, graph) if c.input == "positions"), None)
-    if grows := [d.name for d in dims if d.size.axes]:
-        return None, f"its ids' count ({', '.join(grows)}) grows along an axis, so P_eff is not fixed along it"
-    if ids is None or uses is None:
-        return None, f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
-    return IdScope(ids, uses), None
 
 
 def _lookup(op, zero: frozenset) -> tuple:
