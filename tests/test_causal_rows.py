@@ -76,7 +76,7 @@ def test_a_traced_causal_routes_query_gradient_follows_its_rows_aggregate(route)
         assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0), (T, ratios)
 
 
-def _rectangular(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax",
+def _shaped(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax",
                  declared: Mono | None = None) -> Graph:
     """Causal attention (a ``kind`` softmax) of ``queries`` query positions (their executed extent, recorded in the
     queries' layout; ``declared``: the counts declared instead) over ``keys`` key positions."""
@@ -102,7 +102,7 @@ def test_rectangular_causal_rows_read_their_aggregate(queries, rows):
     T^-2e within the claim's log factor, and not the key extent's T^-2 where the count is fixed. So is the score
     gradient's of an i.i.d. unit cotangent (the row law), sum_q (K_q - 1) / K_q^2 / sum_q K_q, executed within its
     seed band, which the softmax's backward reads at T^-e per unit cotangent."""
-    probs = next(op for op in _rectangular(queries).ops if op.kind == "softmax")
+    probs = next(op for op in _shaped(queries).ops if op.kind == "softmax")
     e = probs.attrs["keys"].get("seq")
     assert probs.attrs["key_extent"] == Mono.of(seq=1) and e == (0 if queries == ONE else 1)
     assert of(probs).backward(probs, [ONE], ONE, None, None, None) == [Mono.of(seq=-e)]
@@ -200,7 +200,7 @@ def test_the_sink_change_reads_its_own_aggregate(e_q):
     from tensor_engine import rules
     from tensor_engine.primitives.sink_softmax import sink_softmax
     from tests.test_claims_attention import _Ctx
-    op = next(op for op in _rectangular(Mono.of(seq=e_q), kind="sink_softmax").ops if op.kind == "sink_softmax")
+    op = next(op for op in _shaped(Mono.of(seq=e_q), kind="sink_softmax").ops if op.kind == "sink_softmax")
     (read,) = rules.delta(op, [ONE], [None], rules.ParamScales(ONE, ONE, ONE), _Ctx())
     e = read.get("seq")
     for T in (16, 64):
@@ -222,13 +222,13 @@ def test_causal_counts_are_read_from_the_executed_shape():
     zero logits, a cotangent (1, -1) on the two-key row (the uniform row law, rho = 1) keeps its score gradient's
     energy 1/2 over 3 visible pairs at every T: the reading T^-1 a default count of T keys gives is a power low."""
     from tensor_engine.errors import DerivationError
-    from tests.test_claims_attention import _op, _rectangular as two_queries
-    for graph in (two_queries(), two_queries(counts=False)):
+    from tests.test_claims_attention import _op, _rectangular
+    for graph in (_rectangular(), _rectangular(counts=False)):
         probs = _op(graph, "softmax")
         assert probs.attrs["keys"] == probs.attrs["queries"] == ONE
         assert of(probs).backward(probs, [ONE], ONE, None, None, None) == [ONE]
     with pytest.raises(DerivationError, match="queries declared seq, executed 1"):
-        _rectangular(ONE, declared=Mono.of(seq=1))
+        _shaped(ONE, declared=Mono.of(seq=1))
     for T in (16, 64, 256):
         scores = torch.zeros(1, 2, T, dtype=torch.float64, requires_grad=True)
         cotangent = torch.zeros(1, 2, T, dtype=torch.float64)

@@ -433,8 +433,8 @@ def check_rows(graph: Graph) -> None:
             continue
         counts = row_pairs(_mask(op), op.attrs["key_extent"], op.attrs["queries"], "sink_keys" in op.attrs)
         if any(op.attrs[name] != value for name, value in counts.items()):
-            raise DerivationError(f"{op.output.name}: its causal rows see min(keys, queries) keys, which on this ray "
-                                  f"(`Graph.along`) is not the {op.attrs['keys']} its readers took at build")
+            raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
+                                  f"are {counts}, not those its readers took at build")
 
 
 def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:
@@ -453,8 +453,8 @@ def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries
     its own."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    shown = pairs_of(graph, x, keys, queries, MASKED)
     if mask == "none":
+        shown = pairs_of(graph, x, keys, queries, MASKED)
         return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries}
     shown = executed_pairs(graph, x, keys, queries)
     return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries, "key_extent": shown.keys}

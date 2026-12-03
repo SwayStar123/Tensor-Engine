@@ -49,7 +49,7 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
-from tests.test_claims_attention import _one_key_attention, _op, _sequence_attention
+from tests.test_claims_attention import _one_key_attention, _op, _rectangular, _sequence_attention
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -606,10 +606,10 @@ def _rows_on_ray(queries: Mono):
     return check_rows(g.along({"seq": Fraction(-1)}))
 
 
-def _narrowed(facts: dict) -> bool:
-    """Whether a square causal attention's contraction is marked narrowed with claims.SOFTMAX_ROW_COUNT's ``facts``."""
+def _narrowed(build, facts: dict = softmax.SOFTMAX_ROW_COUNT.facts) -> bool:
+    """Whether ``build()``'s contraction is marked narrowed with claims.SOFTMAX_ROW_COUNT's ``facts``."""
     with mock.patch.object(softmax, "SOFTMAX_ROW_COUNT", replace(softmax.SOFTMAX_ROW_COUNT, facts=facts)):
-        return bool(_op(_sequence_attention(mask="causal"), "contract").attrs.get("narrowed"))
+        return bool(_op(build(), "contract").attrs.get("narrowed"))
 
 
 PRIMITIVE_CHECKS = {
@@ -630,10 +630,12 @@ PRIMITIVE_CHECKS = {
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray
     "tensor_engine.primitives.softmax:check_rows": Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)),
                                                         raises=DerivationError),
-    # square causal rows without the proved coverage of their contraction's pairs
-    "tensor_engine.primitives.softmax:causal_narrows": Plant(
-        lambda: _narrowed({k: v for k, v in softmax.SOFTMAX_ROW_COUNT.facts.items() if k != "causal_coverage"}),
-        lambda: _narrowed(softmax.SOFTMAX_ROW_COUNT.facts)),
+    # square causal rows without the proved coverage of their contraction's pairs; keys outgrowing two queries
+    "tensor_engine.primitives.softmax:causal_narrows": (
+        Plant(lambda: _narrowed(lambda: _sequence_attention(mask="causal"),
+                                {k: v for k, v in softmax.SOFTMAX_ROW_COUNT.facts.items() if k != "causal_coverage"}),
+              lambda: _narrowed(lambda: _sequence_attention(mask="causal"))),
+        Plant(lambda: _narrowed(_rectangular), lambda: _narrowed(lambda: _rectangular("none")))),
     # an attend broadcasting its values over the weights' keys, or its weights over the values'; values with
     # positions beyond their key axis
     "tensor_engine.primitives.base:contracted_axes": (
