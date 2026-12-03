@@ -1124,6 +1124,9 @@ ASSUMPTION_DISPOSITIONS = {
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
+    "exchangeable normalised group": ("conditional modelling assumption — a LayerNorm over a fixed group reads its "
+        "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for identically "
+        "distributed entries"),
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
