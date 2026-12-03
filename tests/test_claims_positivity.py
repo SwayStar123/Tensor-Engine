@@ -57,6 +57,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
+from tests.models_coverage import CLAMP_EPS
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -269,8 +270,8 @@ def _default_assumptions(graph, defaults):
 
 
 def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
-    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
+    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs -> the ops
+    returning it; the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
     (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
     defaults = {} if defaults is None else defaults
@@ -310,7 +311,9 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                                              for source, index in factor) for factor in f.factors]
                             factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
                             for key in (key for factor in factors for key in factor):
-                                keys.setdefault(tuple(key), op.output.name)
+                                returning = keys.setdefault(tuple(key), [])
+                                if op not in returning:
+                                    returning.append(op)
     return keys
 
 
@@ -364,17 +367,20 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: hyper_residual_graph(eps=1e-6)]
 
 
-def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
-    """A norm whose input enters through a fixed multiplier of base value 1e-8: its moment sits below its eps at the
-    base build, so its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
+def _floor_bound_norm(kind: str, gain: bool = True, clamp: bool = False) -> Graph:
+    """A norm (``clamp``: an l2 norm clamped at `CLAMP_EPS`) whose input enters through a fixed multiplier of base value
+    1e-8: its moment sits below its eps at the base build, so its rules read the floor-bound branch
+    (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    g.loss(g.linear(g.norm(h, "norm", kind=kind, gain=gain), d_out, "W_out"))
+    norm = g.norm(h, "norm", kind=kind, gain=gain, **({"clamp": True, "eps": CLAMP_EPS} if clamp else {}))
+    g.loss(g.linear(norm, d_out, "W_out"))
     return g
 
 
 GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
+GRAPHS += [partial(_floor_bound_norm, "l2", gain, clamp=True) for gain in (True, False)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
@@ -864,17 +870,18 @@ def test_attains_has_every_op_kind(direction, returned):
 
 
 @pytest.fixture(scope="module")
-def stated_by_kind():
-    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
-    found: dict[str, set[str]] = {}
-    for graph in (make() for make in GRAPHS):
-        for op in graph.ops:
-            found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
-    return found
+def stated_by_key(returned, copy_returned):
+    """Per ATTAINS key, the names of what the primitive states for every op returning that key's term."""
+    ops = {}
+    for found in (returned, copy_returned):
+        for key, returning in found.items():
+            ops.setdefault(key, []).extend(returning)
+    return {key: set.intersection(*({s.name for s in primitives.of(op).stated(op)} for op in returning))
+            for key, returning in ops.items()}
 
 
 @pytest.mark.parametrize("key", sorted(ATTAINS.keys() | STREAMMIX_ATTAINS.keys()), ids=lambda k: "/".join(map(str, k)))
-def test_attains_entry_is_well_formed(key, stated_by_kind):
+def test_attains_entry_is_well_formed(key, stated_by_key):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
     if key in STREAMMIX_ATTAINS:
@@ -892,13 +899,14 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
             assert term == 0 and claim.constants, f"{source} has no terms and no constants"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
-    if how == "exact":       # exact, or exact given an assumption the entry's primitive states
+    stated = stated_by_key.get(key, set())
+    if how == "exact":       # exact, or exact given an assumption stated for every op returning the entry's term
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
-        assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
-    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
+        assert detail == "" or (given is not None and given <= stated), detail
+    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises stated for its ops>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        premises = stated | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]

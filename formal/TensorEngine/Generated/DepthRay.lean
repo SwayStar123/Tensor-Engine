@@ -142,7 +142,7 @@ def prefix_max_slack_identity : Prop :=
         ≤ ENNReal.ofReal (4 * ((∑ l ∈ Finset.range L, ∫ ω, ‖ξ l ω‖ ^ 2) + L * ∑ l ∈ Finset.range L, ∫ ω, ‖b l ω‖ ^ 2) / y)
 
 /-- A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch (n >= 2, t < ms u, failure probability at most e^(c² L/(2 (ms u - t))) (4 c² L (ms u + c² L) + (13/4) c⁴ L)/(n t²)). The stream's second moment is then at least the embedding's up to t, so a norm of it is above its floor (ε below the normalising second moment) at init whenever ms u - t exceeds a multiple of ε; covered at init only (not the trained stream) and for these two block shapes.
-    Used by: the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every depth) and the eps-free branch of a stream norm's rule (`primitives.norm.through_floor`) at init, on every ray. -/
+    Used by: the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every depth) and the eps-free branch of a stream norm's rule (`primitives.norm.FLOOR_BOUND`) at init, on every ray. -/
 def stream_min_ms_identity : Prop :=
   (∀ (L n : ℕ), 0 < n → ∀ (c Y t : ℝ), 0 < t → 0 ≤ Y → ∀ (u : Fin n → ℝ)
       (y : ℕ → (Programs.Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ),

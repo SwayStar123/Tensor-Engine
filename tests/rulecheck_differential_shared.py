@@ -78,7 +78,7 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_coverage import dropout_both_kinds, floor_bound_graph, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -132,18 +132,6 @@ def zero_gain_norm_graph() -> Graph:
     d = g.dim("hidden", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
     g.loss(g.linear(g.add(h, g.norm(h, "dead", gain=False, constant_gain=0.0), "sum"), g.dim("out"), "head"))
-    return g
-
-
-def floor_bound_graph() -> Graph:
-    """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
-    floor-bound branch (`primitives.base.floor_bound`)."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
-    s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
-        s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
-    g.loss(g.linear(s, d_out, "W_out"))
     return g
 
 
@@ -692,6 +680,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
+         "clamp": "1" if at.get("clamp") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -1831,19 +1820,21 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 
 @requires_lean
 def test_lean_takes_the_floor_bound_arms_python_takes():
-    """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
-    sent as 0 fails."""
+    """Lean reads `floor_bound` and `clamp` as Python does, each true and false (`floor_bound_graph`,
+    `layer_norm_graph`); either field sent as 0 fails."""
     graphs = ("frontier_floor_bound", "frontier_layer_norm")
     queries = _flag_queries(graphs)
-    seen = {(rule, read["floor_bound"]) for rule, read in queries.values() if "floor_bound" in read}
-    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
+    for flag in ("floor_bound", "clamp"):
+        seen = {(rule, read[flag]) for rule, read in queries.values() if flag in read}
+        assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
     module = importlib.import_module(__name__)
     real = _op_fields
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
-        assert _flag_mismatches(_flag_queries(graphs))
+    for flag in ("floor_bound", "clamp"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            assert _flag_mismatches(_flag_queries(graphs)), flag
 
 
 @requires_lean
@@ -2858,6 +2849,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+        # `clamp` is not here: a plain attrs read, which `_op_fields` carries as its own field
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)

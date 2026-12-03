@@ -288,6 +288,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its base depth, its norms' crossovers along depth underived (unit base reading).
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer
     row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
+    Lean (2026-12-02): the floor-bound norm's forward, change, backward and gain gradient are claims the rule reads
+    (`norm_floor_*`; a clamp's `clamped_norm_floor_*`), proved for the executed norms, each rule arm sound against its
+    claim. Open: the floor delta and gain gradient are local rule readings, not wired into the channel / graph bridges
+    (`graph_sound` still excludes a floor-bound norm's change), and the `normFloor` constructors' identity is
+    discharged from no model fact (graph-level soundness of a floor-bound norm); the change and the centred backward
+    are upper bounds only; the sandwich test's regex reads `=>` as an equality (ten older EXACT claims unreviewed by
+    it); the eps-free l2 own update over-estimates by size^1/2.
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and

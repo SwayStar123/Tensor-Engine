@@ -136,6 +136,10 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") (ho : op.over = some o)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :
       FwdHypPrim A r op none ctx (qx :: rest) qy
+  | normFloor {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {sh σ : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+      {qy qg : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = true) (hl2 : l2Shift op = pure sh)
+      (hσ : p.elim (some Exp.one) (·.sigma) = some σ) (hg : Upper A r qg σ) (h0 : Nonneg qg ∧ Nonneg qx) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qg N * qx N)) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | linearZero {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {st : String} {rk : Option RankSetting}
       {gs : List Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy qG kk Gq : ℝ → ℝ} (hk : op.kind = "linear")
       (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk) (hgs : gs ≠ [])

@@ -37,6 +37,18 @@ theorem l2normVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) 
   simp only [l2normVjp, sqrt_real, dot_eq, sumSq_eq]
   ring
 
+theorem l2normClamp_apply {n : ℕ} (eps : ℝ) (x : Fin n → ℝ) (i : Fin n) :
+    l2normClamp eps x i = x i / max (Real.sqrt (∑ j, x j ^ 2)) eps := by
+  simp [l2normClamp, sumSq_eq]
+
+theorem l2normClampVjp_apply {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (i : Fin n) :
+    l2normClampVjp eps u x i
+      = if eps < Real.sqrt (∑ j, x j ^ 2) then
+          u i / Real.sqrt (∑ j, x j ^ 2) - x i * (∑ j, u j * x j) / Real.sqrt (∑ j, x j ^ 2) ^ 3
+        else u i / eps := by
+  simp only [l2normClampVjp, sqrt_real, dot_eq, sumSq_eq]
+  split_ifs <;> ring
+
 theorem centre_apply (n : ℕ) (x : Fin n → ℝ) (i : Fin n) : centre n x i = x i - (∑ j, x j) / n := by
   simp [centre, sumFin_eq_sum]
 

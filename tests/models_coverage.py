@@ -46,3 +46,22 @@ def rope_on_fixed_input() -> Graph:
     x = g.input("x", d_in, encoding="dense")
     g.loss(g.linear(g.rope(x, "rot", over=d_in), d_out, "W"))
     return g
+
+
+CLAMP_EPS = 1e-6       # a clamped l2 norm's eps: |x|^2 <= eps^2 under a fixed multiplier of base value 1e-8
+
+
+def floor_bound_graph() -> Graph:
+    """Each norm kind, and a clamped l2 norm with and without a gain, fed below its eps at the base build (a fixed
+    multiplier of base value 1e-8): its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
+    s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
+    norms = [g.norm(h, f"{kind}_norm", kind=kind, gain=gain) for kind, gain in (("rms", True), ("l2", False),
+                                                                                 ("layer", True))]
+    norms += [g.norm(h, name, kind="l2", gain=gain, clamp=True, eps=CLAMP_EPS)
+              for name, gain in (("clamp_norm", True), ("clamp_plain_norm", False))]
+    for norm in norms:
+        s = g.add(s, norm, f"with_{norm.name}")
+    g.loss(g.linear(s, d_out, "W_out"))
+    return g

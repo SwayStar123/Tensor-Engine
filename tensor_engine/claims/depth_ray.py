@@ -276,7 +276,7 @@ _MS = "Programs.Stab.ms"
 STREAM_MIN_MS = Claim(
     name="stream_min_ms",
     used_by=("the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every "
-             "depth) and the eps-free branch of a stream norm's rule (`primitives.norm.through_floor`) at "
+             "depth) and the eps-free branch of a stream norm's rule (`primitives.norm.FLOOR_BOUND`) at "
              "init, on every ray"),
     statement=("A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and "
                "ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every "

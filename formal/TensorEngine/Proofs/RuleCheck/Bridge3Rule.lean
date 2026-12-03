@@ -59,6 +59,15 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qgx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * (n N * qx N) ≤ K * (qg N * qw N)) :
       BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a qg [qgx]
+  | normFloor {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {p : Option ParamScales} {f : Option Exp}
+      {qg qgx qw : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = true) (hll : op.normKind ≠ "layer")
+      (hσ : p.elim (some Exp.one) (·.sigma) = some σ) (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qw N)) : BwdHyp A r op (x :: xr) p f a qg [qgx]
+  | normFloorCentred {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {p : Option ParamScales}
+      {f : Option Exp} {qg qgx qw : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = true)
+      (hl : op.normKind = "layer") (hσ : p.elim (some Exp.one) (·.sigma) = some σ) (hw : Upper A r qw σ)
+      (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qw N)) :
+      BwdHyp A r op (x :: xr) p f a qg [qgx]
   | softmax {op : OpInfo} {a : Assumptions} {kx : Exp} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qgx n : ℝ → ℝ} (hk : op.kind = "softmax") (hkeys : op.keys = some kx)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qg) (K : ℝ)

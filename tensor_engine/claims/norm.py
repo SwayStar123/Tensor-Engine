@@ -3,13 +3,15 @@ residual.
 
 The identities hold for every eps >= 0 and the `*_scaling` Props are pure power identities of the eps-free reading,
 an upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the
-other bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch
-read is attained is stated per op (`assumptions.floor_attained`).
+`norm_floor_*` claims instead (a clamped l2 norm the `clamped_norm_floor_*` claims), two-sided on rows with m <= eps
+(`primitives.norm.FLOOR_BOUND`, `primitives.base.floor_bound`); that the rows' moments are is stated per op
+(`assumptions.floor_attained`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
+from ..assumptions import GAIN_AWAY_FROM_ZERO
 from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
@@ -28,7 +30,7 @@ RMS_NORM_OUTPUT = Claim(
                "the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, "
                "and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). "
                "Exponent: gain, an upper bound at every eps; where ms is at most eps at the base build the rule "
-               "reads gain + x (ms / (ms + eps) <= ms / eps, x the input RMS's exponent)."),
+               "reads `norm_floor_output`."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -91,8 +93,8 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence "
                "mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to "
                "the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the "
-               "output gradient's, gain the gain's entry scale, x the input RMS), g + gain where ms is at most eps "
-               "at the base build (1 / (ms + eps) <= 1 / eps). With "
+               "output gradient's, gain the gain's entry scale, x the input RMS); where ms is at most eps at the base "
+               "build it reads `norm_floor_backward`. With "
                "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
@@ -165,9 +167,9 @@ LAYER_NORM_BACKWARD = Claim(
                "mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the "
                "entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, "
                "then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x "
-               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), g + gain where ms(z) is "
-               "at most eps at the base build, and exact in exponent while that share stays below c < 1 (`bounded "
-               "centred share`). Deterministic."),
+               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`; "
+               "`centred_norm_floor_backward` where ms(z) is at most eps at the base build), and exact in exponent "
+               "while that share stays below c < 1 (`bounded centred share`). Deterministic."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
@@ -210,7 +212,7 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
 L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
     bounds=Bounds.EXACT,
-    used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
+    used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, param_activation)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
                "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
                "g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = "
@@ -218,7 +220,7 @@ L2_NORM_OUTPUT = Claim(
                "factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS "
                "|g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the "
                "normalised dims), an upper bound at every eps; where S is at most eps at the base build the rule "
-               "reads gain + x (S / (S + eps) <= S / eps)."),
+               "reads `norm_floor_output`."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -248,7 +250,7 @@ L2_NORM_BACKWARD = Claim(
                "mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the "
                "size of the normalised dims, ms the input's mean square) the rule reads the bound as the "
                "gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm "
-               "rule's g + gain - x), g + gain where S is at most eps at the base build. "
+               "rule's g + gain - x); `norm_floor_backward` where S is at most eps at the base build. "
                "With cos^2(u, x) = T^2 / (n mean(u^2) S) and "
                "r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c "
                "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as "
@@ -365,10 +367,317 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 """,
 )
 
+# ----- the floor-bound branch (`primitives.norm.FLOOR_BOUND`): the normalising moment m (rms: ms x; l2: S = sum x^2;
+# centred: ms(centre x)) at most eps, so the divisor sqrt(m + eps) lies in [sqrt eps, sqrt(2 eps)] -----
+
+NORM_FLOOR_OUTPUT = Claim(
+    name="norm_floor_output",
+    bounds=Bounds.EXACT,
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
+    used_by="rules.forward / rules.delta (norm, floor-bound branch: the output; the gain's own update)",
+    statement=("The executed norms (`Ops.rmsnormGain`, `Ops.l2normGain`, `Ops.layernormGain`) with a gain g, lo <= "
+               "g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, for every input x: ms(out) <= hi m' / "
+               "eps, and lo m' / (2 eps) <= ms(out) where the normalising moment is at most eps; m' = ms x for rms "
+               "and l2, ms(centre x) <= ms x for the centred norm. So on that branch the norm is x / sqrt(eps) within "
+               "the factor 2 times the gain's range hi / lo: exponent gain + x (x the input "
+               "RMS; centred: the centred RMS, the input's under `LayerNorm uncorrelated coordinates`). Each output "
+               "is linear in the gain (g to g' moves it by the norm with gain g' - g), so a gain update of entry "
+               "scale mu moves it by mu + x there. Deterministic; that each row's moment is at most eps is stated per "
+               "op (`assumptions.floor_attained`)."),
+    terms=((("gain", F(1)), ("x", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  (Ops.meanSquare n (Ops.rmsnormGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
+    (Ops.meanSquare n x ≤ eps →
+      lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+  (Ops.meanSquare n (Ops.l2normGain eps g x) ≤ hi * Ops.meanSquare n x / eps ∧
+    (Ops.sumSq n x ≤ eps → lo * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.l2normGain eps g x))) ∧
+  (Ops.meanSquare n (Ops.layernormGain eps g x) ≤ hi * Ops.meanSquare n (Ops.centre n x) / eps ∧
+    (Ops.meanSquare n (Ops.centre n x) ≤ eps →
+      lo * Ops.meanSquare n (Ops.centre n x) / (2 * eps) ≤ Ops.meanSquare n (Ops.layernormGain eps g x)) ∧
+    Ops.meanSquare n (Ops.centre n x) ≤ Ops.meanSquare n x) ∧
+  ∀ g₁ g₂ : Fin n → ℝ,
+    (fun i => Ops.rmsnormGain eps g₂ x i - Ops.rmsnormGain eps g₁ x i)
+        = Ops.rmsnormGain eps (fun i => g₂ i - g₁ i) x ∧
+      (fun i => Ops.l2normGain eps g₂ x i - Ops.l2normGain eps g₁ x i)
+        = Ops.l2normGain eps (fun i => g₂ i - g₁ i) x ∧
+      (fun i => Ops.layernormGain eps g₂ x i - Ops.layernormGain eps g₁ x i)
+        = Ops.layernormGain eps (fun i => g₂ i - g₁ i) x
+""",
+    lean_scaling="""
+∀ (N γ ξ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_gain} * γ + {c0_x} * ξ)) ^ 2
+""",
+)
+
+NORM_FLOOR_CHANGE = Claim(
+    name="norm_floor_change",
+    bounds=Bounds.UPPER,
+    used_by="rules.delta (norm, floor-bound branch: the output's change under an input change)",
+    statement=("The executed norms with a gain g, lo <= g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, "
+               "for every x and y: ms(N y - N x) <= hi ms(y - x) / eps (centred norm: hi ms(centre (y - x)) / eps, "
+               "and ms(centre (y - x)) <= ms(y - x)). Where both moments are at most eps the gain-free map is "
+               "strongly monotone (<N y - N x, y - x> >= |y - x|^2 / (2 sqrt(2 eps))), so lo ms(y - x) / (8 eps) <= "
+               "ms(N y - N x) (centred: of the centred change; a constant change moves nothing). Exponent gain + "
+               "dx: an upper bound for every change, which the rule reads under its saturation; two-sided only "
+               "where both endpoints' moments are at most eps (not for a change much larger than sqrt(eps)), the "
+               "gain's entries are bounded away from 0 relative to its scale (lo of the order hi) and, centred, in "
+               "the centred change. Deterministic."),
+    terms=((("gain", F(1)), ("dx", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g x y : Fin n → ℝ), 0 < n → 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  (Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)
+      ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+    (Ops.meanSquare n x ≤ eps → Ops.meanSquare n y ≤ eps →
+      lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i))) ∧
+  (Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i)
+      ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+    (Ops.sumSq n x ≤ eps → Ops.sumSq n y ≤ eps →
+      lo * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.l2normGain eps g y i - Ops.l2normGain eps g x i))) ∧
+  (Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)
+      ≤ hi * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / eps ∧
+    (Ops.meanSquare n (Ops.centre n x) ≤ eps → Ops.meanSquare n (Ops.centre n y) ≤ eps →
+      lo * Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) / (8 * eps)
+        ≤ Ops.meanSquare n (fun i => Ops.layernormGain eps g y i - Ops.layernormGain eps g x i)) ∧
+    Ops.meanSquare n (Ops.centre n (fun i => y i - x i)) ≤ Ops.meanSquare n (fun i => y i - x i))
+""",
+    lean_scaling="""
+∀ (N γ δ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ δ) ^ 2 = (N ^ ({c0_gain} * γ + {c0_dx} * δ)) ^ 2
+""",
+)
+
+NORM_FLOOR_BACKWARD = Claim(
+    name="norm_floor_backward",
+    bounds=Bounds.EXACT,
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
+    used_by="rules.backward (norm, rms and l2 kinds, floor-bound branch: the gain times the gradient over sqrt(eps))",
+    statement=("The backward maps of the executed RMS and unit-L2 norms (`Ops.rmsnormVjp`, `Ops.l2normVjp`; u the "
+               "gradient at the normalised output), eps > 0, n > 0, for every u and x, with m the normalising moment "
+               "(ms x; S = sum x^2): eps^2 ms(u) / (m + eps)^3 <= ms(dx) <= ms(u) / eps (the radial removal is damped "
+               "by eps / (m + eps), whatever u's radial share), so ms(u) / (8 eps) <= ms(dx) where m is at most eps. "
+               "With a gain g, lo <= g_i^2 <= hi (`Ops.rmsnormGainVjp`, `Ops.l2normGainVjp`: u = dy g), in the output "
+               "gradient dy: ms(dx) <= hi ms(dy) / eps, and lo ms(dy) / (8 eps) <= ms(dx) where m is at most eps. "
+               "Exponent g + gain (g: dy's scale), two-sided in the gain's scale only while lo is of the order hi (x "
+               "= 0, g = (1, 1/N), dy = (0, 1): both scales order 1, ms(dx) order 1/N^2); no radial-share hypothesis, "
+               "over any number of entries. Deterministic."),
+    terms=((("g", F(1)), ("gain", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g dy u x : Fin n → ℝ), 0 < n → 0 < eps →
+  (eps ^ 2 * Ops.meanSquare n u / (Ops.meanSquare n x + eps) ^ 3 ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x) ∧
+    Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / eps) ∧
+  (eps ^ 2 * Ops.meanSquare n u / (Ops.sumSq n x + eps) ^ 3 ≤ Ops.meanSquare n (Ops.l2normVjp eps u x) ∧
+    Ops.meanSquare n (Ops.l2normVjp eps u x) ≤ Ops.meanSquare n u / eps) ∧
+  ((∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+    (Ops.meanSquare n (Ops.rmsnormGainVjp eps g dy x) ≤ hi * Ops.meanSquare n dy / eps ∧
+      (Ops.meanSquare n x ≤ eps →
+        lo * Ops.meanSquare n dy / (8 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGainVjp eps g dy x))) ∧
+    (Ops.meanSquare n (Ops.l2normGainVjp eps g dy x) ≤ hi * Ops.meanSquare n dy / eps ∧
+      (Ops.sumSq n x ≤ eps →
+        lo * Ops.meanSquare n dy / (8 * eps) ≤ Ops.meanSquare n (Ops.l2normGainVjp eps g dy x))))
+""",
+    lean_scaling="""
+∀ (N β γ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ({c0_g} * β + {c0_gain} * γ)) ^ 2
+""",
+)
+
+CENTRED_NORM_FLOOR_BACKWARD = Claim(
+    name="centred_norm_floor_backward",
+    bounds=Bounds.UPPER,
+    unattained="backward attainment needs two centred entries per statistic (Norm.unattained_inputs)",
+    used_by="rules.backward (norm, centred kind, floor-bound branch: the gain times the gradient over sqrt(eps))",
+    statement=("The backward map of the executed centred norm (`Ops.layernormVjp`; u the gradient at the normalised "
+               "output), eps > 0, n > 0, for every u and x, with v = ms(centre x): eps^2 ms(centre u) / (v + eps)^3 "
+               "<= ms(dx) <= ms(centre u) / eps, and ms(centre u) <= ms(u). So where v is at most eps, ms(centre u) / "
+               "(8 eps) <= ms(dx) <= ms(centre u) / eps: the constant direction is annihilated exactly, the radial "
+               "one only damped. In terms of u: an upper bound ms(u) / eps; two-sided, (1 - c) ms(u) <= ms(centre "
+               "u), where u's constant share (sum u)^2 / n is at most c sum u^2 (`bounded centred share`). Exponent "
+               "g + gain (g: u's scale): an upper bound, exact in exponent while that share stays below c < 1. Over "
+               "one entry the centred gradient is 0. Deterministic."),
+    terms=((("g", F(1)), ("gain", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 < eps →
+  eps ^ 2 * Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps) ^ 3
+      ≤ Ops.meanSquare n (Ops.layernormVjp eps u x) ∧
+    Ops.meanSquare n (Ops.layernormVjp eps u x) ≤ Ops.meanSquare n (Ops.centre n u) / eps ∧
+    (Ops.meanSquare n (Ops.centre n x) ≤ eps →
+      Ops.meanSquare n (Ops.centre n u) / (8 * eps) ≤ Ops.meanSquare n (Ops.layernormVjp eps u x)) ∧
+    Ops.meanSquare n (Ops.centre n u) ≤ Ops.meanSquare n u ∧
+    ∀ c : ℝ, (∑ j, u j) ^ 2 / n ≤ c * ∑ j, u j ^ 2 →
+      (1 - c) * Ops.meanSquare n u ≤ Ops.meanSquare n (Ops.centre n u)
+""",
+    lean_scaling="""
+∀ (N β γ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ({c0_g} * β + {c0_gain} * γ)) ^ 2
+""",
+)
+
+NORM_FLOOR_ENTRIES = Claim(
+    name="norm_floor_entries",
+    bounds=Bounds.EXACT,
+    used_by="rules.param_activation (norm, floor-bound branch: the normalised entries the gain's gradient reads)",
+    statement=("Each executed norm without gain (`Ops.rmsnorm`, `Ops.l2norm`, `Ops.layernorm`), eps > 0, is its input "
+               "(centred: the centred input) times one scale s > 0 with s^2 <= 1 / eps, and s^2 >= 1 / (2 eps) where "
+               "the normalising moment is at most eps: entry by entry and sign-preserving, the input over sqrt(eps) "
+               "within the factor 2 (exponent x). The gain's gradient over K copies x_c of the input (`Ops.gainVjpW dy "
+               "(N x) j = sum_c dy_cj N(x_c)_j`, N the norm, z_c = x_c, centred: centre x_c): its square is at most "
+               "(sum_c |dy_cj z_cj|)^2 / eps, and at least (sum_c dy_cj z_cj)^2 / (2 eps) where every copy is on "
+               "the floor and the products dy_cj z_cj are nonnegative (one sign: the gradient's negation is the same "
+               "statement for -dy). So `gain_param_gradient` reads both its terms at x: the noise "
+               "term's sum_c (s_c z_cj)^2 two-sided entry by entry, the coherent term two-sided only without "
+               "cancellation (mixed signs over copies with different s_c: an upper bound, as that claim states). "
+               "Deterministic."),
+    terms=((("x", F(1)),),),
+    lean_identity="""
+(∀ (n : ℕ) (eps : ℝ) (x : Fin n → ℝ), 0 < eps →
+  (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.meanSquare n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      Ops.rmsnorm eps x = fun i => s * x i) ∧
+    (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧ (Ops.sumSq n x ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      Ops.l2norm eps x = fun i => s * x i) ∧
+    (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ∧
+      (Ops.meanSquare n (Ops.centre n x) ≤ eps → 1 / (2 * eps) ≤ s ^ 2) ∧
+      Ops.layernorm eps x = fun i => s * Ops.centre n x i)) ∧
+  ∀ (K n : ℕ) (eps : ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
+    (Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧
+      ((∀ c, Ops.meanSquare n (x c) ≤ eps) → (∀ c, 0 ≤ dy c j * x c j) →
+        Ops.gainVjpW dy x j ^ 2 / (2 * eps) ≤ Ops.gainVjpW dy (fun c => Ops.rmsnorm eps (x c)) j ^ 2)) ∧
+    (Ops.gainVjpW dy (fun c => Ops.l2norm eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ∧
+      ((∀ c, Ops.sumSq n (x c) ≤ eps) → (∀ c, 0 ≤ dy c j * x c j) →
+        Ops.gainVjpW dy x j ^ 2 / (2 * eps) ≤ Ops.gainVjpW dy (fun c => Ops.l2norm eps (x c)) j ^ 2)) ∧
+    (Ops.gainVjpW dy (fun c => Ops.layernorm eps (x c)) j ^ 2
+        ≤ (∑ c, |dy c j * Ops.centre n (x c) j|) ^ 2 / eps ∧
+      ((∀ c, Ops.meanSquare n (Ops.centre n (x c)) ≤ eps) → (∀ c, 0 ≤ dy c j * Ops.centre n (x c) j) →
+        Ops.gainVjpW dy (fun c => Ops.centre n (x c)) j ^ 2 / (2 * eps)
+          ≤ Ops.gainVjpW dy (fun c => Ops.layernorm eps (x c)) j ^ 2))
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+# ----- the clamped unit-L2 norm's floor (`Ops.l2normClamp`: x / max(|x|, eps), torch_ops.norm(clamp=True)): where
+# |x| <= eps (S = sum x^2 <= eps^2, the moment threshold eps^2) the map is exactly g x / eps -----
+
+CLAMPED_NORM_FLOOR_OUTPUT = Claim(
+    name="clamped_norm_floor_output",
+    bounds=Bounds.EXACT,
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
+    used_by="rules.forward / rules.delta (clamped l2 norm, floor-bound branch: the output; the gain's own update)",
+    statement=("The executed clamped unit-L2 norm (`Ops.l2normClampGain`: x_i / max(sqrt S, eps) * g_i, S = sum x^2) "
+               "with a gain g, lo <= g_i^2 <= hi, and eps > 0, for every input x: ms(out) <= hi ms(x) / eps^2; where "
+               "S <= eps^2 it is exactly x g / eps, so lo ms(x) / eps^2 <= ms(out). Exponent gain + x (x the input "
+               "RMS). Linear in the gain (g to g' moves it by the norm with gain g' - g): a gain update of entry scale "
+               "mu moves it by mu + x. Deterministic; that each row is on the floor is stated per op "
+               "(`assumptions.floor_attained`)."),
+    terms=((("gain", F(1)), ("x", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  Ops.meanSquare n (Ops.l2normClampGain eps g x) ≤ hi * Ops.meanSquare n x / eps ^ 2 ∧
+  (Ops.sumSq n x ≤ eps ^ 2 →
+    Ops.l2normClampGain eps g x = (fun i => x i / eps * g i) ∧
+      lo * Ops.meanSquare n x / eps ^ 2 ≤ Ops.meanSquare n (Ops.l2normClampGain eps g x)) ∧
+  ∀ g₁ g₂ : Fin n → ℝ, (fun i => Ops.l2normClampGain eps g₂ x i - Ops.l2normClampGain eps g₁ x i)
+      = Ops.l2normClampGain eps (fun i => g₂ i - g₁ i) x
+""",
+    lean_scaling="""
+∀ (N γ ξ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_gain} * γ + {c0_x} * ξ)) ^ 2
+""",
+)
+
+CLAMPED_NORM_FLOOR_CHANGE = Claim(
+    name="clamped_norm_floor_change",
+    bounds=Bounds.UPPER,
+    used_by="rules.delta (clamped l2 norm, floor-bound branch: the output's change under an input change)",
+    statement=("The executed clamped unit-L2 norm with a gain g, lo <= g_i^2 <= hi, and eps > 0, for every x and y: "
+               "ms(N y - N x) <= hi ms(y - x) / eps^2 (the map is x / eps projected onto the unit ball, 1-Lipschitz); "
+               "where both S_x, S_y <= eps^2 the change is exactly (y - x) g / eps, so lo ms(y - x) / eps^2 <= ms(N y "
+               "- N x). Exponent gain + dx: an upper bound for every change, which the rule reads under its "
+               "saturation; two-sided only where both endpoints are on the floor and lo is of the order hi. "
+               "Deterministic."),
+    terms=((("gain", F(1)), ("dx", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g x y : Fin n → ℝ), 0 < eps →
+  (∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+  Ops.meanSquare n (fun i => Ops.l2normClampGain eps g y i - Ops.l2normClampGain eps g x i)
+      ≤ hi * Ops.meanSquare n (fun i => y i - x i) / eps ^ 2 ∧
+    (Ops.sumSq n x ≤ eps ^ 2 → Ops.sumSq n y ≤ eps ^ 2 →
+      (fun i => Ops.l2normClampGain eps g y i - Ops.l2normClampGain eps g x i) = (fun i => (y i - x i) / eps * g i) ∧
+        lo * Ops.meanSquare n (fun i => y i - x i) / eps ^ 2
+          ≤ Ops.meanSquare n (fun i => Ops.l2normClampGain eps g y i - Ops.l2normClampGain eps g x i))
+""",
+    lean_scaling="""
+∀ (N γ δ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ δ) ^ 2 = (N ^ ({c0_gain} * γ + {c0_dx} * δ)) ^ 2
+""",
+)
+
+CLAMPED_NORM_FLOOR_BACKWARD = Claim(
+    name="clamped_norm_floor_backward",
+    bounds=Bounds.EXACT,
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
+    used_by="rules.backward (clamped l2 norm, floor-bound branch: the gain times the gradient over eps)",
+    statement=("The backward map of the executed clamped unit-L2 norm (`Ops.l2normClampVjp`, torch autograd of "
+               "torch_ops.norm(clamp=True): clamp_min passes no gradient at or below its threshold, so where sqrt S "
+               "<= eps, the tie included, dx = u / eps; above it the sphere's backward at radius sqrt S > eps), eps > "
+               "0, for every u and x: ms(dx) <= ms(u) / eps^2, with equality where S <= eps^2. With a gain g, lo <= "
+               "g_i^2 <= hi (`Ops.l2normClampGainVjp`: u = dy g): ms(dx) <= hi ms(dy) / eps^2 and, where S <= eps^2, "
+               "dx = dy g / eps, so lo ms(dy) / eps^2 <= ms(dx). Exponent g + gain (g: dy's scale), two-sided in the "
+               "gain's scale only while lo is of the order hi. Deterministic."),
+    terms=((("g", F(1)), ("gain", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps lo hi : ℝ) (g dy u x : Fin n → ℝ), 0 < eps →
+  (Ops.meanSquare n (Ops.l2normClampVjp eps u x) ≤ Ops.meanSquare n u / eps ^ 2 ∧
+    (Ops.sumSq n x ≤ eps ^ 2 → Ops.l2normClampVjp eps u x = fun i => u i / eps)) ∧
+  ((∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
+    Ops.meanSquare n (Ops.l2normClampGainVjp eps g dy x) ≤ hi * Ops.meanSquare n dy / eps ^ 2 ∧
+      (Ops.sumSq n x ≤ eps ^ 2 → Ops.l2normClampGainVjp eps g dy x = (fun i => dy i * g i / eps) ∧
+        lo * Ops.meanSquare n dy / eps ^ 2 ≤ Ops.meanSquare n (Ops.l2normClampGainVjp eps g dy x)))
+""",
+    lean_scaling="""
+∀ (N β γ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ({c0_g} * β + {c0_gain} * γ)) ^ 2
+""",
+)
+
+CLAMPED_NORM_FLOOR_ENTRIES = Claim(
+    name="clamped_norm_floor_entries",
+    bounds=Bounds.EXACT,
+    used_by="rules.param_activation (clamped l2 norm, floor-bound branch: the normalised entries the gain's "
+            "gradient reads)",
+    statement=("The executed clamped unit-L2 norm without gain (`Ops.l2normClamp`), eps > 0, is its input times one "
+               "scale s > 0 with s^2 <= 1 / eps^2, exactly x / eps where S <= eps^2 (exponent x). The gain's "
+               "gradient over K copies x_c (`Ops.gainVjpW dy (N x) j = sum_c dy_cj N(x_c)_j`): its square is at most "
+               "(sum_c |dy_cj x_cj|)^2 / eps^2, and where every copy is on the floor it is exactly sum_c dy_cj x_cj / "
+               "eps, so `gain_param_gradient` reads both its terms at x, two-sided whatever the signs. "
+               "Deterministic."),
+    terms=((("x", F(1)),),),
+    lean_identity="""
+(∀ (n : ℕ) (eps : ℝ) (x : Fin n → ℝ), 0 < eps →
+  (∃ s : ℝ, 0 < s ∧ s ^ 2 ≤ 1 / eps ^ 2 ∧ Ops.l2normClamp eps x = fun i => s * x i) ∧
+    (Ops.sumSq n x ≤ eps ^ 2 → Ops.l2normClamp eps x = fun i => x i / eps)) ∧
+  ∀ (K n : ℕ) (eps : ℝ) (x dy : Fin K → Fin n → ℝ) (j : Fin n), 0 < eps →
+    Ops.gainVjpW dy (fun c => Ops.l2normClamp eps (x c)) j ^ 2 ≤ (∑ c, |dy c j * x c j|) ^ 2 / eps ^ 2 ∧
+      ((∀ c, Ops.sumSq n (x c) ≤ eps ^ 2) →
+        Ops.gainVjpW dy (fun c => Ops.l2normClamp eps (x c)) j = Ops.gainVjpW dy x j / eps)
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
 CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
           LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_ADJOINT,
           L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, NORMALIZED_RESIDUAL_FORWARD,
-          NORMALIZED_RESIDUAL_BACKWARD)
+          NORMALIZED_RESIDUAL_BACKWARD, NORM_FLOOR_OUTPUT, NORM_FLOOR_CHANGE, NORM_FLOOR_BACKWARD,
+          CENTRED_NORM_FLOOR_BACKWARD, NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_OUTPUT, CLAMPED_NORM_FLOOR_CHANGE,
+          CLAMPED_NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOOR_ENTRIES)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

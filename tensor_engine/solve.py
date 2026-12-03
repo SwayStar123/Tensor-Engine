@@ -8674,7 +8674,7 @@ def _union(*parts: tuple) -> tuple:
 def _scale_free(op: Op) -> set[int]:
     """The inputs op's output is exactly invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0
     resting on nothing), so its forward scale reads none of theirs. A floored norm's slot is degree 0 only under a
-    statement (its forward reads the input's scale through the floor, `primitives.norm.through_floor`)."""
+    statement (its forward reads the input's scale through the floor, `primitives.norm.FLOOR_BOUND`)."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs))
             if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties) and not r.stated.get(i)}

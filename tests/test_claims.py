@@ -553,6 +553,16 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
+    "norm_floor_backward": "on the floor lo ms(dy)/(8 eps) <= ms(vjp) <= hi ms(dy)/eps (lo <= g_i^2 <= hi)",
+}
+# reviewed: `Bounds.EXACT` from a sandwich; the conclusion's equalities are not the exponent's sides
+_SANDWICH_BESIDE_EQUALITIES = {
+    "norm_floor_output": "on the floor lo ms(x)/(2 eps) <= ms(out) <= hi ms(x)/eps (lo <= g_i^2 <= hi); its equalities "
+                         "are the output's linearity in the gain",
+    "clamped_norm_floor_output": "ms(out) <= hi ms(x)/eps^2 and on the floor lo ms(x)/eps^2 <= ms(out); its equalities "
+                                 "are the floor's out = x g / eps and the gain linearity",
+    "clamped_norm_floor_backward": "ms(dx) <= hi ms(dy)/eps^2 and on the floor lo ms(dy)/eps^2 <= ms(dx); its "
+                                   "equalities are the floor's dx = u / eps and dx = dy g / eps",
 }
 
 
@@ -562,6 +572,8 @@ def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
     found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
              and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
     assert found == set(_EXACT_BY_SANDWICH)
+    exact = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT}
+    assert set(_SANDWICH_BESIDE_EQUALITIES) <= exact - found
 
 
 _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text

@@ -4,10 +4,12 @@
      l2norm      n eps hasGain(0|1) [g[n]] x[n]            -> y[n]
      rmsnorm_vjp n eps hasGain(0|1) [g[n]] dy[n] x[n]      -> dx[n]
      l2norm_vjp  n eps hasGain(0|1) [g[n]] dy[n] x[n]      -> dx[n]
+     l2norm_clamp     n eps hasGain(0|1) [g[n]] x[n]       -> y[n]
+     l2norm_clamp_vjp n eps hasGain(0|1) [g[n]] dy[n] x[n] -> dx[n]
      layernorm   n eps hasGain(0|1) [g[n]] x[n]            -> y[n]
      layernorm_vjp n eps hasGain(0|1) [g[n]] dy[n] x[n]    -> dx[n]
-   (the gain, when present, comes first: the vjp ops use `rmsnormGainVjp` / `l2normGainVjp` / `layernormGainVjp`,
-   and without a gain `rmsnormVjp` / `l2normVjp` / `layernormVjp` with u = dy)
+   (the gain, when present, comes first: the vjp ops use `rmsnormGainVjp` / `l2normGainVjp` / `l2normClampGainVjp` /
+   `layernormGainVjp`, and without a gain `rmsnormVjp` / `l2normVjp` / `l2normClampVjp` / `layernormVjp` with u = dy)
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops.Norm
@@ -39,6 +41,22 @@ def run : String → Parser (List Float)
     else
       let dy ← vector n; let x ← vector n
       pure (values (l2normVjp eps dy x))
+  | "l2norm_clamp" => do
+    let n ← nat; let eps ← float; let hasGain ← nat
+    if hasGain == 1 then
+      let g ← vector n; let x ← vector n
+      pure (values (l2normClampGain eps g x))
+    else
+      let x ← vector n
+      pure (values (l2normClamp eps x))
+  | "l2norm_clamp_vjp" => do
+    let n ← nat; let eps ← float; let hasGain ← nat
+    if hasGain == 1 then
+      let g ← vector n; let dy ← vector n; let x ← vector n
+      pure (values (l2normClampGainVjp eps g dy x))
+    else
+      let dy ← vector n; let x ← vector n
+      pure (values (l2normClampVjp eps dy x))
   | "layernorm" => do
     let n ← nat; let eps ← float; let hasGain ← nat
     if hasGain == 1 then

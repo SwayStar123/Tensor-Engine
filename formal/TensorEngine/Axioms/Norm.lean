@@ -25,5 +25,23 @@ namespace TensorEngine
 #print axioms normalized_residual_forward_scaling_holds
 #print axioms normalized_residual_backward_identity_holds
 #print axioms normalized_residual_backward_scaling_holds
+#print axioms norm_floor_output_identity_holds
+#print axioms norm_floor_output_scaling_holds
+#print axioms norm_floor_change_identity_holds
+#print axioms norm_floor_change_scaling_holds
+#print axioms norm_floor_backward_identity_holds
+#print axioms norm_floor_backward_scaling_holds
+#print axioms centred_norm_floor_backward_identity_holds
+#print axioms centred_norm_floor_backward_scaling_holds
+#print axioms norm_floor_entries_identity_holds
+#print axioms norm_floor_entries_scaling_holds
+#print axioms clamped_norm_floor_output_identity_holds
+#print axioms clamped_norm_floor_output_scaling_holds
+#print axioms clamped_norm_floor_change_identity_holds
+#print axioms clamped_norm_floor_change_scaling_holds
+#print axioms clamped_norm_floor_backward_identity_holds
+#print axioms clamped_norm_floor_backward_scaling_holds
+#print axioms clamped_norm_floor_entries_identity_holds
+#print axioms clamped_norm_floor_entries_scaling_holds
 
 end TensorEngine

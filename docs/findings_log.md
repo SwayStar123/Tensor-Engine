@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — The floor-bound norm, proved: what is two-sided below eps and what is only an upper bound
+
+O25. For the executed rms / l2 / layer norms with a per-channel gain (lo <= g_i^2 <= hi) and m <= eps: the output is
+x / sqrt(eps) within 2 hi / lo (two-sided, the lower side resting on the gain staying away from 0, stated); the backward
+is u / sqrt(eps) within the factor 8 for rms and l2 with no radial-share assumption (below eps nothing is projected
+out), so a floor-bound rms / l2 norm no longer states `bounded radial share`; in dy and the gain's scale it is two-sided
+only under the same gain premise (x = 0, g = (1, 1/N), dy = (0, 1): both scales order 1, the gradient order 1/N). A
+clamped l2 norm (x / max(|x|, eps)) is not the additive one below eps (x = (1/4, 0), eps = 1/4: ms 1/2 > ms(x) / eps):
+on |x| <= eps it is exactly g x / eps (torch's clamp_min passes no gradient at the tie), its own claims. The gain
+gradient reads the norm's own output entries. Only upper bounds: an input change (two-sided with both endpoints on
+the floor) and the centred norm's backward (its lower side needs the centred share). The proofs found one rule
+error: an l2 gain's own update on the floor was read at mu + x + size / 2 (the vector length counted twice); it is
+mu + x, the floor output with the update as its gain, and the rule now reads that claim. The floor delta and
+gain-gradient theorems are local rule readings, unwired at graph level (`graph_sound` still excludes a floor-bound
+norm's change; todo O25).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

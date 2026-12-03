@@ -7,6 +7,7 @@ import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge2
 import TensorEngine.Proofs.RuleCheck.Bridge3Basic
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.NormFloor
 import TensorEngine.Proofs.RuleCheck.PerOp6
 
 set_option linter.unusedSimpArgs false
@@ -41,6 +42,10 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   | normL2 hk hfb hl ho hw hx hn h0 K hid =>
     exact slots1 (backward_norm_l2_sound hr op hk hfb hl _ ho _ _ g _ _ _ _ a
     {} out s' h _ qg _ _ _ hg hw hx hn h0 K hid)
+  | normFloor hk hfb hll hσ hw h0 K hid =>
+    exact slots1 (backward_norm_floor_sound hr op hk hfb hll _ _ g _ _ hσ _ a {} out s' h _ qg _ hg hw h0 K hid)
+  | normFloorCentred hk hfb hl hσ hw h0 K hid =>
+    exact slots1 (backward_norm_floor_centred_sound hr op hk hfb hl _ _ g _ _ hσ _ a {} out s' h _ qg _ hg hw h0 K hid)
   | softmax hk hkeys hn h0 K hid =>
     exact slots1 (backward_softmax_sound hr op hk _ hkeys _ g _ _ a {} out s' h _ qg _ hg hn h0 K hid)
   | mul hk hx hy h0 hidx hidy =>

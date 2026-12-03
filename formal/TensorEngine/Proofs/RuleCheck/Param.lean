@@ -202,10 +202,10 @@ theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
       (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
 
 /-- A norm's gain broadcast over n copies: its gradient Σ_c dy_c x̂_c (claims.GAIN_PARAM_GRADIENT), x̂ the normalised
-    input (the model's l2 shift: unit for RMS, D^-1/2 for unit-L2; `hl2`); n² of one copy's where the copies are
-    identical (`initCoherent`). -/
+    input (`hent`, the model's `normEntries`: unit for RMS, D^-1/2 for unit-L2; below eps the input over sqrt(eps),
+    claims.NORM_FLOOR_ENTRIES); n² of one copy's where the copies are identical (`initCoherent`). -/
 theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
-    (hfb : op.floorBound = false) (a : Assumptions) (xact : Exp) (hl2 : l2Shift op = pure xact) (xs : List Exp)
+    (a : Assumptions) (xact : Exp) (xs : List Exp) (hent : normEntries op xs = pure xact)
     (g f : Exp) (s : Effects) (m : Exp) (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (h : (paramActivation op xs a f).run s = .ok (m, s'))
     (q qg qx n qm : ℝ → ℝ) (hg : Upper A r qg g) (hqx : Upper A r qx xact)
@@ -220,14 +220,14 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   have nb : Nonneg (fun N => n N ^ 2 * qx N * qm N + n N * qx N) :=
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
   by_cases hi : initCoherent op a = true
-  · simp [paramActivation, hk, hfb, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  · simp [paramActivation, hk, hm, hent, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
       Gen.paramActivationRules, maxList] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
       K (fun N hN => by simpa [hi] using hid N hN)
   replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
     simpa [hi] using hid N hN
-  simp [paramActivation, hk, hfb, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  simp [paramActivation, hk, hm, hent, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
   cases mean with
   | none =>
@@ -242,6 +242,25 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp))
       (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1) h0.1 nb) K
       (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
+
+
+/-- `param_activation_norm_sound` on the floor-bound branch: the normalised entries are claims.NORM_FLOOR_ENTRIES's
+    x / sqrt(eps) (a clamp's x / eps, CLAMPED_NORM_FLOOR_ENTRIES), of the input's scale (`hqx`, the input's mean
+    square; centred for a layer norm). Not wired into the graph-level bridge: graph-level soundness of a floor-bound
+    norm's gain gradient is open. -/
+theorem param_activation_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hfb : op.floorBound = true) (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
+    (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
+    (h : (paramActivation op (x :: xr) a f).run s = .ok (m, s'))
+    (q qg qx n qm : ℝ → ℝ) (hg : Upper A r qg g) (hqx : Upper A r qx x)
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut)) (hqm : OptScale A r qm mean)
+    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qm) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N) *
+      qx N))) : Upper A r q (g.add m) :=
+  param_activation_norm_sound hr op hk a (Exp.one.add x) (x :: xr)
+    (by cases hcl : op.clamp <;> simp [normEntries, hfb, hcl, nth, need, NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_ENTRIES,
+      Claim.exponent, Claim.termValue]) g f s m s' mean hm h
+    q qg qx n qm hg (upper_of_val_eq hqx (by simp)) hn hqm h0 K hid
 
 
 /-- A lerp weight or a normalised residual's step: its gradient is the residual factor times Σ_c dy_c (b_c - a_c)

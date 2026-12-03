@@ -2,6 +2,8 @@
 `primcheck_norm`, helpers: tests/lean_runner.py) against `tensor_engine.torch_ops.norm` (float64):
 
   * `l2norm` (+ gain): the forward of `torch_ops.norm(kind="l2")`;
+  * `l2norm_clamp` / `l2norm_clamp_vjp` (+ gain): `torch_ops.norm(kind="l2", clamp=True)` and its backward, on both
+    sides of the clamp's threshold and at it;
   * `layernorm` (+ gain): the forward of `torch_ops.norm(kind="layer")`;
   * `rmsnorm_vjp` / `l2norm_vjp` / `layernorm_vjp` (with and without gain): the backward maps, against `torch.autograd.grad` of
     `torch_ops.norm` itself w.r.t. x (the gradient the engine's graph executes), never a reimplementation.
@@ -27,10 +29,10 @@ PRIMCHECK = "primcheck_norm"
 EPS = 1e-12      # torch_ops.norm's default
 
 
-def _grad(x, dy, n_over, gain, kind, eps=EPS):
+def _grad(x, dy, n_over, gain, kind, eps=EPS, clamp=False):
     """torch autograd: the gradient w.r.t. x of <dy, norm(x)> (the executed backward)."""
     x = x.clone().requires_grad_(True)
-    y = torch_ops.norm(x, tuple(range(-n_over, 0)), gain, eps, kind)
+    y = torch_ops.norm(x, tuple(range(-n_over, 0)), gain, eps, kind, clamp)
     (grad,) = torch.autograd.grad(y, x, grad_outputs=dy)
     return grad
 
@@ -117,6 +119,33 @@ def test_l2norm_backward(lean):
         ss = x.pow(2).sum()
         no_eps = dy[0, 0] / ss.sqrt() - x * (dy[0, 0] @ x) / ss.sqrt() ** 3
         assert (outs[i] - no_eps).abs().max() > 1e3 * TOL
+
+
+def test_l2norm_clamp(lean):
+    """The clamped l2 norm and its backward below, above and at |x| = eps: torch's clamp_min passes no gradient at its
+    threshold, so at the tie the executed backward is the floor's u / eps, as `l2normClampVjp` has it."""
+    gen = torch.Generator().manual_seed(26)
+    eps = 0.25
+    tie = torch.tensor([0.25, 0.0], dtype=torch.float64)
+    xs = [tie, torch.tensor([0.1, -0.05], dtype=torch.float64), _randn(gen, 5), _randn(gen, 5, scale=0.01),
+          torch.zeros(3, dtype=torch.float64)]
+    cases, refs = [], []
+    for x in xs:
+        n = x.numel()
+        dy = _randn(gen, 1, 1, n)
+        for gain in (None, _randn(gen, n)):
+            weight = ["0"] if gain is None else ["1", *floats(gain)]
+            cases.append(["l2norm_clamp", str(n), *floats(eps), *weight, *floats(x)])
+            refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), gain, eps, "l2", clamp=True))
+            cases.append(["l2norm_clamp_vjp", str(n), *floats(eps), *weight, *floats(dy), *floats(x)])
+            refs.append(_grad(x.view(1, 1, n), dy, 1, gain, "l2", eps, clamp=True))
+    outs = lean(cases)
+    _check(outs, refs, "clamped l2norm")
+    # the comparison can see the tie's convention: the sphere's backward there differs at O(1)
+    dy = torch.tensor([1.0, 1.0], dtype=torch.float64)
+    (at_tie,) = lean([["l2norm_clamp_vjp", "2", *floats(eps), "0", *floats(dy), *floats(tie)]])
+    sphere = (dy - tie * (dy @ tie) / eps ** 2) / eps
+    assert (at_tie - dy / eps).abs().max() < TOL and (at_tie - sphere).abs().max() > 1
 
 
 def test_layernorm_forward(lean):
