@@ -1666,6 +1666,8 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
                                             ratios={"width": ratio}), seeds=SEEDS)
         assert ("norm" in found.held) is held and found.confirmed is held
         assert found.held_at == Confirmed(found.held, {"width": ratio})
+        assert norm_eps_dominance(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
+                                               ratios={"width": ratio}), seeds=1).at == {"width": ratio}
     with pytest.raises(ValueError, match="floor_branch reads the base build"):     # a base-build check
         floor_branch(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4, ratios={"width": 2}))
     from tensor_engine.parameterization import PastCrossover
@@ -2366,20 +2368,42 @@ def test_sources_moving_zero_and_up_along_an_axis_hide_it_from_the_record_not_fr
     """Two exact sources of `_stack`'s read keys (synthetic orders: no derived forward rises, the stability rows keep
     activations O(1), so the shipped primitives give no source a rising order): both fall like n^-1, one is flat and
     one rises like L along depth. The keys' moment reads the least order per axis, so depth (orders 0 and +1) gets no
-    record; the crossover is larger-only, and a build at the base width and half the depth is refused all the same."""
+    record; the crossover is larger-only, and its `PastCrossover` (as `parameterize` converts it, `_past`) refuses a
+    build at the base width and half the depth all the same."""
+    from dataclasses import replace
     from tensor_engine import solve
-    from tensor_engine.parameterization import PastCrossover
+    from tensor_engine.parameterization import _past
     stack = derive_for(_stack(), ADAM)
     fwd = {t: stack.forward[t.name] for t in stack.graph.tensors.values() if t.name in stack.forward}
     start, keys = (stack.graph.tensors[name] for name in ("start", "Wa"))
     exact = {start: Base(1e-5, EXACT), keys: Base(2e-5, EXACT)}
+    moved = {start: Mono.of(width=-1), keys: Mono.of(width=-1, depth=1)}
     with mock.patch.object(solve, "declared_base", lambda t, graph=None: exact.get(t, declared_base(t, graph))):
-        found = solve._eps_crossovers(stack.graph, fwd | {start: Mono.of(width=-1), keys: Mono.of(width=-1, depth=1)})
+        found = solve._eps_crossovers(stack.graph, fwd | moved)
     (read,) = found["forward", "reada"]
     assert read.axis == "width" and read.larger_only
-    end = PastCrossover(("lr",), "reada", "width", "past", read.crossover, "eps-dominated", Fraction(-1, 2),
-                        (("width", read.leading),), larger_only=read.larger_only)
+    synthetic = replace(stack, forward={**stack.forward, **{t.name: order for t, order in moved.items()}},
+                        crossovers={("forward", "reada"): (read,)})
+    (end,) = _past(synthetic, {("forward", "reada"): ("lr",)})
+    assert end.larger_only and dict(end.orders).get("depth", 0) == 0
     assert crossings([end], {"width": 1, "depth": 0.5})[0] and not crossings([end], {"width": 1, "depth": 2})[0]
+
+
+@pytest.mark.parametrize("name", ["__or__", "__and__", "__sub__", "__xor__", "__ror__", "__rand__", "__rsub__",
+                                  "__rxor__", "union", "intersection", "difference", "symmetric_difference", "copy"])
+def test_every_set_result_of_a_confirmed_keeps_its_build(name):
+    """Each frozenset method of a `Confirmed` gives the frozenset result bound to its build, and refuses a reading of
+    another build or a bare set (whose premises would then be confirmed at any build)."""
+    from tensor_engine.parameterization import Confirmed
+    held, other = Confirmed({"h", "k"}, {"width": 2}), Confirmed({"k"}, {"width": 2})
+    operands = () if name == "copy" else (other,)
+    reflected = name.startswith("__r")
+    plain = getattr(frozenset, name.replace("__r", "__", 1))(*(
+        (frozenset(other), frozenset(held)) if reflected else (frozenset(held), *map(frozenset, operands))))
+    assert getattr(held, name)(*operands) == Confirmed(plain, {"width": 2})
+    for foreign in ([] if name == "copy" else [Confirmed({"k"}, {"width": 4}), frozenset({"k"})]):
+        with pytest.raises(TypeError, match="only readings of one build combine"):
+            getattr(held, name)(foreign)
 
 
 def test_a_premise_is_confirmed_only_at_the_build_its_reading_was_taken_at():

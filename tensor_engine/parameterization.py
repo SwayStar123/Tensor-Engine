@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
+from functools import partialmethod
 
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -108,22 +109,25 @@ class Confirmed(frozenset):
     def __reduce__(self):
         return Confirmed, (frozenset(self), self.at)
 
-    def __or__(self, other) -> "Confirmed":
-        return self._joined(other, frozenset.__or__)
-
-    def __and__(self, other) -> "Confirmed":
-        return self._joined(other, frozenset.__and__)
-
-    __ror__, __rand__ = __or__, __and__
-
-    def _joined(self, other, op) -> "Confirmed":
-        if not (isinstance(other, Confirmed) and other.at == self.at):
-            raise TypeError(f"Confirmed at {self.at} joined with {other!r}: only readings of one build combine")
-        return Confirmed(op(frozenset(self), frozenset(other)), self.at)
+    def _joined(self, op: str, reflected: bool, *others) -> "Confirmed":
+        """frozenset's ``op`` (``reflected``: with ``self`` last), bound to the same build: only readings of one
+        build combine."""
+        if not all(isinstance(other, Confirmed) and other.at == self.at for other in others):
+            raise TypeError(f"Confirmed at {self.at} joined with {others!r}: only readings of one build combine")
+        sets = [frozenset(other) for other in others]
+        operands = (*sets, frozenset(self)) if reflected else (frozenset(self), *sets)
+        return Confirmed(getattr(frozenset, op)(*operands), self.at)
 
     def confirms(self, ratios: Mapping[str, float]) -> bool:
         """Whether it was read at the build ``ratios`` (each axis's ratio to the base build)."""
         return self.at == _moved(ratios)
+
+
+_JOINS = {**{name: (name, False) for name in ("__or__", "__and__", "__sub__", "__xor__", "union", "intersection",
+                                             "difference", "symmetric_difference", "copy")},
+         **{f"__r{name}__": (f"__{name}__", True) for name in ("or", "and", "sub", "xor")}}
+for _name, (_op, _reflected) in _JOINS.items():      # every frozenset result of a Confirmed keeps its build
+    setattr(Confirmed, _name, partialmethod(Confirmed._joined, _op, _reflected))
 
 
 def _moved(ratios: Mapping[str, float]) -> dict[str, float]:
@@ -270,13 +274,13 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> tuple[Stated, ...]:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on;
-    else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients applied
-    there. ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps
+    else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients
+    applied there. ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps
     (`CheckReading.held_at` of `validate.upstream_floor_rows` or `validate.own_floor_rows` there, either: the same
     statistic), checked against that build; a bare frozenset only confirms premises, at the caller's obligation to
     have read it there. ``reference``: the build the base values hold at, ``steps``: the run's steps there."""
     crossed, told = crossings([p for p in rule.past_crossover if set(p.fields) & set(fields)], ratios, confirmed,
-                           reference, steps)
+                              reference, steps)
     if crossed:
         off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}" for p in crossed]
         hint = "".join(f"; {p.tensor} is admitted where `validate.own_floor_rows` executed at this build (the "
@@ -288,8 +292,8 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
 
 
 def crossings(crossovers, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
-           reference: Mapping[str, float] | None = None,
-           steps: Steps = None) -> tuple[list[PastCrossover], tuple[Stated, ...]]:
+              reference: Mapping[str, float] | None = None,
+              steps: Steps = None) -> tuple[list[PastCrossover], tuple[Stated, ...]]:
     """The ``crossovers`` a build at ``ratios`` (to the base build, where the branch is selected; every axis the
     moment moves on named, else refused) may lie off the branch of, and what it rests on past those its own rows admit
     it past (`assumptions.own_floor_rows`: ``confirmed`` a `Confirmed` naming the divisor at that build). Off: the

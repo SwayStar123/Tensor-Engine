@@ -1941,8 +1941,9 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
     """``d`` with each underived crossover location of a divisor ``on_branch`` (its rows on its branch at every
-    measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds, at
-    smaller sizes too (read, not a `Crossover.larger_only` lower side)."""
+    measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds. The
+    measured sweep includes its smaller builds, so the rows executed there discharge `Crossover.larger_only`'s caveat
+    (the one place a larger-only branch is read as holding below the base)."""
     if not on_branch:
         return d
     return replace(d, crossovers={key: tuple(
