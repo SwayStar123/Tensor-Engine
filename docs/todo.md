@@ -251,9 +251,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
-    (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so a crossing's
-    counts (and its constant, L or 1) are read at stretch middles (`_lifted_crossings`); R below one per lag is
-    unknown, not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and
+    (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so where R may tie a
+    meeting's pair a crossing's counts are read at stretch middles and its constant is undetermined
+    (`_lifted_crossings`); a double root or unsplit near-tangency of R L is refused; R below one per lag is unknown,
+    not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and
     up to a minute at 0.99999, and one near-tied meeting about a minute at 0.999.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s

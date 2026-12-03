@@ -286,7 +286,8 @@ class SchedulePiece:
 def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLaw, level: float,
                   shape: tuple[SchedulePiece, ...]) -> float:
     """The final stalled fraction of a piecewise monotone schedule (a value may jump where arcs join: step decay),
-    inverted arc by arc."""
+    inverted arc by arc past `stall_ratio`'s limit. That limit is evaluated in float (libm erf / erfc, not enclosed),
+    so only the inversion past it is exact; a diagnostic, it enters no derivation verdict or emitted coefficient."""
     if not math.isfinite(peak_ratio) or peak_ratio <= 0:
         raise ValueError("peak ratio must be positive and finite")
     if not shape or shape[0].start != 0 or shape[-1].end != 1:
