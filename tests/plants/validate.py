@@ -428,7 +428,10 @@ PLANTS = {
               raises=ValueError),
         # past its work budget, Cantelli's bound above the level is undecided: unmeasured, not a pass
         Plant(lambda: _unlawed(uniform_ids, ids._shipped(), "COLLISION_WORK"), lambda: uniform_ids(ids._shipped()),
-              fired=lambda r: "undecided" in str(r.unmeasured), silent=lambda r: r.confirmed)),
+              fired=lambda r: "undecided" in str(r.unmeasured), silent=lambda r: r.confirmed),
+        # one id input refutes its op beside another that cannot reject
+        Plant(lambda: ids.two_inputs(ids.OUTCOMES["refuted"], ids.OUTCOMES["undecided"]),
+              lambda: ids.two_inputs(ids.OUTCOMES["confirmed"], ids.OUTCOMES["confirmed"]))),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),

@@ -4,17 +4,20 @@ point, a Zipf law refutes exactly the lookups reading it, on the shipped model a
 declared data are unmeasured."""
 import itertools
 import math
-from collections import Counter
+from collections import Counter, namedtuple
 from fractions import Fraction
+from unittest import mock
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
+from torch.nn import functional as F_
 
 from tensor_engine import ADAM, derive, derive_for, parameterize, validate
 from tensor_engine.assumptions import SPREAD_IDS, UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
+from tensor_engine.graph import ONE_HOT
 from tensor_engine.model_zoo import models as M
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _cantelli, _collision_tail, _p_value,
                                     collision_p_value, uniform_ids)
@@ -116,8 +119,31 @@ def test_beyond_the_work_budget_the_p_value_is_cantelli_s_bound_and_undecided_ab
     assert bound.method == "Cantelli bound" and bound == float(_cantelli(6, 4, [(3, Fraction(1, 3))])) > exact
     assert bound.least == 0 and exact.least <= exact <= math.nextafter(exact.least, 1), "an exact tail's is itself"
     assert dict(uniform_ids(_shipped()).unmeasured) == {"embed": (
-        "undecided: p in [0, 1] (Cantelli bound) about the level 0.05, the exact tail past COLLISION_WORK = 0 word "
-        "products")}
+        "tokens: undecided: p in [0, 1] (Cantelli bound) about the level 0.05, the exact tail past COLLISION_WORK = 0 "
+        "word products")}
+
+
+def test_the_extreme_tail_is_charged_to_the_work_budget(monkeypatch):
+    """All one id, as `uniform_ids` reads every input's power: past the budget (0 here; or 100000 ids under a declared
+    law of 50000 distinct weights, whose exact tail would take that many large powers) Cantelli's bound, not the
+    exact tail computed outside it."""
+    law = np.array([0.5, 0.25, 0.25])
+    monkeypatch.setattr(validate, "COLLISION_WORK", 0)
+    bound = collision_p_value(np.zeros(5, dtype=int), 3, law)
+    assert bound.method == "Cantelli bound" and bound.least == 0 and bound >= 0.5 ** 5 + 2 * 0.25 ** 5
+    monkeypatch.undo()
+    big, works = _zipf_law(50_000), []
+    assert len(set(big.tolist())) > 40_000
+    monkeypatch.setattr(validate, "_power_work", lambda n, bases, real=validate._power_work: works.append(
+        real(n, bases)) or works[-1])
+    p = collision_p_value(np.zeros(100_000, dtype=int), 50_000, big)
+    assert works[0] > validate.COLLISION_WORK and p.method == "Cantelli bound" and p < ERROR_RATE
+    distinct = torch.tensor([[0, 1, 2]])           # all one id: exact tail 1/49 below the level 0.025, Cantelli's 1/19
+    assert two_inputs(distinct, distinct, 7).confirmed
+    monkeypatch.setattr(validate, "COLLISION_WORK", 0)
+    assert two_inputs(distinct, distinct, 7).unmeasured["site"].startswith(
+        "a: the sample may not reject: 3 ids all one id would have p 0.0526 (Cantelli bound), not below the level "
+        "0.025")
 
 
 def test_a_large_sample_is_bounded_not_refused():
@@ -243,7 +269,44 @@ def test_a_batch_repeated_over_seeds_is_one_draw():
 def test_a_sample_that_cannot_reject_is_unmeasured():
     """One id, at every seed: no outcome has a collision, so no p falls below the level."""
     found = uniform_ids(_module(lambda model: (torch.zeros(1, 1, dtype=torch.long),)))
-    assert found.unmeasured["embed.weight"].startswith("the sample cannot reject: 1 ids") and not found.margins
+    assert found.unmeasured["embed.weight"].startswith("embed_ids: the sample cannot reject: 1 ids")
+    assert not found.margins
+
+
+Input = namedtuple("Input", "name encoding dims ids")
+TwoIds = namedtuple("TwoIds", "output inputs")
+SITE = TwoIds(Input("site", None, (), None), (Input("a", ONE_HOT, ("v",), None), Input("b", ONE_HOT, ("v",), None)))
+# uniform ids, all one id, and one id (a sample that cannot reject)
+OUTCOMES = {"confirmed": torch.randint(0, VOCAB, (1, 64), generator=torch.Generator().manual_seed(0)),
+            "refuted": torch.zeros(1, 64, dtype=torch.long), "undecided": torch.zeros(1, 1, dtype=torch.long)}
+
+
+def two_inputs(first: torch.Tensor, second: torch.Tensor, size: int = VOCAB):
+    """`uniform_ids` of one op reading two id inputs over ``size`` ids, executed as ``first`` and ``second``."""
+    class Executed:
+        derivation, inputs_are_data = None, True
+
+        @staticmethod
+        def executions(ops, seed):
+            return {SITE: [([F_.one_hot(ids, size).float() for ids in (first, second)], None, None)]}
+    with mock.patch.object(validate, "_lookup_reads", lambda d: {SITE: [0, 1]}):
+        return uniform_ids(Executed())
+
+
+@pytest.mark.parametrize("first,second", list(itertools.product(OUTCOMES, repeat=2)))
+def test_an_op_s_inputs_combine_refuted_over_undecided_over_confirmed(first, second):
+    """A refuting input refutes its op whatever the other reads, an unread one noted beside it; else an undecided
+    input leaves it unmeasured, each unread input named; else it is confirmed."""
+    found, kinds = two_inputs(OUTCOMES[first], OUTCOMES[second]), (first, second)
+    unread = [t for t, kind in zip("ab", kinds) if kind == "undecided"]
+    if "refuted" in kinds:
+        assert found.refuted == ("site",) and not found.unmeasured
+        assert [t for t in "ab" if f"{t} unread: the sample cannot reject" in found.notes["site"]] == unread
+    elif unread:
+        assert not found.margins and [t for t in "ab" if f"{t}: the sample cannot reject" in found.unmeasured[
+            "site"]] == unread
+    else:
+        assert found.confirmed
 
 
 class Hashed(nn.Module):

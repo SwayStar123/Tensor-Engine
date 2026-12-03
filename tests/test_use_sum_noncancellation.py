@@ -216,6 +216,19 @@ def test_a_shift_below_the_float_range_bounds_by_one():
         assert lo <= exact <= min(hi, chernoff)
 
 
+def test_the_chernoff_bound_holds_whatever_libm_returns(monkeypatch):
+    """With no binned law, Chernoff's bound decides alone: it holds 64 aligned two-unit examples' exact tail 2**-64,
+    and keeps 4 of them (exact tail 1/16) above the level, though libm's exp returns half and its log one less: libm
+    only picks the rate."""
+    monkeypatch.setattr(validate, "SIGN_LAW_BITS", 0)
+    for module, name, wrong in ((np, "exp", lambda f: lambda x: f(x) / 2), (math, "exp", lambda f: lambda x: f(x) / 2),
+                                (np, "log", lambda f: lambda x: f(x) - 1), (math, "log", lambda f: lambda x: f(x) - 1)):
+        monkeypatch.setattr(module, name, wrong(getattr(module, name)))
+    upper, lower, formed = _sign_flip_bounds([np.ones((2, 2))] * 64, ERROR_RATE)
+    assert not formed and Fraction(1, 2 ** 64) <= upper[2] and lower == (1 - upper[2], 1, 1)
+    assert coherence_p_values([np.ones((2, 2))] * 4, ERROR_RATE)[0] >= 1 / 16 > ERROR_RATE
+
+
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
 def test_sign_flip_null_requires_finite_square_matrices(gram):
     with pytest.raises(ValueError, match="finite square Gram matrices"):
