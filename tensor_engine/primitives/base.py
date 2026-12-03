@@ -2495,13 +2495,14 @@ def pairwise_contractions(t) -> tuple:
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
 
 
-def key_axis(t) -> bool | None:
+def key_axis(t, found: dict | None = None) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
     whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
-    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
+    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike). ``found``: the
+    answers so far, shared by a pass over one graph."""
     from . import of
-    found: dict = {}
+    found = {} if found is None else found
     stack = [t]
     while stack:
         x = stack[-1]

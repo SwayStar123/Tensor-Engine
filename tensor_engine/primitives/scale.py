@@ -16,7 +16,7 @@ from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITI
                    OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
                    multiplied_ceiling, passes, rescaled,
                    same_axes)
-from .offset import _constant, table_rows
+from .offset import _constant, table_rows, within
 
 
 def _multiplier(primitive, op, step):
@@ -203,7 +203,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:
-            table = _table(op, xs[0], ctx)
+            table = within(op, xs[0], _table(op, xs[0], ctx))
             value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
             return value * ctx.factor(op)
         return xs[0] * ctx.factor(op)

@@ -17,14 +17,15 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
                            finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
+from tensor_engine.assumptions import BACKWARD_ALIGNMENT, EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
+from tensor_engine.errors import (CertificateValidationError, DerivationError, OpenBranchConstants,
+                                  UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
@@ -41,6 +42,7 @@ from tensor_engine.primitives import softmax
 from tensor_engine.primitives.softmax import causal_narrows, check_rows, row_count, sink_count, sink_noise_count
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
+from tensor_engine.rulelang import NOTHING, ONE_, Attr, Input, Need, RuleSet, Under, semantics
 from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
                                transform_rule_data)
@@ -50,7 +52,8 @@ from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_causal_rows import _shaped
-from tests.test_claims_attention import _one_key_attention, _op, _rectangular, _sequence_attention
+from tests.test_claims_attention import (_executed, _one_key_attention, _op, _rectangular, _sequence_attention, _tabled,
+                                         _thin_attention)
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -604,6 +607,14 @@ def _rows_on_ray(queries: Mono):
     return check_rows(_shaped(queries).along({"seq": Fraction(-1)}))
 
 
+def _stated_over(count):
+    """A linear use's input, read under an assumption about a sum over ``count``."""
+    g = Graph()
+    op = g.linear(g.input("x", g.dim("d")), g.dim("out"), "w").producer
+    rule = RuleSet("t", Under((BACKWARD_ALIGNMENT,), Input(0), over=count), NOTHING, ())
+    return semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
+
+
 def _causal_narrows(graph: Graph):
     """`causal_narrows` of ``graph``'s softmax over its contraction's own counts (`base.consume` reads it only at
     counts equal to the softmax's, so keys outgrowing their queries reach it only here)."""
@@ -660,6 +671,13 @@ PRIMITIVE_CHECKS = {
               raises=DerivationError),
         Plant(lambda: _sequence_attention(queries="thin", keys="grid"),
               lambda: _sequence_attention(queries="thin", keys="fixed"), raises=DerivationError)),
+    # a buffer added to the keys along an axis they lack
+    "tensor_engine.primitives.offset:within": Plant(
+        lambda: _executed(_thin_attention(keys=_tabled((1, 1, "T", 1))), 5),
+        lambda: _executed(_thin_attention(keys=_tabled((1, "T", 1, 1))), 5), raises=UnsupportedMeasurementError),
+    # a count Lean never reads that needs an attribute the reading does not
+    "tensor_engine.rulelang.semantics:_python_only": Plant(
+        lambda: _stated_over(Need(Attr("support"), "support")), lambda: _stated_over(ONE_), raises=RuntimeError),
     "tensor_engine.primitives.base:per_entry_support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),

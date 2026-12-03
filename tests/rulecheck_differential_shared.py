@@ -78,7 +78,8 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_coverage import (dropout_both_kinds, memory_values_attention, rope_on_fixed_input,
+                                   shared_qk_attention)
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -562,6 +563,7 @@ GRAPHS = {
     "mlp2_sqrt": sqrt_of_floored_graph,
     "upstream_tails": upstream_tails_graph,
     "shared_qk_attention": shared_qk_attention,
+    "memory_values_attention": memory_values_attention,
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
 }
@@ -1851,6 +1853,29 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 
 
 @requires_lean
+def test_lean_takes_the_pair_flag_arms_python_takes():
+    """Lean reads a contraction's and an attend's `whole_pairs` and an attend's `axes_match` as Python does, true and
+    false. Under the guard the aligned and the two-term claims read alike (`rulelang.aligned_reading`), so no answer
+    tells either field's arms apart: only this does. Either field sent as 0 fails."""
+    graphs = ("shared_qk_attention", "memory_values_attention", "frontier_sink_softmax")
+    queries = _flag_queries(graphs)
+    seen = {(flag, re.search(r" kind=(\w+) ", q).group(1), read[flag])
+            for q, (rule, read) in queries.items() if rule == "backward"
+            for flag in ("whole_pairs", "axes_match") if flag in read}
+    pairwise = {(flag, kind, value) for flag, kind, value in seen if kind in ("contract", "attend")}
+    assert pairwise == {(flag, kind, value) for flag, kind in (("whole_pairs", "contract"), ("whole_pairs", "attend"),
+                                                               ("axes_match", "attend")) for value in (False, True)}
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    for flag in ("whole_pairs", "axes_match"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            assert _flag_mismatches(_flag_queries(graphs)), flag
+
+
+@requires_lean
 @READS
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
@@ -2840,8 +2865,9 @@ def _attribute_accesses(active_reads):
     premises = semantics.premises
 
     def unrecorded(flag):
-        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
+        # a flag the protocol carries in one field, its arms' claims reading alike: its reads have no answer witness,
+        # its value is the witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
+        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_takes_the_pair_flag_arms_python_takes`)
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:
@@ -2871,7 +2897,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "whole_pairs"):
+        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "whole_pairs", "axes_match"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         patch.setattr(semantics, "premises", stated_only)

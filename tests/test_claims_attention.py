@@ -706,11 +706,12 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
 def _laid_out(g: Graph, name: str, how: str) -> Tensor:
     """A dense input ``name`` of ``g`` with its own position axes: one of an extent "unrecorded" or recorded as "one"
     position; "split" (one position, then the sequence's); the sequence's, then one more: a "grid" (the sequence's
-    again), "open" (of no recorded extent), "fixed" (4) or "thin" (1)."""
+    again), "open" (of no recorded extent), "fixed" (4) or "thin" (1); "shared": the sequence's and no example axis."""
     t = g.input(name, g.dims["width"], encoding="dense")
     own = ("input", name, 1)
-    t.layout = ("batch", *{"unrecorded": (own,), "one": (own,), "split": (1, g.seq), "grid": (g.seq, g.seq),
-                           "open": (g.seq, ("input", name, 2)), "fixed": (g.seq, 4), "thin": (g.seq, 1)}[how], *t.dims)
+    lead = {"unrecorded": (own,), "one": (own,), "split": (1, g.seq), "grid": (g.seq, g.seq),
+            "open": (g.seq, ("input", name, 2)), "fixed": (g.seq, 4), "thin": (g.seq, 1), "shared": (g.seq,)}[how]
+    t.layout = (*(() if how == "shared" else ("batch",)), *lead, *t.dims)
     if how == "one":
         g.position_extents[(name, 1)] = (1, Mono())
     return t
@@ -1204,6 +1205,138 @@ def test_an_operand_with_positions_the_other_lacks_is_refused_on_either_side_of_
             assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(graph, "contract"), a)
             assert (1, NO_LOCAL_CONCENTRATION) in _stated(_op(graph, "attend"), a)
     _assert_credit_given(_sequence_attention(queries="thin", keys="fixed", values="thin"))
+
+
+def _thin_attention(**through) -> Graph:
+    """Self-attention over tokens laid out (batch, seq, 1, width) whose "keys", "scores" or "weights" pass through
+    ``through[...]`` (graph, tensor) -> tensor before they are read."""
+    g = Graph(seq=Mono.of(seq=1))
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.input("tokens", width, encoding="dense")
+    x.layout = ("batch", g.seq, 1, width)
+
+    def passed(what: str, t: Tensor) -> Tensor:
+        return through[what](g, t) if what in through else t
+    q, k, v = (g.linear(x, head, f"W_{name}") for name in "qkv")
+    scores = passed("scores", g.contract(q, passed("keys", k), over=head, name="scores"))
+    weights = passed("weights", g.softmax(scores, "probs", mask="none"))
+    g.loss(g.linear(g.attend(weights, v, "attended"), classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _tabled(shape: tuple):
+    """Adds a fixed table of zeros of ``shape`` ("T": the run's position count), declared as a buffer."""
+    from tensor_engine.buffers import BufferFamily
+
+    def zeros(op, ctx):
+        import torch
+        return torch.zeros([ctx.runtime_size("tokens", 1) if n == "T" else n for n in shape], dtype=torch.float64)
+    return lambda g, t: g.offset(t, "tabled", buffer="table", family=BufferFamily("zeros", zeros),
+                                 physical_rank=len(shape))
+
+
+def _multiplied(shape: tuple):
+    """Multiplies by a recorded fixed table of ones of ``shape``."""
+    def scale(g, t):
+        import torch
+        out = g.scale(t, Mono(), "tabled")
+        out.producer.attrs["table_value"] = torch.ones(shape).tolist()
+        return out
+    return scale
+
+
+def _executed(graph: Graph, T: int, **inputs) -> dict:
+    """The shapes the shipped executor gives ``graph``'s tensors over ``T`` positions (inputs of ones; ``inputs``:
+    the shapes of those other than the tokens')."""
+    import torch
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                       Shape({d: 4 for d in graph.dims}, AxisRatios({}), {})).double()
+    given = {name: torch.ones(shape, dtype=torch.float64) for name, shape in {"tokens": (1, T, 1, 4), **inputs}.items()}
+    return {name: tuple(values[0].shape) for name, values in model(None, record=True, inputs=given)[1].items()}
+
+
+@pytest.mark.parametrize("where,beyond,within", [("keys", _tabled((1, 1, "T", 1)), _tabled((1, "T", 1, 1))),
+                                                 ("scores", _tabled((1, 1, 1, "T")), _tabled((1, "T", "T", 1))),
+                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1))),
+                                                 ("keys", _tabled((1, 1, 1, 1, 1)), _tabled((1,)))],
+                         ids=["keys plus", "scores plus", "keys times", "more axes"])
+def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_executed(where, beyond, within):
+    """Negative control of the layout an offset or a scale hands on: its rules and extents read the output as the
+    input's, so the contraction and the attend behind it are whole. Keys (1, T, 1, D) plus (or times) a table
+    (1, 1, T, 1) would be the keys (1, T, T, D), and scores (1, T, T, 1) plus a table (1, 1, 1, T) the weights
+    (1, T, T, T), whose gradients sum the uncounted axis (`test_an_operand_with_positions_the_other_lacks_...`'s T^2
+    and T). A table's shape is known where it is executed: the executor refuses one beyond its input (as the frontend
+    does at trace and the limit calculator at its sizes), so the layout the derivation read is the executed one; a
+    table of more axes than its input is refused alike. A table within its input runs."""
+    from tensor_engine.errors import UnsupportedMeasurementError
+    graph = _thin_attention(**{where: beyond})
+    assert whole_pairs(_op(graph, "attend")) == (where == "keys") and _op(graph, "attend").attrs["axes_match"]
+    with pytest.raises(UnsupportedMeasurementError, match="tabled: its fixed table of shape .* is broadcast beyond"):
+        _executed(graph, 5)
+    shapes = _executed(_thin_attention(**{where: within}), 5)
+    assert shapes["tabled"] == shapes["W_k" if where == "keys" else "scores"] and shapes["probs"] == (1, 5, 5, 1)
+
+
+def test_operands_merged_along_different_axes_have_no_derived_count():
+    """Negative control of the count an op keeping its inputs' positions hands on. Keys (1, T, 1, D) plus a tensor
+    (1, 1, T, D) are the keys (1, T, T, D): T^2 positions, where each summand has T (the count the two share, which
+    the engine read as the sum's, the contraction and the attend whole). No extent is tracked per later axis, so the
+    sum's count is not derived (`index_maps._together`): no aligned position-sum claim, `no local concentration`
+    stated. Summands of one layout keep their count and the credit; a summand with fewer leading axes lies along
+    the other's trailing ones (a table (T, D) shared by the batch: over thin keys' (1, D), so not derived; over
+    default keys' (T, D), derived). Scores, which their contraction's operands lay out, are not known to lie along
+    another tensor's axes: (1, T, T, 1) plus a mask (1, T) is (1, T, T, T)."""
+    from tensor_engine.counts import exact_scale
+    seq = Mono.of(seq=1)
+
+    def summed(how: str):
+        def add(g, k):
+            return g.add(k, g.linear(_laid_out(g, "other", how), g.dims["head"], "W_other"), "summed")
+        return _thin_attention(keys=add)
+    crossed, together, shared = summed("split"), summed("thin"), summed("shared")
+    assert _executed(crossed, 5, other=(1, 1, 5, 4))["summed"] == (1, 5, 5, 4)
+    assert _executed(together, 5, other=(1, 5, 1, 4))["summed"] == (1, 5, 1, 4)
+    assert _executed(shared, 5, other=(5, 4))["summed"] == (1, 5, 5, 4)
+    assert exact_scale(crossed, crossed.tensors["summed"]) is None
+    assert exact_scale(together, together.tensors["summed"]) == seq
+    assert exact_scale(shared, shared.tensors["summed"]) is None
+    rows = Graph(seq=seq)
+    table = rows.add(rows.input("tokens", rows.dim("width"), encoding="dense"), _laid_out(rows, "other", "shared"))
+    assert exact_scale(rows, table) == seq
+    _assert_credit_withheld(crossed)
+    for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
+        assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(crossed, "contract"), a)
+    _assert_credit_given(together)
+
+    def masked(g, scores):
+        mask = g.input("mask", (), encoding="dense")
+        mask.layout = ("batch", g.seq)
+        return g.add(scores, mask, "summed")
+    paired = _thin_attention(scores=masked)
+    assert _executed(paired, 5, mask=(1, 5))["summed"] == (1, 5, 5, 5)
+    assert exact_scale(paired, paired.tensors["scores"]) == seq
+    assert exact_scale(paired, paired.tensors["summed"]) is None
+
+
+def test_weights_merged_with_another_tensor_have_no_derived_pairs():
+    """The weights' key and query axes are derived only where every tensor they are made of is a contraction's scores
+    (`base.pair_scale`). Weights (1, T, T, 1) times a mask (1, T, T, T) are (1, T, T, T), whose values gradient sums
+    the uncounted axis (T against the reading 1, `test_an_operand_with_positions_the_other_lacks_...`): the mask's
+    own T^3 positions are derived, the product's are not, so the attend builds, reads no aligned claim and states
+    `no local concentration` on both gradients."""
+    def masked(g, weights):
+        mask = g.input("mask", (), encoding="dense")
+        mask.layout = ("batch", g.seq, g.seq, g.seq)
+        return g.mul(weights, mask, "masked")
+    graph = _thin_attention(weights=masked)
+    assert _executed(graph, 5, mask=(1, 5, 5, 5))["masked"] == (1, 5, 5, 5)
+    attend_op = _op(graph, "attend")
+    assert not attend_op.attrs["axes_match"] and not whole_pairs(attend_op)
+    assert not _reads(attend_op, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS
+    assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(attend_op, rules.Assumptions())
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():

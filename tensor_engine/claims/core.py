@@ -61,6 +61,17 @@ def unattributed():
 
 
 @contextmanager
+def uncomputed():
+    """Inside the block no computing reading enters an enclosing `claims_computed`: it decides no coefficient (a field
+    Lean erases, `rulelang.semantics.erased`)."""
+    token = _COMPUTED.set(None)
+    try:
+        yield
+    finally:
+        _COMPUTED.reset(token)
+
+
+@contextmanager
 def unlogged():
     """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
     block (an analysis re-running a rule, `attainment.Symbolic`)."""

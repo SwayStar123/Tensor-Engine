@@ -49,7 +49,8 @@ class Offset(Primitive):
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
-        samples from the declared width ``family`` (`BufferFamily`)."""
+        samples from the declared width ``family`` (`BufferFamily`). The executor refuses a table not within x (an
+        axis of it with neither one entry nor x's extent, `within`), so the output keeps x's layout."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
@@ -168,7 +169,7 @@ class Offset(Primitive):
                        also={"max": x.size_in("max") + c})
 
     def run(self, op, xs, w, ctx):
-        return xs[0] + _constant(op, xs[0], ctx)
+        return xs[0] + within(op, xs[0], _constant(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
@@ -326,6 +327,17 @@ def _constant(op, like=None, ctx=None, whole=False):
         return -value if op.attrs.get("buffer_negate") else value
     error = FirstStepRefused if like is None else UnsupportedMeasurementError
     raise error(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+
+
+def within(op, x, table):
+    """The op's fixed ``table`` at the executed sizes, refused where an axis of it has neither one entry nor ``x``'s
+    extent: the output would outgrow ``x``, whose layout and position extents the engine reads as the output's."""
+    shape = () if isinstance(table, float) else tuple(table.shape)
+    if len(shape) > x.ndim or any(size not in (1, extent) for size, extent in zip(shape[::-1], x.shape[::-1])):
+        raise UnsupportedMeasurementError(
+            f"{op.kind} {op.output.name}: its fixed table of shape {shape} is broadcast beyond its input's "
+            f"{tuple(x.shape)}: the output's layout and positions are read as the input's")
+    return table
 
 
 def runtime_leaf(ctx):

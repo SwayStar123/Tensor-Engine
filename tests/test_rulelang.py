@@ -153,15 +153,49 @@ def test_an_unders_condition_gates_only_the_statement_and_a_python_only_field_ho
             assert _forward(rs.forward, [W]) == [W]
         assert log == stated and not taken and not arms(rs)
         assert expr(rs.forward) == expr(Input(0)) and list(walk(rs.forward, lean=True)) == [rs.forward, rs.forward.e]
-    emits = Do(Emit("shared", ONE_), ONE_)
+    emits, reads = Do(Emit("shared", ONE_), ONE_), claim("ADD_FORWARD", a=ONE_, b=ONE_)
     for build in (lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Absent(emits)),
-                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(claim("ADD_FORWARD", a=ONE_, b=ONE_), ONE_)),
+                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(reads, ONE_)),
                   lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(Under((BACKWARD_ALIGNMENT,), ONE_), ONE_)),
                   lambda: Under((BACKWARD_ALIGNMENT,), Input(0), over=emits),
-                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), over=Ref("bound")),
-                  lambda: OnTestedInput(Input(0), fan_in=ONE_, positions=emits)):
-        with pytest.raises(TypeError, match="reads .*(Emit|Claim|Under|Ref).*: Lean erases it"):
+                  lambda: OnTestedInput(Input(0), fan_in=ONE_, positions=emits),
+                  lambda: OnTestedInput(Input(0), fan_in=ONE_, routed=Absent(emits))):
+        with pytest.raises(TypeError, match="reads .*(Emit|Claim|Under).*: Lean erases it"):
             build()
+
+
+def test_a_python_only_field_logs_nothing_and_its_own_failure_is_a_rule_bug():
+    """A field Lean erases decides what Python states and nothing else. A claim a `Var` there reads (a lookup row's
+    share, `LINEAR_LOOKUP_ROWS`) is logged in no open block and not counted as computed; the Lean-facing walk skips a
+    tested use's ``routed`` and a failure's arguments; and a quantity missing there alone is a rule bug, where one the
+    reading misses too stays the reading's failure."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import claim_reads, claims_computed, claims_used
+    from tensor_engine.rulelang import Attr, Flag, Need
+    g = Graph()
+    lookup = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed").producer
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions()
+
+    def run(e):
+        return run_forward(RuleSet("t", e, NOTHING, ()), lookup, [W], None, ctx)
+    with claims_used() as used, claim_reads() as read, claims_computed() as computed:
+        assert run(Under((BACKWARD_ALIGNMENT,), Input(0), over=Var("read_share"))) == [W]
+    assert used == [] and read == [] and computed == set()
+    routed = RuleSet("t", OnTestedInput(Input(0), Flag("has_param"), fan_in=ONE_), NOTHING, ())
+    assert list(walk(routed.forward, lean=True)) == [routed.forward, routed.forward.e]
+    fails = Fail("no {size}", size=ONE_)
+    assert list(walk(fails, lean=True)) == [fails] and list(walk(fails)) == [fails, ONE_]
+    missing = Need(Attr("support"), "support")
+    for build in (lambda e: Under((BACKWARD_ALIGNMENT,), e, over=missing),
+                  lambda e: Under((BACKWARD_ALIGNMENT,), e, where=Absent(missing)),
+                  lambda e: OnTestedInput(e, Absent(missing), fan_in=ONE_),
+                  lambda e: OnTestedInput(e, fan_in=missing)):
+        with pytest.raises(RuntimeError, match="that Lean erases fails where its reading does not: KeyError"):
+            run(build(Input(0)))
+        with pytest.raises(KeyError, match="support"):
+            run(build(missing))
 
 
 class _TwoInputs(_Op):
@@ -652,9 +686,13 @@ def test_lean_reads_the_update_rank_only_as_the_literal_var():
 
 
 def test_a_fail_argument_is_pure():
-    for effect in (Require(Input(0), "w"), Emit("prop", Input(0)), Regime(0, "g"), Fail("no")):
-        with pytest.raises(ValueError, match="must be pure"):
-            Fail("{a}", a=Sum(Input(0), effect))
+    """Lean raises a failure's raw text, its arguments erased: they hold no effect and no claim (`PURE`)."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.rulelang import Saturate
+    for impure in (Require(Input(0), "w"), Emit("prop", Input(0)), Regime(0, "g"), Fail("no"), Saturate(ONE_, ONE_),
+                   claim("ADD_FORWARD", a=ONE_, b=ONE_), Under((BACKWARD_ALIGNMENT,), ONE_)):
+        with pytest.raises(TypeError, match=f"Fail.args reads .*{type(impure).__name__}.*: Lean erases it"):
+            Fail("{a}", a=Sum(Input(0), impure))
 
 
 def test_a_fail_message_reads_an_input_name_only_if_it_names_it():

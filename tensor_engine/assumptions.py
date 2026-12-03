@@ -971,9 +971,11 @@ NO_LOCAL_CONCENTRATION = Stated(
     "over the whole tensors allows (positions / count)^1/2 or slices^1/2 more, attained by tensors concentrated in "
     "one window or head (executed: tests/test_claims_attention.py). Not covered, the reading can be low even for "
     "uniform operands: a count declared below the positions its operand executes, a reader declaring counts other "
-    "than the contraction's own, or a sum a kernel's gradient adds that no count names (an operand broadcast over "
-    "the other's contracted axis, or positions beyond its own that the other lacks) where those extents are not "
-    "derived (derived, such a broadcast and any positions beyond the contracted axis are refused)",
+    "than the contraction's own, or a sum a kernel's gradient adds that no count names "
+    "(an operand broadcast over the other's contracted axis, or positions beyond its own that the other lacks) "
+    "where the operand's extents are not derived: an axis of no recorded extent, an operand merged from tensors "
+    "not known to lie along the same axes, weights made of anything but contractions' scores (a mask merged in). "
+    "An operand whose own derived extents show the broadcast or positions beyond its contracted axis is refused",
     consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
                  "attend_backward_probs"))
 

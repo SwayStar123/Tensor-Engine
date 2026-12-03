@@ -72,6 +72,14 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   gradient T^2, two-term reading T. Uniform weights (1, T, T, T) over values (1, T, 1, D): values' gradient T,
   reading 1. Any operand with derived positions beyond its contracted axis is refused, a shared later axis included
   (no extent is tracked per later axis); underived, the fallback can be low even for uniform operands.
+- The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys
+  (1, T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were
+  read at the T positions each summand has. An offset's or scale's table beyond its input is refused where it is
+  executed (as at trace and in the limit); an op keeping several inputs' positions derives their count only where
+  they are known to lie along the same axes (`index_maps._together`: `counts.arrangement`s equal from the last axis
+  back, an only position axis being the same axis at any count; scores, which their operands lay out, merge with no
+  tensor, other scores included). Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs:
+  no aligned claim, the premise stated.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
   square causal case. `along` and the start of a derivation retake every record on the graph's own scales
