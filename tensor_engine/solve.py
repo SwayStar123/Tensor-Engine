@@ -101,7 +101,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -1440,11 +1440,15 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     return set(weak) | params, set(unattained) | tensors
 
 
-def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
-    """The witnessed terms per channel of ``run()`` (a delta rule call reading an upper-only claim term,
-    `bound_types.typed_run`); None where none is witnessed or it reads none (conservative)."""
-    typed = typed_run(unattained, op, "delta", run)
-    return None if typed is None or not typed.tagged else typed.lo
+def _attained_run(unattained: Unattained, op: Op, run: Callable[[], dict]) -> tuple[Typed | None, dict | None]:
+    """``run()`` (a delta rule call on the attained inputs) typed (`bound_types.typed_run`), and its witnessed terms per
+    channel: those it reads beside an upper-only claim term, all of them where it reads no unattained claim
+    (`Unattained.inputs`); None otherwise (conservative)."""
+    with claims_used() as used:
+        typed = typed_run(unattained, op, "delta", run)
+    if typed is None or not typed.tagged and unattained.inputs(op, used, "delta"):
+        return typed, None
+    return typed, typed.lo
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -1590,7 +1594,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
-    terms = run() if claims_ok else _attained_terms(unattained, op, run)
+    terms = run() if claims_ok else _attained_run(unattained, op, run)[1]
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
@@ -9174,12 +9178,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
-                if claims_ok:
-                    attained = {c: mono_max(terms) for c, terms in run().items()}
-                else:
-                    attained = NO_CHANGE if typed is None or not typed.tagged else {
-                        c: mono_max(typed.lo[c]) for c in CHANNELS}
+                typed, lo = (None, run()) if claims_ok else _attained_run(unattained, op, run)
+                attained = NO_CHANGE if lo is None else {c: mono_max(lo[c]) for c in CHANNELS}
                 if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
                     # only its upper-only claims' terms are unattained: they bound that part (else the whole change)
                     rest = {c: mono_max(typed.rest[c]) for c in CHANNELS if typed.rest[c]}
