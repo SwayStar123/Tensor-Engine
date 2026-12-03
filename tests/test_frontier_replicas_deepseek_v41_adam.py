@@ -1,6 +1,7 @@
 """DeepSeek-V4.1-Flash replica: the Adam derivation, its exported exposure and its structural roles (see
 `test_frontier_replicas.py`)."""
 import copy
+import math
 import re
 from fractions import Fraction
 
@@ -10,6 +11,7 @@ import torch
 from tensor_engine import ADAM, DerivationError, Exposure, Mono, TrainingScale, derive_for, export_rules
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
+from tensor_engine.primitives.attend import Attend
 from tensor_engine.primitives.mix import STREAM_MOMENTS
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.roles import parameter_roles
@@ -31,30 +33,25 @@ FIXED = 1e-6        # a normalised tensor's mean square is one number at every i
 
 
 @shared.reading("deepseek_v41", "adam")
-def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_attends(replica_tier):
-    """Init moments along fixed axes (todo O20): the reads of the mHC streams and the indexers' head sums are carried
-    (`Primitive.carries_along`). What stays refused: each top-k keymask (its selector reads the scores' keys) and each
-    attend (its values are the scores' keys). With those read as their rules read them, every other op predicts, and
-    upstream of them the predictions meet the executed inits within their sampling band."""
+def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_attends(replica_tier, monkeypatch):
+    """Init moments along fixed axes (todo O20). Refused: each top-k keymask (its selector reads the scores' keys) and
+    each attend (its values are the scores' keys). Carried (`Primitive.carries_along`): every read whose values are
+    correlated along its summed axis, the reads of the mHC streams and the indexers' head sums. With the keymasks read
+    as their rule reads them and each attend's output at its executed mean square, every tensor's prediction, each
+    carried read's among them, meets the executed inits within its sampling band."""
     d, r = rules("deepseek_v41", "adam", replica_tier)
     t = traced("deepseek_v41", replica_tier)
     rep = registry(replica_tier)["deepseek_v41"]
     graph = t.graph
     model = t._engine_model(dict(t.bases), r, d)
     refused = dict(model.unpredicted)
-    assert set(refused) == {op.output.name for op in graph.ops
-                            if op.kind == "attend" or op.kind == "keymask" and op.attrs["mode"] == "topk"}
+    attends = {op.output.name for op in graph.ops if op.kind == "attend"}
+    assert set(refused) == attends | {op.output.name for op in graph.ops
+                                      if op.kind == "keymask" and op.attrs["mode"] == "topk"}
     with pytest.raises(DerivationError, match="keymask reads .* as independent at init"):
         model.predicted_rms(rep.seq)
-    vars(model)["unpredicted"] = {}
-    predicted = model.predicted_rms(rep.seq)
-    assert {s.name for s in model.init_stated} == {STREAM_MOMENTS.name, SINKHORN_QUADRATURE.name}
-    downstream = set(refused)
-    for op in graph.ops:
-        if any(x.name in downstream for x in op.inputs):
-            downstream.add(op.output.name)
-    reads = {op.output.name for op in graph.ops if op.kind == "mix"}
-    assert reads - downstream
+    carried = {name for name, records in model.correlated.items() if any(c.along is not None for c in records)}
+    assert carried == {op.output.name for op in graph.ops if op.kind == "mix"}
     buffers = loaded_buffers(t, rep.build(**rep.defaults))
     executed = {}
     for seed in range(INITS):
@@ -65,16 +62,24 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
         with torch.no_grad():
             _, recorded = engine(torch.randint(0, 256, (SEQUENCES, rep.seq)), record=True)
         for name, layers in recorded.items():
-            if name not in downstream:
-                visible = layers[0][torch.isfinite(layers[0])]
-                executed.setdefault(name, []).append(visible.pow(2).mean().item())
-    assert reads - downstream <= executed.keys()
-    for name, draws in executed.items():
+            visible = layers[0][torch.isfinite(layers[0])]
+            executed.setdefault(name, []).append(visible.pow(2).mean().item())
+    rule = Attend.predict
+    monkeypatch.setattr(Attend, "predict", lambda self, op, xs, ctx: (
+        math.sqrt(sum(executed[op.output.name]) / INITS), rule(self, op, xs, ctx)[1]))
+    vars(model)["unpredicted"] = {}
+    predicted = model.predicted_rms(rep.seq)
+    assert {s.name for s in model.init_stated} == {STREAM_MOMENTS.name, SINKHORN_QUADRATURE.name}
+    compared = {name: draws for name, draws in executed.items()
+                if name not in attends and not math.isnan(predicted[name][0])}
+    assert carried <= compared.keys()
+    assert {graph.tensors[name].producer.kind for name in executed.keys() - compared.keys()} == {"attend", "sink_softmax"}
+    for name, draws in compared.items():
         ms = predicted[name][0] ** 2
         if ms == 0:
             assert not any(draws), name
         else:
-            band = bands.mean_rel(draws, ms, tests=len(executed))
+            band = bands.mean_rel(draws, ms, tests=len(compared))
             assert abs(sum(draws) / len(draws) / ms - 1) <= band + FIXED, (name, sum(draws) / len(draws) / ms, band)
 
 

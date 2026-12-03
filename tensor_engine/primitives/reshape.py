@@ -10,7 +10,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..along import structured
+from ..along import fixed_size, structured
 from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
@@ -605,8 +605,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if "position_index" in op.attrs:
             return xs[0][0], xs[0][1]
         # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-        # composed: a covariance is not derived)
-        return Moments(*xs[0], None if structured(xs[0].along) else xs[0].along)
+        # composed: a covariance is not derived); a fixed axis made from a growing one indexes entries the input's
+        # along says nothing of
+        made = fixed_size(op.output.dims, ctx) > fixed_size(op.inputs[0].dims, ctx)
+        return Moments(*xs[0], None if made or structured(xs[0].along) else xs[0].along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:

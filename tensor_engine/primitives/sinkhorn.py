@@ -69,7 +69,14 @@ SINKHORN_QUADRATURE = Stated(
     "uses the logits' fluctuations are equicorrelated by their use correlation; the cotangent is read as Gaussian given "
     "its covariance and independent of the logits (gradient independence)")
 SAMPLES = 1 << 12
-QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian moments' operations, refused above
+QUADRATURE_COST = 1 << 31       # the operations refused above: SAMPLES n^4 for the output's moments, n^8 with the Jacobian's
+
+UNIFORM_SINKHORN = Stated(
+    "uniform sinkhorn entries",
+    "a Sinkhorn whose logits the quadrature does not read at init (correlated or underived along the matrix, fixed "
+    "dims beside it, or a matrix past `QUADRATURE_COST`) is read as the uniform matrix: every entry 1 / n at every "
+    "position. At eps = 0 that is the entries' mean, a lower bound on their RMS, reached only by logits without spread; "
+    "their moments along the matrix are not derived")
 
 
 class Sinkhorn(Primitive):
@@ -298,7 +305,7 @@ class Sinkhorn(Primitive):
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
-        if reason := self._unread(op, z, sc.ctx):
+        if reason := self._unread(op, z, sc.ctx, jacobian=True):
             raise UnsupportedFirstStepError(self.kind, op, reason)
         n = sc.ctx.size(op.attrs["rows"])
         sc.state(SINKHORN_QUADRATURE)
@@ -364,18 +371,20 @@ class Sinkhorn(Primitive):
 
     def predict(self, op, xs, ctx):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`) where it reads them
-        (`_unread`); else 1 / n and rho 1, its entries' moments along the matrix not derived."""
+        (`_unread`); else `UNIFORM_SINKHORN`'s 1 / n and rho 1."""
         z = xs[0]
-        if self._unread(op, z, ctx):
-            return Moments(1.0 / ctx.size(op.attrs["rows"]), 1.0, None)
+        if self._unread(op, z, ctx, jacobian=False):
+            ctx.state(UNIFORM_SINKHORN)
+            return 1.0 / ctx.size(op.attrs["rows"]), 1.0
         ctx.state(SINKHORN_QUADRATURE)
         law = executed_moments(*self._logits_law(op, z[0], z.along.mean, ctx))
         rho = float(_by_value(law.output_correlation, fluctuation(z[1], z.along.mean)))
         return Moments(math.sqrt(law.ms), rho, Along(law.mean / math.sqrt(law.ms),
                                                      law.second / law.ms - law.mean ** 2 / law.ms))
 
-    def _unread(self, op, z, ctx) -> str | None:
-        """Why the quadrature does not read these logits (a `Moments` or `Stat`); None: it does."""
+    def _unread(self, op, z, ctx, jacobian: bool) -> str | None:
+        """Why the quadrature does not read these logits (a `Moments` or `Stat`), for the output's moments or with
+        its ``jacobian``'s; None: it does."""
         if fixed_dims(op.output.dims) != op.output.dims[-2:]:
             return ("fixed-size dims besides its (rows, cols): the matrices' joint moments along them are not "
                     "composed")
@@ -383,9 +392,10 @@ class Sinkhorn(Primitive):
             return ("logits correlated along its (rows, cols), or their correlation or mean not derived: the "
                     "quadrature reads i.i.d. entries of a derived fluctuation")
         n = ctx.size(op.attrs["rows"])
-        if SAMPLES * n ** 8 > QUADRATURE_COST:
-            return (f"{n} x {n} matrices: the quadrature's Jacobian moments cost SAMPLES n^8 > {QUADRATURE_COST} "
-                    "operations")
+        power = 8 if jacobian else 4
+        if SAMPLES * n ** power > QUADRATURE_COST:
+            return (f"{n} x {n} matrices: the quadrature's {'Jacobian' if jacobian else 'second'} moments cost SAMPLES "
+                    f"n^{power} > {QUADRATURE_COST} operations")
         return None
 
     def _logits_law(self, op, rms, mean, ctx) -> tuple:

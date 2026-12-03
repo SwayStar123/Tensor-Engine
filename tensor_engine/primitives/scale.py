@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
-from ..along import flipped
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
@@ -212,8 +211,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        f = ctx.factor(op)
-        return Moments(xs[0][0] * f, xs[0][1], flipped(xs[0].along, f))
+        return xs[0].scaled(ctx.factor(op))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -560,24 +560,24 @@ _UNDERIVED = object()
 
 def _input_correlation(along):
     """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
-    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
-    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
-    if along is None or along.mean:
+    independent); `_UNDERIVED` where it is not derived, the entries' mean is not a derived zero (the maps read zero-mean
+    inputs) or their variances are unequal."""
+    if along is None or along.mean != 0:
         return _UNDERIVED
     if along.cov is None:
         return None
     if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
         return _UNDERIVED
-    return along.cov
+    return np.clip(along.cov, -1.0, 1.0)        # a unit diagonal within rounding is 1
 
 
 def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    """The output's along: independent entries stay independent (their mean the activation's of a derived zero-mean
+    input, else not derived); correlated ones take the Mehler map of their correlation."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean)
+        return Along(mean) if along.mean == 0 else Along()
     if correlation is _UNDERIVED:
         return None
     second = h(correlation)

@@ -28,6 +28,12 @@ FIXED_MIXING = Stated(
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
     "scale (mHC's alpha ~ 0.01 included): this assumes it away")
 
+UNMIXED_STREAM = Stated(
+    "stream kept through its mixing",
+    "a hyper-residual whose operands' second moments along the streams are not derived reads the mixed stream at the "
+    "entering stream's mean square (exact for a mixing of unit sums over copies; streams that differ are contracted) "
+    "plus the independent write's, and derives no moments along the streams")
+
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
@@ -379,17 +385,16 @@ class HyperResidual(Primitive):
 
     def predict(self, op, xs, ctx):
         """The mixed stream plus the independent write, each from second moments (`mix.stream_moments`); with an
-        operand of underived mean, the stream as it enters (a mixing of unit sums over copies) plus the write, by
-        power, its moments along the streams not derived."""
-        from ..along import sum_rms, summed
+        operand whose moments along the streams are not derived, `UNMIXED_STREAM`'s reading, deriving none."""
+        from ..along import fixed_dims, sum_rms, summed
         from .mix import STREAM_MOMENTS, streamed_moments
         stream, mixing, write, branch = xs
-        for x, t in zip(xs, op.inputs):
-            if x.along is None:
-                raise DerivationError(f"hyper_residual {op.output.name}: operand {t.name}'s second moments along the "
-                                      "streams are not derived")
-        if any(x.along.mean is None for x in xs):
-            return Moments(*mix(stream, (ctx.factor(op) * write[0] * branch[0], write[1] * branch[1])), None)
+        if any(x.along is None or x.along.mean is None for x in xs):
+            ctx.state(UNMIXED_STREAM)
+            return mix(stream, (ctx.factor(op) * write[0] * branch[0], write[1] * branch[1]))
+        if fixed_dims(op.inputs[3].dims):       # the branch's dims: the streams' features
+            raise DerivationError(f"hyper_residual {op.output.name}: its streams' features have fixed-size dims, whose "
+                                  "second moments are not composed with those along the streams")
         ctx.state(STREAM_MOMENTS)
         n = ctx.size(op.inputs[0].dims[0])
         mixed = streamed_moments(mixing, stream, n, n, 1.0)

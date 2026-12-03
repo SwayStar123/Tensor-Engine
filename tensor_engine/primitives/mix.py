@@ -24,7 +24,7 @@ import numpy as np
 
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
-from ..along import Along, cancelled, centred, flipped, fluctuation, of_second
+from ..along import Along, cancelled, centred, flipped, fluctuation, of_second, structured
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -513,16 +513,19 @@ class Mix(Primitive):
 
     def predict(self, op, xs, ctx):
         """Streams correlated along the summed axis: their second moments (`stream_moments`). Else orthogonal terms
-        (CLT): sqrt(n) w x; correlations across positions multiply."""
+        (CLT): sqrt(n) w x; correlations across positions multiply. Either reading of values not derived independent
+        factors the weights' squares from the values' (`STREAM_MOMENTS`)."""
         (rw, pw), (rx, px) = xs
         if _streamed(op, xs):
             ctx.state(STREAM_MOMENTS)
             return streamed_moments(*xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]), ctx.factor(op))
+        if centred(xs[0].along) and structured(xs[1].along):
+            ctx.state(STREAM_MOMENTS)
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
     def carries_along(self, op, xs, operand):
-        """Independent zero-mean weights (E y^2 = sum_o E w_o^2 E x_o^2 for any values), or streams read from their
-        second moments (`stream_moments`) with the values' covariance explicit."""
+        """Independent zero-mean weights (E y^2 = sum_o E w_o^2 x_o^2 for any values: no cross term), or streams read
+        from their second moments (`stream_moments`) with the values' covariance explicit."""
         if operand != 1:
             return False
         return centred(xs[0].along) or (_streamed(op, xs) and xs[1].along.cov is not None)

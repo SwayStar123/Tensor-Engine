@@ -658,17 +658,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return Moments(gain, xs[0][1], self._forward_along(op, xs[0].along, ctx))
 
     def _forward_along(self, op, x, ctx):
-        """The output's along from the input's ``x``: one statistic per position divides every entry alike, keeping the
-        correlation along fixed axes it reduces over; LayerNorm's centring removes the mean (of independent entries:
-        they stay so over a growing group; over a fixed one of n exchangeable entries they sum to 0, E y_i y_j =
-        -E y^2 / (n - 1); a correlation about a nonzero mean is not derived); fixed axes it does not reduce over get
-        statistics of their own, which change a correlation across them."""
+        """The output's along from the input's ``x``. Over a growing group the statistic concentrates, so it divides
+        every entry alike: the correlation along the fixed axes it reduces over is kept, LayerNorm's centring removes
+        independent entries' mean (a correlation about a nonzero mean is not derived), and fixed axes it does not
+        reduce over get statistics of their own, which change a correlation across them. Over a fixed-size group the
+        statistic ties its entries: a LayerNorm's n exchangeable independent ones sum to 0, E y_i y_j = -E y^2 /
+        (n - 1) (`EXCHANGEABLE_GROUP`); any other is not derived. Nor is anything through a gain of unknown value."""
         layer = op.attrs["norm_kind"] == "layer"
         if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
             return None
-        if layer and not provenance.count_grows(op.attrs["over"].size):
-            if x.cov is not None or not _whole(op) or op.param is not None and unknown_value(op):
-                return None         # correlated entries, groups along a fixed axis, or a gain drawn per entry
+        if op.param is not None and unknown_value(op):
+            return None
+        if not provenance.count_grows(op.attrs["over"].size):
+            if not layer or x.cov is not None or not _whole(op):
+                return None
             ctx.state(EXCHANGEABLE_GROUP)
             n = fixed_size(op.inputs[0].dims, ctx)
             return Along(0.0, None if n == 1 else (n * np.eye(n) - 1.0) / (n - 1))

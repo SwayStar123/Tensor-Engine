@@ -1127,6 +1127,11 @@ ASSUMPTION_DISPOSITIONS = {
     "exchangeable normalised group": ("conditional modelling assumption — a LayerNorm over a fixed group reads its "
         "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for identically "
         "distributed entries"),
+    "stream kept through its mixing": ("approximation, not proved — a hyper-residual with an operand whose moments "
+        "along the streams are not derived keeps the entering stream's mean square through the mixing (exact for "
+        "unit column sums over copies, an overestimate for streams that differ)"),
+    "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read is "
+        "read as the uniform matrix 1 / n, a lower bound on its entries' RMS at eps = 0"),
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).

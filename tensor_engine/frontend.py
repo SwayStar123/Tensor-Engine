@@ -1234,7 +1234,14 @@ class Traced:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
         law of `init_`); ``confirmed`` as `torch_bridge.param_groups` takes it."""
-        unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
+        return self.stated_multipliers(model, rules, ratios, derivation, seq_len, init_law, confirmed)[0]
+
+    def stated_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
+                           derivation=None, seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                           confirmed: frozenset[str] = frozenset()) -> tuple[dict[str, float], tuple[Stated, ...]]:
+        """(`parameter_multipliers`, what the unit factors in them assume: `unit_factors`)."""
+        unit, stated = (self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules)
+                        else ({}, ()))
         multipliers = {}
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
             name = original_parameter_name(stored_name)
@@ -1247,7 +1254,7 @@ class Traced:
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
-        return multipliers
+        return multipliers, stated
 
     def _unit_constants(self, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
                         seq_len: int | None, init_law: InitLaw | str):
@@ -1265,18 +1272,15 @@ class Traced:
             engine = self._graph_model(ratios, rules, derivation, init_law, None)
         return engine, engine.unit_op_scales(seq_len)
 
-    def unit_constants_stated(self, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
-                              seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
-        """What unit scaling's op constants at ``ratios`` assume beyond their rules (`GraphModel.init_stated`)."""
-        return self._unit_constants(rules, ratios, derivation, seq_len, init_law)[0].init_stated
-
     def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
-                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+                     seq_len: int | None,
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[dict[str, float], tuple[Stated, ...]]:
         """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
         (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
-        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
-        name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
-        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them; with what the pass
+        that computed the constants assumed beyond their rules (`GraphModel.init_stated`). Refused where one name
+        would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants come
+        from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
         separately rounded floats, not one rounding."""
         from .rescaling import absorbed
         engine, scales = self._unit_constants(rules, ratios, derivation, seq_len, init_law)
@@ -1312,7 +1316,7 @@ class Traced:
                 raise FrontendError(f"{name}: one stored tensor serves uses or layers whose unit factors differ "
                                     f"({sorted(values)}): its multiplier cannot carry them")
             out[name] = values.pop() if values else 1.0
-        return out
+        return out, engine.init_stated
 
     @property
     def reached(self) -> Graph:

@@ -38,7 +38,6 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .along import of_inputs
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
 from .provenance import coherent_at_init, correlated_operands, init_provenance
@@ -151,7 +150,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
-        self.init_stated: tuple = ()                      # what the last `predicted_rms` pass's rules stated
+        self.init_stated: tuple = ()        # what the rules stated in the last `predicted_rms` or `unit_op_scales`
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self._fixed_buffer_names: dict[tuple[str, int], str] = {}
@@ -356,15 +355,13 @@ class GraphModel(torch.nn.Module):
                     raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
                                           "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
-                y = Moments(*row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx),
-                            of_inputs([x.along for x in xs]))
+                y = Moments(*row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx))
             elif scalar is None or not self._dependent(op):
                 y = of(op).moments(op, xs, ctx)
             else:
                 z = Moments(1.0, 0.0) if unit_inputs else state[scalar.source]
                 y = Moments(*scalar.moments(z, ctx, lambda o: 1.0 if o is op else
-                                            self.op_scale.get((o, layer if o in self.in_block else 0), 1.0)),
-                            of_inputs([z.along]))
+                                            self.op_scale.get((o, layer if o in self.in_block else 0), 1.0)))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
             if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
@@ -408,16 +405,20 @@ class GraphModel(torch.nn.Module):
         predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
-        width; not a depth the multiplier does not carry, which the constant then absorbs)."""
+        width; not a depth the multiplier does not carry, which the constant then absorbs). Leaves in ``init_stated``
+        what the rules stated in either pass a constant comes from."""
         self.op_scale = {}
+        stated = ()
         derived = [row.target for row in self.own_rows.values() if row.missing is None]
         if derived:
             carried = set().union(*(self._multiplier_scale(op).axes for op in derived))
             with self._base_shape(carried):
                 self.predicted_rms(seq_len, make_unit=True)
+            stated = self.init_stated
             self.op_scale = {key: value for key, value in self.op_scale.items()
                              if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
+        self.init_stated = tuple(dict.fromkeys(stated + self.init_stated))
         return self.op_scale
 
     def _multiplier_scale(self, op: Op) -> Mono:

@@ -64,7 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, measurable, provenance, rules
-from ..along import Along, flipped, of_inputs
+from ..along import Along, flipped
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -90,7 +90,7 @@ class Moments(tuple):
     """(RMS, cross-position correlation rho) of a tensor at init (`constants.py`), with ``along``: its entries' second
     moments over its fixed-size feature axes (`along.Along`; None: not derived)."""
 
-    def __new__(cls, rms: float, rho: float, along: Along | None = Along()):
+    def __new__(cls, rms: float, rho: float, along: Along | None = None):
         self = super().__new__(cls, (rms, rho))
         self.along = along
         return self
@@ -1351,9 +1351,9 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def moments(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """`predict`'s output with its along: the rule's own, else `along.of_inputs`'."""
+        """`predict`'s output with its along: the rule's own, else not derived (never the inputs')."""
         y = self.predict(op, xs, ctx)
-        return y if isinstance(y, Moments) else Moments(*y, of_inputs([x.along for x in xs]))
+        return y if isinstance(y, Moments) else Moments(*y)
 
     def carries_along(self, op: Op, xs: list[Moments], operand: int) -> bool:
         """Whether `predict` reads input ``operand``'s entries along the fixed axis it sums from their derived second

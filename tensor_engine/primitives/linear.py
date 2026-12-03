@@ -12,7 +12,7 @@ from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
                            VANISHING_Z_DOT)
-from ..along import INDEPENDENT, structured
+from ..along import INDEPENDENT, centred, fixed_dims
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -173,9 +173,10 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
-def _carries_axes(op) -> bool:
-    """Whether the input has axes the use does not sum over (its prefix coordinates, carried to the output)."""
-    return len(op.inputs[0].dims) > len(summed_side(op))
+def _carried_fixed(op) -> tuple:
+    """The input's fixed-size dims the use does not sum over (prefix coordinates, carried to the output)."""
+    dims = op.inputs[0].dims
+    return fixed_dims(dims[:len(dims) - len(summed_side(op))])
 
 
 def executes_plain_linear(op) -> bool:
@@ -512,11 +513,13 @@ class MatrixUse(Primitive):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
         y = weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
-        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
-            return y        # a tied use reads its own rows, a kernel shares its entries along the output: not derived
-        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
-        # carries (not summed) keep their correlation, not derived here
-        return Moments(*y, None if _carries_axes(op) and structured(xs[0].along) else INDEPENDENT)
+        drawn = op.param.zero_init or sign_symmetric_draw(op) and not op.value_mapped
+        if not drawn or op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
+            return y        # known or mapped entries, a tied use's own rows, a kernel's shared entries: not derived
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; along a fixed
+        # axis it carries (not summed) they keep the input's correlation E[x_k . x_k'] (a shared mean's too): zero for
+        # centred ones, else not derived here
+        return Moments(*y, INDEPENDENT if not _carried_fixed(op) or centred(xs[0].along) else None)
 
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it

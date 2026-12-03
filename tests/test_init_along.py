@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, UnitInit, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, UnitInit, derive_for, parameterize
 from tensor_engine.along import Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
@@ -15,7 +15,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import STREAM_MOMENTS
-from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
+from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
 from tests.cached import cache
@@ -27,21 +27,59 @@ ZERO = 1e-24            # a predicted zero's executed mean square: rounding squa
 FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
 
 
-def _read(weights: str, dropped: bool = False) -> Graph:
-    """A weighted sum over n exact copies of the embedding: ``weights`` "sigmoid" gates (a nonzero mean), "linear" (a
-    fresh map's outputs: independent, zero mean) or "centred" (those through a LayerNorm over the n: they sum to 0);
-    ``dropped``: the copies pass through a dropout, which derives no along."""
+# the weights of a read from a fresh map's n outputs z (independent, zero mean)
+GATES = {
+    "linear": lambda g, z, n: z,
+    "sigmoid": lambda g, z, n: g.act(z, "sigmoid", name="gate"),                        # a nonzero mean
+    "centred": lambda g, z, n: g.norm(z, "gate", gain=False, kind="layer", over=(n,)),  # they sum to 0
+    "flipped": lambda g, z, n: g.offset(g.scale(g.act(z, "sigmoid", name="open"), Mono(), "closed", base_factor=-1.0),
+                                        "gate", value=1.0),                             # 1 - sigmoid
+    # tanh(softmax - 1/2): no rule derives the softmax's moments along n (at n = 2 the weights sum to 0)
+    "balanced": lambda g, z, n: g.act(g.offset(g.feature_softmax(z, n, "share"), "shifted", value=-0.5), "tanh",
+                                      name="gate"),
+    # an RMSNorm over the n relu gates: its statistic over a fixed group ties them, not derived
+    "normed": lambda g, z, n: g.norm(g.act(z, "relu", name="open"), "gate", gain=False, over=(n,)),
+}
+
+
+def _read(weights: str, dropped: bool = False, normed: bool = True) -> Graph:
+    """A weighted sum over n exact copies of the embedding, by ``weights`` (`GATES`) of a fresh map of it (``normed``:
+    of its LayerNorm, so the weights' scale does not vary with the embedding's); ``dropped``: the copies pass through a
+    dropout, which derives no along."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
     copies = g.expand(e, (n, d), "copies", new=(0,))
-    w = g.linear(g.norm(e, "ln", gain=False), (n,), "W_gate")
-    if weights == "sigmoid":
-        w = g.act(w, "sigmoid", name="gate")
-    if weights == "centred":
-        w = g.norm(w, "gate", gain=False, kind="layer", over=(n,))
+    w = GATES[weights](g, g.linear(g.norm(e, "ln", gain=False) if normed else e, (n,), "W_gate"), n)
     read = g.mix(w, g.dropout(copies, 0.25, "dropped") if dropped else copies, n, "read")
     g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _projection(n: int = 6, dropped: bool = False) -> Graph:
+    """relu(B * Z): an n x n Sinkhorn B of a fresh map's logits (``dropped``: through a dropout, which derives no
+    along) times another fresh map's Z."""
+    g = Graph()
+    vocab, d, dim = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=n)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    logits = g.linear(x, (dim, dim), "W")
+    B = g.sinkhorn(g.dropout(logits, 0.25, "dropped") if dropped else logits, dim, dim, "B", eps=0.0)
+    g.loss(g.linear(g.act(g.mul(B, g.linear(x, (dim, dim), "V"), "scaled"), "relu", name="act"), vocab, "head"),
+           CROSS_ENTROPY)
+    return g
+
+
+def _fixed_features() -> Graph:
+    """A hyper-residual over streams whose features have a fixed size: copies of a fixed-size embedding."""
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d"), g.dim("n"), g.dim("m", width=1)
+    tokens = g.input("tokens", vocab)
+    x = g.norm(g.linear(tokens, m, "wide"), "ln", gain=False)
+    X = g.stream(g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    B = g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B", eps=0.0)
+    C = g.act(g.linear(x, (n,), "W_post"), "sigmoid", name="C")
+    X = g.hyper_residual(X, B, C, g.linear(x, d, "W_branch"), "res")
+    g.loss(g.linear(X, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -54,9 +92,19 @@ CASES = {
     "linear_read": (lambda: _read("linear"), BASE, {"width": 1.0}, {}),
     "centred_read": (lambda: _read("centred"), BASE, {"width": 1.0}, {}),
     "dropped_linear_read": (lambda: _read("linear", dropped=True), BASE, {"width": 1.0}, {}),
+    "flipped_read": (lambda: _read("flipped"), BASE, {"width": 1.0}, {}),
+    "balanced_read": (lambda: _read("balanced"), BASE | {"n": 2}, {"width": 1.0}, {}),
+    "normed_read": (lambda: _read("normed"), BASE | {"n": 2}, {"width": 1.0}, {}),
+    "projection": (_projection, BASE | {"n": 6}, {"width": 1.0}, {}),
+    "dropped_projection": (lambda: _projection(dropped=True), BASE | {"n": 6}, {"width": 1.0}, {}),
+    "fixed_features": (_fixed_features, {"vocab": 64, "d": 2, "n": 2, "m": 32}, {"width": 1.0, "depth": 1.0},
+                       {"stream": 1}),
+    **{f"plain_linear_read_{d}": (lambda: _read("linear", dropped=True, normed=False), BASE | {"d": d},
+                                  {"width": 1.0}, {}) for d in (2, 512)},
 }
 STREAMS = ("multi_stream", "hyper_residual")
 STACKS = (*STREAMS, "attnres")
+EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection")    # no stack: mup gauge only
 
 
 @cache
@@ -97,8 +145,9 @@ def _misses(case: str, unit: bool) -> dict:
     out = {}
     for key, ms in predicted.items():
         draws = np.array(executed[key])
-        if ms == 0:
-            assert draws.max() <= ZERO, key
+        if ms == 0 or draws.max() <= ZERO:
+            if ms != 0 or draws.max() > ZERO:
+                out[key] = (ms, draws.mean(), 0.0)
             continue
         assert bands.mean_rel(draws, draws.mean(), tests=len(predicted)) < RESOLUTION, key
         band = bands.mean_rel(draws, ms, tests=len(predicted))
@@ -107,10 +156,11 @@ def _misses(case: str, unit: bool) -> dict:
     return out
 
 
-@pytest.mark.parametrize("case, unit", [(case, unit) for case in ("gated_read", "linear_read", "centred_read", *STACKS)
-                                        for unit in (False, True) if not unit or case in STACKS])
+@pytest.mark.parametrize("case, unit", [(case, unit) for case in (*EXACT, *STACKS)
+                                        for unit in (False, True) if not unit or case in (*STACKS, "projection")])
 def test_predicted_init_moments_match_the_executed_model(case, unit):
-    """Under the mup gauge, and on the mHC and AttnRes stacks under unit scaling's op constants too."""
+    """Under the mup gauge, and on the mHC and AttnRes stacks and the Sinkhorn product under unit scaling's op
+    constants too."""
     assert not _misses(case, unit)
 
 
@@ -154,8 +204,53 @@ def test_a_read_of_copies_is_refused_where_their_moments_along_the_axis_are_not_
         model.predicted_rms(SEQ)
 
 
+@pytest.mark.parametrize("case", ["balanced_read", "normed_read"])
+def test_a_read_is_refused_where_its_weights_moments_along_the_axis_are_not_derived(case, monkeypatch):
+    """Weights through a softmax, or an RMSNorm, over the summed axis: no later op (an offset, an odd activation)
+    derives what those leave underived. With the refusal waived the read's prediction misses the executed model (the
+    balanced weights' read is identically zero)."""
+    with pytest.raises(DerivationError, match="read: mix reads the entries of copies along n as uncorrelated"):
+        _model(case, False).predicted_rms(SEQ)
+    monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
+    assert ("read", 0) in _misses(case, False)
+
+
 def test_independent_zero_mean_weights_carry_any_values():
-    """Fresh linear weights are independent and zero-mean along the summed axis: E y^2 = sum_o E w_o^2 E x_o^2 whatever
-    the values' covariance, derived or not."""
-    assert _model("dropped_linear_read", False).correlated["read"][0].along == (1, "n")
+    """Fresh linear weights are independent and zero-mean along the summed axis: E y^2 = sum_o E w_o^2 x_o^2 whatever
+    the values' covariance, derived or not. Factoring each term is stated (`STREAM_MOMENTS`), exact for weights of a
+    normalised input."""
+    model = _model("dropped_linear_read", False)
+    assert model.correlated["read"][0].along == (1, "n")
     assert not _misses("dropped_linear_read", False)
+    model.predicted_rms(SEQ)
+    assert STREAM_MOMENTS in model.init_stated
+
+
+def test_the_stated_factoring_of_a_read_is_what_a_small_width_misses():
+    """Weights reading the unnormalised embedding the copies carry: E w_o^2 x_o^2 exceeds E w_o^2 E x_o^2 by the
+    embedding's fourth moment, a width-2 miss at the read that the stated `STREAM_MOMENTS` names and width removes."""
+    narrow = _model("plain_linear_read_2", False)
+    predicted = narrow.predicted_rms(SEQ)["read"][0] ** 2
+    assert STREAM_MOMENTS in narrow.init_stated
+    draws = np.array(_executed("plain_linear_read_2", False)[("read", 0)])
+    assert draws.mean() / predicted - 1 > bands.mean_rel(draws, predicted)
+    assert not _misses("plain_linear_read_512", False)
+
+
+def test_a_hyper_residual_over_fixed_size_features_is_refused():
+    """The streams' second moments along the stream axis are not composed with those along fixed feature axes."""
+    with pytest.raises(DerivationError, match="res: its streams' features have fixed-size dims"):
+        _model("fixed_features", False).predicted_rms(SEQ)
+
+
+def test_a_sinkhorn_whose_logits_the_quadrature_does_not_read_is_stated_uniform():
+    """Dropped logits derive no along: the 1 / n reading is stated (`UNIFORM_SINKHORN`), and it misses the executed
+    projection, whose entries spread."""
+    model = _model("dropped_projection", False)
+    model.predicted_rms(SEQ)
+    assert UNIFORM_SINKHORN in model.init_stated and SINKHORN_QUADRATURE not in model.init_stated
+    predicted, executed, _ = _misses("dropped_projection", False)[("B", 0)]
+    assert executed > predicted
+    read = _model("projection", False)
+    read.predicted_rms(SEQ)
+    assert SINKHORN_QUADRATURE in read.init_stated and UNIFORM_SINKHORN not in read.init_stated

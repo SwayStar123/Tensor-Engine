@@ -63,7 +63,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..index_maps import position_wise
-from ..along import INDEPENDENT, centred
+from ..along import INDEPENDENT, centred, fixed_size
 from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Moments, Primitive,
                    Sums, backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import ForwardSum, forward_accumulation
@@ -717,8 +717,11 @@ class Route(Primitive):
         eps = op.attrs["eps"]
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         y = executed_scale(op, ctx) * weights * v, rho
-        # independent zero-mean values stay so under weights independent of them (a dependent pair: `dependence`)
-        return Moments(*y, INDEPENDENT) if centred(xs[1].along) else y
+        # zero-mean values keep a zero mean under weights independent of them (a dependent pair: `dependence`), and
+        # stay independent along the fixed axes where those hold every entry summed: the members', or none but one
+        # entry (across growing members their independence is not derived)
+        whole = not op.inputs[0].dims[0].size.powers or fixed_size(op.output.dims, ctx) == 1
+        return Moments(*y, INDEPENDENT) if centred(xs[1].along) and whole else y
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

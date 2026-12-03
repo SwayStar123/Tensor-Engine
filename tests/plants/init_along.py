@@ -1,5 +1,5 @@
 """Plants of the init moments along fixed axes (`Moments.along`): a read of streams whose second moments along the
-summed axis are not derived, at the read, the hyper-residual and the Sinkhorn quadrature."""
+summed axis are not derived, a hyper-residual over fixed-size features and the Sinkhorn quadrature."""
 from __future__ import annotations
 
 from functools import cache
@@ -30,27 +30,28 @@ def _read_refusal(values: Along | None):
 
 @cache
 def _hyper_inputs() -> tuple:
-    """The hyper-residual's op, input moments and context in a prediction pass of its conformance graph."""
+    """The hyper-residual's input moments and context in a prediction pass of its conformance graph."""
     model = _model("hyper_residual", False)
-    (_, op, xs, ctx), _ = calls(HyperResidual, "predict", lambda: model.predicted_rms(SEQ))[0]
-    return op, xs, ctx
+    (_, _, xs, ctx), _ = calls(HyperResidual, "predict", lambda: model.predicted_rms(SEQ))[0]
+    return xs, ctx
 
 
-def _hyper(stream: Along | None):
-    op, xs, ctx = _hyper_inputs()
-    return HyperResidual().predict(op, [Moments(*xs[0], stream), *xs[1:]], ctx)
+def _hyper(case: str):
+    """`HyperResidual.predict` at ``case``'s hyper-residual, on operands whose moments along the streams derive."""
+    xs, ctx = _hyper_inputs()
+    return HyperResidual().predict(_op(case, "hyper_residual")[1], xs, ctx)
 
 
 def _sinkhorn_unread(logits: Along | None):
     model, op = _op("hyper_residual", "sinkhorn")
-    return Sinkhorn()._unread(op, Moments(1.0, 0.0, logits), model.ctx)
+    return Sinkhorn()._unread(op, Moments(1.0, 0.0, logits), model.ctx, jacobian=False)
 
 
 PLANTS = {
     "tensor_engine.torch_model:GraphModel._along_refusal": Plant(lambda: _read_refusal(None),
                                                                  lambda: _read_refusal(COPIES)),
-    "tensor_engine.primitives.hyper_residual:HyperResidual.predict": guards(_hyper, (COPIES,), [(None,)],
-                                                                            raises=DerivationError),
+    "tensor_engine.primitives.hyper_residual:HyperResidual.predict": guards(
+        _hyper, ("hyper_residual",), [("fixed_features",)], raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": Plant(lambda: _sinkhorn_unread(None),
                                                                lambda: _sinkhorn_unread(Along(0.0))),
 }

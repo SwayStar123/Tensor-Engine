@@ -19,9 +19,11 @@ from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
 from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.primitives.mix import STREAM_MOMENTS, mix
+from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.setup_plan import Multipliers, setup_plan
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_ops import sinkhorn
 
 BETAS, LR, EPS, DECAY = (0.9, 0.95), 1e-2, 1e-8, 0.1
 
@@ -62,8 +64,29 @@ class _GatedRead(nn.Module):
         return self.out(F.relu(mix(gates, x.unsqueeze(2).expand(-1, -1, self.copies, -1))))
 
 
+class _Projection(nn.Module):
+    """relu(B * Z) between a lookup and a head: B the Sinkhorn of a fresh map's n x n logits, whose init RMS the
+    activation's op constant reads through the quadrature."""
+
+    def __init__(self, width, vocab=64, n=4):
+        super().__init__()
+        self.n = n
+        self.tok = nn.Embedding(vocab, width)
+        self.logits = nn.Linear(width, n * n, bias=False)
+        self.values = nn.Linear(width, n * n, bias=False)
+        self.out = nn.Linear(n * n, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        x = F.rms_norm(x, (x.shape[-1],))
+        projected = sinkhorn(self.logits(x).unflatten(-1, (self.n, self.n)), 20, 0.0)
+        return self.out(F.relu(projected * self.values(x).unflatten(-1, (self.n, self.n))).flatten(-2))
+
+
 # name: (build at the scale's axes, example, layouts, trace axes, target scale, seq_len of the op constants)
 CASES = {
+    "projection": (lambda a: _Projection(a["width"]), lambda m: (torch.randint(0, 64, (2, 16)),), {"idx": "BT"},
+                   {"width": (32, 64)}, {"width": 64}, 16),
     "gated_read": (lambda a: _GatedRead(a["width"]), lambda m: (torch.randint(0, 64, (2, 16)),), {"idx": "BT"},
                    {"width": (32, 64)}, {"width": 64}, 16),
     "mlp": (lambda a: MLP(a["width"]), lambda m: (torch.randn(4, 32),), {"x": "BF"},
@@ -156,14 +179,16 @@ def test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling(case
     assert UNIT_BASE_RATIOS in stated
 
 
-@pytest.mark.parametrize("case, streams", [("gated_read", True), ("swiglu", False)])
-def test_a_plan_states_what_its_op_constants_assume_of_streams(case, streams):
-    """`SetupPlan.stated` names `STREAM_MOMENTS` exactly where an op constant reads a weighted sum of streams."""
+@pytest.mark.parametrize("case, assumed", [("gated_read", {STREAM_MOMENTS}), ("projection", {SINKHORN_QUADRATURE}),
+                                           ("swiglu", set())])
+def test_a_plan_states_what_its_op_constants_assume(case, assumed):
+    """`SetupPlan.stated` names `STREAM_MOMENTS` exactly where an op constant reads a weighted sum of streams and
+    `SINKHORN_QUADRATURE` exactly where one reads a Sinkhorn's moments."""
     traced, d, rules = _traced(case)
     build, _, _, _, scale, seq_len = CASES[case]
     plan = setup_plan(traced, build(scale), rules, scale,
                       multipliers=Multipliers(dict(d.factors), factor_branches(d), d, seq_len))
-    assert (STREAM_MOMENTS in plan.stated) == streams
+    assert {STREAM_MOMENTS, SINKHORN_QUADRATURE} & set(plan.stated) == assumed
 
 
 @pytest.mark.parametrize("case", ["gpt_tied", "swiglu"])
