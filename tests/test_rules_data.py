@@ -11,7 +11,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
-from tensor_engine.solve import eps_sized_for, evaluate
+from tensor_engine.solve import _rederive, eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
@@ -900,7 +900,7 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     def impossible(*args, **kwargs):
         raise DerivationError("impossible alternative")
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", impossible)
+    monkeypatch.setattr("tensor_engine.rules_data._rederive", impossible)
     data = export_rules(derivation, parameterize(derivation, ADAM),
                         optimizer=ADAM, base_sizes={"width": 32},
                         include_provenance=True)
@@ -921,9 +921,9 @@ def test_default_export_does_not_derive_again(monkeypatch):
     def counted(*args, **kwargs):
         nonlocal calls
         calls += 1
-        return derive(*args, **kwargs)
+        return _rederive(*args, **kwargs)
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    monkeypatch.setattr("tensor_engine.rules_data._rederive", counted)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     assert calls == 0
     assert data["provenance"]["computed"] is False
@@ -939,7 +939,7 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
     def broken(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", broken)
+    monkeypatch.setattr("tensor_engine.rules_data._rederive", broken)
     with pytest.raises(type(error), match=str(error)):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                      include_provenance=True)
@@ -954,11 +954,11 @@ def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
     assert len(expected) == len(set(expected))
     calls = []
 
-    def counted(graph, assumptions, *args):
-        calls.append(resolve_assumptions(graph, assumptions))
-        return derive(graph, assumptions, *args)
+    def counted(d, assumptions, *args, **kwargs):
+        calls.append(resolve_assumptions(d.source, assumptions))
+        return _rederive(d, assumptions, *args, **kwargs)
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    monkeypatch.setattr("tensor_engine.rules_data._rederive", counted)
     export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                  include_provenance=True)
     assert calls == expected

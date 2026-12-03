@@ -351,6 +351,16 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
+@dataclass(frozen=True)
+class Pretrain:
+    """What a derivation's pretraining runs derive from (`Derivation.pretrain`, `_pretraining`)."""
+    optimizer: object       # what ``pretrained=True`` weights trained with: `derive_for`'s (None: `derive`'s)
+    assumptions: Assumptions        # the caller's, pruned and unresolved
+    # by run (its parameters and multipliers, `_pretraining_groups`), the resolved assumptions it derives from instead
+    # (`_rederive`: an ablation applied in the run too)
+    runs: Mapping[tuple[str, ...], Assumptions] = field(default_factory=dict)
+
+
 @dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
@@ -502,6 +512,8 @@ class Derivation(DesiderataReport):
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
     # the derivations whose results its LP reads (`_pretraining`'s): it rests on what they rest on
     upstream: tuple[Derivation, ...] = field(default=(), repr=False, compare=False)
+    # what its pretraining runs derive from, which a re-derivation from its resolved ``assumptions`` keeps (`_rederive`)
+    pretrain: Pretrain | None = field(default=None, repr=False, compare=False)
     uncertified_exchanges: dict[tuple[str, ...], str] = field(default_factory=dict)    # the others' params -> why
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
@@ -3438,16 +3450,47 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     if not isinstance(optimizer, Optimizer):
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
+    return _derived_for(graph, optimizer, assumptions, init_independent_of, init, Pretrain(optimizer, assumptions))
+
+
+def _derived_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                 init: dict[str, Mono | str] | None, pretrain: Pretrain) -> Derivation:
+    """`derive_for`, its pretraining runs derived from ``pretrain``."""
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
-        d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        d = _uncertified(graph, optimizer, assumptions, init_independent_of, init, pretrain)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
     return d
+
+
+def _pretrain_of(d: Derivation) -> Pretrain:
+    if d.pretrain is None:
+        raise ValueError("the derivation records no pretraining input (`Derivation.pretrain`): derive it with derive "
+                         "or derive_for to re-derive it")
+    return d.pretrain
+
+
+def _rederive(d: Derivation, assumptions: Assumptions, optimizer=None, *, graph: Graph | None = None,
+              runs: Mapping[tuple[str, ...], Assumptions] | None = None, for_optimizer: bool = False) -> Derivation:
+    """``d`` derived again (by `derive`, or `derive_for` under ``optimizer`` if ``for_optimizer``) from
+    ``assumptions`` (its resolved ones, altered) on ``graph`` (its source), its pretraining runs from its own record
+    (`Derivation.pretrain`, the record's runs included) or, by run, from ``runs``."""
+    pretrain = _pretrain_of(d) if runs is None else replace(_pretrain_of(d), runs=runs)
+    graph = d.source if graph is None else graph
+    if for_optimizer:
+        return _derived_for(graph, optimizer, assumptions, *d.derived_with, pretrain)
+    return _derived(graph, assumptions, *d.derived_with, optimizer, pretrain)
+
+
+def _pretraining_runs(d: Derivation) -> list[tuple[tuple[str, ...], Derivation]]:
+    """``d``'s pretraining runs (`Derivation.upstream`), each with its key (`Pretrain.runs`)."""
+    return [((*names, *multipliers), run) for (names, multipliers), run in zip(_pretraining_groups(d.graph),
+                                                                                d.upstream, strict=True)]
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -3869,11 +3912,13 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
-def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                init: dict[str, Mono | str] | None) -> Derivation:
+def _uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                 init: dict[str, Mono | str] | None, pretrain: Pretrain) -> Derivation:
+    """`derive_for` before its exchanges are certified (`exchange.certify`), its pretraining runs derived from
+    ``pretrain``."""
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer,
-                        pretrain=(optimizer, assumptions))
+                        pretrain)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -4343,7 +4388,7 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     through the steps sized by a gradient (`gradient_coefficients`: an lr, weight decay or eps read from its scale),
     whose change rows read their parameter's row. An eps read there is sized for the derived gradient: where past the
     divisor's crossover it starts to damp is not derived, so the row rests on the crossover itself. Returns what each
-    parameter's rank reading rests on (`derive_uncertified` states it)."""
+    parameter's rank reading rests on (`_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -4547,8 +4592,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    return _derived(graph, assumptions, init_independent_of, init, optimizer, Pretrain(None, assumptions))
+
+
+def _derived(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+             init: dict[str, Mono | str] | None, optimizer, pretrain: Pretrain) -> Derivation:
+    """`derive`, its pretraining runs derived from ``pretrain``."""
     with claims_computed() as read:
-        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer,
+                            pretrain)
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
         d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
                                                         for s in reading or ())))
@@ -4561,21 +4613,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                    init: dict[str, Mono | str] | None, optimizer, pretrain: tuple | None = None) -> Derivation:
-    """`derive` on ``full`` given its `unstepped_graph` ``stepped``. ``pretrain``: `derive_for`'s (its optimizer, which
-    a weight frozen with ``pretrained=True`` was trained with, and the caller's assumptions before that optimizer's
-    defaults), which the pretraining runs derive from (`_pretraining`); `derive` applies no optimizer's defaults, so
-    passes none."""
+                    init: dict[str, Mono | str] | None, optimizer, pretrain: Pretrain) -> Derivation:
+    """`derive` on ``full`` given its `unstepped_graph` ``stepped``, its pretraining runs derived from ``pretrain``."""
     from .provenance import memoized     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
-    pretrain = pretrain and (pretrain[0], _without_pruned(full, graph, pretrain[1])[0])
+    pretrain = replace(pretrain, assumptions=_without_pruned(full, graph, pretrain.assumptions)[0])
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init, pretrain=pretrain)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+            derivation.pretrain = pretrain
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
                        f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
@@ -4752,13 +4802,17 @@ class _ShareStep:
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None, start: Propagation | None = None,
-            pretrain: tuple | None = None) -> Derivation:
+            pretrain: Pretrain | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
-    is solved with (`_derived_propagation`, from ``start``). ``pretrain``: `_derive_stepped`'s."""
+    is solved with (`_derived_propagation`, from ``start``). ``pretrain``: `_derive_stepped`'s (None: no optimizer and
+    ``assumptions`` as given here)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
+    if pretrain is None:
+        pretrain = Pretrain(None, assumptions)
+    derived_shares = assumptions.propagation is None
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
     # holds their own inits if it must), so the held retry below reuses them
@@ -4770,7 +4824,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         if a.propagation not in cheap:
             # The final pass reads only the uncoupled result's propagation, even after a restart.
             cheap[a.propagation] = _ShareStep.from_derivation(
-                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False, pretrain=pretrain))
+                _derive_with(graph, a, init_independent_of, init, derived_shares, pretrained, pretrain, False))
         return cheap[a.propagation]
 
     def implied(d: Derivation | _ShareStep) -> Propagation:      # the held retry revisits the cheap steps
@@ -4779,8 +4833,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     def held(hold_inits: bool) -> Derivation:
         return _derived_propagation(
             assumptions, step, start,
-            final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
-                                         hold_inits, pretrain=pretrain),
+            final=lambda a: _derive_with(graph, a, init_independent_of, init, derived_shares, pretrained, pretrain,
+                                         True, hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
     with rule_memo.scope(), built_ceilings():         # one memo and one record of refused budgets for both attempts
         _check_gradient_free_rays(graph)
@@ -4934,12 +4988,11 @@ class _UnverifiedInits(DerivationError):
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                 init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
-                 couplings: bool = True, hold_inits: bool = False, pretrain: tuple | None = None) -> Derivation:
-    """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
-    derivations of frozen weights start from unless ``pretrain`` (`_derive_stepped`'s) gives them (kept in
-    ``pretrained`` across calls).
-    ``couplings``: also look for coupled rules (`_couplings`)."""
+                 init: dict[str, Mono | str] | None, derived_shares: bool, pretrained: dict, pretrain: Pretrain,
+                 couplings: bool = True, hold_inits: bool = False) -> Derivation:
+    """``derived_shares``: the caller gave no `Assumptions.propagation`, so the shares are derived. ``pretrain``:
+    `_derive_stepped`'s, which the pretraining derivations of frozen weights start from (kept in ``pretrained`` across
+    calls). ``couplings``: also look for coupled rules (`_couplings`)."""
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     derived_with = (tuple(init_independent_of), dict(init or {}))
@@ -4969,8 +5022,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"], upstream = {}, {}, []
-        pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
-                                                 pretrained["trained_with"], upstream, pretrain)
+        pretrained["pretraining"] = _pretraining(graph, pretrain, init_independent_of, init, pretrained["factors"],
+                                                 pretrained["trained_with"], upstream)
         pretrained["upstream"] = tuple(upstream)
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
@@ -4998,7 +5051,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     # derived from rules at the held inits, these would move with floated ones (the op order only places the stream
     # changes, pinned on joint rays; pretrained multipliers are pins, facts of the network as given inits are)
     unproved = "; ".join(why for why, applies in (
-        ("the built shares are derived at the held inits (`Assumptions.propagation`)", given.propagation is None),
+        ("the built shares are derived at the held inits (`Assumptions.propagation`)", derived_shares),
         ("the streams outgrowing their start's init are derived at the held inits", derive_starts and streams))
         if applies)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -5171,7 +5224,7 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
                "evaluated")
         return verdicts | {label: _read_by_every_rule(verdicts[label], why) for label in sampled}
     # its other-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
-    # the run's peak is read only where it sizes a step (`derive_uncertified`'s `_peak_sized_steps`)
+    # the run's peak is read only where it sizes a step (`_uncertified`'s `_peak_sized_steps`)
     peaked = optimizer is not None and d.assumptions.gradient_scale == GradientScale.TRAINING and any(
         r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry) for r in d.params.values())
     # the eps sizes (`eps_readings`) read the other gradient scale too
@@ -5349,9 +5402,22 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
     return ParamScales(sigma, None, grown if p.pretrained else None)
 
 
-def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
+def _pretraining_groups(graph: Graph) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """The pretrained parameters and free multipliers (`Graph.freeze(pretrained=...)`), grouped by the pretraining run
+    they share (one per ``pretrained`` value), in graph order."""
+    groups: dict[int, tuple[list[str], list[str]]] = {}
+    for name, p in graph.params.items():
+        if not p.trainable and p.pretrained:
+            groups.setdefault(id(p.pretrained), ([], []))[0].append(name)
+    for op in graph.free_scales:
+        if op.attrs.get("pretrained"):
+            groups.setdefault(id(op.attrs["pretrained"]), ([], []))[1].append(op.output.name)
+    return [(tuple(names), tuple(multipliers)) for names, multipliers in groups.values()]
+
+
+def _pretraining(graph: Graph, pretrain: Pretrain, init_independent_of, init,
                  factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None,
-                 upstream: list | None = None, pretrain: tuple | None = None) -> dict[str, tuple]:
+                 upstream: list | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
@@ -5361,18 +5427,13 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with.
     ``upstream``: filled with each pretraining derivation (`Derivation.upstream`). Each is `derive_for`'s under the
-    optimizer it was trained with (its declared one, else the one `derive_for` derives for: ``pretrain``'s), from the
-    caller's assumptions before any optimizer's defaults (``pretrain``'s, else ``assumptions``), so it applies and
-    states its own optimizer's; with none, `derive`'s."""
-    groups: dict[int, tuple[list[str], list[str]]] = {}
-    for name, p in graph.params.items():
-        if not p.trainable and p.pretrained:
-            groups.setdefault(id(p.pretrained), ([], []))[0].append(name)
-    for op in graph.free_scales:
-        if op.attrs.get("pretrained"):
-            groups.setdefault(id(op.attrs["pretrained"]), ([], []))[1].append(op.output.name)
+    optimizer it was trained with (its declared one, else ``pretrain``'s, the outermost derivation's, which its own
+    record keeps for its nested runs), from the caller's unresolved assumptions resolved on the copy it trains (or
+    the run's ``pretrain.runs`` entry), so it applies and states its own optimizer's defaults; with none, `derive`'s.
+    A field the caller supplied explicitly (an outer graph's resolved one, its ``propagation`` included) passes into
+    the copy verbatim."""
     result = {}
-    for names, multipliers in groups.values():
+    for names, multipliers in _pretraining_groups(graph):
         pre = copy.deepcopy(graph)
         how = pre.params[names[0]].pretrained if names else next(
             op.attrs["pretrained"] for op in pre.free_scales if op.output.name == multipliers[0])
@@ -5382,10 +5443,11 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
-        outer, caller = pretrain or (None, assumptions)
-        trained_with = outer if how is True else how
-        d = (derive(pre, caller, init_independent_of, own) if trained_with is None
-             else derive_for(pre, trained_with, caller, init_independent_of, own))
+        trained_with = pretrain.optimizer if how is True else how
+        assumptions = pretrain.runs.get((*names, *multipliers), pretrain.assumptions)
+        record = Pretrain(pretrain.optimizer, assumptions)
+        d = (_derived(pre, assumptions, init_independent_of, own, None, record) if trained_with is None
+             else _derived_for(pre, trained_with, assumptions, init_independent_of, own, record))
         if upstream is not None:
             upstream.append(d)
         for name in names:
@@ -6515,7 +6577,7 @@ def _atlas_rules(family: ParametricFamily, atlas, variables: list[Var], candidat
 
 RULE_KINDS = ("sigma", "mu", "alpha")
 HELD_INITS = "inits held on joint rays"
-# the statements `_held_stated` makes, whose per-parameter forms `derive_uncertified` keeps out of `Derivation.stated`
+# the statements `_held_stated` makes, whose per-parameter forms `_uncertified` keeps out of `Derivation.stated`
 HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, HELD_INITS)
 # those of them qualifying a coefficient: a per-axis product kept, or read at a bounded built share (its maximality is
 # not checked either way)

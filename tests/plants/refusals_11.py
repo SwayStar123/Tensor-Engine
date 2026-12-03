@@ -312,8 +312,8 @@ AT_ONCE, ONE_SWEEP = ("SOLVE_AFTER", 0), ("SOLVE_AFTER", 1)
 
 @cache
 def _uncertified_args():
-    """`derive_uncertified`'s arguments for the MLP under SGD, its steps sized at the init-scale gradient."""
-    return calls(solve, "derive_uncertified", lambda: derive_for(mlp(), SGD, Assumptions(gradient_scale="init")))[0][0]
+    """`_uncertified`'s arguments for the MLP under SGD, its steps sized at the init-scale gradient."""
+    return calls(solve, "_uncertified", lambda: derive_for(mlp(), SGD, Assumptions(gradient_scale="init")))[0][0]
 
 
 def _training_refused(real):
@@ -326,7 +326,7 @@ def _training_refused(real):
 
 
 def _uncertified(*patches):
-    return _in_solve(lambda: solve.derive_uncertified(*_uncertified_args()), patches)
+    return _in_solve(lambda: solve._uncertified(*_uncertified_args()), patches)
 
 
 SOLVER = {
@@ -349,7 +349,7 @@ SOLVER = {
     "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
         lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
         raises=NotUniform),
-    "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
+    "tensor_engine.solve:_uncertified": guards(_uncertified, (), [
         (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
 }
 

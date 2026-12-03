@@ -468,7 +468,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
             derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
         assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
         # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
-        # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+        # (`solve._uncertified` reads that scale's gradients there and states its regimes)
         other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
             GradientScale.TRAINING
         peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()

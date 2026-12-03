@@ -130,15 +130,20 @@ ABSENT = object()           # a coefficient that does not exist (a zero init, a 
 
 
 def _solution(derivation, optimizer, gauge: Gauge, how):
-    """The derivation re-derived with the blocks' changes summed ``how``, and its depth exponent per existing
-    coefficient (None: undetermined)."""
-    from .solve import derive
-    independent, init = derivation.derived_with
-    d = derivation if how == derivation.assumptions.depth_coherence else derive(
-        derivation.source, replace(derivation.assumptions, depth_coherence=how), independent, init, optimizer)
+    """The derivation re-derived with the blocks' changes summed ``how``, in its pretraining runs too, and its depth
+    exponent per existing coefficient (None: undetermined; every one, not re-derived, where a pretraining run has runs
+    of its own, whose baseline a re-derivation from its resolved assumptions would not reproduce)."""
+    from .solve import _pretraining_runs, _rederive
+    runs = _pretraining_runs(derivation)
+    nested = any(sub.upstream for _, sub in runs)
+    same = how == derivation.assumptions.depth_coherence and all(sub.assumptions.depth_coherence == how
+                                                                  for _, sub in runs)
+    in_runs = {key: replace(sub.assumptions, depth_coherence=how) for key, sub in runs}
+    d = derivation if same or nested else _rederive(
+        derivation, replace(derivation.assumptions, depth_coherence=how), optimizer, runs=in_runs)
 
     def depth(value, refused=()):
-        return (ABSENT if value is None else None if refused else
+        return (ABSENT if value is None else None if refused or nested else
                 Fraction(value.get("depth")) if isinstance(value, (Mono, Envelope)) else None)
     exponents = {(name, f): depth(getattr(rule, f), rule.refused)        # a refused rule's: undetermined
                  for name, rule in parameterize(d, optimizer, gauge).items() for f in PRODUCT_COEFFICIENTS}

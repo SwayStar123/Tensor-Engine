@@ -5,13 +5,20 @@
   small LPs are executed tests (two copies of x ≤ 1 under a cap, both stream variants, dual-support unsoundness).
 - **A coefficient's status in two parts (O32, 2026-12-02).** `Verification.exists` (shared: the solve's claims,
   assumptions, pruning premises (`Derivation.unstepped`), issues and undecided obligations (`open_decisions`), and those
-  of the derivations its LP reads (`Derivation.upstream`: pretraining, as `derive_for` derives it under its optimizer
-  from the caller's assumptions); LP rows carry no provenance, so none is narrowed) and `Verification.value` (what the
-  rendered value reads: the solve where it does, `solve_reads`, honoured only for the probed gauges, scheduled 1 - beta
-  clocks included; render-only assumptions only where they act, e.g. decay on the step fields, not on init or
-  multiplier). `load_rules` checks the parts' consistency with the export's records, not their attribution, claims or an
-  issue other than an open decision. Dense Llama: value given success 39 proved (the MultiplierFree multipliers), 234
-  stated; overall still 273 stated.
+  of the derivations its LP reads (`Derivation.upstream`: pretraining, as `derive_for` derives it under its optimizer,
+  `pretrained=True` the outermost derivation's, from the caller's unresolved assumptions); LP rows carry no provenance,
+  so none is narrowed) and `Verification.value` (what the rendered value reads: the solve where it does, `solve_reads`,
+  honoured only for the probed gauges, scheduled 1 - beta clocks included; render-only assumptions only where they act,
+  e.g. decay on the step fields, not on init or multiplier). `load_rules` checks the parts' consistency with the
+  export's records, not their attribution, claims or an issue other than an open decision. Dense Llama: value given
+  success 39 proved (the MultiplierFree multipliers), 234 stated; overall still 273 stated. Pretraining runs, by
+  `derive` and `derive_for` alike, now resolve the caller's assumptions on the copy they train, not on the outer frozen
+  graph: there the replicated reads are common copies of a trained weight, so frozen-pretrained parallel_block W_k / W_v
+  and multi_stream W_post0 take init n^-1 (was n^-3/4), as the fully trainable graphs derive; a block pretrained with
+  Adam under SGD now infers its own grown streams (readout_into_stack derives instead of refusing). A derivation records
+  what its pretraining runs derive from (`Derivation.pretrain`); re-derivations (`solve._rederive`: uniqueness,
+  rescaling, depth law, provenance, exchange) reproduce them from it, and provenance ablations and depth-coherence
+  choices apply in each pretraining run's own resolved assumptions too (not computed where runs nest).
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

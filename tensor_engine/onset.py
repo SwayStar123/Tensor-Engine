@@ -794,7 +794,7 @@ class GradientRests(NamedTuple):
 def gradient_rests(derivation, optimizer) -> GradientRests:
     """The parameters and tensors whose gradient order at onset's fixed point holds only on `TRAINED_ALIGNMENT`
     (`Orders.trained_alignment`), and what they state; every trained parameter and every tensor, `REFUSED_RECURRENCE`,
-    where the recurrence refuses. Each reader of those orders states it: the derivation (`solve.derive_uncertified`),
+    where the recurrence refuses. Each reader of those orders states it: the derivation (`solve._uncertified`),
     `compounding.exponents`, the range rows (`precision.range`), a coupled L2 decay's rule (`alignment_params`)."""
     try:
         out = orders(derivation, optimizer)
