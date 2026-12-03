@@ -305,7 +305,7 @@ def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch)
     from tensor_engine.rules_data import _provenance
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
@@ -401,7 +401,7 @@ def test_provenance_names_a_knob_moving_a_derived_share(monkeypatch, pretrained)
     graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
     d = derive_for(graph, ADAM)
     _one_ablation(monkeypatch, "assumption:structures:W:independent")
-    found, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
     assert "assumption:structures" in found["R"]["init_std"]
     assert pretrained or "assumption:structures" in found["V1"]["eps"]
 
@@ -414,7 +414,7 @@ def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(mo
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, _, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
     assert all("assumption:init_coherent" in found[name][c]
                for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None)
@@ -446,18 +446,16 @@ def test_re_deriving_a_re_derivation_keeps_its_runs():
 
 
 def test_provenance_of_nested_pretraining_runs_is_not_computed():
-    """An ablation reaches the pretraining runs but not their own: every coefficient with a value says so, none reads
-    []; one without a value rests on nothing."""
+    """An ablation reaches the pretraining runs but not their own: every exported entry says so, with a value or
+    not (a knob may flip an entry's status), none reads []."""
     from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     graph = mlp(2, zero_bias=False)
     graph.freeze("W_h1", "b_h1", pretrained=MUON)
     graph.freeze("W_out", "b_out", pretrained=True)
     d = derive_for(graph, ADAM)
-    found, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    rules = parameterize(d, ADAM)
-    assert all(bool(found[n][c]) == (getattr(rule, c) is not None) for n, rule in rules.items() for c in COEFFICIENTS)
-    assert all(entry[0].startswith("not computed") for rule in found.values() for entry in rule.values() if entry)
+    found, _, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    assert all(entry and entry[0].startswith("not computed") for rule in found.values() for entry in rule.values())
     assert requires["pretraining"][0].startswith("not computed")
 
 
