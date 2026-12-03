@@ -666,6 +666,28 @@ def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
 
 
+def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
+    """A layer norm's ones gain over growing width and a one-entry gain drawn at random scale every use's Gram G by g^2,
+    keeping S: not refused, the declared read certifying T = 128; a gain over width drawn at random is (`_rescales`)."""
+    for kind in ("layernorm", "scalar"):
+        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
+    assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
+    assert _read("drawn").span == (0.0, 1.0)
+
+
+def test_the_gram_premise_asks_l1_concentration_as_the_law_reads_trace_weighted_means():
+    """Two uses, G = I but diag(1, n) with probability 1/n, the cotangent on the second: 2 G / tr G tends to I in
+    probability, yet 1/P_eff = E[G_22] / E tr G tends to 2/3 (P_eff 3/2, not T = 2). S = 2 G / E tr G does not tend to I
+    in L1 (tr G / E tr G is not uniformly integrable), which the premise asks."""
+    n = 10**6
+    weights, grams = np.array([1 - 1 / n, 1 / n]), np.array([[1.0, 1.0], [1.0, n]])     # diagonals of G
+    assert weights @ grams[:, 1] / (weights @ grams.sum(1)) == pytest.approx(2 / 3, rel=1e-5)
+    s = 2 * grams / (weights @ grams.sum(1))
+    assert weights @ np.abs(s - 1).sum(1) > 0.6
+    statement = ep.GRAM_CONCENTRATION.statement
+    assert "S = M G / E tr G" in statement and "in L1" in statement and "uniformly integrable" in statement
+
+
 def test_refused_catches_duplicated_uses_across_a_fixed_axis():
     """x copied into two fixed heads, one Linear over width at each: W's uses (positions x heads) read each entry of
     x twice, so the Gram has all-ones 2 x 2 blocks (two positions: P_eff 2, not T = 4) whatever is declared: refused

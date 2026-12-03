@@ -814,22 +814,47 @@ def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_
     assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement
 
 
+def _routes(tied: bool):
+    """Over 2 experts growing with ``experts``, a route of fixed top 2 (each member's share 1 at the base, k / N
+    along the ray), and with ``tied`` a route of every member (top growing with the experts) reading the same
+    experts' W_up; each route from its own tokens and router, 128 uses per step, derived under Adam."""
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=64), g.dim("d_model", base_size=32, width=1)
+    experts = g.dim("experts", base_size=2, experts=1)
+    tops = {"two": g.dim("top_two", base_size=2)} | ({"all": g.dim("top_all", base_size=2, experts=1)} if tied else {})
+    outs = []
+    for k, top in tops.items():
+        x = g.norm(g.linear(g.input(f"tokens_{k}", vocab), d, f"embed_{k}", base_uses=128), f"ln_{k}")
+        scores = g.act(g.linear(x, experts, f"router_{k}", base_uses=128), "sigmoid", f"scores_{k}")
+        y = g.grouped(x, experts, d, f"up_{k}", base_uses=128, param_name="W_up")
+        outs.append(g.route(scores, y, experts, top, f"routed_{k}"))
+    g.loss(g.linear(g.add(*outs, "sum") if tied else outs[0], vocab, "unembed"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
 def test_a_member_whose_share_moves_along_the_ray_is_routed_at_a_full_base_exposure():
     """Top-2 of 2 experts at the base, the expert count growing: the share is 1 at the base but k / N along the ray,
     so the read is a routed member, its P_eff not the dense T: a declared Gram concentration is refused, and white
-    cotangents at uniform targets leave it at P_eff >= 1 (its count of uses moves)."""
-    from fractions import Fraction
+    cotangents at uniform targets leave it at P_eff >= 1 (its count of uses moves), the dense router at [1/T, 1]."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import WHITE_COTANGENTS
-    from tensor_engine.param_geometry import Share
-    from tests.plants.refusals_13 import _dense
-    d = _dense(None)
-    result = d.params["W"]
-    share = Share(Mono.of(experts=-1), Fraction(1))
-    d = replace(d, params={**d.params, "W": replace(result, geometry=replace(result.geometry, routed=(share,)))})
+    d = _routes(tied=False)
     with pytest.raises(DerivationError, match="declared on a routed member"):
-        fw.counted(d, DataLaw(concentrated=("W",)))
-    uniform = DataLaw(targets=(0.1,) * 10)
-    read = fw.counted(d, uniform, cotangents=WHITE_COTANGENTS)["W"]
-    assert read.span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in read.stated[0].statement
-    assert fw.counted(_dense(None), uniform, cotangents=WHITE_COTANGENTS)["W"].span == (1 / 128, 1.0)
+        fw.counted(d, DataLaw(concentrated=("up_two",)))
+    found = fw.counted(d, DataLaw(targets=(1 / 64,) * 64), cotangents=WHITE_COTANGENTS)
+    assert found["up_two"].span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
+        found["up_two"].stated[0].statement)
+    assert found["router_two"].span == (1 / 128, 1.0)
+
+
+def test_a_tied_weights_reads_each_take_their_own_share_and_their_joint_step_is_undetermined():
+    """W_up read by a route of every expert (share 1 everywhere) and one of fixed top 2 (share 1 at the base, k / N
+    along the ray): each read is classified at its own share (dense; a member), and `declare` leaves both crossovers
+    undetermined, the tied weight's step summing both reads' gradients."""
+    d = _routes(tied=True)
+    found = fw.counted(d)
+    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].span == (0.0, 1.0)
+    whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, found, {"damping": 0.0})
+            if op.param.name == "W_up"}
+    assert set(whys) == {"up_all", "up_two"} and all("W_up has 2 uses (tied or shared)" in w for w in whys.values())

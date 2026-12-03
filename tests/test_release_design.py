@@ -19,7 +19,7 @@ def _hard(layout=None):
     """`design.trace_arms` without the step-one law (`finite_width.declare`): the hard count's crossovers alone, on
     which the certificate's law machinery is tested apart from that law's gate."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(design.finite_width, "declare", lambda d, *args, **kwargs: d)
+        patch.setattr(coord.finite_width, "declare", lambda d, *args, **kwargs: d)
         return design.trace_arms(ARGS, "llama", WIDTHS, layout)
 
 
@@ -55,7 +55,7 @@ def test_the_registered_llama_designs_law_certifies_and_is_what_its_search_retur
     registered 1 x 32."""
     records = registered_certificate
     assert records and not _failures(records) and design.refusal(registered, WIDTHS, coord.STEPS) is None
-    monkeypatch.setattr(design.finite_width, "declare", lambda d, *args, **kwargs: d)
+    monkeypatch.setattr(coord.finite_width, "declare", lambda d, *args, **kwargs: d)
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
     assert found == design.DESIGN["llama"] and tried[-1] == (found, None)
     assert [layout for layout, _ in tried] == [design.START, design.Design(1, 64, 64), found]
@@ -72,6 +72,27 @@ def test_no_llama_design_certifies_while_its_sign_reads_step_one_law_is_undeterm
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
     assert found is None and [layout for layout, _ in tried] == [design.START, None]
     assert tried[0][1].startswith(undetermined) and tried[1][1].startswith("undetermined: crossovers without an upper")
+
+
+def test_a_gram_concentration_declared_through_the_design_is_refused_by_structure_on_every_llama_read(registered):
+    """`--concentrated` declares the dense reads' Gram concentration (`design.declared`), which `trace_arms` carries to
+    each sign read's step-one law; on Llama structure refuses it on every read (their inputs' shared mean undecided,
+    `effective_positions.refused`), so every row stays undetermined until #556 derives P_eff."""
+    from tensor_engine import finite_width
+    held = registered["sp"][1]
+    dense = tuple(name for name, law in finite_width.counted(held).items()
+                  if "Gram concentration not declared" in law.stated[0].statement)
+    parser = argparse.ArgumentParser()
+    design.declaring(parser)
+    data = design.declared(parser.parse_args(["--concentrated", *dense]))
+    assert dense and data.concentrated == dense and design.declared(parser.parse_args([])) is None
+    derived = design.trace_arms(ARGS, "llama", WIDTHS, data=data)
+    for arm, derivation, _ in design._derivations(derived):
+        assert any("its declared Gram concentration refused by structure" in s.statement
+                   for s in derivation.stated), arm
+    records = design.certificate(derived, WIDTHS, coord.STEPS)
+    assert records and all(r["reasons"][0].startswith("law undetermined: a step-one crossover's interval has no "
+                                                      "upper end") for r in records)
 
 
 def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot, pilot_certificate):

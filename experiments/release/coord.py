@@ -22,8 +22,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Mono, crossover
-from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
+from tensor_engine import ADAM, Mono, crossover, finite_width
+from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS, DataLaw
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
@@ -290,14 +290,17 @@ def refusal_reasons(refusal) -> list[str]:
     return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
 
 
-def reading(cfg) -> tuple:
-    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
-    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
+def reading(cfg, data: DataLaw | None = None) -> tuple:
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, each sign read's step-one
+    crossover at the P_eff its structure and the user's ``data`` decide (`finite_width.counted`; damping 0, the sign
+    limit), its crossovers along width probed; or the refusal of the arm's evaluation (`REFUSALS`), which leaves every
+    row of `criteria` undetermined)."""
     try:
         traced, derivation = predicted(cfg)
     except REFUSALS as refusal:
         return engine(cfg)[0], refusal
     derivation = held_reading(derivation)
+    derivation = finite_width.declare(derivation, ADAM, finite_width.counted(derivation, data), damping=0.0)
     derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
     return traced, derivation
 
@@ -1467,6 +1470,7 @@ def main() -> int:
     seeding.add_argument("--seeds", type=int, help="a diagnostic at N seeds from DIAGNOSTIC_FIRST_SEED at the first "
                          "look's levels: no verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
+    design.declaring(parser)
     parser.add_argument("--skip-conformance", action="store_true",
                         help="a check without module_conformance (it outgrows a small box): never the gate")
     parser.add_argument("--out", required=True)
@@ -1482,7 +1486,7 @@ def main() -> int:
     if args.gate and args.arch in LOOKS_PENDING:
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
-    derived = design.trace_arms(args, args.arch, widths)
+    derived = design.trace_arms(args, args.arch, widths, data=design.declared(args))
     # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
     if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
         parser.error(f"the measurement design is refused: {reason}")

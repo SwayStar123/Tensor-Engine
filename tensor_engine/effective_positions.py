@@ -230,9 +230,11 @@ WHITE_COTANGENTS = Stated(
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
-    "the Gram G of its M uses' inputs per step, normalized by their mean energy (S = M G / tr G), tends to the "
-    "identity in probability along the ray (every entry of S - I to 0 as the scaled axes grow: equal energy at every "
-    "use, vanishing cross terms, no duplicated uses), so P_eff, continuous in S, tends to the routed count T; "
+    "the Gram G of its M uses' inputs per step, normalized by its mean energy (S = M G / E tr G), tends to the "
+    "identity in L1 along the ray (E|S_ij - I_ij| to 0 as the scaled axes grow: in probability, with tr G / E tr G "
+    "uniformly integrable; equal energy at every use, vanishing cross terms, no duplicated uses), so 1/P_eff = "
+    "E[d'S^2d / d'Sd] / E tr S, its ratio between S's extreme eigenvalues and below tr S, tends to 1/T (T the routed "
+    "count); concentration in probability alone does not suffice (a rare large use moves E[d'S^2d / d'Sd]); "
     "structure can only refuse it (`refused`)")
 
 
@@ -278,14 +280,16 @@ def refused(graph, op, init: dict) -> str | None:
 
 
 def _rescales(op) -> str | None:
-    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter (its init entries), it is
-    entrywise but not one fixed scalar function at every place (a table, a buffer or randomness:
-    `Primitive.scalar_function`), or it assembles an output axis from several inputs side by side (no input linked to
-    it, `Primitive.axis_links`), each part through its own ops. Conservative: equal entries or parts also fire."""
+    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter other than a uniform gain
+    (`_uniform_gain`), it is parameter-free and entrywise but not one fixed scalar function at every place (a table, a
+    buffer or randomness: `Primitive.scalar_function`), or it assembles an output axis from several inputs side by side
+    (no input linked to it, `Primitive.axis_links`), each part through its own ops. Conservative: equal parts also
+    fire."""
     rule = of(op)
     if op.param is not None:
-        return f"{op.output.name} reads the parameter {op.param.name}"
-    if rule.elementwise and rule.scalar_function(op) is None:
+        if not _uniform_gain(op):
+            return f"{op.output.name} reads the parameter {op.param.name}, not shown a nonzero uniform gain at init"
+    elif rule.elementwise and rule.scalar_function(op) is None:
         return f"{op.output.name} is entrywise but no fixed scalar function (a table, buffer or randomness)"
     if len(op.inputs) > 1:
         links = rule.axis_links(op)
@@ -293,6 +297,19 @@ def _rescales(op) -> str | None:
                 slot[0] == "in" for group in links if ("out", k) in group for slot in group)), None):
             return f"{op.output.name} assembles {joined.name} from {len(op.inputs)} inputs side by side"
     return None
+
+
+def _uniform_gain(op) -> bool:
+    """Whether ``op``'s parameter multiplies inputs entrywise (`Primitive.parameter_multiplied_inputs`) and is one
+    nonzero value across its entries at init, from its declared init: a single entry, or a constant start (a traced
+    "const" law, else the primitive's `constant_param` ones) neither zero, pretrained nor read through a map. It scales
+    the Gram G to g^2 G, keeping S."""
+    p, rule = op.param, of(op)
+    if not rule.parameter_multiplied_inputs(op) or p.is_matrix or p.zero_init or p.pretrained is not None:
+        return False
+    single = all(d.extent == 1 for d in p.shape)
+    constant = p.init_law == "const" or p.init_law is None and rule.constant_param
+    return single or constant and "parameter_map" not in op.attrs
 
 
 def _copies(op) -> bool:

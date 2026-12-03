@@ -29,6 +29,7 @@ from .effective_positions import EffectivePositions, of_read
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 from .graph import ONE_HOT
+from .param_geometry import member_share
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -367,11 +368,12 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
 
 def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) -> dict[str, EffectivePositions]:
     """Every sign read's P_eff for `declare` (`effective_positions.of_read`) over the uses per step its hard crossovers
-    count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1; a share moving along the ray makes a member
-    whatever its base value), under the data law the user declares (None: undeclared; `of_read` reads what it declares)
-    and the cotangent law the user declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count
-    or exposure. Refused: crossovers counting differently, several exposures, a token law naming no input or no one-hot
-    input, a declared Gram concentration naming no counted dense read."""
+    count, at its own member's exposure k / N (`param_geometry.member_share`; dense: 1; a share moving along the ray
+    makes a member whatever its base value; a tied parameter's reads each at their own, `declare` leaving their joint
+    step undetermined), under the data law the user declares (None: undeclared; `of_read` reads what it declares) and
+    the cotangent law the user declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count or
+    exposure. Refused: crossovers counting differently, a token law naming no input or no one-hot input, a declared
+    Gram concentration naming no counted dense read."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
     named = None if data is None or data.tokens_of is None else d.graph.tensors.get(data.tokens_of)
@@ -388,11 +390,10 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
                 continue
             counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
                       and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-            shares = set(d.params[op.param.name].geometry.routed) or {None}
-            if len(counts - {None}) > 1 or len(shares) > 1:
-                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at shares "
-                                      f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
-            (share,) = shares
+            if len(counts - {None}) > 1:
+                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))}: one read's P_eff needs "
+                                      "one")
+            share = member_share(op)
             if len(counts) == 1 and None not in counts and (share is None or share.constant is not None):
                 (count,) = counts
                 out[op.output.name] = of_read(d.graph, op, init, count, share, data, cotangents)

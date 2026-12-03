@@ -16,7 +16,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Mono, finite_width
+from tensor_engine import Mono
+from tensor_engine.assumptions import DataLaw
 
 from . import coord
 
@@ -40,26 +41,33 @@ def grid(uses, vocab):
 
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
-# registered per model (`search` on the hard count's crossovers; with each sign read's step-one law, undetermined until
-# its P_eff is derived (#556) or declared, none certifies)
+# registered per model (`search` on the hard count's crossovers; with each sign read's step-one law none certifies:
+# structure refuses a declared Gram concentration on every Llama read, so it waits for #556)
 DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}
 
 
-def trace_arms(args, arch, widths, layout=None):
-    """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered), as
-    `coord.main` measures them (`coord.reading`), each sign read's crossover at step one by the P_eff its counts and
-    structure decide (`finite_width.counted`, nothing declared; damping 0, the sign limit the design declares), so an
-    undeclared premise leaves its upper end open; an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP,
-    task 102) holds the refusal in the derivation's place, which the certificate reports."""
+def trace_arms(args, arch, widths, layout=None, data=None):
+    """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered) as
+    `coord.reading` reads them, under the user's ``data`` (`DataLaw`, e.g. a declared Gram concentration; None:
+    nothing declared); an arm whose evaluation is refused (`coord.REFUSALS`) holds the refusal."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
-        traced, derivation = coord.reading(cfg)
-        if not isinstance(derivation, coord.REFUSALS):
-            derivation = finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
+        traced, derivation = coord.reading(cfg, data)
         derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced))
     return derived
+
+
+def declaring(parser):
+    """Add ``--concentrated``: the reads whose Gram concentration the user declares (`DataLaw.concentrated`)."""
+    parser.add_argument("--concentrated", nargs="+", default=(), metavar="READ",
+                        help="declare these reads' Gram concentration (`GRAM_CONCENTRATION`); default none")
+
+
+def declared(args):
+    """The `DataLaw` ``args`` declare (`declaring`), None where nothing is."""
+    return DataLaw(concentrated=tuple(args.concentrated)) if args.concentrated else None
 
 
 def _derivations(derived):
@@ -68,8 +76,8 @@ def _derivations(derived):
 
 
 def _reaches(derivation, key, steps):
-    """The crossovers reaching row ``key`` measured through ``steps``: a change's past-step-one ones and, as the change
-    includes step one, its step-one ones (a declared law's, its upper end open where a premise is undeclared)."""
+    """The crossovers reaching row ``key`` that apply at ``steps``, and a change's step-one ones (it includes step
+    one): these gate the row, the law fits the former."""
     change = key[0] == "delta"
     return tuple(r for r in derivation.crossover_reach("width").get(key, ())
                  if r.crossover.applies(steps) or change and r.crossover.applies(1))
@@ -288,12 +296,12 @@ def proposal(layout, derived, widths, steps, failing):
     return grid(uses, vocab), None
 
 
-def search(args, arch, widths, steps, start, report=print):
-    """(the first certifying `Design` along the proposals from ``start``, else None; its records; the candidates tried
-    with their first failing reasons)."""
+def search(args, arch, widths, steps, start, report=print, data=None):
+    """(the first certifying `Design` along the proposals from ``start`` under ``data`` (`trace_arms`), else None; its
+    records; the candidates tried with their first failing reasons)."""
     layout, tried = start, []
     while True:
-        derived = trace_arms(args, arch, widths, layout)
+        derived = trace_arms(args, arch, widths, layout, data)
         records = certificate(derived, widths, steps)
         failing = [r for r in records if r["reasons"]]     # an arm not derived refuses, as in `refusal`
         tried.append((layout, failing[0]["reasons"][0] if failing else None))
@@ -333,17 +341,18 @@ def main():
     parser.add_argument("--search", action="store_true", help="search from --uses / --vocab (default START)")
     parser.add_argument("--uses", type=int, help="the candidate's uses per step (a power of two)")
     parser.add_argument("--vocab", type=int, help="the candidate's vocabulary (a power of two)")
+    declaring(parser)
     args = parser.parse_args()
     args.steps = coord.STEPS
     widths = list(coord.WIDTHS[args.arch])
     layout = (DESIGN[args.arch] if args.uses is None and args.vocab is None and not args.search else
               grid(args.uses or START.uses, args.vocab or START.vocab))
     if args.search:
-        layout, records, tried = search(args, args.arch, widths, args.steps, layout)
+        layout, records, tried = search(args, args.arch, widths, args.steps, layout, data=declared(args))
         for tried_layout, reason in tried:
             print(f"tried {tried_layout}: {reason or 'certified'}")
     else:
-        records = certificate(trace_arms(args, args.arch, widths, layout), widths, args.steps)
+        records = certificate(trace_arms(args, args.arch, widths, layout, declared(args)), widths, args.steps)
     print(f"{args.arch} design {layout}" + (f" (uses {layout.uses})" if layout else "")
           + f", widths {widths}, steps {args.steps}")
     print("\n".join(table(records)))
