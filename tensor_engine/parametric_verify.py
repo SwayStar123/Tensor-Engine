@@ -602,6 +602,8 @@ def _shape_problems(family: ParametricFamily, region_box, renderer, certificate:
         problems.append("a bound is not an exact affine form")
     if not (exact_row(renderer) and _box(region_box)):
         problems.append("the renderer or the box is not exact")
+    if type(certificate) is not NarrowingCertificate:
+        return [*problems, "the certificate is not a NarrowingCertificate"]
     if not (type(certificate.values) is tuple and all(map(rational, certificate.values))
             and rational(certificate.value) and type(certificate.witnesses) is tuple
             and all(map(_witness, certificate.witnesses)) and type(certificate.bounds) is dict

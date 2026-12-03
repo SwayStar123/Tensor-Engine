@@ -464,6 +464,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
     shares = step_shares(d)
+    axes = () if d.traced is None else tuple(axis.axis for axis in d.traced.axes)     # where forms are verified
     unruled = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if unruled else {}
     for name in unruled:
@@ -484,7 +485,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
-            reads[name] = _gauged(gauge, d.unstepped.get(name, ()), r)
+            reads[name] = _gauged(gauge, d.unstepped.get(name, ()), r, axes)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -553,8 +554,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         clock = (Reads(stated=common) if extra is not None
                  else Reads(solve=False, rendering=False, stated=common))     # unscheduled: ONE
         form = ("a scheduled lr reads the schedule's exposures over the solve's trained uses" if extra is not None
-                else _solve_form(r, lambda q: optimizer.lr(q, gauge.multiplier(q))))
-        reads[name] = {**_gauged(gauge, exchanges + unit_base, r), "lr": Reads(stated=step, form=form),
+                else _solve_form(r, lambda q: optimizer.lr(q, gauge.multiplier(q)), axes))
+        reads[name] = {**_gauged(gauge, exchanges + unit_base, r, axes), "lr": Reads(stated=step, form=form),
                        "eps": Reads(stated=step + onset_eps), "weight_decay": Reads(stated=step),
                        "one_minus_beta1": clock, "one_minus_beta2": clock}
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
@@ -588,14 +589,14 @@ def solve_reads(gauge: Gauge) -> tuple[str, ...]:
     return kind.reads_solve if own is not None and bound is own else GAUGED
 
 
-def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult) -> dict[str, Reads]:
+def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult, axes: tuple[str, ...]) -> dict[str, Reads]:
     """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``; their forms over
-    the LP's variables (`_solve_form`)."""
+    the LP's variables (`_solve_form`, verified along the solve's ``axes``)."""
     found, reads = {}, solve_reads(gauge)
     values = {"multiplier": gauge.multiplier, "init_std": lambda q: q.sigma - gauge.multiplier(q)}
     for c in GAUGED:
         solve = c in reads
-        form = _solve_form(r, values[c]) if solve and r.sigma is not None else "it reads no init scale"
+        form = _solve_form(r, values[c], axes) if solve and r.sigma is not None else "it reads no init scale"
         found[c] = Reads(solve=solve, rendering=solve, stated=stated, form=form)
     return found
 
@@ -603,31 +604,50 @@ def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult) -> dict[st
 SOLVED = ("sigma", "mu")     # the `ParamResult` fields the LP solves, as its variables' kinds
 
 
-def _solve_form(r: ParamResult, value) -> tuple[tuple[Var, Fraction], ...] | str:
-    """``value(r)`` as a form over the LP's sigma and mu of ``r``'s parameter (`verification.Reads.form`): every scale
-    of ``r`` (each field, each entry of a tuple field) probed on a swept axis of its own, so a branch on one refuses and
-    a power of any but `SOLVED` (a gradient, an evaluated scale) shows; else why none."""
-    probes, changes = {}, {}
+def _moved(r: ParamResult, shift) -> ParamResult:
+    """``r`` with each scale (each field, each entry of a tuple field) moved by ``shift(field, entry)`` (None: kept)."""
+    changes = {}
     for f in fields(r):
-        value_of = getattr(r, f.name)
-        scales = value_of if isinstance(value_of, tuple) else (value_of,)
-        if not all(isinstance(x, Mono | Envelope) for x in scales) or not scales:
-            continue
-        axes = [f"{FORMAL}d {f.name}" + (f" {i}" if isinstance(value_of, tuple) else "") for i in range(len(scales))]
-        probes.update(dict.fromkeys(axes, f.name))
-        moved = tuple(x + Mono.of(**{axis: 1}) for x, axis in zip(scales, axes))
-        changes[f.name] = moved if isinstance(value_of, tuple) else moved[0]
+        value = getattr(r, f.name)
+        scales = value if isinstance(value, tuple) else (value,)
+        if scales and all(isinstance(x, Mono | Envelope) for x in scales):
+            moved = tuple(x if (by := shift(f.name, i)) is None else x + by for i, x in enumerate(scales))
+            changes[f.name] = moved if isinstance(value, tuple) else moved[0]
+    return replace(r, **changes)
+
+
+def _solve_form(r: ParamResult, value, axes: tuple[str, ...]) -> tuple[tuple[Var, Fraction], ...] | str:
+    """``value(r)`` as a form over the LP's sigma and mu of ``r``'s parameter (`verification.Reads.form`), else why
+    none. Every scale of ``r`` is probed on a swept axis of its own (a branch on one refuses, a power of any but
+    `SOLVED` shows), and the form is verified on the solve's ``axes``: each scale moved by +-1 along each moves the
+    value by its coefficient (an operation that cancels a probe, an axis projection, is caught there)."""
+    probes = {}
+
+    def probe(field, entry):
+        probes[f"{FORMAL}d {field} {entry}"] = field
+        return Mono.of(**{f"{FORMAL}d {field} {entry}": 1})
+    probed = _moved(r, probe)
     try:
         with swept(probes):
-            out = value(replace(r, **changes))
+            out = value(probed)
     except NotUniform as error:
         return f"its rendering branches on the solve ({error})"
     if not is_mono(out):
         return f"its rendering is no monomial ({out})"
     powers = dict(out.powers)
-    if read := sorted({probes[axis] for axis in probes if powers.get(axis) and probes[axis] not in SOLVED}):
+    if read := sorted({field for axis, field in probes.items() if powers.get(axis) and field not in SOLVED}):
         return f"it reads the {' and '.join(read)}"
-    return tuple((Var(f, r.param.name), powers[axis]) for axis, f in probes.items() if f in SOLVED and powers.get(axis))
+    coefficient = {field: powers.get(axis, 0) for axis, field in probes.items()}
+    if not axes:
+        return "no solve axis to verify its form on"
+    base = value(r)
+    for field, entry in {(field, int(axis.rsplit(" ", 1)[1])) for axis, field in probes.items()}:
+        for axis in axes:
+            for step in (1, -1):
+                moved = value(_moved(r, lambda f, i: Mono.of(**{axis: step}) if (f, i) == (field, entry) else None))
+                if moved != base + Mono.of(**{axis: coefficient[field] * step}):
+                    return f"its form is not verified: {field} moved by {step} along {axis} moves it to {moved}"
+    return tuple((Var(f, r.param.name), c) for f, c in coefficient.items() if f in SOLVED and c)
 
 
 def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:

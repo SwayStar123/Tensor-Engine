@@ -392,10 +392,12 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
     if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
+        # the contract's lower end rests on the tested use's noncancellation: only where this use states it
+        held = TESTED_USE_NONCANCELLATION in tested_use_stated(how, positions, fi)
+        failure = premise_tags.Failure(SIGN_PREMISES, *((fi * Fraction(1, 2), fi, (TESTED_USE_NONCANCELLATION.name,))
+                                                        if held else ()))
         return premise_tags.read((SIGN_GAIN, fi, fo, positions, part),
-                                 _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)),
-                                 premise_tags.Failure(SIGN_PREMISES, fi * Fraction(1, 2), fi,
-                                                      (TESTED_USE_NONCANCELLATION.name,)))
+                                 _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)), failure)
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``

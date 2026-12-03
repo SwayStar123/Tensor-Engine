@@ -316,23 +316,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
     the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
     meets; findings 2026-11-28).
-  - **O32 Charge each coefficient only with what it rests on (2026-12-02).** Done: `narrowing` (test B: a jointly
-    released tag set is certified on every failure world, exact; component split into a shared existence obligation and
-    a per-coefficient value given success), contracts for the 13 most frequent release-model premises
-    (`research/failure_contracts.md`, unrefereed); a production caller for the sign-gain group (`tagged_solve`: a shadow
-    build carries each whole sign gain on formal axes into the rows; value parts drop a premise only on a test B
-    certificate, which holds at every vertex of the released tags' box; the two-LP desiderata path is exercised on a
-    synthetic pair only). Open, in order: (a) it releases only on small graphs without desiderata: dense Llama refuses
-    (a depth whose order could decide the rules; behind it 100 `Frozen` rows and 2^7 case-split worlds), the zoo MLPs
-    read a derived built share; next the order choices' structural exclusion, frozen rows through the fixed point's
-    formal system, and backward independence / product scale (read in the build's backward runs for typing; not yet
-    instrumented); (b) most contracts are one-sided and unbounded, which needs recession directions in test B; (c)
-    moving prefixes (Fourier–Motzkin) and interval coefficients on decision variables are inconclusive; (d) a Lean
-    checker for `NarrowingCertificate`: rational λ ≥ 0, ν with Gᵀλ + Hᵀν = e, hᵀλ + uᵀν ≤ v_j per stage and world
-    (`Proofs/Solver/Check.lean`'s `combine` / `dualBound`), primal witnesses at the box vertices, and the convexity
-    lemma that vertex witnesses attain the whole box. (e) The module-checked level (#552, draft) waits for its first
-    producer: a premise check yielding a two-sided confidence region for a premise some coefficient is charged with
-    (none of today's checks does).
+  - **O32 Charge each coefficient only with what it rests on (2026-12-02).** Open, in order: (a) `tagged_solve` releases
+    only on small width-input MLPs without desiderata (one init_std); next the order choices' structural exclusion
+    (dense Llama's first refusal), frozen rows through the fixed point's formal system, the budget a tag per term costs,
+    and backward independence / product scale (read in the build's backward runs for typing; not yet instrumented); (b)
+    most contracts are one-sided and unbounded, which needs recession directions in test B; (c) moving prefixes
+    (Fourier–Motzkin) and interval coefficients on decision variables are inconclusive; (d) a Lean checker for
+    `NarrowingCertificate` (rational duals per stage and world, `Proofs/Solver/Check.lean`'s `combine` / `dualBound`,
+    primal witnesses at the box vertices, convexity of the box); (e) the module-checked level (#552) waits for a premise
+    check yielding a two-sided confidence region.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

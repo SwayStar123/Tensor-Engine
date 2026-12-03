@@ -338,3 +338,10 @@ def test_the_falsifiers_never_change_a_release(monkeypatch):
     monkeypatch.setattr(narrowing, "refuting", lambda *args: "")
     monkeypatch.setattr(narrowing, "_pinned_prefix", lambda *args: 0)
     assert [release(lp, renderer) for lp, renderer in cases] == fast
+
+
+def test_a_certificate_that_is_no_certificate_is_refused_not_read():
+    narrowed = release(stream(moving=False), x_of())
+    for wrong in (None, (), narrowed.certificate.bounds):
+        assert verify_narrowing(narrowed.family, narrowed.box, x_of(), wrong) == [
+            "the certificate is not a NarrowingCertificate"]

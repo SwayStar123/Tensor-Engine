@@ -48,6 +48,7 @@ VERIFY = tuple(_finds(lambda change=change: _verify(**change), message) for chan
     ({"family": lambda f: replace(f, failures=((Fraction(0),),))}, "an index is not an int"),
     ({"renderer": lambda r: ({0: 1.0}, r[1])}, "the renderer or the box is not exact"),
     ({"certificate": lambda c: replace(c, value=float(c.value))}, "the certificate is not exact"),
+    ({"certificate": lambda c: None}, "the certificate is not a NarrowingCertificate"),
     ({"certificate": _world_bounds(lambda b: replace(b, prefix=({0: True},)))}, "the certificate is not exact"),
     ({"certificate": lambda c: replace(c, bounds={5: c.bounds[((), ())]})}, "the certificate is not exact"),
     ({"certificate": lambda c: replace(c, values=c.values + (ONE, ONE))}, "more prefix values than stages"),

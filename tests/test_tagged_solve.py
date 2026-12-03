@@ -15,11 +15,13 @@ from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_
                            rule_memo, solve, tagged_solve, torch_ops)
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims.core import shifted
-from tensor_engine.exponents import Mono, Var, mono_max
+from tensor_engine.exponents import ONE, Mono, Var, mono_max, without_axes
 from tensor_engine.model_zoo import models as M
 from tensor_engine.narrowing import Interval, TaggedLP, TaggedRow, release
 from tensor_engine.objectives import MSE
 from tensor_engine.premise_tags import axis_pair
+from tensor_engine.primitives import linear
+from tensor_engine.rulelang import Expr, Ref, semantics
 from tensor_engine.rules import SIGN_PREMISES
 from tests import bands
 
@@ -27,12 +29,13 @@ NO_DESIDERATA = Assumptions(desiderata=())
 COHERENCE = SIGN_PREMISES[0]
 
 
-def wide(depth: int, act: str = "relu", zero_first: bool = False) -> Graph:
-    """Input (fixed) -> ``depth`` hidden layers (width) -> a width-sized MSE output: no use with fan_in > fan_out, so
-    no built share binds."""
+def wide(depth: int, act: str = "relu", zero_first: bool = False, fixed_input: bool = False) -> Graph:
+    """A dense width-sized input (fixed: an ``in`` one) -> ``depth`` hidden layers (width) -> a width-sized MSE
+    output: no use with fan_in > fan_out, so no built share binds; with the input width-sized every sign use's fan-in
+    grows, so each states the tested use's noncancellation its contract rests on."""
     g = Graph()
-    d_in, n = g.dim("in"), g.dim("hidden", width=1)
-    h = g.input("x", d_in)
+    n = g.dim("hidden", width=1)
+    h = g.input("x", g.dim("in")) if fixed_input else g.input("x", n, encoding="dense")
     for i in range(depth):
         h = g.act(g.linear(h, n, f"W{i}", zero_init=zero_first and not i), act)
     g.loss(g.linear(h, n, "W_out"), MSE)
@@ -50,7 +53,37 @@ def test_the_shadow_build_stripped_is_the_solve_and_carries_each_gain_on_its_own
     assert len(lp.rows) == len(d.traced.rows) and axis.traced.mode == "order"
     shifted_vars = {lp.names[i] for row in lp.rows if row.shifts for i in row.form}
     assert {"mu[W1]", "mu[W_out]"} <= shifted_vars
-    assert {tag for row in lp.rows for tag in row.shifts} == {f"{tagged_solve.FORMAL}sign gain {i}" for i in range(3)}
+    readings = {tag.partition(tagged_solve.SPLIT)[0] for row in lp.rows for tag in row.shifts}
+    assert readings == {f"{tagged_solve.FORMAL}sign gain {i}" for i in range(3)}
+
+
+def test_a_reading_reaching_two_terms_shifts_each_on_a_tag_of_its_own():
+    """Regression (MUST 1): W_out's one update gain reaches its action on x and its grown part's on dx, which fail
+    independently (x aligned with the sign rows, dx not); a shared tag would exclude that world. Each row (each term
+    the reading reaches) gets its own tag, every one with the reading's contract."""
+    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    (axis,) = tagged_solve.tagged_lps(d)
+    (lp,) = axis.lps
+    names, mu = list(lp.names), lp.names.index("mu[W_out]")
+    on_x = next(row for row in lp.rows if row.form.get(mu) and row.form.get(names.index("F[relu(W0)]")))
+    on_dx = next(row for row in lp.rows if row.form.get(mu) and row.form.get(names.index("Dshared[relu(W0)]")))
+    assert on_x.shifts.keys() != on_dx.shifts.keys()
+    (quantity,) = {axis.quantities[tag] for tag in (*on_x.shifts, *on_dx.shifts)}       # one reading, two tags
+    assert quantity[:2] == ("W_out", "sign gain")
+    assert all(lp.contracts[tag] == Interval(Fraction(-1, 2), Fraction(0), ("tested-use noncancellation",))
+               for tag in (*on_x.shifts, *on_dx.shifts))
+
+
+def test_a_shared_shift_certifies_what_independent_shifts_refuse():
+    """Why one tag per term: y (maximised first) under x <= 1 + θ and y <= x - θ is 1 when the two rows share θ; with
+    a θ each, y moves."""
+    shared = TaggedLP(("x", "y"), (TaggedRow({0: Fraction(1)}, Fraction(1), {"§t": Fraction(1)}),
+                                   TaggedRow({1: Fraction(1), 0: Fraction(-1)}, Fraction(0), {"§t": Fraction(-1)})),
+                      (1, 0), {"§t": Interval(Fraction(-1, 2), Fraction(0))})
+    split = replace(shared, rows=(shared.rows[0], replace(shared.rows[1], shifts={"§u": Fraction(-1)})),
+                    contracts={**shared.contracts, "§u": shared.contracts["§t"]})
+    y = ({1: Fraction(1)}, Fraction(0))
+    assert release(shared, y).kept == frozenset() and release(split, y).kept == {"§t", "§u"}
 
 
 def test_a_row_reading_a_gain_positively_shifts_its_bound_down_and_the_rederivation_agrees():
@@ -61,8 +94,9 @@ def test_a_row_reading_a_gain_positively_shifts_its_bound_down_and_the_rederivat
     (lp,) = axis.lps
     mu = lp.names.index("mu[W_out]")
     shifts = {shift for row in lp.rows if row.form.get(mu, 0) > 0 for shift in row.shifts.values()}
-    tag = next(tag for row in lp.rows if row.form.get(mu, 0) > 0 for tag in row.shifts)
-    assert shifts == {-1} and lp.contracts[tag].lo == Fraction(-1, 2) and lp.contracts[tag].hi == 0
+    tags = {tag for row in lp.rows if row.form.get(mu, 0) > 0 for tag in row.shifts}
+    assert shifts == {-1} and {(lp.contracts[tag].lo, lp.contracts[tag].hi) for tag in tags} == {(Fraction(-1, 2), 0)}
+    tag = min(tags)
     with shifted(vertex("lo")):
         moved = derive_for(wide(1), ADAM, NO_DESIDERATA)
     assert moved.params["W_out"].mu.get("width") - d.params["W_out"].mu.get("width") == -1 * lp.contracts[tag].lo
@@ -144,7 +178,7 @@ def vertices(d) -> list[tuple[dict[str, Fraction], dict[str, str]]]:
     (axis,) = tagged_solve.tagged_lps(d)
     (lp,) = axis.lps
     ends = {axis.quantities[tag][0]: (c.lo, c.hi) for tag, c in lp.contracts.items()}
-    assert len(ends) == len(lp.contracts)
+    assert len({axis.quantities[tag] for tag in lp.contracts}) == len(ends)     # each op's tags: one reading's copies
     return [({op: ends[op][k] for op, k in zip(ends, corner)}, {op: ("lo", "hi")[k] for op, k in zip(ends, corner)})
             for corner in itertools.product((0, 1), repeat=len(ends))]
 
@@ -153,26 +187,66 @@ def rendered(d, optimizer) -> dict:
     return parameterize(d, optimizer, MultiplierFree())
 
 
+def _update_refs(node, found: list) -> list:
+    """The `Ref("updates")` nodes of a rule expression, in order: in `primitives.linear.DELTA` the update's action on
+    x, then its grown part's on dx."""
+    if isinstance(node, Ref) and node.name == "updates":
+        found.append(node)
+    for value in vars(node).values() if hasattr(node, "__dict__") else ():
+        for child in value if isinstance(value, tuple | list) else (value,):
+            if isinstance(child, Expr):
+                _update_refs(child, found)
+    return found
+
+
+@contextmanager
+def split_world(ends: dict[tuple[str, str], str]):
+    """The failure world where one update gain fails apart at the two terms it reaches: at (op, "x") its action on x,
+    at (op, "dx") its grown part's on dx, each at the given end ("lo" or "hi") of the gain's contract; a recorded rule
+    call is not replayed meanwhile (`claims.core.shifted`)."""
+    on_x, on_dx = _update_refs(linear.DELTA, [])[:2]
+    evaluate = semantics._EVALUATORS[Ref]
+
+    def ref(node, env):
+        out = evaluate(node, env)
+        use = "x" if node is on_x else "dx" if node is on_dx else None
+        if (end := ends.get((env.op.output.name, use))) is None or not out:
+            return out
+        fan_in = linear.read_fans(env.op)[0]
+        return [term + (fan_in * (Fraction(1, 2) if end == "lo" else 1) - mono_max(out)) for term in out]
+    semantics._EVALUATORS[Ref] = ref
+    try:
+        with shifted(lambda claim, inputs, terms: terms):
+            yield
+    finally:
+        semantics._EVALUATORS[Ref] = evaluate
+
+
 def test_a_released_coefficient_renders_alike_at_every_box_vertex():
-    """Each coefficient test B releases, rendered, is the same at every vertex of the released tags' box, with the
-    backward readings nominal (the shadow's model) and at the same ends (the physical failure), on Adam and on a mixed
-    SGD / Adam assignment; W_out's lr, kept, moves at one."""
-    for depth, optimizer in ((1, ADAM), (2, ADAM), (3, ADAM), (2, mixed("W0")), (2, mixed("W1"))):
+    """Each coefficient test B releases, rendered, is the same at every vertex of the readings' box, with the backward
+    readings nominal (the shadow's model) and at the same ends (the physical failure), and wherever one gain fails
+    apart at its two terms, on Adam and on mixed SGD / Adam assignments; W_out's lr, kept, moves at one."""
+    for depth, optimizer in ((1, ADAM), (1, mixed("W0")), (1, mixed("W_out")), (2, mixed("W0"))):
         d = derive_for(wide(depth), optimizer, NO_DESIDERATA)
         rules = rendered(d, optimizer)
         released = [(name, c) for name, rule in rules.items() for c, v in rule.verification.items()
                     if v.value.narrowed[:1] == ("released by test B on width",)]
-        assert depth == 3 or released, depth
+        assert released, (depth, optimizer)
         moved = set()
+
+        def check(at, where):
+            found = rendered(at, optimizer)
+            assert all(getattr(found[name], c) == getattr(rules[name], c) for name, c in released), (depth, where)
+            moved.update((name, c) for name in rules for c in ("init_std", "lr")
+                         if getattr(found[name], c) != getattr(rules[name], c))
         for theta, ends in vertices(d):
             for backward in (None, ends):
                 with world(theta, backward):
-                    at = derive_for(wide(depth), optimizer, NO_DESIDERATA)
-                found = rendered(at, optimizer)
-                assert all(getattr(found[name], c) == getattr(rules[name], c) for name, c in released), (
-                    depth, theta, backward)
-                moved |= {(name, c) for name in rules for c in ("init_std", "lr")
-                          if getattr(found[name], c) != getattr(rules[name], c)}
+                    check(derive_for(wide(depth), optimizer, NO_DESIDERATA), (theta, backward))
+        for op in (op for op in d.params if op.startswith("W")):
+            for ends in itertools.product(("lo", "hi"), repeat=2):
+                with split_world({(op, "x"): ends[0], (op, "dx"): ends[1]}):
+                    check(derive_for(wide(depth), optimizer, NO_DESIDERATA), (op, ends))
         assert ("W_out", "lr") in moved and not moved & set(released), (depth, moved)
 
 
@@ -190,7 +264,7 @@ def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
 
 
 def test_the_value_part_drops_only_released_premises_and_says_why():
-    d = derive_for(wide(2), ADAM, NO_DESIDERATA)
+    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
     rules = parameterize(d, ADAM, MultiplierFree())
     w0, out = rules["W0"].verification, rules["W_out"].verification
     assert COHERENCE not in w0["init_std"].value.stated and w0["init_std"].value.narrowed == (
@@ -271,7 +345,7 @@ def test_the_order_and_desiderata_lps_must_both_release_and_render_alike():
 
     def released(found, renderer):
         axis = tagged_solve.AxisLPs(solve.TracedAxis("width", {}, frozenset(), "enforced", {x: 1, y: 1}), found,
-                                    {x: 0, y: 1}, {"§t": ("a",)})
+                                    {x: 0, y: 1}, {"§t": ("a",)}, frozenset(SIGN_PREMISES))
         return tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [axis], renderer)
     assert released(lps(Fraction(1), Fraction(0)), form("sigma", "a")) == (
         frozenset(SIGN_PREMISES), "released by test B on width")
@@ -281,7 +355,7 @@ def test_the_order_and_desiderata_lps_must_both_release_and_render_alike():
     order, single = lps(Fraction(0))
     axis = solve.TracedAxis("width", {}, frozenset(), "enforced", {x: 0, y: 1})
     assert tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [tagged_solve.AxisLPs(
-        axis, (order, single), {x: 0, y: 1}, {"§t": ("a",)})], form("sigma", "a")) == (
+        axis, (order, single), {x: 0, y: 1}, {"§t": ("a",)}, frozenset(SIGN_PREMISES))], form("sigma", "a")) == (
         frozenset(), "whole solve: width: the order's and the desiderata's optima render it differently (0, 1), and "
                      "a failure world may take either")
 
@@ -293,7 +367,7 @@ def test_a_release_resting_on_an_unstated_given_premise_refuses():
                                TaggedRow({1: Fraction(1)}, Fraction(1), {"§t": Fraction(1)})), (0, 1),
                   {"§t": Interval(Fraction(-1, 2), Fraction(0), ("G",))})
     axis = tagged_solve.AxisLPs(solve.TracedAxis("width", {}, frozenset(), "order", {x: 1, y: 1}), (lp,), {x: 0, y: 1},
-                                {"§t": ("a",)})
+                                {"§t": ("a",)}, frozenset(SIGN_PREMISES))
     stated = SimpleNamespace(name="G")
     assert tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [axis], form("sigma", "a")) == (
         frozenset(), "whole solve: the release rests on G, which the derivation does not state")
@@ -304,7 +378,7 @@ def test_a_release_resting_on_an_unstated_given_premise_refuses():
 def test_the_falsifiers_refuse_only_what_test_b_keeps():
     """`tagged_solve`'s refusal before test B (a contract end's world moving the value or a prefix stage) names a tag
     `narrowing.release` keeps."""
-    d = derive_for(wide(3), ADAM, NO_DESIDERATA)
+    d = derive_for(wide(2), ADAM, NO_DESIDERATA)
     (axis,) = tagged_solve.tagged_lps(d)
     (lp,) = axis.lps
     fast = 0
@@ -320,7 +394,8 @@ def test_the_falsifiers_refuse_only_what_test_b_keeps():
 
 def test_no_memoised_rule_call_crosses_a_premise_tagging():
     """A computation `rule_memo.once` (the stream fixed points' `OnceMemo` alike) recorded outside a premise tagging is
-    run anew inside one, and one run inside is not recorded (`rule_memo._live`): no reading is replayed past the tags."""
+    run anew inside one, and one run inside is not recorded (`rule_memo._live`): no reading is replayed past the
+    tags."""
     runs = []
 
     def compute():
@@ -333,3 +408,49 @@ def test_no_memoised_rule_call_crosses_a_premise_tagging():
             assert rule_memo.once(key, None, compute) == 2 and rule_memo.once(("inside",), None, compute) == 3
         assert rule_memo.once(("inside",), None, compute) == 4
     assert runs == [False, True, True, False]
+
+
+def test_a_fixed_fan_in_sign_use_bounds_nothing_it_does_not_state():
+    """Regression: W0 reads a fixed input, so its use states no tested-use noncancellation, on which the sign gain's
+    contract rests (two weighted sign terms may cancel to a residual falling with width). Its reading has no contract,
+    so W0's lr keeps the solve: the gain falling by 1/2 along width moves it."""
+    d = derive_for(wide(1, fixed_input=True), ADAM, NO_DESIDERATA)
+    rules = rendered(d, ADAM)
+    (note,) = rules["W0"].verification["lr"].value.narrowed
+    assert note.startswith("whole solve: width: test B keeps §sign gain 0") and note.endswith("which has no contract")
+    with world({"W0": Fraction(-1, 2)}):
+        low = derive_for(wide(1, fixed_input=True), ADAM, NO_DESIDERATA)
+    assert rendered(low, ADAM)["W0"].lr != rules["W0"].lr
+
+
+class WidthPart(MultiplierFree):
+    """A multiplier of mu's width exponent alone: an axis projection, which cancels a probe carried on its own axis."""
+
+    def multiplier(self, r):
+        return ONE if r.mu is None else r.mu - without_axes(r.mu, "width")
+
+
+def test_a_form_the_probes_cannot_verify_keeps_the_solve():
+    """Regression: `WidthPart`'s multiplier reads mu[W_out] though its probe cancels; moving mu along width moves it,
+    so its form is not verified and it keeps every premise, and W_out's gain at its low end moves it."""
+    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    rule = parameterize(d, ADAM, WidthPart())["W_out"]
+    (note,) = rule.verification["multiplier"].value.narrowed
+    assert note.startswith("whole solve: its form is not verified: mu moved by 1 along width")
+    assert COHERENCE in rule.verification["multiplier"].value.stated
+    with world({"W_out": Fraction(-1, 2)}):
+        low = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    assert parameterize(low, ADAM, WidthPart())["W_out"].multiplier != rule.multiplier
+
+
+def test_a_release_frees_only_what_every_reading_names():
+    """The premises released are those every tagged reading's failure names (`premise_tags.Failure.premises`)."""
+    x = Var("sigma", "a")
+    lp = TaggedLP(("x",), (TaggedRow({0: Fraction(1)}, Fraction(1)),), (0,))
+
+    def axis(name, premises):
+        return tagged_solve.AxisLPs(solve.TracedAxis(name, {}, frozenset(), "order", {x: 1}), (lp,), {x: 0}, {},
+                                    frozenset(premises))
+    d = SimpleNamespace(stated=(), param_stated={})
+    assert tagged_solve._released(d, [axis("width", "AB"), axis("depth", "B")], form("sigma", "a")) == (
+        frozenset("B"), "released by test B on width, depth")

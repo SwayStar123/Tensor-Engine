@@ -1,7 +1,7 @@
 """Premise tags: in a shadow build (`tagged_solve`), each forward or change reading of a quantity a premise sizes is
-shifted by a pair of formal axes per key (the op, the reading's inputs and part: at one op an update's action on its
-tested input, its grown part's on the change and the grown forward read one gain and share it), so every LP row carries
-its exact shift coefficient. Outside a `tagging` block every call here is the identity."""
+shifted by a pair of formal axes per key (the op, the reading's inputs and part), so every LP row carries its exact shift
+coefficient; one reading's value may reach several terms (an update's action on x and its grown part's on dx), which
+`tagged_solve` lets fail apart, a tag per row. Outside a `tagging` block every call here is the identity."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
