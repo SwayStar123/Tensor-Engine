@@ -326,7 +326,9 @@ def test_growing_position_selection_is_rejected(selection, check):
               (8, 16), {"x": "BTF"}, check=check)
 
 
-@pytest.mark.parametrize("index, positions, repeated", [([-1, 2], (3,), True), ([-1, 0], (3, 1), True),
+# [-1, 0] names two positions at the traced fixed extent 3 (the executor refuses extent 1, where they alias); a
+# hand-built axis of no fixed extent may alias them
+@pytest.mark.parametrize("index, positions, repeated", [([-1, 2], (3,), True), ([-1, 0], (3, 1), False),
                                                        ([0, 2], (3,), False)])
 @pytest.mark.parametrize("tensor_index", [False, True])
 def test_position_selection_reads_possible_aliases_after_setup(index, positions, repeated, tensor_index):
@@ -378,6 +380,8 @@ def test_position_selection_reads_possible_aliases_after_setup(index, positions,
             d = single.dim("hidden", base_size=16)
             x = single.input("hidden", d, encoding="dense")
             pick = single.slice(x, (d,), "picked", position_index=(1, index))
+            assert repeats_positions(pick.producer)
+            cap = len(index)
             build = GraphModel(single, None, {}, Shape({"hidden": 16}, {}, {}, base_seq=1))
             executed = build.execute(pick.producer, [hidden], 0)
         else:

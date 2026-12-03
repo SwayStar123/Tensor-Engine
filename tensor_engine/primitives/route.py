@@ -133,6 +133,13 @@ def _trained_router(op: Op) -> bool:
     return _trained_upstream(op, 0)
 
 
+def _product_read(op: Op) -> bool:
+    """Whether the rules read the weights' and values' changes' product (`PRODUCT`) on unnormalised weights: both
+    inputs are trained, and the weights are the scores themselves (normalised ones carry the sum-to-one constraint,
+    which the measured counts do not cover)."""
+    return not op.attrs["normalize"] and _trained_upstream(op, 0) and _trained_upstream(op, 1)
+
+
 SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
 
 
@@ -310,8 +317,21 @@ UNCORRELATED_OWN_CHANGES = Stated(
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
-    "The summed products of the weight and value changes use the Cauchy-Schwarz upper gain k "
-    "over the k executed members (`route.PRODUCT`).")
+    "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
+    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
+    "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
+    "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
+    "labels (D the stream width, F the members' hidden width): "
+    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P117 Thm 6B; P = 1 proved); "
+    "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P117 4A/4B; P = 1, frozen); "
+    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
+    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
+    "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count may fall below 1; "
+    "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
+    "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
+    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
+    consequence=("mul_delta",))
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
@@ -364,8 +384,7 @@ RANKING, STEP = Input(2), Change(2)
 SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-# Cauchy-Schwarz for the actual cross products over the executed TOP.
-PRODUCT = Sum(DA_DB, Under((ALIGNED_ROUTED_PRODUCT,), TOP, over=TOP))
+PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -499,6 +518,7 @@ class Route(Primitive):
         flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select

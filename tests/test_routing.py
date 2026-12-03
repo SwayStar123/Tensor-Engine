@@ -3104,8 +3104,8 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
 
     from tensor_engine.claims import MUL_DELTA
     from tensor_engine.claims.attainment import Symbolic, Unattained, attains_table
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT
     from tensor_engine.claims.core import claims_used, regimes_read
-    from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
     s = torch.tensor([1.0, 1.0, -1.0, -1.0], dtype=torch.float64).repeat(k // 4)
     t = torch.tensor([1.0, -1.0, 1.0, -1.0], dtype=torch.float64).repeat(k // 4)
@@ -3125,7 +3125,7 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
         term = torch_ops.route(weights, member_values, k, normalize=False, index=index)
         torch.testing.assert_close(term, torch.zeros_like(term), atol=0, rtol=0)
 
-    role = "dx0+dx1+factor-x0"
+    role = "dx0+dx1+factor+gain-x0"
     graph = Graph()
     members, d = graph.dim("members", base_size=k, width=1), graph.dim("d", base_size=1)
     scores = graph.input("scores", members, encoding="dense")
@@ -3134,11 +3134,13 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
     a = Assumptions(held_selection=True)
     attributed = Symbolic().run(op, "delta", "shared", a, None, (True, True, False))
     cross = [term for term in attributed if any(("mul_delta", 2) in factor for factor in term.factors)]
-    assert cross and all(name != "equicorrelated_sum" for term in cross for factor in term.factors for name, _ in factor)
+    # the product reads the declared alignment's gain (equicorrelated_sum), an upper bound here: it cancels exactly
+    assert cross and all(any(name == "equicorrelated_sum" for factor in term.factors for name, _ in factor)
+                         for term in cross)
     ctx = SimpleNamespace(assumptions=a, channel="shared", factor=lambda _: ONE)
     with claims_used() as used, regimes_read(None) as log:
         rules.delta(op, [ONE] * len(rules.operands(op)), [ONE, ONE, None], None, ctx)
-    assert MUL_DELTA in used and (None, ALIGNED_ROUTED_PRODUCT) in log
+    assert "mul_delta" in {c.name for c in used} and ACTIVATION_ALIGNMENT in {premise for _, premise in log}
     assert attains_table()["route", "delta", "mul_delta", 2, role][0] == "upper_only"
     assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
 
@@ -3166,12 +3168,14 @@ def test_shrinking_route_top_dim_cannot_understate_the_held_cross_term(ratio, ex
         graph.route(scores, values, members, top, "refused", normalize=False)
 
 
-def test_normalised_route_independent_nonzero_mean_products_need_the_aligned_gain():
+def test_normalised_route_independent_nonzero_mean_products_violate_the_stated_independence():
+    """Under a declared independent alignment the product reads gain sqrt(k), like the route's other terms; summands
+    of nonzero mean break that premise (`ACTIVATION_ALIGNMENT`: their cross moments grow with k), and the executed
+    change stays Theta(1) above the derived k^-1/2: the reading rests on the stated premise, which is logged."""
     from types import SimpleNamespace
 
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, PRODUCT_CHANGE_MOMENTS, Coherence
     from tensor_engine.claims.core import claims_used, regimes_read
-    from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
 
     graph = Graph()
     top, d = graph.dim("members", width=1, base_size=4), graph.dim("d", base_size=1)
@@ -3184,15 +3188,12 @@ def test_normalised_route_independent_nonzero_mean_products_need_the_aligned_gai
     with claims_used() as used, regimes_read(None) as log:
         terms = rules.delta(op, xs, [ONE, ONE, None], None, ctx)
     assert {"mul_delta", "route_normalizer", "route_weight_change"} <= {c.name for c in used}
-    assert set(terms) == {ONE, top.size * Fraction(-1, 2)}
-    assert {ACTIVATION_ALIGNMENT, ALIGNED_ROUTED_PRODUCT} <= {premise for _, premise in log}
+    assert set(terms) == {top.size * Fraction(-1, 2)}
+    assert ACTIVATION_ALIGNMENT in {premise for _, premise in log}
     assert PRODUCT_CHANGE_MOMENTS in of(op).own_stated(op, a)
     assert "mul_delta" in PRODUCT_CHANGE_MOMENTS.consequence
     for changes in ([ONE, None, None], [None, ONE, None]):
-        with regimes_read(None) as log:
-            linear = rules.delta(op, xs, changes, None, ctx)
-        assert linear == [top.size * Fraction(-1, 2)]
-        assert ALIGNED_ROUTED_PRODUCT not in {premise for _, premise in log}
+        assert rules.delta(op, xs, changes, None, ctx) == [top.size * Fraction(-1, 2)]
 
     cross_ratios = []
     for k in (4, 8, 12):
@@ -3784,14 +3785,21 @@ MUON_GRANULARITY_SEEDS = powered_seeds(26)
 
 def _crossover_bounded(checks, derivation, axis: str) -> list:
     """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
-    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them)."""
+    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them). A
+    row the engine already bounds on that side keeps its bound without its attained floor, which the crossovers cross;
+    one bounded on the other side would be open both ways, and is refused."""
     sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
     out = []
     for c in checks:
         direction = row_law(derivation.crossover_reach(axis).get((c.quantity, c.name), ()))[0]
-        if direction is not None and c.bound is not None:
-            raise ValueError(f"{c}: bounded already ({c.bound.why})")
-        out.append(c if direction is None else replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+        if direction is None:
+            out.append(c)
+        elif c.bound is None:
+            out.append(replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+        elif c.bound.side == sides[direction]:
+            out.append(replace(c, floor=None))
+        else:
+            raise ValueError(f"{c}: crossovers {direction} it against its {c.bound.why}")
     return out
 
 

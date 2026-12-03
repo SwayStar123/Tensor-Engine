@@ -477,12 +477,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
-       for role in ("dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
        for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
-       for role in ("dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)
@@ -490,14 +490,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")))
        for role in roles},
     **{("route", "delta", "mul_delta", 2, role): _ROUTE_PRODUCT
-       for role in ("dx0+dx1+factor-x0", "dx0+dx1+factor")},
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
     **{("route", "delta", "route_weight_change", 0, role):
        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
-       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor-x0")},
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
     # the normaliser S (a factor of every normalised weight's term), two-sided for positive scores
     **{("route", direction, "route_normalizer", 0, role): "lower: route_normalizer" for direction, role in (
         ("forward", "factor+x1"), ("backward", "in0: factor+g+gain-x0+x1"), ("backward", "in1: factor+g"),
-        ("delta", "dx0+dx1+factor-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
+        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
         ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
     ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
@@ -513,9 +513,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain+x1"):
         "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
-       for role in ("dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
-       for role in ("dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
 }
 
 
