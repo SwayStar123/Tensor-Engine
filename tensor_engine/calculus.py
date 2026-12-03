@@ -1975,7 +1975,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
             return c, 1.0  # boundary: float — the crossing's lift constant (R = 1, or R not least there: unlifted)
         value = lifted(I(point, point))
         if mates != [uses]:         # R or a term of its class meets: L or 1
-            return c, 1.0 if value.lo == value.hi == DECIMAL_ONE else None  # boundary: float — L is exactly 1
+            return c, 1.0 if value.lo == value.hi == DECIMAL_ONE else None  # boundary: float — the lift exactly one
         return c, float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)
 
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
