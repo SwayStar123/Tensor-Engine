@@ -1037,7 +1037,8 @@ def test_a_residual_write_aligns_axis_by_axis():
     per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
     as keys), where one side's key axis is not determined and the other's is (permuted scores; also at equal rank, a
     position of them, whose axes it cannot tell) or the branch has more axes; one of
-    the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
+    the stream's layout runs. Where neither has a key axis (past an attention) a broadcast write is refused too: both
+    branch VJP rules are entrywise, with no reduction over the copies."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
     refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
                ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores"),
@@ -1050,7 +1051,9 @@ def test_a_residual_write_aligns_axis_by_axis():
     assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
     for stream_from in ("x", "attended"):
         assert key_axis(_residual_layout(stream_from, "stream").producer.inputs[0]) is False
-        assert _residual_run((3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)
+        with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
+            _residual_run((3, 5), (2, 3, 5), stream_from)
+        assert _residual_run((2, 3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)
 
 
 def test_a_readout_of_scores_is_live():
