@@ -1107,20 +1107,13 @@ def test_residual_reading_is_gaussian_only_with_a_centred_branch():
 
 @cache
 def _fixed_norm_exact(d, v, eps):
-    """E[ms / (ms + eps)] for ms = (v / d) chi^2_d, as 1 - E[eps / (ms + eps)]: the integrated complement is
-    nonnegative (a nonnegative integrand, positive Gauss-Kronrod weights), so the value never rounds above 1 and its
-    quadrature error is relative to the complement, not to 1."""
-    if eps == 0:
-        return 1.0
-    import warnings
-    from scipy.integrate import quad
-    from scipy.stats import chi2
-    scale = v / d
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")            # the 1 / sqrt(x) density at 0 for d = 1
-        complement, _ = quad(lambda x: eps / (x * scale + eps) * chi2.pdf(x, d), 0, float("inf"), epsabs=0,
-                             epsrel=1e-12, limit=500)
-    return 1.0 - complement
+    """E[ms / (ms + eps)] for ms = (v / d) chi^2_d, as 1 - E[eps / (ms + eps)] with the complement in closed form:
+    E[a / (X + a)] = a int_0^inf e^(-ta) (1 + 2t)^(-d/2) dt = z e^z E_(d/2)(z), z = a / 2 = eps d / (2 v), evaluated
+    at 40 digits (quadrature's extrapolation can return a negative complement)."""
+    import mpmath
+    with mpmath.workdps(40):
+        z = mpmath.mpf(eps) * d / (2 * mpmath.mpf(v))
+        return float(1 - z * mpmath.exp(z) * mpmath.expint(mpmath.mpf(d) / 2, z)) if eps else 1.0
 
 
 FIXED_NORM_POINT = {"gain[q_norm]": 1.0, "eps_norm": 1e-12, "size[head_dim]": 1.0, "std[W_q]": 1.0,
@@ -1134,6 +1127,15 @@ def _fixed_norm_readings():
     fwd = cc.forward_readings(cfg)
     return fwd["W_q"], fwd["q_norm"]
 
+
+
+@pytest.mark.parametrize("d, v, eps", [(8, 1.0, 1e-3), (64, 0.3, 1e-6), (2, 4.0, 1e-3)])
+def test_the_fixed_norm_closed_form_matches_quadrature_where_it_converges(d, v, eps):
+    from scipy.integrate import quad
+    from scipy.stats import chi2
+    value, err, info = quad(lambda x: x * v / d / (x * v / d + eps) * chi2.pdf(x, d), 0, float("inf"), epsabs=0,
+                            epsrel=1e-12, limit=500, full_output=1)[:3]
+    assert info["last"] < 500 and _fixed_norm_exact(d, v, eps) == pytest.approx(value, abs=10 * err + 1e-15)
 
 @pytest.mark.parametrize("d", [1, 2, 8, 64])
 @pytest.mark.parametrize("v", [0.3, 1.0, 4.0])

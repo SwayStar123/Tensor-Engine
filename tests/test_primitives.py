@@ -1456,7 +1456,7 @@ def test_an_eps_free_norm_reads_input_change_through_a_detached_path(kind):
     import torch
 
     from tensor_engine import ADAM, Graph, derive_for, torch_ops
-    from tensor_engine.assumptions import floor_attained, norm_input_change
+    from tensor_engine.assumptions import NORM_CHANGE_RETAINED, floor_attained, norm_input_change
 
     g = Graph()
     data, width, out = g.dim("data"), g.dim("width", width=1), g.dim("out")
@@ -1470,7 +1470,8 @@ def test_an_eps_free_norm_reads_input_change_through_a_detached_path(kind):
     assert premise in d.stated and "rms_norm_output" in premise.consequence
     assert floor_attained("gradient", "norm") not in d.stated
     assert d.attained_delta.get("held") is not None
-    assert d.attained_delta.get("norm") is None and d.unattained_delta["norm"] == d.delta["norm"]
+    # attained only under the stated retained energy: the radial change below is erased
+    assert d.attained_delta.get("norm") == d.delta["norm"] and NORM_CHANGE_RETAINED in d.stated
 
     n = 64
     x = torch.tensor([[1 / n, 0], [1, 0]], dtype=torch.float64)
