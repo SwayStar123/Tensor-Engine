@@ -583,14 +583,19 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 def _continues(d: Derivation, entries: tuple[PastCrossover, ...], past: tuple[PastCrossover, ...]) -> bool:
     """Whether a key's coefficients past a crossover rest on its far side: a field it changes (``beyond``), or a field
-    the base's ``entries`` gate that a derived regime keeps and ``past`` (the continued entries) no longer gates."""
+    the base's ``entries`` gate that ``past`` (the continued entries) leaves admitted somewhere past the first derived
+    regime's start (not gated from there or before)."""
     if any(p.beyond for p in past):
         return True
     for p in entries:
-        if p.tail is None and far_side.chain(d, p.axis, p.side).regimes:
-            gated = {name for q in past if (q.axis, q.side) == (p.axis, p.side) for name in q.fields}
-            if set(p.fields) - gated:
-                return True
+        regimes = far_side.chain(d, p.axis, p.side).regimes if p.tail is None else ()
+        if not regimes:
+            continue
+        start, step = regimes[0].at, far_side.SIDES[p.side]
+        gated = {name for q in past if (q.axis, q.side) == (p.axis, p.side)
+                 and (q.at is None or start is not None and (q.at - start) * step <= 0) for name in q.fields}
+        if set(p.fields) - gated:
+            return True
     return False
 
 

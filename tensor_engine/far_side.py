@@ -21,8 +21,8 @@ SIDES = {"past": 1, "below": -1}     # a branch end's far side lies up the axis,
 @dataclass(frozen=True)
 class Regime:
     """The regime starting where the divisors ``flipped`` (output name, the branch they move into) change branch, at
-    ratio ``at`` to the base build along the chain's axis (None: not located; ``bound``: the flip is there or
-    beyond; a located one rests on the floored rows ``premise`` names being above eps,
+    ratio ``at`` to the base build along the chain's axis (None: not located; a location that is not the crossover's
+    own is a bound, the flip there or beyond; a located one rests on the floored rows ``premise`` names being above eps,
     `assumptions.floor_rows_above_eps`), derived with those branches declared; ``orders``: each flipped moment's orders
     in the regime before, by axis; ``ahead``: the previous regime's divisors whose moments meet eps at a finite ratio
     (what a stop at this regime gates, its own crossings being unknown)."""
@@ -32,7 +32,6 @@ class Regime:
     orders: dict[str, tuple[tuple[str, Fraction], ...]]
     derivation: Derivation
     ahead: tuple[str, ...]
-    bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,11 +64,15 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
     step = SIDES[side]
     regimes: list[Regime] = []
     current, declared, start, premise, placed = d, {}, 1.0, (), True     # placed: the start is a crossover's own
-    seeds = {name: _seed(reading) for name, reading in _readings(d, axis).items()}
+    # every divisor's placement is read once, at the base build (flat ones too: a moment continues from its own value);
+    # one whose base reading places no location stays unlocated in every later regime
+    base = _readings(d, axis)
+    terms = {name: [(Fraction(r.floor.eps), Fraction(1))] if r.floor.known and 0 < (r.floor.eps or 0) < math.inf
+             else None for name, r in base.items()}    # eps over the moment at the regime's start, a product of powers
     seen = set()
     while True:
         readings = _readings(current, axis)
-        finite = tuple(sorted(name for name, reading in readings.items() if reading.order and seeds[name].meets))
+        finite = tuple(sorted(name for name, reading in readings.items() if reading.order and _meets(base[name])))
         crossing = {name: readings[name] for name in finite if _ends(current, name, readings[name].order, step)}
         if not crossing:
             return Chain(axis, side, tuple(regimes))
@@ -77,7 +80,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         def stop(pending, why, at, under):
             return Chain(axis, side, tuple(regimes), tuple(pending), why, at, finite, under if at is not None else ())
 
-        found = {name: _location(seeds[name].terms, start, reading.order, step) for name, reading in crossing.items()}
+        found = {name: _location(terms[name], start, reading.order, step) for name, reading in crossing.items()}
         unlocated = sorted(name for name in crossing if found[name] is None)
         if unlocated and len(crossing) > 1:
             return stop(sorted(crossing), f"{len(crossing)} divisors cross along {axis}, {', '.join(unlocated)} at no "
@@ -92,9 +95,9 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
                         f"({start:g}x), which may then lie off its branch{_from(regimes, start)}", start, premise)
         at, under = start, premise        # where a stop below gates from, under its location's premise
         if early is not None:
-            sources = tuple(source for name in flipping for source in seeds[name].premise)
+            sources = tuple(source for name in flipping for source in base[name].sources)
             at, under = early, tuple(dict.fromkeys(premise + sources))
-        bounded = [name for name in flipping if early is not None and not (placed and seeds[name].exact)]
+        bounded = [name for name in flipping if early is not None and not (placed and base[name].floor.exact)]
         if bounded and len(crossing) > 1:     # it crosses there or beyond: another may cross first
             return stop(sorted(crossing), f"{', '.join(bounded)}: located only by a bound ({early:g}x along {axis}), "
                         f"crossing there or beyond, so the order of the crossings from there is not derived"
@@ -115,12 +118,13 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
             return stop(flipping, why, at, under)
         premise = under
         orders = {name: _orders(current, ops[name]) for name in flipping}
-        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far, finite, bool(bounded)))
+        regimes.append(Regime(flips, early, premise if early is not None else (), orders, far, finite))
         for name, reading in readings.items():     # each moment moves at its order up to the new start
-            if seeds[name].terms is not None and early is not None and start is not None:
-                seeds[name].terms.extend([(Fraction(early), -reading.order), (Fraction(start), reading.order)])
-        # every divisor crossing later was not heading to eps before this flip, so a flip only at or past a bound
-        # start delays it: its location by continuity from there is a bound too
+            if terms[name] is not None and early is not None and start is not None:
+                terms[name] += [(Fraction(early), -reading.order), (Fraction(start), reading.order)]
+        # Past a bound start the chain goes on only where exactly one divisor crosses (two or more stop, above). Its
+        # true flip is at or beyond that start and the divisor heads to eps only after it, so it crosses at or beyond
+        # the ratio computed from the start: that location is a bound too.
         current, start, placed = far, early, placed and not bounded
 
 
@@ -138,20 +142,9 @@ class Reading(NamedTuple):
     sources: tuple[str, ...]    # the floored norms a premised location names
 
 
-class Seed(NamedTuple):
-    """A divisor's location data, read at the base build (every divisor, flat ones too, so a moment is continued from
-    its own value): the single source of its placement."""
-    terms: list | None      # eps over its moment at the regime's start, as a product of powers (None: not located)
-    meets: bool             # its moment meets eps at some ratio (not a zero moment or an eps of 0)
-    exact: bool             # its location is the crossover's own (`solve.FloorReading.exact`)
-    premise: tuple[str, ...]
-
-
-def _seed(reading: Reading) -> Seed:
-    q = reading.floor.eps
-    meets = q is None or 0 < q < math.inf
-    terms = [(Fraction(q), Fraction(1))] if reading.floor.known and q is not None and meets else None
-    return Seed(terms, meets, reading.floor.exact, reading.sources)
+def _meets(reading: Reading) -> bool:
+    """Whether the moment meets its eps at some ratio (not a zero moment or an eps of 0; an underived one may)."""
+    return reading.floor.eps is None or 0 < reading.floor.eps < math.inf
 
 
 def _readings(d: Derivation, axis: str) -> dict[str, Reading]:

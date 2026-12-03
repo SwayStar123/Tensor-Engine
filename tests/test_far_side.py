@@ -407,7 +407,7 @@ def _flattening(branches: dict[str, str] | None = None) -> Graph:
 
 
 def test_an_earlier_flip_flattened_by_a_later_one_keeps_its_branch():
-    """n2 flipped, n1 flipping after it flattens n2's moment where n2's regime moved it, on its eps-free branch:
+    """n2 flips first; n1's later flip flattens n2's moment where n2's regime left it, on its eps-free branch:
     consistent. The same flat moment just flipped would stay at its epsilon: refused."""
     d = derive_for(_flattening({"n1": EPS_DOMINATED, "n2": EPS_FREE}), ADAM)
     assert _moment(d, "n2")[0] == 0
@@ -417,9 +417,14 @@ def test_an_earlier_flip_flattened_by_a_later_one_keeps_its_branch():
 
 
 def test_a_flattening_chain_stops_at_its_first_flip_located_by_a_bound():
-    """Flattening needs n1 upstream of n2, so n2's base value is a bound (n1's output, its rows above eps) and n2 flips
-    first: their order is not derived, at any base constants (no exact fixture reaches this chain's two regimes)."""
-    chain = far_side.chain(derive_for(_flattening(), ADAM), "width", "past")
+    """Why no chain reaches the flattening's two regimes: n2 is downstream of n1, so its base value is a bound (n1's
+    output), and n1, upstream, moves at the same order whether or not n2 has flipped, so it crosses in the base
+    regime too: two crossings, the earliest at a bound, stop the chain."""
+    d = derive_for(_flattening(), ADAM)
+    op = next(op for op in d.graph.ops if op.output.name == "n2")
+    assert not floor_reading(op, d.graph, {t: d.forward[t.name] for t in d.graph.tensors.values()}).exact
+    assert _moment(d, "n1")[0] == _moment(derive_for(_flattening({"n2": EPS_FREE}), ADAM), "n1")[0] != 0
+    chain = far_side.chain(d, "width", "past")
     assert not chain.regimes and chain.pending == ("n1", "n2") and "n2: located only by a bound" in chain.why
 
 
@@ -443,7 +448,7 @@ def test_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
     The order is not derived, so every field on either is refused from A's bound on and admitted before it."""
     d = derive_for(_bounded_graph(), ADAM)
     chain = far_side.chain(d, "width", "past")
-    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(10)
+    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(_located(d, "A"))
     assert "located only by a bound" in chain.why
     for rule in parameterize(d, ADAM).values():
         require_branch(rule, {"width": 8}, COMPARED)
@@ -471,11 +476,20 @@ def test_kept_fields_admitted_past_a_crossover_state_the_continuation():
     assert not rules["W_in"].past_crossover and FAR_SIDE_CONTINUATION in rules["W_in"].assumes
 
 
-def test_an_exact_flip_before_a_bound_is_ordered_and_the_bound_flip_follows_as_a_bound():
-    """B exactly at 5x crosses before A's bound (10x), crossed there or beyond: two regimes, the second a bound."""
-    first, second = far_side.chain(derive_for(_bounded_graph(5), ADAM), "width", "past").regimes
-    assert (first.flipped, first.at, first.bound) == ((("B", EPS_DOMINATED),), pytest.approx(5), False)
-    assert (second.flipped, second.at, second.bound) == ((("A", EPS_DOMINATED),), pytest.approx(10), True)
+def _located(d, name: str) -> float:
+    """Where ``name``'s moment, moving at its base order from its base value, meets eps."""
+    order, q = _moment(d, name)
+    return q ** (1 / float(order))
+
+
+@pytest.mark.parametrize("side, b_at", [("past", 5), ("below", 0.2)])
+def test_an_exact_flip_before_a_bound_is_ordered_and_the_bound_flip_follows(side, b_at):
+    """B exactly crosses first; A, located only by a bound, alone crosses after it: two regimes."""
+    d = derive_for(_bounded_graph(b_at) if side == "past" else _bounded_below(b_at), ADAM)
+    first, second = far_side.chain(d, "width", side).regimes
+    branch = EPS_DOMINATED if side == "past" else EPS_FREE
+    assert (first.flipped, second.flipped) == ((("B", branch),), (("A", branch),))
+    assert (first.at, second.at) == (pytest.approx(_located(d, "B")), pytest.approx(_located(d, "A")))
 
 
 def _after_bound(third: bool = False) -> Graph:
@@ -496,7 +510,7 @@ def test_a_premised_location_is_a_bound():
     found = floor_reading(op, d.graph, {t: d.forward[t.name] for t in d.graph.tensors.values()})
     assert found.known and found.premise and not found.exact
     first = far_side.chain(d, "width", "past").regimes[0]
-    assert first.flipped == (("n1", EPS_DOMINATED),) and first.bound and first.premise
+    assert first.flipped == (("n1", EPS_DOMINATED),) and first.premise
 
 
 def test_past_a_bound_flip_one_later_crossing_continues_located_by_a_bound():
@@ -506,26 +520,32 @@ def test_past_a_bound_flip_one_later_crossing_continues_located_by_a_bound():
     first, second = far_side.chain(d, "width", "past").regimes
     order, q = _moment(d, "n2")
     new_order, _ = _moment(first.derivation, "n2")
-    assert order == 0 and second.flipped == (("n2", EPS_DOMINATED),) and second.bound
+    assert order == 0 and second.flipped == (("n2", EPS_DOMINATED),)
     assert second.at == pytest.approx(first.at * q ** (1 / float(new_order)))
 
 
 def test_past_a_bound_flip_two_later_crossings_stop():
-    chain = far_side.chain(derive_for(_after_bound(third=True), ADAM), "width", "past")
+    """n2 and n3 both cross past n1's bound start, at a location that is a bound: their order is not derived."""
+    d = derive_for(_after_bound(third=True), ADAM)
+    chain = far_side.chain(d, "width", "past")
     (regime,) = chain.regimes
-    assert regime.bound and chain.pending == ("n2", "n3") and "located only by a bound" in chain.why
+    order, q = _moment(d, "n2")
+    new_order, _ = _moment(regime.derivation, "n2")
+    assert order == 0 and chain.pending == ("n2", "n3")
+    assert chain.at == pytest.approx(regime.at * q ** (1 / float(new_order)))
+    assert chain.why.startswith(f"n2, n3: located only by a bound ({chain.at:g}x along width)")
 
 
-def _bounded_below() -> Graph:
+def _bounded_below(b_at: float = 0.05) -> Graph:
     """Floor-bound norms, each to its own loss, whose moments grow down the axis: A (after a flat RMS norm, its base
-    value an upper bound) holds its floor at least down to 0.1x; B meets eps exactly at 0.05x."""
+    value an upper bound) holds its floor at least down to 0.1x; B meets eps exactly at ``b_at``."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     x = g.input("x", d_in)
     a = g.norm(g.linear(x, n, "W_a"), "n0", eps=P402_EPS, gain=False)
     a = g.scale(a, B, "sa", base_factor=0.1 * P402_EPS ** 0.5)
     g.loss(g.linear(g.norm(a, "A", eps=P402_EPS), d_out, "W_outa"), CROSS_ENTROPY)
-    b = g.scale(g.linear(x, n, "W_b"), B, "sb", base_factor=0.05 * P402_EPS ** 0.5)
+    b = g.scale(g.linear(x, n, "W_b"), B, "sb", base_factor=b_at * P402_EPS ** 0.5)
     g.loss(g.linear(g.norm(b, "B", eps=P402_EPS), d_out, "W_outb"), CROSS_ENTROPY)
     return g
 
@@ -533,7 +553,7 @@ def _bounded_below() -> Graph:
 def test_below_the_base_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
     d = derive_for(_bounded_below(), ADAM)
     chain = far_side.chain(d, "width", "below")
-    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(0.1)
+    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(_located(d, "A"))
     assert "A: located only by a bound" in chain.why
     for rule in parameterize(d, ADAM).values():
         require_branch(rule, {"width": 0.5}, COMPARED)
@@ -553,8 +573,13 @@ def test_only_fields_admitted_past_a_crossover_state_the_continuation():
     assert not _continues(d, (selection,), (selection,))
     assert not _continues(d, (entry,), (replace(entry, why="still gated"),))
     assert _continues(d, (entry,), ())
+    assert _continues(d, (entry,), (replace(entry, at=200.0, why="gated only further on"),))
     assert _continues(d, (), (replace(entry, fields=(), beyond=(("lr", B),)),))
     g = _scaled_mlp(B, 1e-1)
     g.loss(g.linear(g.input("y", g.dim("side", base_size=16)), g.dims["out"], "W_side"), CROSS_ENTROPY)
     rules = parameterize(derive_for(g, ADAM), ADAM)
     assert FAR_SIDE_CONTINUATION in rules["W_in"].assumes and FAR_SIDE_CONTINUATION not in rules["W_side"].assumes
+    stopped = parameterize(derive_for(_stopping_graph(), ADAM), ADAM)["W_in"]     # gated again from n1's regime on
+    assert stopped.past_crossover and FAR_SIDE_CONTINUATION not in stopped.assumes
+    admitted = parameterize(derive_for(_after_bound(third=True), ADAM), ADAM)["W_in"]   # until the stop at ~1581x
+    assert admitted.past_crossover and FAR_SIDE_CONTINUATION in admitted.assumes

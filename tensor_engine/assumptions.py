@@ -1956,8 +1956,9 @@ FAR_SIDE_CONTINUATION = Stated(
     "proves neither that a finite build is on that branch nor that no other self-consistent solution exists (the near "
     "branch held on its side by rescaling other weights, say). Its base constants are the near side's coefficients at "
     "the crossover, the transition's O(1) taken as 1; a later crossing in a chain is placed by continuity with it at "
-    "1, and crossings are ordered only where every location up to them is the crossover's own, not a bound. A far "
-    "side reading a selection the base does not is not derived. Nothing applies the far side's coefficients: "
+    "1. Crossings are ordered only by locations that are the crossovers' own, or where one divisor alone crosses at "
+    "a bound (every later location then a bound too); a divisor whose base reading places no location stays "
+    "unlocated in later regimes. A far side reading a selection the base does not is not derived. Nothing applies the far side's coefficients: "
     "`require_branch` refuses a field past the crossover where the far side changes it or leaves it undetermined, "
     "and admits one equal on both sides.")
 
