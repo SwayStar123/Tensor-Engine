@@ -1023,12 +1023,10 @@ ASSUMPTION_DISPOSITIONS = {
                                            "uncorrelated); the Gamma read at them and every law's moment lie "
                                            "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
                                            "in Lean"),
-    "uses' inputs white at the read": ("approximation, no error bound — a matrix's rms, curvature and greedy lr read "
-                                       "its inputs' coordinates as i.i.d. at the uses' correlations; behind a layer "
-                                       "that is not an i.i.d. draw the realised correlations of that layer's inputs "
-                                       "are not read (a narrow readout's rms measured 0.79-0.83 of the executed "
-                                       "one, findings 2026-12-03); #556's covariances along fixed axes are the "
-                                       "route to deriving it"),
+    "uses' inputs white at the read": ("approximation, no error bound — a parameter's rms, curvature and greedy lr "
+                                       "read its inputs' coordinates as i.i.d. at the uses' correlations; behind a "
+                                       "layer that is not an i.i.d. draw the realised correlations of that layer's "
+                                       "inputs are not read (findings 2026-12-03; todo O33)"),
     "independent input coordinates": ("conditional modelling assumption — the sign step's and SGD's action ratios "
                                       "on one dense use of inputs not taken Gaussian, 1 + (n - 1) (E|x|)^2 / E x^2 "
                                       "and n - 1 + kurt, take the inputs' magnitudes or squares pairwise "

@@ -2429,31 +2429,40 @@ def test_the_action_ratios_over_several_uses_are_exact_at_the_inputs_width(n, us
             assert abs(sampled.mean() - ratio) < bands.z(4) * sampled.std(ddof=1) / math.sqrt(draws), (transform, law)
 
 
-def test_white_uses_are_stated_where_a_matrix_reads_inputs_not_derived_white():
-    """`WHITE_USES`: a matrix whose inputs are i.i.d. draws (a lookup's rows, a dense input: `Stat.white`) reads its
-    action ratio with nothing assumed of their realised Gram; behind another layer, or under a probe spectrum, the
-    premise is stated; a refused ratio reads nothing and states nothing."""
+def test_white_uses_are_stated_where_a_parameter_reads_inputs_not_derived_white():
+    """`WHITE_USES`: a parameter whose inputs are i.i.d. draws (a lookup's rows, a dense input) or the constant 1
+    (`Stat.white`) reads its action ratio with nothing assumed of their realised Gram; behind another layer, or under a
+    probe spectrum, the premise is stated, for a vector as for a matrix; a refused ratio reads nothing and states
+    nothing."""
     from tensor_engine.assumptions import SpectralProbe
     from tensor_engine.step_constants import WHITE_USES
+    sizes = {"in": 32, "hidden": 16, "out": 10}
 
-    def constants(optimizer, dense=False, act=None, probed=False, batch=8):
+    def head(graph, h, act=None):
+        return graph.linear(h if act is None else graph.act(h, act), graph.dim("out"), "W_out")
+
+    def constants(optimizer, encoding="one_hot", logits=head, probed=False, batch=8):
         graph = Graph()
-        h = graph.linear(graph.input("x", graph.dim("in")), graph.dim("hidden", width=1), "W_in")
-        graph.tensors["x"].encoding = "dense" if dense else graph.tensors["x"].encoding
-        graph.loss(graph.linear(h if act is None else graph.act(h, act), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+        h = graph.linear(graph.input("x", graph.dim("in"), encoding), graph.dim("hidden", width=1), "W_in")
+        graph.loss(logits(graph, h), CROSS_ENTROPY)
         derivation = derive_for(graph, optimizer)
-        model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                           Shape({"in": 32, "hidden": 16, "out": 10}, _ratios_of({"width": 1.0}), {}))
+        shape = Shape({d.name: sizes[d.name] for d in graph.dims.values()}, _ratios_of({"width": 1.0}), {})
         probe = SpectralProbe(forward={(h.name, 0): np.linspace(1.75, 0.25, 16)}) if probed else None
-        sc = step_constants(model, optimizer, batch=batch, probe=probe, betas=DEFAULT_BETAS)
-        return WHITE_USES in sc.stated, {name: step.law.x is not None and step.law.x.white for (name, _), step in sc.params.items()}
+        sc = step_constants(GraphModel(graph, derivation, parameterize(derivation, optimizer), shape), optimizer,
+                            batch=batch, probe=probe, betas=DEFAULT_BETAS)
+        white = {name: step.law.x is not None and step.law.x.white for (name, _), step in sc.params.items()}
+        return WHITE_USES in sc.stated, white
     for optimizer in (ADAM, SGD, MUON):
         assert constants(optimizer) == (False, {"W_in": False, "W_out": True})         # a lookup's rows; W_in reads none
-        assert constants(optimizer, dense=True) == (True, {"W_in": True, "W_out": False})   # W_out behind a frozen map
+        assert constants(optimizer, "dense") == (True, {"W_in": True, "W_out": False})      # W_out behind a frozen map
         assert constants(optimizer, probed=True) == (True, {"W_in": False, "W_out": False})
-    assert constants(MUON, act="gelu") == (True, {"W_in": False, "W_out": False})
-    assert constants(ADAM, act="gelu")[0] is False          # eight uses of gelu outputs: Adam's ratio is refused
-    assert constants(ADAM, act="gelu", batch=1)[0] is True
+    scale = functools.partial(constants, ADAM, logits=lambda graph, h: graph.gain(h, "scale", dims=tuple(h.dims)))
+    assert scale() == (False, {"W_in": False, "scale": True}) and scale("dense") == (True, {"W_in": True, "scale": False})
+    assert constants(ADAM, logits=lambda graph, h: graph.bias(h, "b")) == (False, {"W_in": False, "b": True})
+    gelu = functools.partial(constants, logits=functools.partial(head, act="gelu"))
+    assert gelu(MUON) == (True, {"W_in": False, "W_out": False})
+    assert gelu(ADAM)[0] is False            # eight uses of gelu outputs: Adam's ratio is refused
+    assert gelu(ADAM, batch=1)[0] is True
 
 
 def test_the_other_action_ratios_say_what_they_read():

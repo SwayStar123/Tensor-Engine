@@ -2310,6 +2310,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Action ratios at the uses' covariance (2026-12-03).** `Coherence.sign_action` no longer holds `finite_width`'s
   realised-correlation variance: the sign step's and SGD's ratios are exact at every n at the covariance, and read
   it twice (SGD 4.05 for 3.125 on 8 white uses of 16 inputs; findings 2026-12-03).
-- **`WHITE_USES` (2026-12-03, owner).** A matrix's rms, curvature and greedy lr state that its inputs are read
+- **`WHITE_USES` (2026-12-03, owner).** A parameter's rms, curvature and greedy lr state that its inputs are read
   as i.i.d. draws wherever they are not derived so (`Stat.white`: a dense input, a lookup of independent Gaussian
-  rows); the narrow readout's gap is in the findings (2026-12-03).
+  rows, the constant 1); the narrow readout's gap is in the findings (2026-12-03).

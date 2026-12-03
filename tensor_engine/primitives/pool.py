@@ -397,7 +397,7 @@ class Pool(Primitive):
             # claims.BROADCAST_BACKWARD_SUM per slot: a bias entry sums the logits' gradient over its slot's blocks
             delta = logit_gradient(g, keys.per_slot)
             uses = sc.batch * keys.rows
-            ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(keys.rows), positions=keys.rows)
+            ones = sc.ones(keys.rows)
             return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
                                delta, uses, False, ones, stored_std(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))

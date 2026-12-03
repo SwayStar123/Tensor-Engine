@@ -218,8 +218,8 @@ class Stat:
     # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
     # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
     random_gram: bool = False
-    # forward tensors only: its uses are i.i.d. draws at the correlations it carries (a dense input, a lookup of
-    # independent Gaussian rows), so their realised Gram over n coordinates is n's alone; False: not derived
+    # a parameter's input only: its uses' realised Gram is the one it carries, random by its own coordinates alone
+    # (i.i.d. draws: a dense input, a lookup of independent Gaussian rows; the constant 1); False: not derived
     white: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
@@ -959,6 +959,11 @@ class StepContext:
         positions = self.seq_len if positions is None else positions
         return Uses(np.ones((positions, positions)), 1.0)
 
+    def ones(self, positions: int | None = None) -> Stat:
+        """The constant 1 as a parameter's input (a bias's): one magnitude, the same at every use."""
+        positions = self.seq_len if positions is None else positions
+        return Stat(1.0, 1.0, 1.0, 1.0, 1.0, self.constant_uses(positions), positions=positions, white=True)
+
     def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
         selects (tokens: i.i.d. over the unigram law, uniform by default, computed ids through their map; the position
@@ -1050,11 +1055,10 @@ ISOTROPIC_ACTION = Stated(
 
 WHITE_USES = Stated(
     "uses' inputs white at the read",
-    "a matrix's rms, curvature and greedy lr (its action ratio and coherent energy) read its inputs' n coordinates as "
-    "i.i.d. at the correlations its uses carry. Derived for i.i.d. draws (a dense input, a lookup of independent "
-    "Gaussian rows: `Stat.white`); assumed behind any other layer, where a frozen map passes on the realised "
-    "correlations of its own inputs (variance (1 + S^2) / n_prev more): not read, which reads the rms low at narrow "
-    "widths")
+    "a parameter's rms, curvature and greedy lr (its action ratio and coherent energy) read its inputs' coordinates "
+    "as i.i.d. at the correlations S its uses carry. Derived for i.i.d. draws (a dense input, a lookup of "
+    "independent Gaussian rows) and the constant 1 (`Stat.white`); assumed behind any other layer, where a frozen map "
+    "passes on the realised correlations of its own n_prev inputs (variance (1 + S^2) / n_prev more), not read")
 
 INDEPENDENT_COORDINATES = Stated(
     "independent input coordinates",
@@ -1807,7 +1811,7 @@ class StepConstants:
         estimates (`mean_response`, `GRADIENT_ENSEMBLE`), two parameters' overlap (`ParamStep.cross_factor`) drops a
         covariance of either sign, and a parameter's own term subtracts one proportional to its ratio; measured up to
         3x low where the uses are correlated (matrices that feed attention or are fed by repeated tokens), 0.9 for
-        the readout and the vector parameters. ``curvature``: the Gauss-Newton second-order term of the
+        the readout and the vector parameters of the tests' GPT, lower behind a narrow frozen map (`WHITE_USES`). ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
         is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and independent
         of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
@@ -1970,12 +1974,13 @@ class _Entry:
 
     def action(self, law: GradientLaw, sc: StepContext) -> float | FirstStepRefused:
         """The transform's action ratio on ``law``, or its refusal: the gain does not read the ratio, so the refusal
-        is raised by the readings that do (`ParamStep.incoherent`)."""
+        is raised by the readings that do (`ParamStep.incoherent`). A ratio read states what those readings assume of
+        the inputs' realised Gram (`WHITE_USES`)."""
         try:
             ratio = self.transform.action_ratio(replace(law, context=sc), self.betas)
         except FirstStepRefused as refusal:
             return refusal
-        if law.x is not None and law.cols > 1 and not law.x.white:
+        if law.x is not None and not law.x.white:        # per draw of a latent too: stating is idempotent
             sc.state(WHITE_USES)
         return ratio
 

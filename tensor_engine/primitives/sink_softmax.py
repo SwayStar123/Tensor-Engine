@@ -206,7 +206,7 @@ class SinkSoftmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, population_gradient
+        from ..step_constants import Column, GradientLaw, StepRule, population_gradient
         from ..claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
         if not op.param.zero_init:
             raise UnsupportedFirstStepError(op.kind, op, "a drawn sink logit enters every row's normaliser at its own "
@@ -226,7 +226,7 @@ class SinkSoftmax(Primitive):
             # db = -Sum_t p_sink,t <p_t, dP_t> per head over the batch and the queries: a bias on the uses' signals u_t
             _uncorrelated_values(op, g)
             positions = xs[0].positions
-            ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
+            ones = sc.ones(positions)
             heads = sc.ctx.numel(op.param.shape)
             uses = sc.uses(op, xs[0]) * sc.ctx.numel(op.output.dims) / heads
             u = sink_signal(sc, op.output, g, rows.law)

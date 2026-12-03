@@ -30,7 +30,7 @@ from tests.step_constants_cases import (
     test_the_sign_steps_action_on_one_use_reads_the_inputs_declared_magnitude,
     test_sgds_action_ratio_reads_the_inputs_fourth_moment,
     test_the_action_ratios_over_several_uses_are_exact_at_the_inputs_width,
-    test_white_uses_are_stated_where_a_matrix_reads_inputs_not_derived_white,
+    test_white_uses_are_stated_where_a_parameter_reads_inputs_not_derived_white,
     test_post_second_moment_first_step_is_each_block_at_unit_rms,
     test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
     test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law,

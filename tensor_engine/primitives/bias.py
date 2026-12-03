@@ -308,7 +308,7 @@ class Bias(AddedParameter):
                                       summand_gradient)
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
-        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
+        ones = sc.ones(positions)
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
         stored, std = _init_std(op, ctx)
