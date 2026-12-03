@@ -501,7 +501,12 @@ def test_a_lifted_meeting_beyond_the_old_cutoff_keeps_the_varying_lift():
         expected = float(mp.exp(root))
         assert below[0].holds == "below" and below[0].ratio == pytest.approx(expected, rel=1e-9)
         assert below[0].ratio <= mp.exp(root)       # the safe side
-        assert lift(mp.exp(root)) <= below[1] <= lift(mp.exp(root)) * (1 + mp.mpf(1e-12))
+        # the constant is the lift's enclosed high end at the crossing, at most its width and the lift's log slope
+        # over the log distance to the root away from the 80-digit lift there
+        q, lifted = 1 / (2 ** 20 * below[0].ratio), Orthogonal().lag_lift
+        high = lifted.enclose(q, q).high
+        band = mp.exp(lifted.lipschitz(q) * (root - mp.log(below[0].ratio))) * (1 + mp.mpf(high[1] - high[0]) / high[0])
+        assert lift(mp.exp(root)) <= below[1] <= lift(mp.exp(root)) * band
         frozen = (2 ** 8 * _muon_lift(2.0 ** 40)) ** 4
         assert abs(frozen / expected - 1) > 1e-9
     assert below[0].counts == (fan, uses)

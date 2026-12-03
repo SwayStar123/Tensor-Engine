@@ -2290,3 +2290,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O17(d) and `lag_count` exact (#561).** The lag lift of a geometric filter is closed form in the tail weight:
+  `_pieces` splits t into monotone ranges (trend from a lattice-mean table, junctions included), so both ends are
+  enclosed to rounding up to momentum 0.99999 (`_LAGS`; at 0.999 L = 4176.13 in a box 1.3e-12 wide relative);
+  other filters, R below one per lag and non-finite bases are refused. Lifted meetings merge per root; step
+  schedules may jump where arcs join (checked against a step-by-step float32/float64 simulation). The scan-gap
+  checks plant master's grid and cell scans (`tests/scan_gaps.py`).
