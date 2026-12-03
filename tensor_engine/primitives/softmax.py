@@ -482,12 +482,21 @@ class RowLaw:
 
     def expect(self, groups, operands, out: str) -> np.ndarray:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
-        (row letter, key letters) is one row's weights at those keys, rows of different groups independent. Each
-        pattern's kappas are summed three ways along a stacking letter: at their midpoints, and with |operands| at
-        |midpoint| + half-width and at |midpoint|, whose difference bounds the result's error from the tables'
-        widths."""
+        (row letter, key letters) is one row's weights at those keys, rows of different groups independent; `enclose`'s
+        value, refused past `BUDGET`."""
         if any(len(keys) > self.degree for _, keys in groups):
             raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
+        value, error, _ = self.enclose(groups, operands, out)
+        if not np.all(error <= BUDGET * np.abs(value).max(initial=0.0)):
+            raise QuadratureRefused(f"expectation of {groups} under the row law: the moment tables' widths reach "
+                                    f"{error.max() / np.abs(value).max(initial=0.0):.3g} of its largest entry, past "
+                                    f"{BUDGET:g}")
+        return value
+
+    def enclose(self, groups, operands, out: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """`expect`'s value unchecked, a bound on its error from the tables' widths and its terms' absolute sum: each
+        pattern's kappas are summed three ways along a stacking letter, at their midpoints, and with |operands| at
+        |midpoint| + half-width and at |midpoint| (the absolute sum; the two's difference is the bound)."""
         used = set(out).union(*(s for _, s in operands), *(row + keys for row, keys in groups))
         stack = min(set(string.ascii_letters) - used)
         extent = {letter: np.shape(a)[i] for a, s in operands for i, letter in enumerate(s)}
@@ -508,12 +517,7 @@ class RowLaw:
                     letter = new
                 target += letter
             total = total + np.einsum(f"{','.join(s for _, s in ops)}->{target}", *(a for a, _ in ops), optimize=True)
-        value, error = total[0], total[1] - total[2]
-        if not np.all(error <= BUDGET * np.abs(value).max(initial=0.0)):
-            raise QuadratureRefused(f"expectation of {groups} under the row law: the moment tables' widths reach "
-                                    f"{error.max() / np.abs(value).max(initial=0.0):.3g} of its largest entry, past "
-                                    f"{BUDGET:g}")
-        return value
+        return total[0], total[1] - total[2], total[2]
 
     def across(self, left: str, right: str, operands, out: str) -> np.ndarray:
         """`expect` over pairs of distinct rows t != u (letters t, u): ``left``'s weights in row t, ``right``'s in row u."""

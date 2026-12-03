@@ -22,7 +22,7 @@ from tensor_engine.primitives import softmax
 from tensor_engine.errors import FirstStepRefused, QuadratureRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.softmax_moments import PowerSums, Row
+from tensor_engine.softmax_moments import PowerSums, Row, set_partitions
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -46,6 +46,12 @@ GROUPS = {"pool": ("W_v", "W_z", "pooled_bias"), "readout": ("W_out",)}
 # (overlap, bias, zero logits)
 VARIANTS = {"plain": (False, False, False), "uniform": (False, False, True), "overlap bias": (True, True, False),
             "uniform overlap bias": (True, True, True)}
+
+
+def gamma(n):
+    """Higham's gamma_n: the relative error of n rounded operations on one path (3.5)."""
+    unit = np.finfo(float).eps / 2
+    return n * unit / (1 - n * unit)
 
 
 def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, random_bias=False):
@@ -310,9 +316,34 @@ def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
                  for layout, count in layouts)
     factor = result.params[("W_z", 0)].law.delta.coupled
     assert 0 < factor.energy_se <= pool_module.GRAM_MAX_RELATIVE_SE * factor.energy
-    np.testing.assert_array_max_ulp(factor.energy * baseline, shared, maxulp=8)
+    # one baseline, positive terms: the factor's per-layout products, fsum, division by the rows, the rows' mean (one
+    # add per row, its division), the ratio; the test's per-layout products and adds on each side; the final product
+    rows = sum(count for _, count in layouts)
+    scalar = 3 + rows + 1 + 4 * len(layouts) + 1
+    assert abs(factor.energy * baseline - shared) <= gamma(scalar) * shared
+    # the backward reads the row law's sandwich (`ScoreRows.source`), the baseline the claim's power sums: two linear
+    # maps of the moment tables, so they agree within both enclosures (per row composition) and the sandwich's
+    # roundoff, gamma of its deepest path (every pattern's product over the rows and key pairs, its factors: V, the
+    # weights, kappa, a mask per key, the diagonals; the four terms, the diagonal's mean) times its condition
+    keys = pool_module._SlotKeys(r, True, SEQ)
+    n_rows, positions = keys.visible.shape
+    patterns = len(list(set_partitions(tuple(range(softmax.DEGREE)))))
+    path = patterns * n_rows * positions ** 2 + softmax.DEGREE + 5 + len(softmax._SANDWICH) + positions
+    relative = 0.0
+    for layout, _ in layouts:
+        slots = sum(layout)
+        law = softmax.row_law(np.ones((1, slots), dtype=bool), score_rms, softmax.DEGREE)
+        eye = np.eye(slots)
+        terms = [(sign, law.enclose((("t", a + b),), [(eye, s), (eye, "ji")], "t")) for sign, a, b, s in
+                 softmax._SANDWICH]
+        value = sum(sign * part[0] for sign, part in terms).item()
+        error, magnitude = (sum(part[i] for _, part in terms).item() for i in (1, 2))
+        powers = SOFTMAX_BACKWARD_SECOND_MOMENT.formula.expect(Row(slots, 0, score_rms))
+        relative = max(relative, (error + powers.bound) / value + gamma(path) * magnitude / value)
+    # the backward's scalars (unit times scale, its root, its square), the test's scale and shared products, the factor
     scale = result.forward["W_v"][-1].rms ** 2 * result.backward["pooled"][-1] / (2 * SEQ)
-    np.testing.assert_array_max_ulp(factor.energy * result.backward["W_z"][-1], scale * shared, maxulp=8)
+    band = relative + gamma(3 + 2 + 1 + scalar)
+    assert abs(factor.energy * result.backward["W_z"][-1] - scale * shared) <= band * scale * shared
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -422,10 +453,7 @@ def test_slot_polynomials_are_the_explicit_coefficients_moments():
     p = _slot_weights(1000, np.random.default_rng(5))
     explicit = _explicit_slot_moments(p, np.sqrt(variances), kappa)
     polynomials = pool_module.slot_polynomials(variances, kappa)
-    slots, unit = p.shape[1], np.finfo(float).eps / 2
-
-    def gamma(n):
-        return n * unit / (1 - n * unit)
+    slots = p.shape[1]
     # explicit (positive terms): c = p_s (delta - p_k) sigma_k, its square and fourth, the sum over k, the fourth
     # moment's formula, the sum over slots
     explicit_ops = 3 + 2 + (slots - 1) + 4 + (slots - 1)
