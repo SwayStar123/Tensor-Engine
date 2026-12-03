@@ -52,13 +52,13 @@ def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
 
 def tested(sigma: Expr, taps: Expr = Ref("taps")) -> Expr:
     """The coherent term of taps built by the parameter's updates acting on their window, its tested input."""
-    return OnTestedInput(window(sigma, X, 0, taps), fan_in=taps)
+    return OnTestedInput(window(sigma, X, 0, taps), fan_in=TAPS)
 
 
 def aligned_window(coherent: Expr, clt: Expr) -> Expr:
     """``coherent`` if the activations contract aligned, else ``clt`` (`ACTIVATION_ALIGNMENT`)."""
     return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), coherent, clt),
-                 over=Ref("taps"))
+                 over=TAPS)
 
 
 def with_taps(rule: Expr) -> Expr:
@@ -78,8 +78,8 @@ DELTA = with_taps(Acting(
     init=(1,), grown=(2,), decorrelates=True))
 # the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
-BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), TAPS), NOTHING),
+                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), TAPS), NOTHING)))
 
 
 class ShortConv(Primitive):

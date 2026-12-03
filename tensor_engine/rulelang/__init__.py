@@ -405,9 +405,10 @@ class Or(Cond):
     b: Cond
 
 
-# the nodes that read the op, its scales and counts, the assumptions and a claim's constants, and do nothing else
+# the nodes that read the op, its scales and counts, the assumptions and a claim's constants, and do nothing else (a
+# `Ref` logs what its bound value read)
 PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Absent, Str, Unit, Input, Change, Var, Attr, Item,
-                                      Ref, Need, Sub, Sum, If, EffectiveCount))
+                                      Need, Sub, Sum, If, EffectiveCount))
 
 
 def _erased(node) -> None:

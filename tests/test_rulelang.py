@@ -156,9 +156,11 @@ def test_an_unders_condition_gates_only_the_statement_and_a_python_only_field_ho
     emits = Do(Emit("shared", ONE_), ONE_)
     for build in (lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Absent(emits)),
                   lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(claim("ADD_FORWARD", a=ONE_, b=ONE_), ONE_)),
+                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(Under((BACKWARD_ALIGNMENT,), ONE_), ONE_)),
                   lambda: Under((BACKWARD_ALIGNMENT,), Input(0), over=emits),
+                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), over=Ref("bound")),
                   lambda: OnTestedInput(Input(0), fan_in=ONE_, positions=emits)):
-        with pytest.raises(TypeError, match="reads .*(Emit|Claim).*: Lean erases it"):
+        with pytest.raises(TypeError, match="reads .*(Emit|Claim|Under|Ref).*: Lean erases it"):
             build()
 
 

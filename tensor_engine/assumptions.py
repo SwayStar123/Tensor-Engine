@@ -975,7 +975,8 @@ NO_LOCAL_CONCENTRATION = Stated(
     "than the contraction's own, a causal mask over more keys than queries (the softmax rule's weight scale is low "
     "there by at least (keys / queries)^1/2, docs/todo.md), or a sum a kernel's gradient adds that no count names "
     "(an operand broadcast over the other's contracted axis, or positions beyond its own that the other lacks) "
-    "where those extents are not derived (derived, any positions beyond the contracted axis: refused)",
+    "where those extents are not derived (derived, such a broadcast and any positions beyond the contracted axis "
+    "are refused)",
     consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
                  "attend_backward_probs"))
 

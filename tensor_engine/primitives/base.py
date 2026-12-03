@@ -2653,8 +2653,8 @@ def contracted_axes(positioned, graph: Graph, inputs, building: bool = False) ->
     """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`: a
     positioned input's first position axis, `axis_scale`; a pairwise input's key or query axis, `pair_scale`); None
     where one is not derived. Refuses the sums no rule counts: axes derived at two scales (one operand broadcast over
-    the other's), and a positioned input whose derived positions outgrow its axis (a gradient sums any the other
-    operand lacks, and the engine tracks no extent per later axis to tell which)."""
+    the other's), and a positioned input whose derived positions outgrow its axis (a gradient sums any of them
+    the other operand lacks, and the engine tracks no extent per later axis to tell which)."""
     axes: dict = {}
     for i, field, pairwise in positioned:
         scale = pair_scale(graph, inputs[i], field, building) if pairwise else axis_scale(graph, inputs[i], building)
@@ -2668,8 +2668,8 @@ def contracted_axes(positioned, graph: Graph, inputs, building: bool = False) ->
         count = None if pairwise else exact_scale(graph, inputs[i], building)
         if None not in (scale, count) and count != scale:
             raise DerivationError(f"{inputs[i].name} has {count} positions, {scale} of them along its {field} axis: "
-                                  "a gradient sums any the other operand lacks (no extent is tracked per later "
-                                  "axis), and no rule counts that sum")
+                                  "a gradient sums any of them the other operand lacks (no extent is tracked "
+                                  "per later axis), and no rule counts that sum")
     return {field: None if None in found.values() else next(iter(found.values())) for field, found in axes.items()}
 
 
