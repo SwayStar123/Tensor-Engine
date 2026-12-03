@@ -203,6 +203,13 @@ def _norm(kind: str = "rms", executed: bool = False, **options):
     return _unsupported_norm(_op(g, g.norm(x, "n", gain=False, over=over, kind=kind, **options).name), None)
 
 
+def _grouped_norm(d_width: int):
+    """`_unsupported_norm` of a gainless norm of x (heads, d) over its trailing d alone (d grows by ``d_width``)."""
+    g = Graph()
+    x = g.input("x", (g.dim("heads", width=1), g.dim("d", base_size=4, width=d_width)), encoding="dense")
+    return _unsupported_norm(_op(g, g.norm(x, "n", gain=False, over=(x.dims[1],)).name), None)
+
+
 def _unit(**change) -> _Unit:
     return replace(_Unit(("a",), ("rms",), None, None, None, (), "g", None), **change)
 
@@ -327,7 +334,9 @@ PLANTS = {
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
         Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
                                                       lambda: _norm(executed=True), lambda: _norm(constant_gain=2.0),
-                                                      lambda: _norm(eps=1.0))),
+                                                      lambda: _norm(eps=1.0))) + (
+        # a proper trailing group: a fixed one reads its own coordinates, a growing one is refused
+        Plant(fault=lambda: _grouped_norm(1), clean=lambda: _grouped_norm(0)),),
     "tensor_engine.parametric_verify:_check_family_part": tuple(
         Plant(fault=fault, clean=_part) for fault in (
             lambda: _part(rows=(replace(ROW, form={2: Fraction(1)}),)),
