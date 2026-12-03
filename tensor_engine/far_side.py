@@ -28,8 +28,8 @@ class Regime:
     """The regime starting where the divisors ``flipped`` (output name, the branch they move into) change branch, at
     ratio ``at`` to the base build along the chain's axis (None: not located; a located one rests on the floored rows
     ``premise`` names being above eps, `assumptions.floor_rows_above_eps`), derived with those branches declared;
-    ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: that regime's divisors whose
-    moments meet eps at a finite ratio (what a stop at this regime gates, its own crossings being unknown)."""
+    ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: the previous regime's divisors
+    whose moments meet eps at a finite ratio (what a stop at this regime gates, its own crossings being unknown)."""
     flipped: tuple[tuple[str, str], ...]
     at: float | None
     premise: tuple[str, ...]
@@ -111,7 +111,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
             return stop(flipping, f"the regimes along {axis} cycle", at, under)
         seen.add(frozenset(declared.items()))
         far = _derived(d, declared)
-        why = far if isinstance(far, str) else inconsistency(far, sorted(declared), axis, side)
+        why = far if isinstance(far, str) else inconsistency(far, sorted(declared), flipping, axis, side)
         if why is not None:
             return stop(flipping, why, at, under)
         premise = under
@@ -188,22 +188,25 @@ def _derived(d: Derivation, declared: dict[str, str]) -> Derivation | str:
     return found
 
 
-def inconsistency(far: Derivation, names: list[str], axis: str, side: str) -> str | None:
+def inconsistency(far: Derivation, names: list[str], flipped: list[str], axis: str, side: str) -> str | None:
     """Why the regime ``far`` (``names``: every divisor whose branch it declares, a later flip upstream moving an
-    earlier one's orders) is not self-consistent along ``axis`` on ``side``; None: it is. A declared branch ends at
-    once there (its init moment heads back across its epsilon, or an eps-free one stays at it: neither branch holds
-    past the crossover); or, on the eps-dominated branch, an input's change outgrows its init there, so the trained
-    moment, at comparable base constants, leaves the branch."""
+    earlier one's orders; ``flipped``: those flipping into it) is not self-consistent along ``axis`` on ``side``; None:
+    it is. A declared branch ends at once there (its init moment heads back across its epsilon; or one just flipped,
+    at its epsilon there, stays at it, flat along the axis: neither branch holds past the crossover; an earlier one
+    flattened sits where its own regime moved it, on its branch); or, on the eps-dominated branch, an input's change
+    outgrows its init there, so the trained moment, at comparable base constants, leaves the branch."""
     step = SIDES[side]
     ops = {op.output.name: op for op in far.graph.ops}
     for name in names:
         op = ops[name]
         rule = primitives.of(op)
         init = rule.eps_moment(op, [far.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0].get(axis)
-        if init == 0 or _ends(far, name, init, step):        # a moment flat at its eps is on neither branch
-            heads = "stays at" if init == 0 else "turns back to"
-            return (f"{name}: on its {op.attrs['branch']} branch its moment's order along {axis} is {init}: it {heads} "
-                    "its epsilon, so neither branch holds past the crossover")
+        if init == 0 and name in flipped:
+            return (f"{name}: on its {op.attrs['branch']} branch its moment's order along {axis} is 0: flipped at its "
+                    "epsilon, it stays there, so neither branch holds past the crossover")
+        if init != 0 and _ends(far, name, init, step):
+            return (f"{name}: on its {op.attrs['branch']} branch its moment's order along {axis} is {init}: it turns "
+                    "back to its epsilon, so neither branch holds past the crossover")
         if op.attrs["branch"] != EPS_DOMINATED:
             continue
         trained = [far.forward[t.name] if far.delta.get(t.name) is None else far.delta[t.name] for t in op.inputs]

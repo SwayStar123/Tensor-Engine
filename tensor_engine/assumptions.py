@@ -1954,8 +1954,11 @@ FAR_SIDE_CONTINUATION = Stated(
     "a change is read as adding to the moment, as the crossover's reading does, `solve._eps_crossovers`). Its base "
     "constants are assumed to be the near side's coefficients at the crossover, the O(1) of the transition taken as "
     "1; a later crossing in a chain is placed with it at 1, so its location is assumed likewise. Nothing applies the "
-    "far side's coefficients (`require_branch` refuses them past the crossover). Another consistent solution may "
-    "exist (the near branch with its moment held on its side by rescaling other weights); it is not read.")
+    "far side's coefficients: `require_branch` refuses a field past the crossover where the far side changes it or "
+    "leaves it undetermined, and admits one equal on both sides. A far side reading a selection the base does not, or "
+    "with a just-flipped moment flat along the axis (at its eps there), is read as not derived. Another consistent "
+    "solution may exist (the near branch with its moment held on its side by rescaling other weights); it is not "
+    "read.")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

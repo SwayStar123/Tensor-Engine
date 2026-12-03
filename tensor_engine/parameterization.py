@@ -237,7 +237,11 @@ def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], 
     not hold, the fields it names. ``base`` and ``values(far)``: by key, each field's coefficient (and a far regime's
     entries)."""
     out = {key: [p for p in found if p.tail is not None] for key, found in entries.items()}
-    recorded = {key: {(p.tensor, p.axis, p.side): p for p in found if p.tail is None} for key, found in entries.items()}
+    recorded: dict[str, dict[tuple, list[PastCrossover]]] = {key: {} for key in entries}
+    for key, found in entries.items():
+        for p in found:
+            if p.tail is None:
+                recorded[key].setdefault((p.tensor, p.axis, p.side), []).append(p)
     rendered: dict[frozenset, tuple | str] = {}      # by the branches declared: one render across the axes
     for axis, side in sorted({(p.axis, p.side) for found in entries.values() for p in found if p.tail is None}):
         chain = far_side.chain(d, axis, side)
@@ -268,20 +272,23 @@ def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], 
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _covered(p: PastCrossover, declared: Mapping[str, str], recorded: Mapping[tuple, PastCrossover]) -> bool:
-    """Whether the base's entries for the key (``recorded``) hold ``p``, a far regime's entry: the same crossing (its
-    orders and location equal), or, for a divisor the regime declared, its own crossing back: the base's recorded one
-    reversed, the same moment (orders equal) meeting eps at the same ratio, the two locations being that one ratio's
-    roundings toward each side's base (equal or adjacent floats, `certified.bound`)."""
-    same = recorded.get((p.tensor, p.axis, p.side))
-    if same is not None:
-        return same.orders == p.orders and same.at == p.at
-    back = recorded.get((p.tensor, p.axis, {"past": "below", "below": "past"}[p.side]))
-    if back is None or p.tensor not in declared or back.orders != p.orders:
-        return False
-    if back.at is None or p.at is None:
-        return back.at is p.at
-    return p.at in (back.at, math.nextafter(back.at, p.at))     # boundary: float — two directed roundings compared
+def _covered(p: PastCrossover, declared: Mapping[str, str], recorded: Mapping[tuple, list[PastCrossover]]) -> bool:
+    """Whether the base's entries for the key (``recorded``, by crossing) hold ``p``, a far regime's entry: the same
+    crossing (orders and location equal), or, for a divisor the regime declared, its own crossing back: a recorded one
+    reversed, the same moment (orders equal) meeting eps at the same ratio. The far location comes from the far
+    derivation's own crossover reading, so it is usually that ratio rounded toward the other side (equal or adjacent
+    floats, `certified.bound`), not always: a miss over-gates."""
+    if any(q.orders == p.orders and q.at == p.at for q in recorded.get((p.tensor, p.axis, p.side), ())):
+        return True
+    back = recorded.get((p.tensor, p.axis, {"past": "below", "below": "past"}[p.side]), ())
+    return p.tensor in declared and any(q.orders == p.orders and _rounded_alike(q.at, p.at) for q in back)
+
+
+def _rounded_alike(a: float | None, b: float | None) -> bool:
+    """Whether two locations are one ratio's roundings toward opposite sides (None: both not derived)."""
+    if a is None or b is None:
+        return a is b
+    return b in (a, math.nextafter(a, b))     # boundary: float — two directed roundings compared
 
 
 def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping, fresh: list[PastCrossover],
@@ -296,8 +303,10 @@ def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping, 
         return PastCrossover(tuple(names), tensor, axis, side, regime.at, branch, regime.orders[tensor],
                              regime.premise, why=f"past the flip of {flips}, {why}")
 
+    if not fields:      # the key has no coefficient on either side: nothing to gate
+        return []
     found = [gate(t.fields, f"the far side reads a selection the base does not: {t}") for t in tails]
-    if fresh and fields:     # no fields: the key has no coefficient on either side, nothing to gate
+    if fresh:
         crossings = ", ".join(f"{p.tensor} along {p.axis} ({p.side})" for p in fresh)
         found.append(gate(fields, f"the far side crosses where the base records no crossover: {crossings}"))
     return found

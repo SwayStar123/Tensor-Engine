@@ -38,7 +38,7 @@ def test_past_bs_crossover_every_coefficient_is_the_floor_bound_builds():
     chain = far_side.chain(d, "width", "past")
     (regime,) = chain.regimes
     assert chain.why is None and regime.flipped == (("norm", EPS_DOMINATED),) and regime.at == pytest.approx(100)
-    assert far_side.inconsistency(regime.derivation, ["norm"], "width", "past") is None
+    assert far_side.inconsistency(regime.derivation, ["norm"], ["norm"], "width", "past") is None
     assert all(far_values(rule) == {name: getattr(floor[rule.param], name) for name in COMPARED}
                for rule in rules.values())
     assert not rules["W_in"].past_crossover and not rules["W_out"].past_crossover
@@ -92,7 +92,7 @@ def test_a_branch_whose_moment_turns_back_or_whose_trained_moment_leaves_it_is_n
     `readout_into_stack`'s, whose input changes at order 0 against its init's outer^-1/2: the trained moment leaves the
     eps-dominated branch, so every field resting on it stays undetermined with that reason."""
     grows = derive_for(_scaled_mlp(Mono(), 1e-1, kind="l2", branch=EPS_DOMINATED), ADAM)
-    assert "turns back to its epsilon" in far_side.inconsistency(grows, ["norm"], "width", "past")
+    assert "turns back to its epsilon" in far_side.inconsistency(grows, ["norm"], ["norm"], "width", "past")
     d = derive_for(GRAPHS["readout_stack"](), ADAM)
     chain = far_side.chain(d, "outer", "past")
     assert not chain.regimes and chain.pending == ("mid.norm",) and "the trained moment leaves" in chain.why
@@ -233,17 +233,17 @@ def test_every_declared_divisor_is_checked_not_only_the_just_flipped(monkeypatch
     """n1 declared eps-free on its falling moment (its branch ends at once) under a consistent n2: checking n2 alone
     passes, checking both names n1; along the chain, the second regime's check receives both declared names."""
     d = _declared_chain({"n1": EPS_FREE, "n2": EPS_DOMINATED})
-    assert far_side.inconsistency(d, ["n2"], "width", "past") is None
-    assert far_side.inconsistency(d, ["n1", "n2"], "width", "past").startswith("n1: on its eps-free branch")
+    assert far_side.inconsistency(d, ["n2"], ["n2"], "width", "past") is None
+    assert far_side.inconsistency(d, ["n1", "n2"], ["n2"], "width", "past").startswith("n1: on its eps-free branch")
     seen = []
 
-    def recorded(far, names, axis, side):
-        seen.append(names)
+    def recorded(far, names, flipped, axis, side):
+        seen.append((names, flipped))
         return None
 
     monkeypatch.setattr(far_side, "inconsistency", recorded)
     far_side.chain(derive_for(_chain_graph(), ADAM), "width", "past")
-    assert seen == [["n1"], ["n1", "n2"]]
+    assert seen == [(["n1"], ["n1"]), (["n1", "n2"], ["n2"])]
 
 
 def _base_entry() -> PastCrossover:
@@ -352,8 +352,8 @@ def test_a_stop_at_a_premised_location_gates_under_its_premise(monkeypatch):
     from n2's location under n1's rows above eps, so an unconfirmed build off the base is refused, a confirmed one
     only past the location."""
     real = far_side.inconsistency
-    monkeypatch.setattr(far_side, "inconsistency",
-                        lambda far, names, axis, side: "planted" if "n2" in names else real(far, names, axis, side))
+    monkeypatch.setattr(far_side, "inconsistency", lambda far, names, flipped, axis, side: "planted"
+                        if "n2" in names else real(far, names, flipped, axis, side))
     d = derive_for(_chain_graph(), ADAM)
     chain = far_side.chain(d, "width", "past")
     assert len(chain.regimes) == 1 and chain.why == "planted" and chain.premise == ("n1",)
@@ -369,11 +369,17 @@ def test_a_stop_at_a_premised_location_gates_under_its_premise(monkeypatch):
 
 def test_every_stop_gates_every_finite_divisor_of_the_last_regime(monkeypatch):
     """Each kind of stop leaves the next regime unknown, so ``ahead`` is every divisor of the last regime meeting eps
-    at a finite ratio, the flipped n1 included though its branch no longer ends up the axis: the unknown order
-    (`_stopping_graph`), a late location (B's far side read back down), a divisor whose rules read no floor-bound
-    branch, and a cycle of declarations."""
-    order = far_side.chain(derive_for(_stopping_graph(), ADAM), "width", "past")
+    at a finite ratio: the unknown order (`_stopping_graph`, whose one regime keeps n1, flipped there, whose branch no
+    longer ends up the axis), a late location (B's far side read back down), a divisor whose rules read no floor-bound
+    branch, and a cycle of declarations. Through `_continued`, n1's entry in that regime gains the stop's why."""
+    stopping = derive_for(_stopping_graph(), ADAM)
+    order = far_side.chain(stopping, "width", "past")
     assert order.ahead == ("n1", "n2", "n3") and "order of their crossings" in order.why
+    lr = {"k": {"lr": Mono()}}
+    base = PastCrossover(("lr",), "n1", "width", "past", 10.0, EPS_DOMINATED, (("width", Fraction(-2)),))
+    own = replace(base, at=3.0, branch=EPS_FREE)
+    (p,) = _continued(stopping, {"k": (base,)}, lr, lambda far: (lr, {"k": (own,)}))["k"]
+    assert p.tensor == "n1" and p.why == order.why and p.at == pytest.approx(order.at)
     (regime,) = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past").regimes
     late = far_side.chain(regime.derivation, "width", "below")
     assert late.ahead == ("norm",) and "which may then lie off its branch" in late.why
@@ -382,6 +388,31 @@ def test_every_stop_gates_every_finite_divisor_of_the_last_regime(monkeypatch):
     assert not ruleless.regimes and ruleless.ahead == ("norm",) and "read no floor-bound branch" in ruleless.why
     monkeypatch.undo()
     monkeypatch.setattr(far_side, "_ends", lambda d, name, order, step: True)
-    monkeypatch.setattr(far_side, "inconsistency", lambda far, names, axis, side: None)
+    monkeypatch.setattr(far_side, "inconsistency", lambda far, names, flipped, axis, side: None)
     cycle = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past")
     assert len(cycle.regimes) == 2 and cycle.ahead == ("norm",) and cycle.why == "the regimes along width cycle"
+
+
+def _flattening(branches: dict[str, str] | None = None) -> Graph:
+    """x -> W_in -> width^-1/2 (1e-2) -> gainless RMS norm n1 -> 1e-4 -> L2 norm n2 over the width: n2's floor-bound
+    moment grows (order 1) and leaves its floor first (~3.16x); n1's ends at 100x, past which n2's moment is flat."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    branches = branches or {}
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=Fraction(-1, 2)), "s1", base_factor=1e-2)
+    h = g.scale(g.norm(h, "n1", eps=P402_EPS, gain=False, branch=branches.get("n1")), Mono(), "s2", base_factor=1e-4)
+    g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, kind="l2", branch=branches.get("n2")), d_out, "W_out"),
+           CROSS_ENTROPY)
+    return g
+
+
+def test_an_earlier_flip_flattened_by_a_later_one_keeps_its_branch():
+    """n2 flips first; n1's later flip flattens n2's moment, which sits where n2's regime moved it, on its eps-free
+    branch: the chain derives both regimes. The same flat moment just flipped would stay at its epsilon: refused."""
+    first, second = far_side.chain(derive_for(_flattening(), ADAM), "width", "past").regimes
+    assert (first.flipped, second.flipped) == ((("n2", EPS_FREE),), (("n1", EPS_DOMINATED),))
+    d = derive_for(_flattening({"n1": EPS_DOMINATED, "n2": EPS_FREE}), ADAM)
+    assert _moment(d, "n2")[0] == 0
+    assert far_side.inconsistency(d, ["n1", "n2"], ["n1"], "width", "past") is None
+    assert "flipped at its epsilon, it stays there" in far_side.inconsistency(d, ["n1", "n2"], ["n1", "n2"],
+                                                                                "width", "past")
