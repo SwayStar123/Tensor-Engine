@@ -199,18 +199,20 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
     for step, (_, rules, data, executed) in validate.measure(graph, optimizer, axis, ratios, **{
             **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": tuple(steps), "derivation": d,
             "nulls": nulls}).items():
-        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
+        # the own rows are read, not judged: a change row's floor tests its step on them (`validate.dropped_term_led`)
+        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in (*QUANTITIES, "own")}
                                         for r, by_key in data.items()})
         checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data,
                                                                      gradient_scale, executed, step=step,
                                                                      left_out=frozenset(rejected))}
-        compared = {key for key, c in checks.items() if c.undetermined is None}
+        compared = {key for key, c in checks.items() if c.undetermined is None and key[0] in QUANTITIES}
         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
         skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
-                   for key in data[ratios[0]] if key not in compared}
+                   for key in data[ratios[0]] if key[0] in QUANTITIES and key not in compared}
         judged = {key: (checks[key].engine, checks[key].side, _shift(reached[step].get(key, ()), ratios, executed.x),
                         checks[key].floor) for key in compared}
-        out[step] = _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls,
+        out[step] = _Block(len(seeds), values, judged, executed.x,
+                           {k: v for k, v in rejected.items() if k[0] in QUANTITIES}, skipped, executed.nulls,
                            executed.varying)
     return out
 

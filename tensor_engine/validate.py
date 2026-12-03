@@ -2530,11 +2530,13 @@ def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, 
     smaller allowance fails such a row rather than passing it.
     None where ``step`` is past the first, ``m`` is an envelope, the rule has no such crossover, its weight has another
     use (the own row pools a weight's uses), the share keeps the slope within the allowance, or its own row
-    (``own_rows``) is undetermined or one-sided: the row is then all that tests the leading exponent from below."""
+    (``own_rows``) is undetermined, one-sided or of another exponent than ``m`` (the own step is then not the leading
+    term but a dropped one, and its small share is the derivation's claim, not a sign the rest leads): the row is then
+    all that tests the leading exponent from below."""
     op = d.graph.tensors[name].producer
     own = None if op is None or op.param is None else own_rows.get(op.param.name)
     if (step != 1 or own is None or own.undetermined is not None or own.bound is not None or not is_mono(m)
-            or len(param_uses(d.graph, op.param.name)) != 1):
+            or own.engine != float(m.get(axis)) or len(param_uses(d.graph, op.param.name)) != 1):
         return None
     found = [c for c in d.crossovers_along(axis, step=step).get(("delta", name), ())
              if (c.tensor, c.quantity) == (name, "delta") and c.unit_located]

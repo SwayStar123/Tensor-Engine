@@ -513,9 +513,6 @@ _DEPTH_MISS = ("at 2-8 blocks the attention reads' queries' gradients sit above 
                "(`state_direction_bends`), `read_attn0` by +0.31 ± 0.06 and `read_attn1` by +0.19 (an attention "
                "branch's backward gain and its positions' dependent gradients are not derived); block 1's attention "
                "gradients 0.24 above (Adam), block 0's read changes 0.3 above (Muon)")
-# finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
-HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
-               "widths (as an MLP's readout does, flat by width ~1000)")
 FINAL_GAIN_MEAN = ("the final norm gain's gradient has a mean over random targets (smaller logits lower the expected "
                    "loss): sigma_head^2 (1 - 1/V) per position (Stein on the head), coherent over the B T positions "
                    "where the CLT part is not, at ms ratio R = B T l^2 (1 - 1/V) / n to it (l the logits' RMS: n^-2 "
@@ -704,7 +701,7 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
     (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its
     sign, `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
-    ``kwargs``) and the head's change (also the plain transformer's)."""
+    ``kwargs``)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
@@ -719,5 +716,4 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
-    width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
-    return (depth if "depth" in axes else ()) + width
+    return (depth if "depth" in axes else ()) + final_gain_mean(g, ADAM, kwargs)

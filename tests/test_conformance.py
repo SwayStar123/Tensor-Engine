@@ -29,10 +29,11 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
+from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
-from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
+from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, attnres_graph
 from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
                                     measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -79,8 +80,6 @@ DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm g
 CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
-# the transformer width run's known misses (tests/known_misses.py), open below their exponent
-HEAD = tuple(Deviation(quantity, name, UPPER, HEAD_CHANGE) for quantity, name in listed("transformer width head"))
 
 
 class _FixedFactor:
@@ -874,12 +873,12 @@ WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUO
 
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
+    """One width run of the transformer, shared by the gate and the head's floor test."""
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
-    return tuple(expect(checks, HEAD, "width"))
+    return tuple(checks)
 
 
 # the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
@@ -905,9 +904,14 @@ def test_transformer_width(opt, init_law):
     gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
 
 
-def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
-    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+def test_transformer_width_head_change_is_floored_where_its_input_change_leads():
+    """Under the Gaussian law the head's change row is floored at its dropped term in every run
+    (`validate.dropped_term_led`: its own step carries too little of its energy), and the floor is used: in some run
+    the two-sided reading at its exponent fails it."""
+    heads = [next(c for c in _transformer_width(opt, "gaussian") if (c.quantity, c.name) == ("delta", "unembed"))
+             for opt in WIDTH_OPTIMIZERS]
+    assert all(c.bound is not None and c.bound.stated is UNIT_CROSSOVER_CONSTANT for c in heads), heads
+    assert any(gate([replace(c, bound=None, floor=None)], TRANSFORMER_SIZES)[0] for c in heads), heads
 
 
 @pytest.mark.parametrize("batch", [4, 16])

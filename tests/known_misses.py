@@ -31,10 +31,6 @@ SUBLEADING = "subleading terms at the sizes run (not derived)"
 EDGE = "at the band's edge: held-out and gated seeds disagree on whether it is beyond the band"
 HELD = "held-out: its 'precision offsets' entry; gated: not recorded"
 _FRONTIER = "todo 'Frontier primitives' (MoE, mHC, delta rule, AttnRes open rules and conformance cases)"
-_HEAD = ("the head's per-step change approaches its width-independent limit only from below at these small widths "
-         "(as an MLP's readout does, flat by width ~1000)")
-_HEAD_TODO = ("findings 2026-10-01 'Hardening: conformance tests, fixes they found, Lean proofs' (small-width approach "
-              "of the head's change); no todo item")
 _ROUTER_RANK = ("the router's gradient rank (<= 32 positions per step = d_model) at the edge of the flat-spectrum "
                 "assumption; `calculus.read_rank` reads r = N, the full fan-out: not derived")
 _SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor e^(sigma E max_N) of the "
@@ -254,8 +250,6 @@ MISSES: tuple[Miss, ...] = (
            _SELECTED_TODO)
       for quantity, name in (("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                              *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
-    *(Miss("primitive deviations", (kind, "width", "delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO)
-      for kind in ("depth_read", "grouped")),
     Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),
          "-0.6 to -0.7 against the engine's 0",
          "the read's change from its scores lies in the span of the memory's few values, overlapping W_out's rows only "
@@ -270,7 +264,6 @@ MISSES: tuple[Miss, ...] = (
            "Sinkhorn eps reads at depth scale'")
       for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
-    Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
     Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
          "-0.26 per doubling of heads at 4-16 heads (Muon -0.15, inside the tolerance), flat past 16; cap 0.4, "
          "master's band",

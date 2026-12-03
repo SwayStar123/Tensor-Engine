@@ -115,12 +115,13 @@ def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_mea
 
 
 def test_the_floor_needs_a_two_sided_decided_own_row_at_the_first_step():
-    """The own row is what tests the step once the change row is floored: no floor where it is missing, undetermined
-    or itself one-sided (the change row is then all that tests the leading exponent from below), nor past the first
-    step (the own row is the class probe's, step one's)."""
+    """The own row is what tests the step once the change row is floored: no floor where it is missing, undetermined,
+    itself one-sided, or below the row's exponent (the own step is then the dropped term, the leading one propagated:
+    the planted wrong decomposition of the zero-init branch's readout and delta_rule's W_out), nor past the first step
+    (the own row is the class probe's, step one's)."""
     assert _led() is not None
     for own_row in (None, replace(OWN, undetermined="measured across a crossover"),
-                    replace(OWN, bound=Bound(UPPER, "an unattained claim"))):
+                    replace(OWN, bound=Bound(UPPER, "an unattained claim")), replace(OWN, engine=-0.5)):
         assert _led(own_row=own_row) is None, own_row
     assert _led(step=2) is None
 
