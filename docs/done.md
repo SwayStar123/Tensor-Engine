@@ -2298,5 +2298,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
 - **Desiderata on a partial witness (2026-12-03).** Where the witnessed forms are infeasible, every desideratum is
   asked at its necessary condition at once (`solve._necessary_retry`); rows met only there (checked at their unpruned
-  identities, on the order's point too), and rays kept at the order's point, qualify the coefficients they moved and
-  lint as `conditional` / `unresolved`; joint records hold only where the returned rules take their point.
+  identities; on the order's point every row it meets only at a bound, a kept one's beside its failure), and rays
+  kept at the order's point, qualify the coefficients they moved and lint as `conditional` / `unresolved`; joint
+  records hold only where the returned rules take their point.
