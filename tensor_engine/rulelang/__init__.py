@@ -272,8 +272,8 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`), where ``where`` holds
-    (default: everywhere; `PURE` nodes only); ``over`` (one term): the count of the sum they are statements about, if
-    they are. Lean reads ``e``: its model states no assumptions."""
+    (default: everywhere); ``over`` (one term): the count of the sum they are statements about, if they are. Lean
+    reads ``e``: its model states no assumptions."""
     stated: tuple
     e: Expr
     over: Expr | None = None
@@ -281,9 +281,7 @@ class Under(Expr):
     python_only: ClassVar[tuple[str, ...]] = ("over", "where")      # fields `walk(lean=True)` skips
 
     def __post_init__(self):
-        if self.where is not None and (found := sorted({type(n).__name__ for n in walk(self.where)} - PURE)):
-            raise TypeError(f"Under.where reads {', '.join(found)}: Lean erases the condition, so it may hold no "
-                            "effect, claim or branch")
+        _erased(self)
 
 
 @dataclass(frozen=True, eq=False)
@@ -301,6 +299,7 @@ class OnTestedInput(Expr):
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
             raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains, and no fan_in")
+        _erased(self)
 
 
 @dataclass(frozen=True, eq=False)
@@ -406,8 +405,21 @@ class Or(Cond):
     b: Cond
 
 
-# the nodes that read the op, its counts, the assumptions and a claim's constants, and do nothing else (`Under.where`)
-PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Str, Unit, Var, Attr, Need, Sub, EffectiveCount))
+# the nodes that read the op, its scales and counts, the assumptions and a claim's constants, and do nothing else
+PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Absent, Str, Unit, Input, Change, Var, Attr, Item,
+                                      Ref, Need, Sub, Sum, If, EffectiveCount))
+
+
+def _erased(node) -> None:
+    """Refuses a `python_only` field of ``node`` reading more than `PURE` nodes: Lean erases the field, so an effect
+    or a claim there would act in Python alone."""
+    for name in node.python_only:
+        field = getattr(node, name)
+        if field is not None and (found := sorted({type(n).__name__ for n in walk(field)} - PURE)):
+            raise TypeError(f"{type(node).__name__}.{name} reads {', '.join(found)}: Lean erases it, so it may hold "
+                            "no effect or claim")
+
+
 TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
 INIT_COHERENT = Flag("init_coherent")           # the op's sum is read coherent at init along some summed dim
 COHERENT_SIZE = Var("coherent_size")            # the size of those dims (`Assumptions.init_coherent`)

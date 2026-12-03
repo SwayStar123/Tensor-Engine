@@ -11,7 +11,6 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend
 
-import itertools
 from fractions import Fraction as F
 
 import pytest
@@ -1191,9 +1190,9 @@ def test_an_operand_with_positions_the_other_lacks_is_refused_on_either_side_of_
     for operands in (dict(keys="open"), dict(queries="open", keys="open", values="thin")):
         graph = _sequence_attention(**operands)
         _assert_credit_withheld(graph)
-        for kind, a in itertools.product(("contract", "attend"), (rules.Assumptions(), rules.Assumptions(
-                gradient_scale="init", value_independence="1"))):
-            assert (1, NO_LOCAL_CONCENTRATION) in _stated(_op(graph, kind), a)
+        for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
+            assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(graph, "contract"), a)
+            assert (1, NO_LOCAL_CONCENTRATION) in _stated(_op(graph, "attend"), a)
     _assert_credit_given(_sequence_attention(queries="thin", keys="fixed", values="thin"))
 
 

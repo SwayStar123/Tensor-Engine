@@ -140,9 +140,10 @@ def test_the_count_an_under_sums_over_is_python_only():
     assert not taken
 
 
-def test_an_unders_condition_gates_only_the_statement_and_holds_no_effect():
+def test_an_unders_condition_gates_only_the_statement_and_a_python_only_field_holds_no_effect():
     """``where`` states the assumptions only where it holds; Lean, which erases it, reads the same expression, and no
-    branch of it is recorded. A condition holding an effect, a claim or a branch could act in Python alone: refused."""
+    branch of it is recorded. A field Lean erases (`python_only`) holding an effect or a claim could act in Python
+    alone: refused."""
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.claims.core import regimes_read
     from tensor_engine.rulelang import Flag, Not
@@ -152,10 +153,13 @@ def test_an_unders_condition_gates_only_the_statement_and_holds_no_effect():
             assert _forward(rs.forward, [W]) == [W]
         assert log == stated and not taken and not arms(rs)
         assert expr(rs.forward) == expr(Input(0)) and list(walk(rs.forward, lean=True)) == [rs.forward, rs.forward.e]
-    for effect in (Absent(Emit("shared", Input(0))), Absent(If(Flag("has_param"), ONE_, ONE_)),
-                   Le(Under((BACKWARD_ALIGNMENT,), ONE_), ONE_)):
-        with pytest.raises(TypeError, match="Under.where reads .*: Lean erases the condition"):
-            Under((BACKWARD_ALIGNMENT,), Input(0), where=effect)
+    emits = Do(Emit("shared", ONE_), ONE_)
+    for build in (lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Absent(emits)),
+                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), where=Le(claim("ADD_FORWARD", a=ONE_, b=ONE_), ONE_)),
+                  lambda: Under((BACKWARD_ALIGNMENT,), Input(0), over=emits),
+                  lambda: OnTestedInput(Input(0), fan_in=ONE_, positions=emits)):
+        with pytest.raises(TypeError, match="reads .*(Emit|Claim).*: Lean erases it"):
+            build()
 
 
 class _TwoInputs(_Op):
