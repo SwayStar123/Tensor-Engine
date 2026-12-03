@@ -56,7 +56,8 @@ def build(graph, base=None, base_depth=None, batch=BATCH, seq=SEQ):
     d = derive_for(graph, SGD)
     depth = base_depth or {stream: DEPTH for stream in roles.blocks(d.graph)}
     torch.manual_seed(0)
-    model = GraphModel(d.graph, d, parameterize(d, SGD), Shape(base, AxisRatios(), depth)).double()
+    shape = Shape(base, AxisRatios(), depth, base_seq=seq, base_batch=batch)     # as `validate.measure` runs it
+    model = GraphModel(d.graph, d, parameterize(d, SGD), shape).double()
     return model, draw_inputs(model, batch, seq)
 
 
