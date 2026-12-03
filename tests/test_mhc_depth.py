@@ -23,7 +23,7 @@ from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.provenance import scoped, zero_set
-from tensor_engine.solve import derive_for, upstream_params
+from tensor_engine.solve import derive_for, one_sided_coefficients, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
 from tensor_engine.validate import _unrefused, module_conformance
@@ -336,8 +336,9 @@ def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_b
     through the zero-init `mid.down`) moves exactly the coefficients the statement lists, on exactly those parameters
     (the premises recorded beside them move with the readings)."""
     d = derive_for(GRAPHS[graph](), optimizer)
-    weak = upper_gradients(d)
-    assert weak
+    # upper bounds along some axis (the training gradient's or the peak a step is sized at); those along depth among them
+    weak = set(one_sided_coefficients(d, optimizer, {name: r.geometry for name, r in d.params.items()}))
+    assert upper_gradients(d) and upper_gradients(d) <= weak
     rules = parameterize(d, optimizer)
     moved = parameterize(lowered(d, weak, Mono.of(depth=-1, width=-1)), optimizer)
     changed = {name: {f for f in COEFFICIENTS if getattr(moved[name], f) != getattr(rules[name], f)} for name in rules}
