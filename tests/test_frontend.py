@@ -358,7 +358,7 @@ def test_position_selection_reads_possible_aliases_after_setup(index, positions,
 
     native = Selection(16)
     forward = native.forward
-    rule = Rule("up.weight", "width × 4", Mono.of(width=-1), ONE, ONE, ONE, role=None, status=Status.STEPPED)
+    rule = Rule("up.weight", "width × 4", Mono.of(width=-1), ONE, ONE, ONE, role=None, stock=None, status=Status.STEPPED)
     traced.apply_multipliers(native, {rule.param: rule}, {"width": 16})
     assert parametrize.is_parametrized(native.up, "weight")
     assert native.forward == forward

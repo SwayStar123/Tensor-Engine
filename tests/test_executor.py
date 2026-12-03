@@ -761,7 +761,7 @@ def test_a_size_changing_slice_is_not_executed():
     a, b = g.dim("a"), g.dim("b")
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part")
     sizes = {"a": 6, "b": 2}
-    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
+    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name]), "guard_shape_counts": True})()
     with pytest.raises(UnsupportedMeasurementError, match="changes the number of features"):
         of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx)
     sizes["b"] = 6
@@ -776,7 +776,7 @@ def test_a_slice_that_records_what_it_keeps_is_executed():
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part", select={0: (Fraction(1, 4), Fraction(3, 4))})
     sizes = {"a": 8, "b": 4}
-    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
+    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name]), "guard_shape_counts": True})()
     x = torch.randn(2, 3, 8)
     assert torch.equal(of(part.producer).run(part.producer, [x], None, ctx), x[..., 2:6])
     sizes.update(a=16, b=8)                                  # the same fraction at twice the width
