@@ -145,8 +145,8 @@ def _downstream(dropout: bool):
     return ep._downstream(d.graph, _op(d, "W"))
 
 
-def _refuted(d):
-    return ep.refuted(d.graph, _op(d, "W"), provenance.zero_set(d))
+def _refused(d):
+    return ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
 def _of_read(tokens: int, cotangents=None, skewed: bool = False):
@@ -171,8 +171,8 @@ PLANTS = {
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense
     # values by dense weights over 4, of tanh of a random linear map of it, of x copied into fixed heads W reads at
     # each (duplicated uses); clean: of dense data itself
-    "tensor_engine.effective_positions:refuted": tuple(
-        Plant(lambda d=d: _refuted(d()), lambda: _refuted(_dense(None)))
+    "tensor_engine.effective_positions:refused": tuple(
+        Plant(lambda d=d: _refused(d()), lambda: _refused(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
                   lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("shrink"),
                   lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"))),

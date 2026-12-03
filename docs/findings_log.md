@@ -20,7 +20,7 @@ unfilled targets, reads whose Gram concentration is declared) or a cotangent law
 where the user declares the read's normalized input Gram concentrates along the ray (`DataLaw.concentrated`,
 `GRAM_CONCENTRATION`); four rounds of structural sufficiency rules each had a counterexample (a heads gain copied across
 width; x copied into fixed heads read by one Linear, Gram blocks of ones, P_eff 2 not 4; i.i.d. positions with
-per-position energy a_p z_p, P_eff 20/11 not 2), so structure only refutes (`effective_positions.refuted`: a shared
+per-position energy a_p z_p, P_eff 20/11 not 2), so structure only refuses (`effective_positions.refused`: a shared
 mean, duplicated uses, a per-position gain the graph introduces, plus conservative checks). Other reads, routed members
 included: P_eff >= 1, the interval up to the routed count deciding under declared isotropy (correlated cotangents give
 P_eff 20 > T = 2); white cotangents give a routed member no cap, its energy across the use count open (energies 1, 4 at

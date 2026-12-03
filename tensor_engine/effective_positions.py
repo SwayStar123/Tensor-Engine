@@ -229,16 +229,17 @@ WHITE_COTANGENTS = Stated(
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
     "its uses' normalized input Gram concentrates on the identity along the ray (equal energy at every use, vanishing "
-    "cross terms, no duplicated uses), so P_eff is the routed count T; structure can only refuse it (`refuted`)")
+    "cross terms, no duplicated uses), so P_eff is the routed count T; structure can only refuse it (`refused`)")
 
 
-def refuted(graph, op, init: dict) -> str | None:
+def refused(graph, op, init: dict) -> str | None:
     """Why structure refuses the read ``op``'s declarable Gram concentration (`GRAM_CONCENTRATION`) at init ``init``
-    (`derive`'s zero set), or None. Necessary: no mean its uses share (`provenance.position_mean`), no fixed
-    per-position table or position index. Conservative (a failure may still concentrate): no source entry read at
-    several uses along an axis the parameter is broadcast on (`lineage.repeated_along`), no entry copied across
-    coordinates (`_copies`), a position-wise map (`PositionMap.rows` 1) of sign-symmetric data alone through ops
-    carrying every input's coordinates (`Primitive.carried`). Passing certifies nothing: the premise is the user's."""
+    (`derive`'s zero set), or None. Necessary: no nonzero mean its uses share (`provenance.position_mean`).
+    Conservative (a failure may still concentrate): that mean decided zero, a position-wise map (`PositionMap.rows` 1:
+    no table, attention or fresh randomness) of sign-symmetric data alone (no position index) through ops carrying
+    every input's coordinates (`Primitive.carried`), no source entry read at several uses along an axis the parameter
+    is broadcast on (`lineage.repeated_along`), no entry copied across coordinates (`_copies`). Passing certifies
+    nothing: the premise is the user's."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -333,7 +334,7 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
     """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the
     user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
     covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
-    declared and not `refuted`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
+    declared and not `refused`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
     zero set."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
@@ -362,7 +363,7 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
                           "its router's read of the input", against, isotropic)
     lookup, rejected = _lookup(op, zero_params(graph, init))
     if lookup is None:
-        found = refuted(graph, op, init)
+        found = refused(graph, op, init)
         if declared and found is None:
             law = routed(positions, 1.0)
             return dataclasses.replace(law, stated=tuple(GRAM_CONCENTRATION if s is UNCORRELATED_INPUTS else s

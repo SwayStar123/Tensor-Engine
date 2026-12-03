@@ -569,11 +569,11 @@ def test_a_shared_readout_coefficient_moves_p_eff_off_the_white_closure_inside_t
     assert all(1 / 3 <= x <= 2 / 3 for x in (shared, white))
 
 
-def _refuted(kind):
+def _refused(kind):
     from tensor_engine import provenance
     from tests.plants.refusals_13 import _dense, _op
     d = _dense(kind)
-    return ep.refuted(d.graph, _op(d, "W"), provenance.zero_set(d))
+    return ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
 def _read(kind, concentrated=True):
@@ -604,16 +604,19 @@ def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentrat
 
 
 def test_a_gram_concentration_is_declared_only_as_a_tuple_on_a_dense_read():
-    """A declaration naming a read by a bare string, or on a routed member (exposure < 1), whose P_eff it does not
-    decide, is refused rather than dropped."""
+    """A declaration naming a read by a bare string, or on a routed member (exposure < 1) or a lookup read, whose P_eff
+    it does not decide, is refused rather than dropped."""
     from tensor_engine import provenance
     from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense, _op
+    from tests.plants.refusals_13 import _dense, _op, _scoped
     with pytest.raises(ValueError, match="not a tuple of read names"):
         DataLaw(concentrated="W")
     d = _dense(None)
     with pytest.raises(DerivationError, match="declared on a routed member"):
         ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 0.5, DataLaw(concentrated=("W",)))
+    d = _scoped()
+    with pytest.raises(DerivationError, match="declared on a lookup read"):
+        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0, DataLaw(concentrated=("W",)))
 
 
 def test_refuted_refuses_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
@@ -630,7 +633,7 @@ def test_refuted_refuses_a_declared_concentration_through_a_per_position_gain_or
     for kind, why in (("gain", "read pos, not sign-symmetric data"),
                       ("table", "tabled reads another position, a table or fresh randomness"),
                       ("expand", "copied spreads an input"), ("mix", "mixed does not carry every input's")):
-        assert why in _refuted(kind), kind
+        assert why in _refused(kind), kind
         read = _read(kind)
         assert read.span == (0.0, 1.0) and "its declared Gram concentration refused by structure" in next(
             s for s in read.stated if s.name == "correlated uses").statement, kind
@@ -642,17 +645,17 @@ def test_refuted_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
     of width into heads (bijective; read whole or per head, broadcast on heads) and a gain over width copied across
     heads growing with width copy nothing that stays few along an axis: a declared concentration gives T."""
     for kind in ("heads", "shrink"):
-        assert "copied spreads an input" in _refuted(kind) and _read(kind).span == (0.0, 1.0)
+        assert "copied spreads an input" in _refused(kind) and _read(kind).span == (0.0, 1.0)
     for kind in ("regroup", "split", "spread"):
-        assert _refuted(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
-    assert _refuted("split_heads") is None and _read("split_heads").span == (1 / 512, 1 / 512)
+        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
+    assert _refused("split_heads") is None and _read("split_heads").span == (1 / 512, 1 / 512)
 
 
 def test_refuted_refuses_duplicated_uses_across_a_fixed_axis():
     """x copied into two fixed heads, one Linear over width at each: W's uses (positions x heads) read each entry of
     x twice, so the Gram has all-ones 2 x 2 blocks (two positions: P_eff 2, not T = 4) whatever is declared: refused
     (`lineage.repeated_along`), the read deciding P_eff >= 1 only."""
-    assert "its uses along h read one entry of x at several of them" in _refuted("duplicated")
+    assert "its uses along h read one entry of x at several of them" in _refused("duplicated")
     assert ep.gaussian(np.kron(np.eye(2), np.ones((2, 2)))).value == pytest.approx(2, rel=1e-9)
     assert _read("duplicated").span == (0.0, 1.0)
 
