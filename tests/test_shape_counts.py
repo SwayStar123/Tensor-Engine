@@ -548,6 +548,14 @@ def test_shape_rules_read_masked_logits_over_visible_entries_or_refuse(reader, n
         assert (~hidden).sum().item() == n + n**2
         registered = dispatch()
         assert all("concat" in registered[direction] for direction in ("forward", "delta", "backward"))
+        _, recorded = model(None, inputs=after_inputs, record=True)
+        parts = [recorded[name][0].detach().requires_grad_() for name in ("masked", "plain")]
+        cotangent = (~hidden).double()                     # a unit gradient on the visible entries
+        grads = torch.autograd.grad(torch.cat(parts, dim=2), parts, cotangent)
+        bounds = rules.backward(output.producer, scales, ONE, None, None, Assumptions())
+        for grad, part, bound in zip(grads, parts, bounds):
+            shown = part.isfinite()
+            assert grad[shown].square().mean().sqrt().item() <= bound.value({"width": n}) + 1e-12
         for value, call in zip((after, change), _rms_reads(output.producer, scales)):
             with claims_used() as used:
                 read = max(e.value({"width": n}) for e in call())
