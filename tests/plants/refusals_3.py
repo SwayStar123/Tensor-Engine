@@ -838,7 +838,8 @@ def _starts_moving(real):
 
 
 def _coupled(real):
-    """`derive` whose every update and multiplier is a max over two axes (rules coupling them)."""
+    """``real`` (`derive` or `derive_for`) with every update and multiplier a max over two axes (rules coupling
+    them)."""
     coupled = Mono.of(width=1).max(Mono.of(depth=1))
 
     def derive(*args, **kwargs):
@@ -880,7 +881,7 @@ DERIVE = {
                                                   DerivationError),
     "tensor_engine.solve:_pretraining": guards(lambda kind, patches=(): _derive(_pretrained(kind), patches),
                                                ("weight",), [
-        ("cut",), *((kind, [("derive", _coupled(solve.derive))]) for kind in ("weight", "multiplier"))],
+        ("cut",), *((kind, [("derive_for", _coupled(solve.derive_for))]) for kind in ("weight", "multiplier"))],
         DerivationError),
 }
 
