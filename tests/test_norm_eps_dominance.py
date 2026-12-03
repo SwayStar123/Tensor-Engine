@@ -18,7 +18,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, lipschitz, parameterize, roles, rules, torch_ops
-from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR,
+from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR, DataLaw,
                                        NORMALISATION_ROUNDING, NORM_GAIN_UPDATE, Rung, floor_attained,
                                        norm_gain_scale)
 from tensor_engine.claims.core import claims_used
@@ -285,7 +285,8 @@ def test_first_step_norm_statistic_can_differ_from_half_execution():
     executed = out.double().square().mean().sqrt().item()
 
     stat = Stat(a, 0.0, row=frozenset(x.dims))
-    first = step_constants(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    first = step_constants(model, SGD, betas=(0.0, 0.0), data=DataLaw(gaussian_target_rms=1.0),
+                           input_stats={x.name: stat})
     passed = first.forward[consumer.name][0].rms
     assert NORMALISATION_ROUNDING in first.stated
     assert passed == pytest.approx(19 / math.sqrt(617))
@@ -328,7 +329,8 @@ def test_first_step_consumer_reads_norm_rms_at_the_effective_floor():
     assert executed == pytest.approx(1 / math.sqrt(2), rel=5e-4)
 
     stat = Stat(rms, 0.0, row=frozenset(x.dims))
-    first = step_constants(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    first = step_constants(model, SGD, betas=(0.0, 0.0), data=DataLaw(gaussian_target_rms=1.0),
+                           input_stats={x.name: stat})
     passed = first.forward[consumer.name][0].rms
     assert passed == pytest.approx(executed, rel=5e-4)
     assert passed < math.sqrt(rms * rms / (rms * rms + eps)) - 0.1

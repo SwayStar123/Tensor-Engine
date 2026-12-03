@@ -19,7 +19,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, torch_ops
 from tensor_engine import step_constants
-from tensor_engine.assumptions import NORMALISATION_ROUNDING
+from tensor_engine.assumptions import NORMALISATION_ROUNDING, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -131,7 +131,7 @@ def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
     assert point[y.name][0] ** 2 == pytest.approx(0.5)
 
     stat = Stat(1.0, row=GAUSSIAN_ROWS)
-    first = report(model, SGD, betas=(0.0, 0.0), input_stats={x.name: stat})
+    first = report(model, SGD, betas=(0.0, 0.0), data=DataLaw(gaussian_target_rms=1.0), input_stats={x.name: stat})
     assert first.forward[consumer.name][0].rms ** 2 == pytest.approx(exact)
     assert NORM_STATISTIC_AT_MEAN not in first.stated
     gain_op = graph.norm(x, "gained", eps=1).producer
