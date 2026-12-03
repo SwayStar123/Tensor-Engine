@@ -1431,15 +1431,20 @@ def test_a_fan_in_over_two_axes_is_read_at_the_joint_target():
                                   "the base and the target may lie before it")
 
 
-def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target_at_most_possible():
-    """The meeting scales with P_eff, bounded by the uses count: where that count moves along another axis of the
-    target (here positions, planted on the recorded crossover), the meeting is placed at the base only, so a target
-    past it on width alone is no longer cleared."""
+@pytest.mark.parametrize("where", ["base", "others"])
+def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target_at_most_possible(where):
+    """The meeting scales with P_eff, bounded by the uses count: where a count it is located from moves along another
+    axis of the target (here positions, planted on the recorded crossover, as a fixed count or as one of its others),
+    the meeting is placed at the base only, so a target past it on width alone is no longer cleared. Its fan-in moving
+    is read at the target (`test_a_fan_in_over_two_axes_is_read_at_the_joint_target`)."""
     traced = _mlp_trace(256)
     derivation = derive_for(traced.graph, ADAM)
     moves = Mono.of(positions=1)
 
     def moved(c):
+        if where == "others":
+            return dataclasses.replace(c, others=c.others + tuple(dataclasses.replace(b, size=moves) for b in c.base
+                                                                  if b.input == "positions"))
         return dataclasses.replace(c, base=tuple(dataclasses.replace(b, size=moves) if b.input == "positions" else b
                                                  for b in c.base))
 

@@ -21,8 +21,8 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _on_base_build, divisor_rows,
-                                   floor_branch, upstream_floor_rows)
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_base_build,
+                                   _Same, divisor_rows, floor_branch, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -156,9 +156,48 @@ def _divisor_rows(latent_eps: float | None, ratio: int):
     return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
 
 
-def _norm(eps: float | None, shift: bool = False) -> fx.GraphModule:
-    """A functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation more)."""
-    return fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps))
+def _norm(eps: float | None, shift: bool = False) -> list[dict]:
+    """The `_configuration` of a functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation
+    more)."""
+    return _configuration(fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps)))
+
+
+_SAME = torch.zeros(2)     # one tensor: `_Same` holds it as itself
+
+
+def _dropout(training: bool) -> list[dict]:
+    """The `_configuration` of a functional dropout masking when ``training``."""
+    return _configuration(fx.symbolic_trace(lambda x: F.dropout(x, 0.1, training=training)))
+
+
+def _dropout_module(training: bool) -> list[dict]:
+    """The `_configuration` of a dropout module in mode ``training``."""
+    return _configuration(fx.symbolic_trace(torch.nn.Sequential(torch.nn.Dropout(0.1))).train(training))
+
+
+def _attention(change: str = "") -> tuple[list[dict], list[dict]]:
+    """(executed, checked) `_configuration`s of a self-attention leaf, its output projection between them kept, its
+    bias refilled in place (``change`` "bias") or swapped for a same-shaped one ("swap")."""
+    attention = torch.nn.MultiheadAttention(4, 2, batch_first=True)
+    module = torch.nn.Sequential(attention)
+    checked = _configuration(fx.symbolic_trace(module))
+    if change == "bias":
+        torch.nn.init.constant_(attention.out_proj.bias, 1.0)
+    if change == "swap":
+        attention.out_proj = torch.nn.modules.linear.NonDynamicallyQuantizableLinear(4, 4)
+    return _configuration(fx.symbolic_trace(module)), checked
+
+
+def _loss(function) -> list[dict]:
+    """The `_configuration` of ``function`` (a loss taking a ``target`` argument) of two inputs."""
+    return _configuration(fx.symbolic_trace(lambda x, y: function(x, y)))
+
+
+def _leaf(setting) -> list[dict]:
+    """The `_configuration` of a linear map whose module holds ``setting`` as a public attribute."""
+    linear = torch.nn.Linear(2, 2)
+    linear.setting = setting
+    return _configuration(fx.symbolic_trace(torch.nn.Sequential(linear)))
 
 
 def _scaled_at(scale: dict) -> dict:
@@ -233,8 +272,25 @@ PLANTS = {
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
-                                                   [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None))],
-                                                   raises=UnsupportedMeasurementError),
+                                                   [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None)),
+                                                    (_loss(F.l1_loss), _loss(F.mse_loss))],
+                                                   raises=UnsupportedMeasurementError)
+    # a mask may switch off between modes, never on: as a function's argument or a module's flag
+    + guards(_checked_mode, (_dropout(False), _dropout(True)), [(_dropout(True), _dropout(False))],
+             raises=UnsupportedMeasurementError)
+    + guards(_checked_mode, (_dropout_module(False), _dropout_module(True)),
+             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError)
+    # an opaque leaf's submodules: their values and identity
+    + guards(_checked_mode, _attention(), [_attention("bias"), _attention("swap")],
+             raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
+                                                                   raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),
+                                                    lambda: _Entries(torch.zeros(2)) == _Entries(torch.zeros(2)),
+                                                    fired=lambda equal: not equal, silent=bool),
+    "tensor_engine.validate:_Same.__eq__": Plant(lambda: _Same(torch.zeros(2)) == _Same(torch.zeros(2)),
+                                                 lambda: _Same(_SAME) == _Same(_SAME),
+                                                 fired=lambda equal: not equal, silent=bool),
     "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
