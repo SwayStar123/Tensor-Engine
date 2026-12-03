@@ -182,11 +182,11 @@ def _muon_pretrained_mlp():
     return graph
 
 
-PRETRAINED = {      # graph, the optimizer it was pretrained with (None: the one derived for), what only that run states
-    "muon": (_muon_pretrained_mlp, MUON, {"orthogonal_flat_spectrum", "row-space share",
-                                          "orthogonal saturated Newton-Schulz branch", "dictionary frame gap"}, ()),
-    "deep": (pretrained_deep, None, {"broadcast gradient mean at q_norm", "one-sided gradient coefficients",
-                                     "grown update operator: decay", "attainment step undetermined"},
+PRETRAINED = {      # graph (pretrained with Muon, or with the optimizer derived for), what only that run states
+    "muon": (_muon_pretrained_mlp, {"orthogonal_flat_spectrum", "row-space share",
+                                    "orthogonal saturated Newton-Schulz branch", "dictionary frame gap"}, ()),
+    "deep": (pretrained_deep, {"broadcast gradient mean at q_norm", "one-sided gradient coefficients",
+                               "grown update operator: decay", "attainment step undetermined"},
              ("random backward independence failed: W_q",)),
 }
 
@@ -196,24 +196,24 @@ def _scales(found):
     return ({name: (r.sigma, r.mu) for name, r in found.params.items()}, dict(found.scales))
 
 
-def _derived_by_derive(monkeypatch, declared):
+def _derived_by_derive(monkeypatch):
     """Every pretraining run from here on derived as `derive` derives it (`_pretraining` before it called
-    `derive_for`): the declared optimizer's structures only, no optimizer pass."""
+    `derive_for`): its optimizer's structures only, no optimizer pass."""
     monkeypatch.setattr(solve, "derive_for", lambda g, optimizer, a, independent, init: solve.derive(
-        g, a if declared is None else solve._for(g, optimizer, a), independent, init))
+        g, solve._for(g, optimizer, a), independent, init))
 
 
 @pytest.mark.parametrize("case", PRETRAINED)
 def test_a_pretraining_run_states_its_optimizer_s_premises_at_unchanged_scales(case, monkeypatch):
     """The pretraining run is `derive_for`'s under its optimizer, so its optimizer's premises and decisions reach
     every coefficient; its scales are those `derive` gave it without that optimizer's statement pass."""
-    graph, declared, premises, issues = PRETRAINED[case]
+    graph, premises, issues = PRETRAINED[case]
     d = derive_for(graph(), ADAM)
     for rule in parameterize(d, ADAM).values():
         for v in rule.verification.values():
             assert premises <= set(v.exists.stated)
             assert all(any(i.startswith(prefix) for i in v.exists.issues) for prefix in issues)
-    _derived_by_derive(monkeypatch, declared)
+    _derived_by_derive(monkeypatch)
     plain = derive_for(graph(), ADAM)
     assert _scales(plain) == _scales(d) and list(map(_scales, plain.upstream)) == list(map(_scales, d.upstream))
     assert {s.name for s in verification.charged(plain, {})} < {s.name for s in verification.charged(d, {})}
@@ -226,7 +226,7 @@ def test_plain_derive_pretrains_under_no_optimizer_s_structures(graph, optimizer
     """`derive(..., optimizer=)` applies no optimizer's update structures, so neither does its pretraining run of a
     weight frozen with ``pretrained=True``: its scales are the `derive` path's."""
     d = derive(graph(), optimizer=optimizer)
-    _derived_by_derive(monkeypatch, None)
+    _derived_by_derive(monkeypatch)
     old = derive(graph(), optimizer=optimizer)
     assert _scales(old) == _scales(d) and list(map(_scales, old.upstream)) == list(map(_scales, d.upstream))
 
@@ -326,6 +326,17 @@ def test_a_gauge_the_probe_does_not_run_is_charged_in_full(adam_mlp):
         for rule in parameterize(d, ADAM, gauge).values():
             assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
                        for c in GAUGED if c in rule.verification)
+
+
+def test_a_probed_gauge_whose_multiplier_is_replaced_on_the_class_is_charged_in_full(adam_mlp, monkeypatch):
+    """The declaration is bound to the function the probe ran (`PROBED_MULTIPLIERS`), not to whatever the class holds:
+    replaced there by one reading sigma, the multiplier is charged."""
+    monkeypatch.setattr(MultiplierFree, "multiplier", lambda self, r: ONE if r.sigma is None else r.sigma)
+    assert solve_reads(MultiplierFree()) == GAUGED
+    d, _ = adam_mlp
+    lp = verification.exists(d)
+    assert all(set(lp.stated) <= set(rule.verification["multiplier"].value.stated)
+               for rule in parameterize(d, ADAM).values())
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

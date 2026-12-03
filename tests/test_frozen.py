@@ -5,7 +5,7 @@ import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -13,7 +13,7 @@ from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import mlp, readout_into_stack
 
 n = Mono.of
 
@@ -219,6 +219,22 @@ def test_pretrained_with_another_optimizer():
         d = derive_for(g, MUON)
         assert d.pretraining["W"][1] == derive_for(lora(frozen=()), opt).params["W"].mu
     assert derive_for(lora(frozen=()), MUON).params["W"].mu != derive_for(lora(frozen=()), ADAM).params["W"].mu
+
+
+def test_a_pretraining_run_applies_its_own_optimizer_s_defaults_to_the_caller_s_assumptions():
+    """SGD reads no stream at its start's change (`_for` sets ``grown_starts=()``); a block pretrained with Adam is
+    derived from the caller's assumptions under Adam's defaults, so its run reads the stream at the change its start
+    grows to, as derive_for(..., ADAM) does, and the downstream solve takes that run's scales."""
+    graph = readout_into_stack(final_norm=True)
+    graph.freeze("mid.up", "mid.down", pretrained=ADAM)
+    d = derive_for(graph, SGD)
+    (run,) = d.upstream
+    adam = derive_for(readout_into_stack(final_norm=True), ADAM)
+    assert run.assumptions.grown_starts == adam.assumptions.grown_starts == ("mid",)
+    for name in ("mid.up", "mid.down"):
+        trained = adam.params[name]
+        assert (run.params[name].sigma, run.params[name].mu) == (trained.sigma, trained.mu)
+        assert d.given_inits.get(name) == trained.sigma and d.scales[name].grown == trained.mu
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():
