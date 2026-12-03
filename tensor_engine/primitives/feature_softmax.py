@@ -502,7 +502,7 @@ ROOT_SAMPLES = 20000         # O17 open: E Sum sqrt(w) has no exact route (`LOGI
 def _sampled_root(n: int, logit_rms: float) -> float:
     """E Sum_e sqrt(w_e), w_e = p_e^2 (1 - 2 p_e + Sum p^2), over `ROOT_SAMPLES` fixed-seed rows of n N(0, logit_rms^2)
     logits: a Monte Carlo value, not exact (`MemberMoments.root`)."""
-    s = np.random.default_rng(0).standard_normal((ROOT_SAMPLES if logit_rms > 0 else 1, n)) * logit_rms
+    s = np.random.default_rng(0).standard_normal((ROOT_SAMPLES, n)) * logit_rms if logit_rms > 0 else np.zeros((1, n))
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
     return float(np.sqrt(p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=1, keepdims=True))).sum(axis=1).mean())
