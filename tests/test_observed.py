@@ -218,8 +218,11 @@ _LIBRARY = torch.library.Library("tensor_engine_tests", "DEF")
 _LIBRARY.define("halves(Tensor x, int full) -> (Tensor, Tensor)")
 _LIBRARY.define("halves_view(Tensor(a) x) -> (Tensor, Tensor(a))")
 _FULL = {"new": lambda x: x * 2, "copy": lambda x: x.clone(), "mask": lambda x: x > 0}
-_LIBRARY.impl("halves", lambda x, full: (x.to(torch.bfloat16), _FULL[list(_FULL)[full]](x)), "CompositeExplicitAutograd")
+_LIBRARY.define("masked_view(Tensor(a) x) -> (Tensor(a), Tensor)")
+_LIBRARY.impl("halves", lambda x, full: (x.to(torch.bfloat16), _FULL[list(_FULL)[full]](x)),
+              "CompositeExplicitAutograd")
 _LIBRARY.impl("halves_view", lambda x: (x.to(torch.bfloat16), x.view(x.shape)), "CompositeExplicitAutograd")
+_LIBRARY.impl("masked_view", lambda x: (x.view(x.shape), x > 0), "CompositeExplicitAutograd")
 
 
 class _Halved(nn.Module):
@@ -242,6 +245,23 @@ def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways(fu
     result, an integer one); and, the full result a copy or a view of it, the narrowed use was dropped for the full
     one's (the downstream add reads a view at FP32, a copy through its carrier)."""
     forward = _read(_Halved(full), torch.randn(1, 4), {"x"})
+    assert not forward.values and "used it as" in forward.unread["x"], forward.unread
+
+
+class _MaskedView(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keep = nn.Identity()
+
+    def forward(self, x):
+        view, mask = torch.ops.tensor_engine_tests.masked_view(self.keep(x))
+        return view.to(torch.bfloat16).float() + mask
+
+
+def test_a_mask_beside_a_view_reads_its_operand_whole():
+    """Reviewer's case: an op giving a view and a mask recorded no use of its own, so the view's later BF16 cast alone
+    read the operand narrowed, though the mask read it in FP32."""
+    forward = _read(_MaskedView(), torch.randn(1, 4), {"x"})
     assert not forward.values and "used it as" in forward.unread["x"], forward.unread
 
 

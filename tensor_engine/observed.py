@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import torch
 from torch import fx
 from torch.utils import _pytree as pytree
-from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._python_dispatch import TorchDispatchMode, is_traceable_wrapper_subclass
 
 from .frontend import _leaf_functions
 
@@ -130,11 +130,8 @@ WRITTEN = "written in place"
 
 
 def _storage(x: torch.Tensor) -> tuple | None:
-    """(device, storage address) of ``x``; None: a wrapper subclass, with no storage of its own."""
-    try:
-        return x.device, x.untyped_storage().data_ptr()
-    except (RuntimeError, NotImplementedError):
-        return None
+    """(device, storage address) of ``x``; None: a wrapper subclass (DTensor's kind), with no storage of its own."""
+    return None if is_traceable_wrapper_subclass(x) else (x.device, x.untyped_storage().data_ptr())
 
 
 def _carries(result: torch.Tensor, x: torch.Tensor) -> bool:
@@ -151,9 +148,9 @@ def _tf32(device: str) -> bool:
 
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
-    storage (`WRITTEN`; narrowed into a floating result of lower precision: its dtype; read as passed: None; a view:
-    none); and results carrying an operand's values unchanged (`_carries`), whose uses are the operand's. While
-    ``paused`` (the observer's own copies) only allocations count."""
+    storage (`WRITTEN`; narrowed into a floating result of lower precision: its dtype; read as passed, an integer
+    result included: None; a view: none); and results carrying an operand's values unchanged (`_carries`), whose
+    uses are the operand's. While ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
