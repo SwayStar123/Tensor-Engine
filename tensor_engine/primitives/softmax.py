@@ -554,7 +554,8 @@ _SANDWICH = ((1, "i", "j", "ij"), (-1, "i", "bj", "ib"), (-1, "ia", "j", "aj"), 
 class ScoreRows:
     """Second moments of a score gradient dS_t = A_t dP_t (A_t = diag P_t - P_t P_t^T over row t's visible keys) for
     dP_ts = dO_t . v_s: E[dS_t dS_u^T] = Lambda_tu D_tu, D_tt = E[A_t V A_t] and D_tu = E[A_t] V E[A_u] (V the values'
-    position covariance), exact under the row law (`RowLaw`, `SCORE_ROWS`; findings 2026-10-24)."""
+    position covariance) under the row law (`SCORE_ROWS`; findings 2026-10-24), as `RowLaw.expect` reads it: float
+    sums of enclosed moment tables, refused past `BUDGET` of the result's largest entry."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     law: RowLaw
     # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, row mean: the claim's formula over the row law, which `energy`
