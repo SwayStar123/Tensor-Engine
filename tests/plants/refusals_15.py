@@ -7,13 +7,10 @@ from unittest import mock
 
 import torch
 
-from tensor_engine import parameterize, soundness
-from tensor_engine.calculus import ADAM
+from tensor_engine import soundness
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
-from tests.test_soundness import PLANTED, _corpus
+from tests.test_soundness import PLANTED, _corpus, _executed
 
 # fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
 FAULTS = {}
@@ -32,15 +29,8 @@ def _entries() -> dict:
 
 @functools.cache
 def _built(name: str) -> list:
-    """The executed sites of corpus graph ``name`` (float64, batch 2), as `tests.test_soundness.sites`."""
-    make, base, depth, seq = _entries()[name]
-    d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
-    torch.manual_seed(0)
-    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
-    model.tape = []
-    drawn = _inputs(d.graph, model.shape, 2, seq)
-    model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
-    return soundness.sites(model, model.tape)
+    """The executed sites of corpus graph ``name`` (`tests.test_soundness._executed`)."""
+    return _executed(*_entries()[name])
 
 
 def _first(call, stop, kind=None, first=(), patch=contextlib.nullcontext):

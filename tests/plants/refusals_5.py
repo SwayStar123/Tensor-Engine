@@ -611,6 +611,7 @@ CONCAT = {
     "tensor_engine.primitives.concat:Concat.run": guards(
         _run_concat, ("clean",), [(case,) for case in
                                  ("empty", "rank", "feature_extent", "recorded_broadcast", "unrecorded_broadcast")]),
+    "tensor_engine.primitives.concat:_check_broadcast": guards(_run_concat, ("clean",), [("recorded_broadcast",)]),
     "tensor_engine.primitives.concat:_concat_counts": guards(
         _count_concat, ("clean",), [("unrecorded",), ("feature_axis",)], DerivationError),
     "tensor_engine.primitives.concat:_concat_counts.<locals>.scale": guards(

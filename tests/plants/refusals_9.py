@@ -343,10 +343,10 @@ def _pool_step(values=lambda v: v, logits=lambda z: z, g=None):
 
 
 def _unequal_rows():
-    """The shared-input pool read out at every other position: unequal per-row output gradient variances."""
+    """The shared-input pool read out at two of its four positions: unequal per-row output gradient variances."""
     graph = pool_graph(shared=True, zero_logits=True)
     logits = graph.loss_inputs.pop()
-    graph.loss(graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2))),
+    graph.loss(graph.slice(logits, logits.dims, "strided", position_index=(1, [0, 2])),
                graph.objectives.pop(logits))
     return graph
 

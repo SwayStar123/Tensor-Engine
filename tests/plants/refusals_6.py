@@ -610,8 +610,8 @@ def _feature_reduce(fault=None):
     g = Graph()
     a, b, c = g.dim("a", width=1), g.dim("b"), g.dim("c")
     x = g.input("x", (a, b), encoding="dense")
-    if fault == "layout":       # a contraction records no physical layout
-        x = g.contract(*(g.input(n, (a, b, c), encoding="dense") for n in "uv"), over=c, name="uv")
+    if fault == "layout":       # a tensor with no recorded physical layout
+        x.layout = None
     arguments = {"x": x, "over": b, "out": (a,), "operation": "sum", "axes": (-1,)} | {
         "operation": {"operation": "max"}, "over": {"over": c}, "rank": {"axes": (5,)}, "twice": {"axes": (-1, -1)},
         "selects": {"axes": (-2,)}, "out": {"out": ()}, "none": {"over": (), "axes": ()}}.get(fault, {})

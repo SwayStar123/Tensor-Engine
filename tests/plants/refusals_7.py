@@ -588,12 +588,30 @@ def _validate_crop(stop):
     return GraphModel(g, None, {}, Shape({**base_sizes, "kept": 1}, {}, {}))
 
 
-def _expand(positions):
+def _expand(positions, features=2):
     g, x, base_sizes = _shape_control()
     copies = g.dim("copies", base_size=2)
     op = g.expand(x, (copies, *x.dims), "expanded", new=(0,)).producer
     model = GraphModel(g, None, {}, Shape({**base_sizes, "copies": 2}, {}, {}))
-    return model.execute(op, [torch.ones(1, positions, 2)], 0)
+    return model.execute(op, [torch.ones(1, positions, features)], 0)
+
+
+def _keymask_run(keys):
+    """A window keymask executed on scores of 4 queries and ``keys`` keys (`Keymask.run`'s visible diagonal)."""
+    g, x, base_sizes = _shape_control()
+    masked = g.keymask(g.contract(x, x, over=x.dims[0], name="scores"), "masked", "window", count=1)
+    model = GraphModel(g, None, {}, Shape(base_sizes, {}, {}, base_seq=4, base_batch=1))
+    return model.execute(masked.producer, [torch.zeros(1, 4, keys)], 0)
+
+
+def _rms_refusal(masked):
+    """`RuleSet.rms_refusal` of a reshape of scores, masked or not."""
+    g, x, _ = _shape_control()
+    scores = g.contract(x, x, over=x.dims[0], name="scores")
+    if masked:
+        scores = g.keymask(scores, "masked", "window", count=1)
+    op = g.reshape(scores, (), "copied").producer
+    return of(op).rule_set.rms_refusal(op)
 
 
 def _shape_rms_rule(direction, masked):
@@ -641,7 +659,11 @@ RESHAPE_PLANTS = {
     "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
     "tensor_engine.primitives.reshape:Reshape.validate_shape": guards(_validate_crop, (0.5,), [(0.25,)]),
-    "tensor_engine.primitives.expand:Expand.run": guards(_expand, (1,), [(0,)]),
+    "tensor_engine.primitives.expand:Expand.run": guards(_expand, (1,), [(0,), (1, 3)]),
+    "tensor_engine.primitives.keymask:Keymask.run": guards(_keymask_run, (4,), [(2,)]),
+    "tensor_engine.rulelang:RuleSet.rms_refusal": Plant(lambda: _rms_refusal(True), lambda: _rms_refusal(False),
+                                                         fired=lambda reason: reason is not None,
+                                                         silent=lambda reason: reason is None),
     "tensor_engine.torch_ops:Context.check_extent": guards(_check_reference, (1,), [(0, 0), (1, 2)]),
     "tensor_engine.torch_ops:Context._declared_extent.<locals>.check_base": guards(
         _check_reference, (ONE,), [(ONE, 1, 0)]),

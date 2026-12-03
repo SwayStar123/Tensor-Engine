@@ -936,6 +936,10 @@ class LimitModel:
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
                     return ("B", "P", *tensor_or_dims.dims)
+                # a pairwise tensor's (batch, queries, keys, *dims) over the same positions: the tape's queries and keys
+                if (len(layout) == 3 + len(tensor_or_dims.dims) and layout[0] == "batch" and layout[1] == layout[2]
+                        and not isinstance(layout[1], Dim) and layout[3:] == tensor_or_dims.dims):
+                    return ("B", "P", "K", *tensor_or_dims.dims)
                 return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
                              for index, axis in enumerate(layout))
             dims = tensor_or_dims.dims
@@ -998,7 +1002,7 @@ class LimitModel:
             if tensor.physical_layout is not None:
                 self.validate_axes(node, tensor, op, f"{op.output.name}@{layer}")
         carries_noncanonical = any(tensor.physical_layout is not None
-                                   and node.axes != ("B", "P", *tensor.dims)
+                                   and node.axes not in (("B", "P", *tensor.dims), ("B", "P", "K", *tensor.dims))
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
