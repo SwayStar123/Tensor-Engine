@@ -14,11 +14,11 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (STEP_FIELDS, Confirmed, factor_branches, require_branch,
-                                           require_factor_branch)
+from tensor_engine.parameterization import (STEP_FIELDS, Confirmed, _read, crossings, factor_branches,
+                                           require_branch, require_factor_branch)
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.primitives.route import SelectionTail
-from tensor_engine.validate import ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
+from tensor_engine.validate import CheckReading, ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
@@ -168,7 +168,7 @@ PLANTS = {
         *guards(lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)],
                 raises=DerivationError),
         *guards(lambda fields, width, held, at: require_branch(_varied(**fields), {"width": width}, STEP_FIELDS,
-                                                               Confirmed(held, {"width": at})),
+                                                               _read(held, {"width": at})),
                 ({}, 128, {"norm"}, 128),     # admitted on its own rows read at this build; without each condition,
                 [({}, 128, {"another"}, 128), ({}, 128, {"norm"}, 64),      # refused
                  ({"branch": "eps-free"}, 128, {"norm"}, 128), ({"side": "below"}, 64, {"norm"}, 64),
@@ -180,8 +180,16 @@ PLANTS = {
         *guards(lambda depth: require_branch(_varied(larger_only=True), {"width": 2, "depth": depth}, STEP_FIELDS),
                 (1,), [(0.5,)], raises=DerivationError),     # sources {0, +1} along depth: unrecorded, still smaller
         *guards(lambda at: require_branch(_varied(premise=("up",)), {"width": 2}, STEP_FIELDS,
-                                          Confirmed({"up"}, {"width": at})),
+                                          _read({"up"}, {"width": at})),
                 (2,), [(4,)], raises=DerivationError)),     # a premise confirmed at another build confirms none
+    "tensor_engine.parameterization:Confirmed.__new__": guards(       # a confirmation built from names, not read
+        lambda build: build({"norm"}, {"width": 2}), (_read,), [(Confirmed,)]),
+    "tensor_engine.parameterization:crossings": guards(      # names no check read: not a confirmation
+        lambda confirmed: crossings(_ended().past_crossover, {"width": 128}, confirmed),
+        (_read({"norm"}, {"width": 128}),), [(frozenset({"norm"}),), (None,)]),
+    "tensor_engine.validate:CheckReading.__post_init__": guards(      # a held_at that is not the reading's own
+        lambda names, at: CheckReading({"norm": (2.0,)}, {}, at={"width": 128}, held_at=_read(names, {"width": at})),
+        ({"norm"}, 128), [({"norm"}, 64), ({"another"}, 128)]),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),

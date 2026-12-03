@@ -67,7 +67,7 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Confirmed, Gauge, MultiplierFree, Rule, factor_branches, parameterize
+from .parameterization import Confirmed, Gauge, MultiplierFree, Rule, _read, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, forward_eps, other_eps, weights_logits
@@ -3945,13 +3945,16 @@ class CheckReading:
     name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
     least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
     whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
-    ``at``: the build it read (each axis's ratio to the base build's; empty: the base build). Every site the check
-    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
+    ``at``: the build it read (each axis's ratio to the base build's; empty: the base build). ``held_at``: `held`
+    bound to that build, what the build passes as ``confirmed`` (`parameterization.require_branch`); set only where
+    the check executed each row against its epsilons (`_row_margins`), None: a reading that admits nothing. Every site
+    the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
     margins: Mapping[str, tuple[float, ...]]
     unmeasured: Mapping[str, str]
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
     at: Mapping[str, float] = field(default_factory=dict)
+    held_at: Confirmed | None = None
 
     def __post_init__(self) -> None:
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
@@ -3960,13 +3963,16 @@ class CheckReading:
                   "failures": dict(self.failures), "at": dict(self.at)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
+        if self.held_at is not None and self.held_at != _read(self.held, self.at):
+            raise ValueError(f"held_at {self.held_at!r} at {self.held_at.at}: not this reading's own, "
+                             f"{sorted(self.held)} at {dict(self.at)}")
 
     def __deepcopy__(self, memo) -> CheckReading:
         return self      # read-only once built
 
     def __reduce__(self) -> tuple:
         fields = ("margins", "unmeasured", "partial", "failures", "at")
-        return CheckReading, tuple(dict(getattr(self, f)) for f in fields)
+        return CheckReading, (*(dict(getattr(self, f)) for f in fields), self.held_at)
 
     @property
     def observations(self) -> int:
@@ -3982,12 +3988,6 @@ class CheckReading:
     def held(self) -> frozenset[str]:
         """The sites measured on every sampled row with every margin at least 1."""
         return frozenset(self.margins) - set(self.refuted) - set(self.unmeasured) - set(self.partial)
-
-    @property
-    def held_at(self) -> Confirmed:
-        """`held` bound to the build it was read at: what that build passes as ``confirmed``
-        (`parameterization.require_branch`)."""
-        return Confirmed(self.held, self.at)
 
     @property
     def confirmed(self) -> Passed:
@@ -4454,7 +4454,8 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
     """Per op of ``stating`` (op -> its side, `_smallest_ratio`), each seed's `_smallest_ratio`; an op whose sampled
     rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence about the user's
     data (`model.undeclared`) unmeasured, as with ``branch`` one a run executes at another epsilon than its branch
-    was read against (`other_eps`)."""
+    was read against (`other_eps`). ``machine``: each row is read against the larger of its traced and executed
+    epsilons, the statistic a build is admitted on: only then is the reading a `Confirmed` (`CheckReading.held_at`)."""
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
@@ -4481,8 +4482,9 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial,
-                        at=getattr(model, "ratios", None) or {})
+    reading = CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial,
+                           at=getattr(model, "ratios", None) or {})
+    return replace(reading, held_at=_read(reading.held, reading.at)) if machine else reading
 
 
 def _reads(at_base: bool) -> Callable:

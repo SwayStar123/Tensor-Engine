@@ -1640,7 +1640,7 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
     A check of another build's rows reads that build; one of the base build's (`floor_branch`) refuses it."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
-    from tensor_engine.parameterization import STEP_FIELDS, Confirmed, require_branch
+    from tensor_engine.parameterization import STEP_FIELDS, _read, require_branch
     from tensor_engine.validate import floor_branch, own_floor_rows
     ended = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
     for rule, ratios in ((parameterize(ended, ADAM)["W_out"], {"width": 128}),
@@ -1649,31 +1649,35 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         assert (end.side, end.branch) == ("past", "eps-dominated")
         with pytest.raises(DerivationError, match=f"{end.tensor} is admitted where `validate.own_floor_rows`"):
             require_branch(rule, ratios, STEP_FIELDS)
-        for unbound in (Confirmed({"another"}, ratios), frozenset({end.tensor}),
-                        Confirmed({end.tensor}, {axis: 2 * ratio for axis, ratio in ratios.items()})):
+        for unbound in (_read({"another"}, ratios),
+                        _read({end.tensor}, {axis: 2 * ratio for axis, ratio in ratios.items()})):
             with pytest.raises(DerivationError):
                 require_branch(rule, ratios, STEP_FIELDS, unbound)
-        assert require_branch(rule, ratios, STEP_FIELDS, Confirmed({end.tensor}, ratios)) == (
+        for names in (frozenset({end.tensor}), None):      # no check ran: not a reading
+            with pytest.raises(ValueError, match="not an executed check's reading"):
+                require_branch(rule, ratios, STEP_FIELDS, names)
+        assert require_branch(rule, ratios, STEP_FIELDS, _read({end.tensor}, ratios)) == (
             own_floor_rows_stated(end.tensor),)
     onset = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4), ADAM), ADAM)["W_out"]
     (below,) = onset.past_crossover
     assert below.side == "below"
     with pytest.raises(DerivationError) as refused:
-        require_branch(onset, {"width": 0.05}, STEP_FIELDS, Confirmed({below.tensor}, {"width": 0.05}))
+        require_branch(onset, {"width": 0.05}, STEP_FIELDS, _read({below.tensor}, {"width": 0.05}))
     assert "own_floor_rows" not in str(refused.value)
     for ratio, held in ((1, True), (128, False)):
         found = own_floor_rows(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
                                             ratios={"width": ratio}), seeds=SEEDS)
         assert ("norm" in found.held) is held and found.confirmed is held
-        assert found.held_at == Confirmed(found.held, {"width": ratio})
-        assert norm_eps_dominance(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
-                                               ratios={"width": ratio}), seeds=1).at == {"width": ratio}
+        assert found.held_at == _read(found.held, {"width": ratio})
+        diagnostic = norm_eps_dominance(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
+                                                     ratios={"width": ratio}), seeds=1)
+        assert diagnostic.at == {"width": ratio} and diagnostic.held_at is None     # no premise check: admits none
     with pytest.raises(ValueError, match="floor_branch reads the base build"):     # a base-build check
         floor_branch(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4, ratios={"width": 2}))
     from tensor_engine.parameterization import PastCrossover
     free_past = PastCrossover(("lr",), "norm", "width", "past", None, "eps-free", None, (("width", Fraction(1)),))
-    assert crossings([free_past], {"width": 4}, Confirmed({"norm"}, {"width": 4}))[0]
-    assert not crossings([free_past], {"width": 4}, Confirmed({"norm"}, {"width": 4}))[1]
+    assert crossings([free_past], {"width": 4}, _read({"norm"}, {"width": 4}))[0]
+    assert not crossings([free_past], {"width": 4}, _read({"norm"}, {"width": 4}))[1]
 
 
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
@@ -1856,7 +1860,7 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     """q (a clamped L2 norm, eps^2 8) after an RMS norm h: its onset sits at 0.5x the base width under h's rows above
     eps, so a build at 0.25x lies below it even where that build confirmed them, and one at 2x applies only there."""
     from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    from tensor_engine.parameterization import STEP_FIELDS, _read, require_branch
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False), n, "W_q")
@@ -1865,8 +1869,8 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
     assert (onset.side, onset.at, onset.premise) == ("below", pytest.approx(0.5), ("h",))
-    require_branch(rule, {"width": 2}, STEP_FIELDS, frozenset({"h"}))
-    for target, confirmed in (({"width": 2}, frozenset()), ({"width": 0.25}, frozenset({"h"}))):
+    require_branch(rule, {"width": 2}, STEP_FIELDS, _read({"h"}, {"width": 2}))
+    for target, confirmed in (({"width": 2}, frozenset()), ({"width": 0.25}, _read({"h"}, {"width": 0.25}))):
         with pytest.raises(DerivationError):
             require_branch(rule, target, STEP_FIELDS, confirmed)
 
@@ -2022,23 +2026,23 @@ def test_a_premised_location_applies_only_where_the_target_build_confirms_its_pr
     float64 (eps 2^-52) h is confirmed and the step fields apply; traced in float32 (eps 2^-23, above every row) h is
     refuted and the build stays refused."""
     from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    from tensor_engine.parameterization import STEP_FIELDS, _read, require_branch
     from tensor_engine.validate import upstream_floor_rows
     d = derive_for(_machine_premised(traced), ADAM)
     rule = parameterize(d, ADAM)["W_out"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
     assert onset.premise == ("h",) and onset.at is not None
-    assert not crossings([onset], {"width": 2}, frozenset({"h"}))[0]
+    assert not crossings([onset], {"width": 2}, _read({"h"}, {"width": 2}))[0]
     with pytest.raises(DerivationError):
         require_branch(rule, {"width": 2}, STEP_FIELDS)
-    reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 2), batch=4, seq=4, inputs_are_data=True),
-                                  seeds=SEEDS)
-    assert ("h" in reading.held) is applies
+    reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True,
+                                               ratios={"width": 2}), seeds=SEEDS)
+    assert ("h" in reading.held) is applies and reading.held_at.at == {"width": 2}
     if applies:
-        require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
+        require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held_at)
     else:
         with pytest.raises(DerivationError):
-            require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
+            require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held_at)
 
 
 def test_a_derived_factor_past_a_crossover_is_refused():
@@ -2394,40 +2398,49 @@ def test_sources_moving_zero_and_up_along_an_axis_hide_it_from_the_record_not_fr
 def test_every_set_result_of_a_confirmed_keeps_its_build(name):
     """Each frozenset method of a `Confirmed` gives the frozenset result bound to its build, and refuses a reading of
     another build or a bare set (whose premises would then be confirmed at any build)."""
-    from tensor_engine.parameterization import Confirmed
-    held, other = Confirmed({"h", "k"}, {"width": 2}), Confirmed({"k"}, {"width": 2})
+    from tensor_engine.parameterization import _read
+    held, other = _read({"h", "k"}, {"width": 2}), _read({"k"}, {"width": 2})
     operands = () if name == "copy" else (other,)
     reflected = name.startswith("__r")
     plain = getattr(frozenset, name.replace("__r", "__", 1))(*(
         (frozenset(other), frozenset(held)) if reflected else (frozenset(held), *map(frozenset, operands))))
-    assert getattr(held, name)(*operands) == Confirmed(plain, {"width": 2})
-    for foreign in ([] if name == "copy" else [Confirmed({"k"}, {"width": 4}), frozenset({"k"})]):
+    assert getattr(held, name)(*operands) == _read(plain, {"width": 2})
+    for foreign in ([] if name == "copy" else [_read({"k"}, {"width": 4}), frozenset({"k"})]):
         with pytest.raises(TypeError, match="only readings of one build combine"):
             getattr(held, name)(foreign)
 
 
 def test_a_premise_is_confirmed_only_at_the_build_its_reading_was_taken_at():
     """A `Confirmed` holds its divisors' rows at its own build alone: there it confirms a premised location, at any
-    other it confirms none (read as not derived and refused past the base); a bare frozenset keeps the caller's
-    obligation and confirms at any build. Equal readings are equal only at one build."""
+    other it confirms none (read as not derived and refused past the base). Equal readings are equal only at one
+    build. Only an executed check gives one (`validate._row_margins`): names alone are refused, and a reading's
+    `held_at` is its own margins' at its own build."""
     import pickle
     from dataclasses import replace
-    from tensor_engine.parameterization import Confirmed, PastCrossover
+    from tensor_engine.parameterization import Confirmed, PastCrossover, _read
     onset = PastCrossover(("lr",), "q", "width", "past", 100.0, "eps-dominated", Fraction(-1),
                           (("width", Fraction(-2)),), premise=("h",))
-    assert not crossings([onset], {"width": 2}, Confirmed({"h"}, {"width": 2}))[0]
-    assert crossings([onset], {"width": 2}, Confirmed({"h"}, {"width": 4}))[0]
-    assert not crossings([onset], {"width": 2}, frozenset({"h"}))[0]
+    assert not crossings([onset], {"width": 2}, _read({"h"}, {"width": 2}))[0]
+    assert crossings([onset], {"width": 2}, _read({"h"}, {"width": 4}))[0]
     assert crossings([onset], {"width": 2})[0]
+    for names in (frozenset({"h"}), {"h"}, None):
+        with pytest.raises(ValueError, match="not an executed check's reading"):
+            crossings([onset], {"width": 2}, names)
     unpremised = replace(onset, premise=())      # no premise: a reading taken elsewhere leaves its location standing
-    assert not crossings([unpremised], {"width": 2}, Confirmed({"h"}, {"width": 4}))[0]
-    held = Confirmed({"h"}, {"width": 2, "depth": 1})
-    assert held == Confirmed({"h"}, {"width": 2.0}) and hash(held) == hash(Confirmed({"h"}, {"width": 2.0}))
-    assert held != Confirmed({"h"}, {"width": 4}) and held != frozenset({"h"})
+    assert not crossings([unpremised], {"width": 2}, _read({"h"}, {"width": 4}))[0]
+    with pytest.raises(ValueError, match="an executed check's reading"):       # never built from names,
+        Confirmed({"h"}, {"width": 2})
+    assert CheckReading({"h": (2.0,)}, {}, at={"width": 2}).held_at is None     # nor from a reading no check executed
+    for foreign in (_read({"h"}, {"width": 4}), _read({"k"}, {"width": 2})):       # nor another reading's
+        with pytest.raises(ValueError, match="not this reading's own"):
+            CheckReading({"h": (2.0,)}, {}, at={"width": 2}, held_at=foreign)
+    held = _read({"h"}, {"width": 2, "depth": 1})
+    assert held == _read({"h"}, {"width": 2.0}) and hash(held) == hash(_read({"h"}, {"width": 2.0}))
+    assert held != _read({"h"}, {"width": 4}) and held != frozenset({"h"})
     assert pickle.loads(pickle.dumps(held)) == held
-    joined = held | Confirmed({"k"}, {"width": 2})
-    assert joined == Confirmed({"h", "k"}, {"width": 2}) and held & joined == held
-    for other in (frozenset({"k"}), Confirmed({"k"}, {"width": 4})):
+    joined = held | _read({"k"}, {"width": 2})
+    assert joined == _read({"h", "k"}, {"width": 2}) and held & joined == held
+    for other in (frozenset({"k"}), _read({"k"}, {"width": 4})):
         for join in (lambda: held | other, lambda: other | held, lambda: held & other, lambda: other & held):
             with pytest.raises(TypeError, match="only readings of one build combine"):
                 join()
