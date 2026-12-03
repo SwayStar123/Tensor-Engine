@@ -21,14 +21,13 @@ def _row(name: str) -> Desideratum:
 
 
 def test_every_partly_witnessed_row_is_asked_at_its_necessary_form_at_once():
-    """Whichever conflict an infeasible witnessed system would name first, the retry asks every partly witnessed row
-    at its necessary form (the order-independent policy), so the point cannot hang on the conflict's order."""
+    """Whichever conflict an infeasible witnessed system would name first, the retry asks every row at its necessary
+    condition (the order-independent policy), so the point cannot hang on the conflict's order."""
     rows = (_row("x"), _row("y"), _row("z"))
     asked_with = []
 
-    def asked(left):
-        keys = {item.origin for item in left}
-        return tuple(item.at_bound if item.origin in keys else item for item in rows)
+    def asked(necessary):
+        return tuple(row.at_bound for row in rows) if necessary else rows
 
     def solve_with(system):
         asked_with.append(system)
@@ -38,8 +37,29 @@ def test_every_partly_witnessed_row_is_asked_at_its_necessary_form_at_once():
 
     point, opening = solve._necessary_retry(solve_with, lambda system: {}, asked)
     assert asked_with == [rows, tuple(row.at_bound for row in rows)]
-    assert opening.necessary and opening.items == tuple(row.at_bound for row in rows)
-    assert opening.moved == frozenset({Var("sigma", "x")})
+    assert opening.items == tuple(row.at_bound for row in rows) and opening.moved == frozenset({Var("sigma", "x")})
+
+
+def test_the_necessary_conditions_are_checked_where_the_witnessed_forms_are_feasible():
+    """The necessary conditions are the one feasibility check, whatever the witnesses: a requirement with no witnessed
+    term is absent from the witnessed system, so a feasible witnessed system does not stop its necessary condition from
+    refuting the desiderata (else adding a witness would create the only check)."""
+    unwitnessed = Desideratum.of("nondegenerate", "w read", lower([upper_only(Affine.var(Var("mu", "w")))], "w read",
+                                                                  unwitnessed=True), Below(), None)
+    rows = (_row("x"),)
+
+    def asked(necessary):
+        return (rows[0].at_bound, unwitnessed) if necessary else rows
+
+    def solve_with(system):
+        if unwitnessed in system:
+            raise solve.Infeasible("the unwitnessed requirement's bound is infeasible")
+        return {}
+
+    with pytest.raises(solve.Infeasible):
+        solve._necessary_retry(solve_with, lambda system: None if unwitnessed in system else {}, asked)
+    point, opening = solve._necessary_retry(lambda system: {}, lambda system: {}, lambda necessary: rows)
+    assert opening is None
 
 
 def test_an_unnamed_conflict_still_tries_the_necessary_system(monkeypatch):

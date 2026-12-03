@@ -685,12 +685,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
-  - **Partial witnesses, after `solve._opened`.** A requirement with no witnessed term has no row at all, so adding a
-    witness can create a conflict; a conflict certificate's stability rows on upper-only terms prove only that no
-    certifiably stable point exists; the opened set is one conflict per round (order-dependent); lint does not report
-    `coupled` fallbacks (DeepSeek's width: the enforced point's norm divisors are frozen, `dec.stream` diverges).
-    The copy-deviation early exit rests on the streams' monotonicity in the deviations (stated, unproved); the
-    op-order shortcut (`streams = frozenset()` in `_derive_with`) is not re-decided when the grown starts change.
+  - **Partial witnesses.** A conflict certificate's stability rows on upper-only terms prove only that no certifiably
+    stable point exists, not that none does.
   - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
     coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional

@@ -2292,18 +2292,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
   pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
-  are now conditional on that premise (with the signal's noncancellation); `test_damped`'s W_z check passes. Qwen3's
-  per-head q / k norm gains are one-sided (honest since #484).
-- **Desiderata on a partial witness (2026-12-03).** A nondegenerate or non-lazy row whose witness dropped upper-only
-  terms (`Lowered.rest`) is asked at its witnessed form first; where an infeasible solve's conflict names it, it is
-  retried at its necessary form, every term at its bound (`Desideratum.at_bound`, `solve._opened`), stated
-  (`partly witnessed desiderata open`, `Derivation.opened`) and checked exactly at its upper bound. A conflict is
-  reported only where that form fails too (planted in `test_tied_head_gauge`). An enforced point whose evaluation does
-  not settle keeps the order's solution, as joint rays do, and a derived stream divergence ends the copy-deviation
-  rounds. DeepSeek's `wgate_c` conflict is gone (its width point diverges `dec.stream` behind frozen norm divisors:
-  order kept, `coupled`); three tests whose conflicts rested on a partial witness now leave them open.
-  Streams the coupled rules grow are read at their start's change and solved again (was a refusal).
   are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
   each mapped signal not concentrated on its mean (over a pool's live slots), and withheld over one member or slot;
   `test_damped`'s W_z check passes. Now two-sided, the joint router's sharp-base change along the width is a listed
   miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
+- **Desiderata on a partial witness (2026-12-03).** Desiderata are asked at their witnessed forms; where those are
+  infeasible, every one at its necessary condition at once (`solve._necessary_retry`; a requirement with no witnessed
+  term keeps that row, `Desideratum.of`), and a conflict is only where that fails. Rows met only there, and rays kept
+  at the order's point, qualify the coefficients moved for them and lint as `conditional` / `unresolved`
+  (`tests/test_partial_witness.py`, `test_tied_head_gauge`). Streams the coupled rules grow are re-solved, read at
+  their start's change.

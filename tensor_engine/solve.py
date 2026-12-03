@@ -263,6 +263,7 @@ class Build:
     rows: list
     stability: tuple[Desideratum, ...]
     desiderata: tuple[Desideratum, ...]
+    unwitnessed: tuple[Desideratum, ...]    # the necessary conditions of those with no witnessed term (`Desideratum.of`)
     reads: tuple[Read, ...]
     exempt: tuple[str, ...]
     divided: frozenset[str]
@@ -293,14 +294,15 @@ class Build:
         """Those of them built on `Frozen` term rows."""
         return tuple(split for split in self.splits if split.frozen)
 
-    def asked(self, opened: tuple[Desideratum, ...] = ()) -> tuple[Desideratum, ...]:
-        """What a desiderata solve asks: the desiderata, those ``opened`` at their necessary condition
-        (`Desideratum.at_bound`), and the case splits making them exact."""
-        if not opened:
+    def asked(self, necessary: bool = False) -> tuple[Desideratum, ...]:
+        """What a desiderata solve asks, with the case splits making it exact: the desiderata at their witnessed forms,
+        which suffice; or, ``necessary``, every one at its necessary condition (`Desideratum.at_bound`, those with no
+        witnessed term too: `unwitnessed`), which a stable point meeting them must meet whatever the witnesses."""
+        if not necessary:
             return self.desiderata + self.splits
-        # pruned again from the built rows: an opened row's necessary condition no longer implies what it pruned
-        keys = {item.origin for item in opened}
-        rows = _pruned([item.at_bound if item.origin in keys else item for item in self.pruning.before]).after
+        # pruned again from the built rows: a necessary condition no longer implies what its witnessed form pruned
+        rows = _pruned([item.at_bound if item.partial else item for item in self.pruning.before]
+                       + list(self.unwitnessed)).after
         return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
 
@@ -355,12 +357,11 @@ class HeldCheck:
 
 
 class Opening(NamedTuple):
-    """The desiderata an enforced solve asked at their necessary form (`_necessary_retry`) that its point meets only
-    there (`_left_open`), the rule variables it moves off the solve without those rows (at least those they moved), and
-    whether every partly witnessed one was asked so (its witnessed forms infeasible)."""
+    """The desiderata an enforced solve, its witnessed forms infeasible, asked at their necessary condition
+    (`_necessary_retry`) that its point meets only there (`_left_open`), and the rule variables it moves off the solve
+    without those rows (at least those they moved)."""
     items: tuple[Desideratum, ...]
     moved: frozenset[Var]
-    necessary: bool
 
 
 class Unresolved(NamedTuple):
@@ -2071,7 +2072,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                              for values, found in _readings_of(role, readings)) for role in roles]
         forward_attainment[out] = [(term, value and claims_attained and not marked(t))
                                    for term, value, t in zip(terms, term_attained, typed_terms)]
-    pruning = _pruned(desiderata)
+    pruning = _pruned([item for item in desiderata if not item.upper])
     binding = _binding_reads(ctx)
     termless = [v for v in binding if v not in ctx.terms]
     if termless:
@@ -2088,6 +2089,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (claims.DROPOUT_NOISE): they rest the noise report on the fixed point, not a parameter's rule
     rule_rows = [expr for i, (expr, why) in enumerate(ctx.rows) if isinstance(why, Frozen) and i not in ctx.noise_rows]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
+                 unwitnessed=tuple(item for item in desiderata if item.upper),
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
@@ -5725,14 +5727,14 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def desiderata() -> tuple[Desideratum, ...]:
         return desiderata_build().desiderata
 
-    asks: dict[tuple, tuple[Desideratum, ...]] = {}
+    asks: dict[bool, tuple[Desideratum, ...]] = {}
 
-    def enforced(left: tuple[Desideratum, ...] = ()) -> tuple[Desideratum, ...]:
-        """The desiderata, those ``opened`` at their necessary condition, with the case splits that make them exact
-        (`Build.asked`; those the build holds are in its rows and stability): what a desiderata solve asks."""
-        if left not in asks:
-            asks[left] = desiderata_build().asked(left)
-        return asks[left]
+    def enforced(necessary: bool = False) -> tuple[Desideratum, ...]:
+        """What a desiderata solve asks (`Build.asked`; the case splits the build holds are in its rows and
+        stability)."""
+        if necessary not in asks:
+            asks[necessary] = desiderata_build().asked(necessary)
+        return asks[necessary]
 
     def conflict(error: Infeasible, axis, asked: tuple[Desideratum, ...]) -> DesiderataConflict:
         requested = stability + mandatory(axis) + asked
@@ -5747,7 +5749,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def offered(axis) -> tuple[Desideratum, ...]:
-        return _necessary(enforced) if opened.get(axis) is not None and opened[axis].necessary else enforced(())
+        return enforced(opened.get(axis) is not None)
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (offered(axis) if mode[axis] == "enforced" else ())
@@ -5770,7 +5772,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 raise
             mode[axis] = "rejected"
             if isinstance(error, Infeasible):
-                conflicts[axis] = conflict(error, axis, _necessary(enforced))
+                conflicts[axis] = conflict(error, axis, enforced(True))
             else:
                 abandoned[axis] = Unresolved(f"order solution kept: {error}{NOT_SHOWN}", None)
             return _solve_axis(rows, variables, order, axis, pins(axis), base)
@@ -6135,36 +6137,24 @@ def _still_violates(failing: tuple[str, ...]) -> str:
     return f"order solution kept: the enforced solution still violates {', '.join(failing)}{NOT_SHOWN}"
 
 
-def _partly_witnessed(asked) -> tuple[Desideratum, ...]:
-    """The partly witnessed desiderata (`Desideratum.partial`) a desiderata solve asks (``asked``: `Build.asked`)."""
-    return tuple(item for item in asked(()) if item.partial)
-
-
-def _necessary(asked) -> tuple[Desideratum, ...]:
-    """What a desiderata solve asks with every partly witnessed desideratum at its necessary form: where this is
-    infeasible, stability refutes them (a conflict)."""
-    return asked(_partly_witnessed(asked))
-
-
 def _necessary_retry(solve, probe, asked) -> tuple[dict[Var, Fraction], Opening | None]:
     """``solve`` (the requested desiderata -> its point) with the desiderata ``asked`` (`Build.asked`) at their witnessed
-    forms, which suffice (one with no witnessed term at its necessary form, `Desideratum.of`); where they are infeasible,
-    with every partly witnessed one at its necessary form at once (`_necessary`: all, so the point does not hang on which
-    conflict is named first). With the point, the `Opening` of the rows asked at their necessary form (None: none);
-    ``probe``: an uncertified ``solve``, None where it has no point. Infeasible there too: raised."""
-    system = asked(())
+    forms, which suffice; where they are infeasible, with every one at its necessary condition at once (all, so the
+    point does not hang on which conflict is named first), with the `Opening` of those rows; ``probe``: an uncertified
+    ``solve``, None where it has no point. The necessary conditions are the one feasibility check, whatever the
+    witnesses: where they are infeasible, raised (a conflict) even if the witnessed forms are feasible."""
+    sufficient, necessary = asked(False), asked(True)
     try:
-        point = solve(system)
+        point = solve(sufficient)
     except Infeasible:
-        if not _partly_witnessed(asked):
+        if necessary == sufficient:
             raise
-        system = _necessary(asked)
-        point = solve(system)
-    upper = tuple(item for item in system if item.upper)
-    if not upper:
-        return point, None
-    return point, Opening(upper, _moved_rules(point, probe(tuple(item for item in system if not item.upper))),
-                          system is not asked(()))
+    else:
+        if necessary == sufficient or probe(necessary) is not None:
+            return point, None
+    point = solve(necessary)
+    rows = tuple(item for item in necessary if item.upper)
+    return point, Opening(rows, _moved_rules(point, probe(tuple(item for item in necessary if not item.upper))))
 
 
 def _left_open(opening: Opening, d: Derivation, rates: dict[str, Fraction]) -> Opening:
@@ -6323,7 +6313,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 enforced, opening = _necessary_retry(
                     lambda asked: _solve_axis(rows, variables, order, w, pins(w, hold), base + asked),
                     lambda asked: _probe(rows, variables, order, w, pins(w, hold), base + asked), desiderata)
-                offered = _necessary(desiderata) if opening is not None and opening.necessary else desiderata(())
+                offered = desiderata(opening is not None)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 opening = None if opening is None else _left_open(opening, e, {"t": Fraction(1)})
                 failing = violated(e, {"t": Fraction(1)}, () if opening is None else opening.items)
@@ -6339,7 +6329,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
-                        conflicts[ray] = describe(error, w, _necessary(desiderata))
+                        conflicts[ray] = describe(error, w, desiderata(True))
                 else:
                     fallback = Unresolved(f"order solution kept: {_reason(error)}{NOT_SHOWN}", None)
             if fallback is not None and unmet is not None:
