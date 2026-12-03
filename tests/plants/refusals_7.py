@@ -604,22 +604,23 @@ def _keymask_run(keys):
     return model.execute(masked.producer, [torch.zeros(1, 4, keys)], 0)
 
 
-def _rms_refusal(masked):
-    """`RuleSet.rms_refusal` of a reshape of scores, masked or not."""
+def _masked_reader(picked):
+    """A reshape of window-masked scores: a regroup (it reads the visible entries) or a position selection (``picked``:
+    it may drop them, so the whole-tensor reading refuses)."""
     g, x, _ = _shape_control()
-    scores = g.contract(x, x, over=x.dims[0], name="scores")
-    if masked:
-        scores = g.keymask(scores, "masked", "window", count=1)
-    op = g.reshape(scores, (), "copied").producer
+    masked = g.keymask(g.contract(x, x, over=x.dims[0], name="scores"), "masked", "window", count=1)
+    if picked:
+        return g.slice(masked, (), "picked", position_index=(1, 0)).producer
+    return g.reshape(masked, (), "copied").producer
+
+
+def _rms_refusal(picked):
+    op = _masked_reader(picked)
     return of(op).rule_set.rms_refusal(op)
 
 
-def _shape_rms_rule(direction, masked):
-    g, x, _ = _shape_control()
-    scores = g.contract(x, x, over=x.dims[0], name="scores")
-    if masked:
-        scores = g.keymask(scores, "masked", "window", count=1)
-    op = g.reshape(scores, (), "copied").producer
+def _shape_rms_rule(direction, picked):
+    op = _masked_reader(picked)
     ctx = SimpleNamespace(assumptions=Assumptions())
     if direction == "forward":
         return rules.forward(op, [ONE], None, ctx)
