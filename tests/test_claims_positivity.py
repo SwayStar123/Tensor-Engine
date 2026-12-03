@@ -1080,8 +1080,7 @@ def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_it
 
 @pytest.mark.parametrize("members, spread", [({"experts": 1}, True), ({"base_size": 1}, False)])
 def test_the_spread_premise_is_exported_on_the_rules_reading_the_softmax_derivative(members, spread):
-    """A router's `SPREAD_MEMBERS` is in the exported `Rule.assumes` of the parameters whose gradient or change its
-    derivative maps (W_logits and the embedding before it) where it is charged, and not of W_out, read after it."""
+    """A charged `SPREAD_MEMBERS` is in `Rule.assumes` of W_logits and the embedding before it, never of W_out."""
     g = Graph()
     n = g.dim("members", **members)
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")

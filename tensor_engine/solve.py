@@ -2637,11 +2637,9 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
 
 
 def _reading_params(charging) -> set[str]:
-    """The parameters whose rules read the rows charging a reading (`InitStructure.charged`'s (key, op) pairs): a
-    backward or change row maps the gradients and changes of the op's inputs and parameter, so every parameter
-    upstream of it and its own (a parameter after the op sizes its update at its own output). A forward row's reading
-    stays in `Derivation.stated` only: its output's size reaches the rules after the op and, through their backward,
-    those before it."""
+    """The parameters upstream of the ops whose backward or delta rows charge a reading, and their own: those rows map
+    their gradients and changes (a later parameter's update is sized by its own term, not one passed through). A
+    forward row's reading stays in `Derivation.stated`: its output's size reaches every rule."""
     return {name for key, op in charging if key[1] != "forward"
             for name in upstream_params(list(op.inputs)) | ({op.param.name} if op.param is not None else set())}
 

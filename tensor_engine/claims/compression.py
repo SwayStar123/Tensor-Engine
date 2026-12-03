@@ -273,8 +273,8 @@ READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POO
 
 def _several_slots(op, init) -> bool:
     """More than one live slot per output (one slot's J is 0): several per block (`positivity.several`), or overlap
-    (every output but the first adds the previous block's slots) over output positions known to grow."""
-    from ..counts import absolute, position_counts     # counts imports claims
+    (every output but the first adds the previous block's slots) over output positions growing on their axes."""
+    from ..counts import absolute, position_counts     # counts -> lipschitz -> claims
     if several(op.attrs["block"]):
         return True
     count = absolute(position_counts(init.graph)[op.output.name]) if op.attrs["overlap"] else None

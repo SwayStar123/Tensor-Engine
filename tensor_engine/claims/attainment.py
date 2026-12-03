@@ -312,10 +312,9 @@ class InitStructure:
         return self._met[op]
 
     def charged(self) -> dict:
-        """What attained entries rest on (`positivity.READINGS`), each with the (entry key, op) pairs charging it:
-        stated where some op of the entry's kind and role prefix (an activation's function) meets all of its structural
-        conditions and its input does not discharge it (`positivity.SYMMETRIC_READS`). Charged per op meeting the
-        conditions, whether or not a result reads the row (conservative)."""
+        """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
+        it: ops of the entry's kind and role prefix meeting its structural conditions, their input not discharging it
+        (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         found: dict = {}
         for key, reading in READINGS.items():

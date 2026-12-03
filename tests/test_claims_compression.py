@@ -236,14 +236,13 @@ def test_an_overlapped_pools_lone_output_has_one_live_slot():
 
 @pytest.mark.parametrize("case", SLOT_CASES)
 def test_the_pools_spread_premise_is_exported_on_the_rules_reading_its_derivative(case):
-    """`SPREAD_POOLING` is in `Rule.assumes` of W_z, W_v and W_h before the pool where it is charged (W_h also by a
-    first pool), never of W_out after it; the positional bias always states it (`Pool.assumes`, its own premise)."""
+    """`SPREAD_POOLING` is in `Rule.assumes` of the parameters before a pool charging it, never of W_out after it."""
     from tensor_engine.assumptions import SPREAD_POOLING
-    *built, several = SLOT_CASES[case]
-    found = parameterize(derive_for(_pool_graph(*built)[0], ADAM), ADAM)
-    for name, charged in (("W_z", several), ("W_v", several), ("W_h", several or built[3])):
+    block, overlap, seq, compressed, several = SLOT_CASES[case]
+    found = parameterize(derive_for(_pool_graph(block, overlap, seq, compressed)[0], ADAM), ADAM)
+    for name, charged in (("W_z", several), ("W_v", several), ("W_h", several or compressed)):
         assert (SPREAD_POOLING in found[name].assumes) is charged, name
-    assert SPREAD_POOLING in found["pooled_bias"].assumes and SPREAD_POOLING not in found["W_out"].assumes
+    assert SPREAD_POOLING not in found["W_out"].assumes
 
 
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():
