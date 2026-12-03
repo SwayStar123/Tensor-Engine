@@ -11,7 +11,7 @@ from tensor_engine.bound_types import lower, upper_only
 from tensor_engine.desiderata import Below, Desideratum, met, violates
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE, Affine, Var
-from tensor_engine.graph import Param
+from tensor_engine.graph import Param, along_scale
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.solve import _in_stream
 from tests.test_tied_head_gauge import shared_free
@@ -252,12 +252,27 @@ def test_a_read_with_no_attained_scale_is_checked_at_its_upper_bound():
         "nondegenerate",)
 
 
+class _Read:
+    """An enforced read stub: its upper bound and attained scale (None: no attained alternative)."""
+    enforced = True
+
+    def __init__(self, upper: Mono, attained: Mono | None):
+        self.upper, self.attained = upper, attained
+
+    def scale(self, d):
+        return self.upper
+
+    def attained_scale(self, d):
+        return self.attained
+
+
 RAYS = [(("a",), {"a=1"}), (("a", "b"), {"a=1", "b=1", "a=1, b=1"})]
 
 
-def _order_solve(monkeypatch, axes, names, desiderata, unwitnessed, violates, met, family):
-    """`_solve` over parameters ``names`` (mu in [-axes, 0], sigma 0), the desiderata built as given and the exact
-    check (``violates``), bound check (``met``) stubbed; nothing attained. The returned rules' derivation."""
+def _order_solve(monkeypatch, axes, names, desiderata, unwitnessed, violates, met, family, attained=None):
+    """`_solve` over parameters ``names`` (mu in [-axes, 0], sigma 0; each a tensor of natural scale 1 with no own
+    channel, its attained change as in ``attained``), the desiderata built as given and the exact check
+    (``violates``), bound check (``met``) stubbed. The returned rules' derivation."""
     graph = Graph()
     order, rows = [], []
     for name in names:
@@ -274,17 +289,26 @@ def _order_solve(monkeypatch, axes, names, desiderata, unwitnessed, violates, me
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
                         met={}, unwitnessed=unwitnessed)
 
+    alongs = []      # each joint ray's projected graph and its rates (`along_graph`), to map the attained changes
+
+    def along(g, rates):
+        alongs.append((g.along(rates), rates))
+        return alongs[-1][0]
+
     def evaluated(g, scales, assumptions, factors, unsettled=False):
+        rates = next((r for projected, r in alongs if projected is g), None)
         return solve.Derivation(g, assumptions, {name: SimpleNamespace(mu=scales[name].mu, sigma=scales[name].sigma,
                                                                        grad=Mono()) for name in names},
-                                {}, {}, {}, {})
+                                dict.fromkeys(names, Mono()), dict.fromkeys(names), dict.fromkeys(names), {},
+                                attained_delta={name: m if rates is None else along_scale(m, rates)
+                                                for name, m in (attained or {}).items()})
 
     monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "_violates", violates)
-    monkeypatch.setattr(solve, "_attained", lambda item, d, weights: False)
     monkeypatch.setattr(solve, "_met", met)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
+    monkeypatch.setattr(solve, "along_graph", along)
     return solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(desiderata=family), (), {}, set(),
                                                         {}, {}, frozenset(), couplings=len(axes) > 1))
 
@@ -327,20 +351,26 @@ def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, 
 
 
 @pytest.mark.parametrize("axes, rays", RAYS)
-def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens_it(monkeypatch, axes, rays):
-    """w's own change attained at width^-1 beside an upper-only term bounded by 1: the exact check reads the change
-    bound, so the order's point passes, yet it meets the row only through the upper-only term. It is opened at its
-    necessary condition on every ray, moving no rule."""
-    row = _own_row([Affine(Mono.of(width=-1), ())])
+@pytest.mark.parametrize("opened", [True, False])
+def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens_it(monkeypatch, axes, rays, opened):
+    """w's own change attained at the axes' product^-1 (below its natural scale on every ray of them) beside an
+    upper-only term bounded by 1: the exact check reads the change bound, so the order's point passes, yet it meets the
+    row only through the upper-only term. It is opened at its necessary condition on every ray, moving no rule. With
+    the attained change at 1 (`desiderata.attained`) the row is met outright: nothing is opened."""
+    change = Mono.of(**{axis: -1 for axis in axes}) if opened else Mono()
+    row = _own_row([Affine(change, ())])
     assert row.partial
 
     def violates(d, reads, exempt, assumptions, weights, opened=()):     # the change bound reaches the threshold
         return () if _at_bound(d, weights) else ("non_lazy",)
 
     d = _order_solve(monkeypatch, axes, ["w"], (row,), (), violates, lambda item, d, weights: _at_bound(d, weights),
-                     ("non_lazy",))
+                     ("non_lazy",), {"w": change})
     assert d.params["w"].mu == Mono() and not d.unmet() and not d.coupled_unmet and not d.enforced
-    _conditional(d, rays, row.at_bound)
+    if opened:
+        _conditional(d, rays, row.at_bound)
+    else:
+        assert not d.opened
 
 
 @pytest.mark.parametrize("axes, rays", RAYS)
@@ -349,7 +379,8 @@ def test_a_kept_orders_point_still_reports_the_rows_it_meets_at_their_bound(monk
     too: the order's point is kept (unresolved), and the own-change row it meets at its bound stays conditional; the
     failing read is unmet, not conditional."""
     row = _own_row()
-    read = Desideratum.of("nondegenerate", "r read", lower([Affine.var(Var("mu", "r"))], "r read"), Below(), "r")
+    read = Desideratum.of("nondegenerate", "r read", lower([Affine.var(Var("mu", "r"))], "r read"), Below(),
+                          _Read(ONE, Mono.of(**{axis: -1 for axis in axes})))
 
     def violates(d, reads, exempt, assumptions, weights, opened=()):
         return ("nondegenerate",)
@@ -400,20 +431,6 @@ def test_an_exempt_tensors_opened_row_is_checked_at_its_change_bounds():
     assumptions, weights = SimpleNamespace(desiderata=("non_lazy",)), {"width": Fraction(1)}
     assert violates(d, (), (name,), assumptions, weights) == ()
     assert violates(d, (), (name,), assumptions, weights, (row,)) == ("non_lazy",)
-
-
-class _Read:
-    """An enforced read stub: its upper bound and attained scale (None: no attained alternative)."""
-    enforced = True
-
-    def __init__(self, upper: Mono, attained: Mono | None):
-        self.upper, self.attained = upper, attained
-
-    def scale(self, d):
-        return self.upper
-
-    def attained_scale(self, d):
-        return self.attained
 
 
 @pytest.mark.parametrize("upper, attained", [(ONE, Mono.of(width=-1)), (ONE, None), (Mono.of(width=-1), None),

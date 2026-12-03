@@ -1354,23 +1354,38 @@ def _rays(d) -> dict[str, dict[str, Fraction]]:
 
 
 def _met_at_bound_only(d) -> dict[str, set[str]]:
-    """By ray, the desiderata met only at their bound, read off the graph's desiderata build and the evaluated
-    exponents (not the solve's records, though through the engine's own build and reads): the non-lazy rows with no
-    witnessed term, each tensor's change reading only a one-sided gradient's update or inputs with no attained change
-    (met by the order's point at their bound); and the enforced reads whose attained scale vanishes along the ray while
-    their upper bound holds (failed by the order's point, met by the necessary system's only at their bound)."""
-    zero = {name for name, p in d.graph.params.items() if p.zero_init}
-    built = solve.build(d.graph, solve.resolve_assumptions(d.graph, d.assumptions), {}, zero, {}, True)
-    weak, open_members = set(d.unattained_grads[0]), set(d.unattained_non_lazy())
-    for row in built.unwitnessed:
-        op = d.graph.tensors[row.subject].producer
-        assert row.family == "non_lazy" and row.subject in open_members, row.why
-        assert (op.param.name in weak if op.param is not None else all(
-            d.attained_delta.get(t.name) is None for t in op.inputs if d.delta.get(t.name) is not None)), row.why
-    own = {row.why for row in built.unwitnessed}
-    reads = [row for row in built.desiderata if row.family == "nondegenerate"]
-    found = {ray: own | {row.why for row in reads if (attained := row.subject.attained_scale(d)) is not None
-                         and attained.at(rates) < 0 <= row.subject.scale(d).at(rates)}
+    """By ray, the desiderata met only at their bound, walked from the graph and read off the evaluated scales (no
+    desiderata build): each computed tensor outside the streams whose change no witnessed term reaches (its op's
+    parameter has a one-sided gradient, `Derivation.unattained_grads`, so its own change is an upper bound; or a
+    parameter-free op whose changed inputs are all streams, whose change has no attained form, or such ops), not exempt,
+    whose attained change misses its natural scale while its change bound reaches it (met by the order's point at its
+    bound); and the enforced reads whose attained scale vanishes along the ray while their upper bound holds (failed by
+    the order's point, met by the necessary system's only at their bound)."""
+    weak, exempt = set(d.unattained_grads[0]), set(d.exempt)
+    own_bound, inherited = set(), set()
+    for op in d.graph.ops:
+        changed = [t for t in op.inputs if d.delta.get(t.name) is not None]
+        if op.param is not None and op.param.name in weak:
+            own_bound.add(op.output.name)
+        elif op.param is None and not solve._in_stream(op) and changed and all(
+                t.name in inherited or t.producer is not None and solve._in_stream(t.producer) for t in changed):
+            inherited.add(op.output.name)
+    unwitnessed = own_bound | inherited
+
+    def bound_only(name, rates) -> bool:
+        natural = min(d.forward[name].at(rates), Fraction(0))
+        attained, own = d.attained_delta.get(name), d.attained_own.get(name)
+        budget = d._own_budget(name)
+        return (not (attained is not None and attained.at(rates) >= natural and (
+                    d.own[name] is None or own is not None and (own + budget).at(rates) >= natural))
+                and d.delta[name].at(rates) >= natural
+                and (d.own[name] is None or (d.own[name] + budget).at(rates) >= natural))
+
+    found = {ray: {f"{name}'s own change is not below its init scale" for name in unwitnessed
+                   if d.delta.get(name) is not None and name not in exempt and bound_only(name, rates)}
+             | {f"{'parameter ' if read.parameter else ''}{read.tensor} is Theta(1) in training (read by {read.op})"
+                for read in d.reads if read.enforced and (attained := read.attained_scale(d)) is not None
+                and attained.at(rates) < 0 <= read.scale(d).at(rates)}
              for ray, rates in _rays(d).items()}
     return {ray: rows for ray, rows in found.items() if rows}
 
@@ -1391,11 +1406,19 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "conditional",
                                                       "unchecked", "vanishing"}, "\n".join(map(str, findings))
     opened = {ray: {item.why for item in opening.items} for ray, opening in derivation.opened.items()}
-    assert opened == _met_at_bound_only(derivation) and bool(opened) is (arch == "deepseek")
-    conditional = {finding.reason.partition(": met only where")[0]: finding.scaling.removeprefix("on the rays ")
+    assert opened == _met_at_bound_only(derivation)
+    own = {ray: [item for item in opening.items if item.family == "non_lazy"] for ray, opening in derivation.opened.items()}
+    reads = {ray: {item.why for item in opening.items if item.family == "nondegenerate"}
+             for ray, opening in derivation.opened.items()}
+    # DeepSeek: 50 own-change rows (one per init term) over 41 tensors on every ray; three reads on the width rays only
+    assert {ray: (len(rows), len({item.why for item in rows})) for ray, rows in own.items()} == (
+        dict.fromkeys(_rays(derivation), (50, 41)) if arch == "deepseek" else {})
+    assert {ray: len(rows) for ray, rows in reads.items() if rows} == (
+        {ray: 3 for ray in _rays(derivation) if "width" in ray} if arch == "deepseek" else {})
+    conditional = {finding.reason.partition(": met only where")[0]: finding.scaling
                    for finding in findings if finding.kind == "conditional"}
     assert sum(finding.kind == "conditional" for finding in findings) == len(conditional)    # one per desideratum
-    assert conditional == {why: "; ".join(ray for ray in opened if why in opened[ray])
+    assert conditional == {why: "on the rays " + "; ".join(ray for ray in opened if why in opened[ray])
                            for why in set().union(*opened.values())}
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
