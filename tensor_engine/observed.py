@@ -4,7 +4,7 @@ first consumer. A difference from the trace leaves a node unread: a call's key, 
 site its value passes through (in order, with their arguments, layouts and lineage), or an operand a hook delivers in
 place of its caller's. Every op on a value's storage tells how the forward uses it, through its views and its copies and
 casts (`COPIES`, `VIEWS`): read narrowed where a cast rounds it; written, used both ways, or changed otherwise (a cast
-to an integer, two roundings, a view of its bits as another dtype), unread. Rounding inside a kernel (TF32) or on a
+to an integer, two roundings, a view of its bits as another real dtype), unread. Rounding inside a kernel (TF32) or on a
 tensor without its own storage (a wrapper subclass) refuses all."""
 from __future__ import annotations
 
@@ -308,9 +308,9 @@ class _Uses(TorchDispatchMode):
     storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
     operand's at its cast, `_through`; a copy losing values past a rounding, or a view of its bits as another real
     dtype, even unused or made by its producer: `LOSSY`; any other: read as passed, None, and at each narrower floating
-    result's dtype too: an op of no known semantics may round it so). Assumed, not seen: an integer operand of an op
-    with a floating result is an index, read as passed (one promoted past the float's exact range is missed). While
-    ``paused`` (the observer's own copies) only allocations count."""
+    result's dtype too, `LOSSY` if complex: an op of no known semantics may round it so). Assumed, not seen: an
+    integer operand of an op with a floating result is an index, read as passed (one promoted past the float's exact
+    range is missed). While ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -358,7 +358,8 @@ class _Uses(TorchDispatchMode):
             else:
                 found = set()
                 if fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
-                    found |= {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))}
+                    found |= {None, *(LOSSY if x.is_complex() or r.is_complex() else r.dtype for r in fresh
+                                      if _narrower(x.dtype.to_real(), r.dtype.to_real()))}
                 if any(_storage(r) == _storage(x) and r.dtype.to_real() != x.dtype.to_real() for r in outputs):
                     found.add(LOSSY)
                 self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)

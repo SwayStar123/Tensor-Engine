@@ -355,6 +355,42 @@ class _Rotated(nn.Module):
         return self.lin(torch.view_as_real(rotated).flatten(-2))
 
 
+class _ComplexSum(nn.Module):
+    """The kept value viewed as complex pairs, summed at a narrower complex dtype."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        summed = torch.view_as_complex(self.keep(x).reshape(1, 2, 2)).cumsum(1, dtype=torch.complex64)
+        return self.lin(torch.view_as_real(summed).flatten(-2))
+
+
+def test_an_op_narrowing_a_complex_view_leaves_its_value_unread():
+    """Reviewer's case: an FP64 value viewed as complex pairs and summed at complex64 is used at FP32, but narrowing
+    was weighed on floating dtypes only, so it read as passed."""
+    forward = _read(_ComplexSum(), torch.randn(1, 4, dtype=torch.float64), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
+class _Widened(nn.Module):
+    """The kept complex value's bits viewed as FP64 before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(self.keep(x).view(torch.float64).float())
+
+
+def test_a_complex_view_as_another_real_dtype_leaves_it_unread():
+    """The refusing side of complex views: complex64 viewed as FP64 rereads its bits."""
+    forward = _read(_Widened(), torch.randn(1, 4, dtype=torch.complex64), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
 def test_a_view_as_complex_pairs_reads_its_value_as_passed():
     """Reviewer's case: a view of a value as complex pairs of its own dtype, as rotary embeddings take, keeps its
     numbers but was refused as a reinterpretation of its bits."""
