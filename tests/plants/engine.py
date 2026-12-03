@@ -39,8 +39,7 @@ from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives import softmax
-from tensor_engine.primitives.softmax import (causal_narrows, check_rows, row_count, sink_count, sink_mean_count,
-                                              sink_noise_count)
+from tensor_engine.primitives.softmax import _proved_min, causal_narrows, check_rows, row_count
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine.rulelang import NOTHING, ONE_, Attr, Input, Need, RuleSet, Under, semantics
@@ -602,10 +601,9 @@ def _unproved(count, fact: str):
         return count("causal", Mono.of(seq=1), ONE)
 
 
-def _rows_on_ray(queries: Mono):
-    """`check_rows` on a causal attention over ``seq`` keys and ``queries`` (`_shaped`), along seq shrinking (rate
-    -1)."""
-    return check_rows(_shaped(queries).along({"seq": Fraction(-1)}))
+def _rows_on_ray(rate: Fraction):
+    """`check_rows` on a causal attention of four fixed queries over ``seq`` keys (`_shaped`), along seq at ``rate``."""
+    return check_rows(_shaped(ONE).along({"seq": rate}))
 
 
 def _rows_recorded(queries: tuple[int, Mono]):
@@ -657,19 +655,16 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.softmax:row_count": Plant(
         lambda: _unproved(row_count, "causal_rows"), lambda: row_count("causal", Mono.of(seq=1), ONE),
         raises=DerivationError),
-    "tensor_engine.primitives.softmax:sink_count": Plant(
-        lambda: _unproved(sink_count, "causal_sink_rows"), lambda: sink_count("causal", Mono.of(seq=1), ONE),
-        raises=DerivationError),
-    "tensor_engine.primitives.softmax:sink_noise_count": Plant(
-        lambda: _unproved(sink_noise_count, "causal_sink_noise"),
-        lambda: sink_noise_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
-    "tensor_engine.primitives.softmax:sink_mean_count": Plant(
-        lambda: _unproved(sink_mean_count, "causal_sink_mean"),
-        lambda: sink_mean_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
-    # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray; two queries recorded
+    # each sink aggregate's fact missing
+    "tensor_engine.primitives.softmax:_proved_min": tuple(
+        Plant(lambda fact=fact: _unproved(lambda mask, keys, queries: _proved_min(fact, keys, queries), fact),
+              lambda fact=fact: _proved_min(fact, Mono.of(seq=1), ONE), raises=DerivationError)
+        for fact in ("causal_sink_rows", "causal_sink_noise", "causal_sink_mean")),
+    # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray (clean: over growing
+    # keys, the count ONE on both); two queries recorded
     # after a build over T of them; the sequence axis one no trace read
     "tensor_engine.primitives.softmax:check_rows": (
-        Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)), raises=DerivationError),
+        Plant(lambda: _rows_on_ray(Fraction(-1)), lambda: _rows_on_ray(Fraction(1)), raises=DerivationError),
         Plant(lambda: _rows_recorded((2, ONE)), lambda: _rows_recorded((4, Mono.of(seq=1))), raises=DerivationError),
         Plant(lambda: _rows_blind(frozenset({"seq"})), lambda: _rows_blind(frozenset({"tokens"})),
               raises=DerivationError)),
