@@ -90,6 +90,10 @@ QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projectio
 # span the whole width: no copies)
 QK_NORM_ONE_SIDED = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq"))
 QWEN3_NORMED = own_changes("mul_6", "mul_8")        # the per-head q / k norm gains' products
+# the parameter-free normalisations' own changes: partly witnessed (their input's change has an unattained part), met
+# by the order's point only at their bound
+LLAMA_NORMS = own_changes("rms_norm", "rms_norm_1", "rms_norm_2")
+QK_NORMED_NORMS = own_changes("rms_norm", "rms_norm_3", "rms_norm_4")
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
@@ -104,6 +108,8 @@ MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its traine
 # with experts growing too, the coupled joint-ray derivation fails its evaluation (the stream sweep stops unconverged),
 # so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`)
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
+# on the width rays kept at the order's point (`unresolved`), the router's read it still meets at its upper bound
+ROUTER_READ = ("conditional", (), f"{ROUTER} is Theta(1) in training (read by router_probs)")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
 # with `training=` (gamma_D unasserted) the duration factors of lr and weight decay are undetermined, so the members'
@@ -134,8 +140,8 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
 def normalized_experts(*one_sided, conditional=()):
-    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *conditional, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-            *undetermined(DENSE, (*EXPERTS, ROUTER))]
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *conditional, HELD_ROUTER, *ROUTED_GAUGES,
+            *QK_NORM_GAUGES, *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -169,7 +175,7 @@ def sigmoid_gauges(attention: tuple) -> list:
 
 
 GLM_ATTENTION = tuple(f"{p}_proj" for p in "koqv")
-GLM_NORM = own_changes("rms_norm_2")      # its q / k norm's own change
+GLM_NORM = LLAMA_NORMS      # its pre-attention, pre-MLP and q / k norms' own changes
 GLM_FINDINGS = sigmoid_routed(GLM_ATTENTION, GLM_NORM)
 # GLM-4-MoE's dense parameters: the shared expert's, no q / k norms
 GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
@@ -187,12 +193,16 @@ EVERY = "every coefficient"
 WIDTH_RAYS, EXPERT_RAYS = ("depth=1, width=1", "width=1"), ("depth=1, width=1", "experts=1, width=1", "width=1")
 
 
+QWEN3_CONDITIONAL = [ROUTER_READ, *QWEN3_NORMED, *QK_NORMED_NORMS]
+OLMOE_CONDITIONAL = [ROUTER_READ, *QK_NORMED_NORMS]
+
+
 def unresolved(rays: tuple[str, ...]) -> list:
     return [("unresolved", EVERY, f"the order's point kept on the ray {ray}") for ray in rays]
 
 
 EXPECTED = {
-    "hf_llama": LLAMA_GAUGES,
+    "hf_llama": [*LLAMA_NORMS, *LLAMA_GAUGES],
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
     "timm_convnext_target": [("finite_width", (p,)) for p in CONVNEXT_WIDE],
     "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
@@ -200,6 +210,8 @@ EXPECTED = {
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
     "hf_vit_fixed_heads": [*unresolved(WIDTH_RAYS),
                            ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+                           ("conditional", (), "attn_output_scores is Theta(1) in training (read by "
+                                               "attn_output_probs)"),
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
     "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
@@ -209,26 +221,30 @@ EXPECTED = {
                               for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES, TIMM_REDUNDANT],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
     "timm_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", ("model.blocks.0.attn.qkv.weight",)),
+                             ("conditional", (), "scaled_dot_product_attention_scores is Theta(1) in training"),
                              TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
     "hf_gpt2": [GPT2_REDUNDANT],
-    "hf_mixtral": [*unresolved(WIDTH_RAYS), MARGIN, MOE_GAUGES[0], ("gauge", (
+    "hf_mixtral": [*unresolved(WIDTH_RAYS), MARGIN, ROUTER_READ, *LLAMA_NORMS, MOE_GAUGES[0], ("gauge", (
         MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "mlp.experts.down_proj",
             *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, *QWEN3_NORMED, *ROUTED_GAUGES,
+    "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, ROUTER_READ, *QWEN3_NORMED,
+                     *QK_NORMED_NORMS, *ROUTED_GAUGES,
                      *QK_NORM_GAUGES],
-    "hf_olmoe": [OLMOE_PADDING, *unresolved(WIDTH_RAYS), MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED, conditional=QWEN3_NORMED)],
-    "hf_qwen3_moe_normalized_experts": [*unresolved(EXPERT_RAYS), *normalized_experts(QK_NORM_ONE_SIDED,
-                                                                                      conditional=QWEN3_NORMED)],
-    "hf_olmoe_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *raw_experts()],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *normalized_experts()],
+    "hf_olmoe": [OLMOE_PADDING, *unresolved(WIDTH_RAYS), MARGIN, ROUTER_READ, *QK_NORMED_NORMS, *ROUTED_GAUGES,
+                 *QK_NORM_GAUGES],
+    "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED, conditional=QWEN3_CONDITIONAL)],
+    "hf_qwen3_moe_normalized_experts": [*unresolved(EXPERT_RAYS), *normalized_experts(
+        QK_NORM_ONE_SIDED, conditional=QWEN3_CONDITIONAL)],
+    "hf_olmoe_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *raw_experts(conditional=OLMOE_CONDITIONAL)],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS),
+                                    *normalized_experts(conditional=OLMOE_CONDITIONAL)],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj"),
-                                     own_changes("rms_norm_2", "rms_norm_3")),
+                                     own_changes("rms_norm", "rms_norm_2", "rms_norm_3")),
     "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
