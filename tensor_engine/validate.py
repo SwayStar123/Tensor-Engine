@@ -195,7 +195,8 @@ def t_isf(q: float, df: float) -> float:
 class Deviation:
     """A known deviation of a measured slope that no derived bound (`bounds`) allows: open on ``side`` in every run of
     its case or test (UPPER: below the exponent, LOWER: above), its closed side gated as a bound's, and seen (beyond the
-    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis. ``rests_on``: only
+    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis; ``optimizer``: only
+    in a case's runs under that optimizer (`ConformanceCase.optimizers`). ``rests_on``: only
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
@@ -207,6 +208,7 @@ class Deviation:
     side: str
     why: str
     axis: str | None = None
+    optimizer: str | None = None
     rests_on: Stated | None = None
     offset: float | None = None
     cap: float | None = None
@@ -564,7 +566,7 @@ class ConformanceCase:
         checks = conformance(graph, optimizer, axis, allowance=self.allowance, **kwargs)
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
-        return expect(checks, self.deviations(), axis)
+        return expect(checks, [d for d in self.deviations() if d.optimizer in (None, optimizer.name)], axis)
 
 
 # A stated margin over a need measured on one seed set, not derived: the need scales with the slopes' variance, whose

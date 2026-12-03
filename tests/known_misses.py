@@ -250,6 +250,10 @@ MISSES: tuple[Miss, ...] = (
            _SELECTED_TODO)
       for quantity, name in (("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                              *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
+    Miss("primitive deviations", ("depth_read", "width", "delta", "unembed"), "-0.44 ± 0.020 against 0 (Muon)",
+         "led by its input's change at these widths; Muon's own row crosses its rank reading's crossover at 2x the base "
+         "width, so the dropped-term floor that derives it under Adam (`validate.dropped_term_led`) is not read",
+         "findings 2026-12-03 'A change row led by its input's change is floored at its dropped term'"),
     Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),
          "-0.6 to -0.7 against the engine's 0",
          "the read's change from its scores lies in the span of the memory's few values, overlapping W_out's rows only "

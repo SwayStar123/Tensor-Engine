@@ -496,7 +496,8 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
-    recorded entries; along width, the final gain's gradient mean the plain pre-norm transformer shows too. Its 2-8 blocks are
+    recorded entries; along width, the final gain's gradient mean the plain pre-norm transformer shows too, and under
+    Muon the head's change. Its 2-8 blocks are
     below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
     there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
     from ..validate import ConformanceCase, Miss
@@ -509,6 +510,9 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
 _ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
+# the head's change under Muon, which Adam's runs read as floored (`validate.dropped_term_led`)
+HEAD_CHANGE = ("the head's change is led by its input's change at these widths (-0.44 against 0); its own row crosses "
+               "its rank reading's crossover at 2x the base width, so the dropped-term floor is not read")
 _DEPTH_MISS = ("at 2-8 blocks the attention reads' queries' gradients sit above their finite-depth predictions "
                "(`state_direction_bends`), `read_attn0` by +0.31 ± 0.06 and `read_attn1` by +0.19 (an attention "
                "branch's backward gain and its positions' dependent gradients are not derived); block 1's attention "
@@ -701,7 +705,7 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
     (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its
     sign, `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
-    ``kwargs``)."""
+    ``kwargs``) and under Muon the head's change (`HEAD_CHANGE`)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
@@ -716,4 +720,5 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
-    return (depth if "depth" in axes else ()) + final_gain_mean(g, ADAM, kwargs)
+    return ((depth if "depth" in axes else ()) + final_gain_mean(g, ADAM, kwargs)
+            + (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width", optimizer="muon"),))
