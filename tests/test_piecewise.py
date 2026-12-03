@@ -19,6 +19,7 @@ from tensor_engine.bound_types import lower
 from tensor_engine.bounds import LOWER, UPPER, bounds
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
+from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
                                            slow_stream, transformer, two_stage_stack)
 from tensor_engine.primitives.route import moe_block
@@ -862,9 +863,11 @@ def _stack_gate(graph, optimizer, base, base_depth=None):
     ratios = (1, 2, 4, 8)
 
     def gate(axis, deviations=()):
+        """``deviations``: a tuple, or one computed from the run's unexpected checks."""
         checks = validate.conformance(graph, optimizer, axis, ratios=ratios, base=base, base_depth=base_depth,
                                       seeds=STACK_SEEDS, derivation=d)
-        checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
+        checks = [c for c in checks if c.quantity in ("delta", "forward")]
+        checks = validate.expect(checks, deviations(checks) if callable(deviations) else deviations, axis)
         changes = {(c.quantity, c.name) for c in checks if c.quantity == "delta"}
         assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
             validate.first_step_eps_crossed(d, optimizer, axis, ratios).keys() & changes
@@ -894,7 +897,7 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     fan_out^1/2 / fan_in). Executed (Adam): along ``ffn`` every forward and change conforms; along width the crossed
     projections' forwards conform but their changes fall (slopes -0.4 to -0.55 at widths 32-256), as HDiT's merge
     does (its open crossover, docs/todo.md); the derivation marks some of those changes upper bounds itself (they rest on
-    upper_only terms), and only the others are declared."""
+    upper_only terms, or the run floors them at their dropped term), and only the others are declared."""
     d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
@@ -903,12 +906,16 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     names = ("W_up0", "act0", "W_down0")
     marked = {name for (quantity, name), bound in bounds(gate.derivation, gate.derivation, "width", None).items()
               if quantity == "delta" and bound.side == UPPER}
-    crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
-                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
-                    for name in names if name not in marked)
-    assert crossed
+
+    def crossed(checks):        # less the rows the run floors at their dropped term (`validate.dropped_term_led`)
+        floored = {c.name for c in checks if c.quantity == "delta" and c.bound is not None
+                   and c.bound.stated is UNIT_CROSSOVER_CONSTANT}
+        return tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
+                                        "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
+                     for name in names if name not in marked | floored)
     gate("ffn")
-    assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
+    width = gate("width", deviations=crossed)
+    assert crossed(width) and validate.stale([width], crossed(width), STACK_SIZES) == []
 
 
 TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}

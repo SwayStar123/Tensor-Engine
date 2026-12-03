@@ -2599,6 +2599,15 @@ def _loosened(kind, rule, sign, axis, base_d) -> set[tuple[str, str]]:
     return outputs if outputs and all(key in found and found[key].side == side for key in outputs) else set()
 
 
+_expect = validate.expect
+
+
+def _redundant(dev, checks) -> bool:
+    """Whether a derived bound of ``checks`` already opens ``dev``'s side of its row."""
+    return any((c.quantity, c.name) == (dev.quantity, dev.name) and c.bound is not None and c.bound.side == dev.side
+               and not dev.derived for c in checks)
+
+
 def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     """Whether this run detects the shifted rule, and any unexplained silence. Bypass the separately tested
     homogeneity guard on certified forward rules so the numerical detector runs."""
@@ -2607,6 +2616,10 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
         if rule == "forward" and kind in CERTIFIED_FORWARD:
             patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
+        # the mutant's derivation may bound a row the shipped run lists a deviation on, side for side: that listing is
+        # then redundant (`expect` refuses it), so it is dropped, which leaves every row's open sides unchanged
+        patch.setattr(validate, "expect", lambda checks, deviations, axis: _expect(
+            checks, [dev for dev in deviations if not _redundant(dev, checks)], axis))
         try:
             checks, d = _recorded(measure)
         except DerivationError:
