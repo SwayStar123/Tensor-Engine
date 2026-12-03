@@ -495,7 +495,7 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
                                     "exceeds their value")
         predicted = 0.0
         if rms is not None:
-            qs = [rms[name][layer] ** 2 for name, layer in names]
+            qs = [rms[name][layer] * rms[name][layer] for name, layer in names]   # overflows to inf, refused below
             for (name, _), q, off in zip(names, qs, zero):
                 if not off and not (math.isfinite(q) and q >= MIN_KERNEL):
                     return Undetermined(f"the predicted limit mean square {q} of {name!r} is not a representable "
@@ -689,7 +689,7 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
     classes = []
     for v in sorted(set(values), key=lambda v: -1 if v is None else v):
         try:
-            rms = predict(() if v is None else ((x.name, v),))
+            q = predict(() if v is None else ((x.name, v),))[tensor.name][layer] ** 2
             s0 = _spread(abs(float(a)) * base * (1.0 if v is None else math.sqrt(v)))
             out = USED_ONCE_INIT_RATE.evaluate(
                 sigma=[s0] + [_spread(abs(sigma))] * (count - 1), lipschitz=[0] + [lip] * (count - 1), weights=weights,
@@ -697,8 +697,7 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
         except (DerivationError, ValueError, OverflowError, FloatingPointError, MemoryError) as error:
             return Undetermined(f"the engine's prediction or the limit constants cannot be evaluated at this scale: "
                                 f"{error}")
-        classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],
-                              rms[tensor.name][layer] ** 2))
+        classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0], q))
     notes = [f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite Gauss-Legendre "
              "quadrature at the middle of the interval plus a Lipschitz radius "
              f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)"]
