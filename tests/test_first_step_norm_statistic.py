@@ -128,6 +128,14 @@ def test_the_radial_floor_bounds_the_share_the_backward_leaves(eps):
     rho = (rows.square().mean(-1).min() / eps).item()
     radial, left, kept = _radial_share_and_kept(rows, eps, cotangent)
     assert 0 < left <= radial / ((1 + rho) ** 3 * eps * kept)
+    # the engine's at-mean kept (convex in m, so at most the sampled one by Jensen) keeps the bound
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1, base_size=32), encoding="dense")
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: 32), state=lambda premise: None)
+    rule = Norm().first_step(graph.norm(x, "norm", gain=False, eps=eps).producer, [Stat(1.0)], None, sc)
+    g = Stat(cotangent.square().mean().sqrt().item(), radial=radial, projected=True)
+    at_mean = (rule.backward(g)[0].rms / g.rms) ** 2
+    assert at_mean <= kept and left <= radial / ((1 + rho) ** 3 * eps * at_mean)
     rows[0] *= 1e-6
     radial, left, kept = _radial_share_and_kept(rows, eps, cotangent)
     assert left > radial / ((1 + rho) ** 3 * eps * kept)
@@ -162,6 +170,7 @@ def test_a_fluctuating_divisor_reads_the_radial_share_at_its_mean_under_the_stat
     # an epsilon not negligible against the moment leaves the share unknown
     rule = Norm().first_step(graph.norm(x, "wide", gain=False, eps=0.1).producer, [Stat(0.5)], None, sc)
     assert rule.backward(Stat(1.0, radial=1.0, projected=True))[0].radial is None
+    assert [premise.name for premise in stated].count("normalisation radial floor") == 1
 
 
 def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():

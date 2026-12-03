@@ -75,8 +75,8 @@ def radial_floor_premise(name: str, rho: float) -> Stated:
     return Stated(
         "normalisation radial floor",
         f"{name}: at init every group's normalising moment is at least {rho:.3g} times its epsilon, so its backward "
-        "leaves within 1e-6 (relative) of the at-mean radial share (`radial_floor_ratio`). A group nearer its floor "
-        "can keep all of its radial part.")
+        "leaves at most 1e-6 of the incoming radial share (`radial_floor_ratio`). A group nearer its floor can keep "
+        "all of its radial part.")
 
 
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
@@ -873,7 +873,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                       and rho * eps <= ms):
                     # a fluctuating divisor of underived law (chi^2 rows reach m = 0): the at-mean reading, within
                     # FIXED_EPS^2 of g's share under a stated group floor
-                    sc.state(radial_floor_premise(op.output.name, rho))
+                    if rho > 0:     # rho = 0: m >= 0 always holds
+                        sc.state(radial_floor_premise(op.output.name, rho))
                     radial = (1 - r) ** 2 * g.radial
             return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
 

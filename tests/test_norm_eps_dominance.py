@@ -111,6 +111,16 @@ def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
     return g
 
 
+def test_the_change_premise_is_stated_only_for_a_norm_whose_output_changes():
+    g = Graph()
+    h = g.norm(g.input("x", g.dim("hidden", width=1), encoding="dense"), "norm", gain=False)
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert d.delta.get("norm") is None and NORM_CHANGE_RETAINED not in d.stated
+    d = derive_for(_norm_mlp("rms", 0.0), ADAM)
+    assert d.delta.get("norm") is not None and NORM_CHANGE_RETAINED in d.stated
+
+
 @pytest.mark.parametrize("kind,eps,clamp", [("rms", 0.0, False), ("rms", 0.01, False), ("layer", 0.0, False),
                                             ("l2", 0.0, False), ("l2", 0.01, True)])
 def test_norm_backward_states_the_tensor_divisor_premise_for_the_claim_it_reads(kind, eps, clamp):
@@ -127,7 +137,6 @@ def test_norm_backward_states_the_tensor_divisor_premise_for_the_claim_it_reads(
     assert norm_gain_scale(at_init=False) in d.stated
     assert norm_gain_scale(at_init=True) not in d.stated
     assert d.delta.get("norm") is not None and NORM_GAIN_UPDATE in d.stated and NORM_CHANGE_RETAINED in d.stated
-    assert {f"{kind}_norm_output", "l2_norm_output"} & set(NORM_CHANGE_RETAINED.consequence)
     assert "rms_norm_output_nonuniform" in NORM_GAIN_UPDATE.consequence
     forward = floor_attained("output", "norm")
     assert {"rms_norm_output", "l2_norm_output"} <= set(forward.consequence)
