@@ -107,13 +107,13 @@ def _decoded(readings) -> dict[str, CheckReading]:
             for check, found in readings.items()}
 
 
-def source(cfg, commit: str, edits: str, data: str, device) -> dict:
-    """What two runs share for one's reading to be evidence for the other's coefficients: the engine (its key), the
-    code, the seed and init, the data (``data``: its training split's identity) and its order, and the executed path
-    (device type, autocast, executors)."""
+def source(cfg, commit: str, edits: str, data: str, device, world: int) -> dict:
+    """What two runs share for one's reading to be evidence for the other's coefficients: the engine (its key, the
+    window length included), the code, the seed and init, the data (``data``: its training split's identity) and its
+    order, and the executed path (device type and autocast, the parameters' dtype in the forward, executors)."""
     return {"engine": repr(arms._engine_key(cfg)), "commit": commit, "edits": edits, "seed": cfg.seed,
             "nested_init": cfg.nested_init, "data": data, "device": torch.device(device).type,
-            "dense_moe": cfg.dense_moe_benchmark}
+            "param_dtype": str(arms.param_dtype(cfg, world, device)), "dense_moe": cfg.dense_moe_benchmark}
 
 
 def same(found: dict | None, of: dict) -> bool:

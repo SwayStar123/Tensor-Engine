@@ -487,7 +487,7 @@ def main(path):
     # an engine arm's premises are read on its own first forwards (`premises`), before any wrapper shards the model
     reader = premises.reader(cfg, model, device) if engine_arm else None
     commit, edits = git_commit(), git_edits()
-    source = premises.source(cfg, commit, edits, train.identity, device) if engine_arm else None
+    source = premises.source(cfg, commit, edits, train.identity, device, world) if engine_arm else None
     # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name
     names = {id(parameter): name for name, parameter in model.named_parameters()}
     groups = [{**group, "params": [names[id(parameter)] for parameter in group["params"]]}
