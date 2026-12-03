@@ -21,13 +21,13 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from ..along import Along, fixed_dims, fixed_size, flipped, or_inputs
+from ..along import UNDERIVED_MEAN, Along, checked_entries, fixed_dims, flipped, or_inputs
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -47,24 +47,58 @@ NORM_PROFILE_FLOOR = Stated(
 RESOLVED = math.sqrt(np.finfo(float).eps)
 
 
+def _reduced_axes(op) -> tuple[int, ...] | None:
+    """The input's feature axes the statistic reduces over, by position (a dim may recur: mHC's (n, n)); None where an
+    explicit reduction's layout does not place a repeated dim."""
+    over, dims = op.attrs["over"], op.inputs[0].dims
+    extents = [e for e in over.extents if isinstance(e, Dim)]
+    if over.axes is None:
+        return tuple(range(len(dims) - len(extents), len(dims)))
+    layout = layout_of(op.inputs[0])
+    features = [] if layout is None else [k for k, a in enumerate(layout) if isinstance(a, Dim)]
+    if features and [layout[k] for k in features] == list(dims):
+        return tuple(features.index(a) for a in over.executed(len(layout)) if a in features)
+    if all(dims.count(d) == 1 for d in extents):
+        return tuple(dims.index(d) for d in extents)
+    return None
+
+
 def _same_group(op, ctx) -> np.ndarray:
     """Whether two of the input's flattened fixed entries are at one coordinate of the fixed axes ``op`` does not reduce
     over (one statistic's group holds both)."""
-    reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
+    reduced, dims = _reduced_axes(op), op.inputs[0].dims
+    if reduced is None:
+        repeated = sorted({d.name for d in dims if dims.count(d) > 1})
+        raise DerivationError(f"norm {op.output.name}: which of its input's repeated {', '.join(repeated)} axes it "
+                              "reduces over is not placed (no layout): its groups along them are not derived")
     same = np.ones((1, 1))
-    for d in fixed_dims(op.inputs[0].dims):
-        same = np.kron(same, np.ones((ctx.size(d),) * 2) if d.name in reduced else np.eye(ctx.size(d)))
+    for k, d in enumerate(dims):
+        if not d.size.powers:
+            same = np.kron(same, np.ones((ctx.size(d),) * 2) if k in reduced else np.eye(ctx.size(d)))
     return same
 
 
-def _init_statistic(op, rms: float, along: Along | None, n: int, ctx) -> float:
+def _fixed_group_entries(op, ctx) -> int:
+    """The entries along fixed axes one statistic sums (its fixed reduced extents', a grouped one's share)."""
+    over = op.attrs["over"]
+    fixed = fixed_dims(e for e in over.extents if isinstance(e, Dim))
+    grouped = next((e for e in over.extents if isinstance(e, Dim)), None)
+    return ctx.numel(fixed) // (over.groups if grouped in fixed else 1)
+
+
+def _init_statistic(op, rms: float, along: Along | None, n: int, ctx, state) -> float:
     """The mean square a norm of ``n`` entries divides by: an RMSNorm's is the input's; a LayerNorm's the expected
     centred one, E x^2 - E xbar^2, from the entries' derived mean and covariance along the fixed axes (the mean of
     its groups' where they differ): ms (tr C - sum of C within the groups / n) / entries, for independent entries ms
-    (1 - mean^2) (1 - 1/n) (claim `centred_mean_square`). A mean not derived is read zero."""
+    (1 - mean^2) (1 - 1/n) (claim `centred_mean_square`). A mean not derived is read zero (``state``d:
+    `UNDERIVED_MEAN`); a group of entries along fixed axes whose covariance no rule derives is refused."""
     if op.attrs["norm_kind"] != "layer":
         return rms ** 2
+    if along is None and _fixed_group_entries(op, ctx) > 1:
+        raise DerivationError(f"norm {op.output.name}: its centred mean square sums its input's entries along fixed "
+                              "axes, whose mean and covariance along them no rule derives")
     if along is None or along.mean is None:
+        state(UNDERIVED_MEAN)
         return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2, n=n)
     if along.cov is None:
         spread = 1.0 - along.mean ** 2
@@ -435,8 +469,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def dependence(self, op):
         # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
         # layer norm passes its input's cross-position correlation, which centring changes
-        # (LAYER_NORM_UNCORRELATED, stated)
-        return Dependence()
+        # (LAYER_NORM_UNCORRELATED, stated); its centring sums the entries along the fixed axes it reduces over
+        if op.attrs["norm_kind"] != "layer":
+            return Dependence()
+        dims = op.inputs[0].dims
+        reduced = _reduced_axes(op)
+        if reduced is None:     # a repeated dim not placed: every axis of a reduced fixed dim
+            names = {e for e in op.attrs["over"].extents if isinstance(e, Dim)}
+            reduced = tuple(k for k, d in enumerate(dims) if d in names)
+        return Dependence(along=tuple((0, k) for k in reduced if not dims[k].size.powers))
+
+    def carries_along(self, op, xs, operand):
+        """A LayerNorm's centred mean square reads its input's explicit covariance along them (`_init_statistic`)."""
+        along = xs[0].along
+        return op.attrs["norm_kind"] == "layer" and along is not None and along.cov is not None
 
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
@@ -683,7 +729,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
-        ms = _init_statistic(op, xs[0][0], xs[0].along, n, ctx)
+        ms = _init_statistic(op, xs[0][0], xs[0].along, n, ctx, ctx.state)
         eps = _eps(op, ctx)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
@@ -705,18 +751,22 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         independent entries' mean (a correlation about a nonzero mean is not derived), and fixed axes it does not
         reduce over get statistics of their own, which change a correlation across them. Over a fixed-size group the
         statistic ties its entries: a LayerNorm's n exchangeable independent ones sum to 0, E y_i y_j = -E y^2 /
-        (n - 1) (`EXCHANGEABLE_GROUP`); any other is not derived. Nor is anything through a gain of unknown value."""
+        (n - 1) within a group (`EXCHANGEABLE_GROUP`), 0 across groups; any other is not derived. Nor is anything
+        through a gain of unknown value."""
         layer = op.attrs["norm_kind"] == "layer"
         if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
             return None
         if op.param is not None and unknown_value(op):
             return None
         if not provenance.count_grows(op.attrs["over"].size):
-            if not layer or x.cov is not None or not _whole(op):
+            if not layer or x.cov is not None or op.attrs["over"].groups != 1 or _reduced_axes(op) is None:
+                return None
+            same = _same_group(op, ctx)
+            n = int(same[0].sum())
+            if n == 1 or not checked_entries(len(same)):
                 return None
             ctx.state(EXCHANGEABLE_GROUP)
-            n = fixed_size(op.inputs[0].dims, ctx)
-            return Along(0.0, None if n == 1 else (n * np.eye(n) - 1.0) / (n - 1))
+            return Along(0.0, (n * np.eye(len(same)) - same) / (n - 1))
         return Along(0.0) if layer and x.mean else x
 
     def init(self, op, shape, scale, ctx):
@@ -734,7 +784,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        ms = _init_statistic(op, x.rms, x.along, n, ctx)
+        ms = _init_statistic(op, x.rms, x.along, n, ctx, sc.state)
         if not ms + eps:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a zero statistic without eps")
         r = ms / (ms + eps)
@@ -1263,6 +1313,7 @@ def _feature_group(op) -> str | None:
 
 
 def _whole(op) -> bool:
-    """Whether one statistic covers all of the input's fixed axes (one group over them)."""
-    reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
-    return op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
+    """Whether one statistic covers all of the input's fixed axes (one group over them, by position)."""
+    reduced = _reduced_axes(op)
+    return (op.attrs["over"].groups == 1 and reduced is not None
+            and all(k in reduced for k, d in enumerate(op.inputs[0].dims) if not d.size.powers))

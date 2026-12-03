@@ -19,8 +19,10 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives import norm
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS, STREAM_MOMENTS, Mix
+from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -162,6 +164,83 @@ def _fixed_features() -> Graph:
     return g
 
 
+def _square(kind: str) -> Graph:
+    """mHC's (n, n) maps, a dim twice in one tensor (its axes told apart by position): ``kind`` "normed" (a LayerNorm
+    over the last n of a fresh map, each row centred apart) or "biased" (a fresh map plus a bias over the last n, one
+    draw along the first), either the weights of a read of n copies of the embedding with targets; "sinkhorn" (a
+    Sinkhorn of the biased logits, invariant to the bias's shift per column) or "rows" (a LayerNorm over the last n of
+    n copies of a fresh vector along the first, eps 1e3 as noisy_copies': each row centred is the vector's)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(e, "ln", gain=False)
+    if kind == "rows":
+        rows = g.expand(g.linear(x, (n,), "W_v"), (n, n), "rows", new=(0,))
+        g.loss(g.linear(g.norm(rows, "centred", gain=False, kind="layer", over=(n,), eps=1e3), vocab, "head"),
+               CROSS_ENTROPY)
+        return g
+    W = g.linear(x, (n, n), "W_M")
+    M = (g.norm(W, "M", gain=False, kind="layer", over=(n,)) if kind == "normed"
+         else g.bias(W, "M", dims=(n,), zero_init=False))
+    if kind == "sinkhorn":
+        B = g.sinkhorn(M, n, n, "B", eps=0.0)
+        y = g.act(g.mul(B, g.linear(x, (n, n), "V"), "scaled"), "relu", name="act")
+    else:
+        y = g.mix(M, g.expand(e, (n, d), "copies", new=(0,)), n, "read")
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _carved(consumer: str) -> Graph:
+    """A fresh map's k entries copied along a growing axis c, regrouped so that fixed axes n are carved out of c:
+    entries along them repeat, as many fixed entries as the input's. ``consumer``: "layernorm" (over the n of (d, c2,
+    n): exact copies centre to 0) or "sinkhorn" (of the (n, n) of (c2, n, n), each matrix one constant: uniform)."""
+    g = Graph()
+    vocab, d, k, n = g.dim("vocab"), g.dim("d", width=1), g.dim("k"), g.dim("n")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    if consumer == "layernorm":
+        c, c2 = g.dim("c", width=1), g.dim("c2", width=1)
+        y = g.reshape(g.expand(g.linear(x, (d, k), "W_k"), (d, k, c), "xc", new=(2,)), (d, c2, n), "regroup")
+        out = g.norm(y, "centred", gain=False, kind="layer", over=(n,))
+    else:
+        c, c2 = g.dim("c", width=1), g.dim("c2", width=1)
+        y = g.reshape(g.expand(g.linear(x, (k,), "W_k"), (k, c), "xc", new=(1,)), (c2, n, n), "regroup")
+        out = g.sinkhorn(y, n, n, "B", eps=0.0)
+    g.loss(g.linear(out, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _routed(values: str) -> Graph:
+    """Normalised top-2 of 4 sigmoid scores over fixed members: ``values`` "copies" (the embedding's: the output is the
+    embedding) or "fresh" (a fresh map's)."""
+    g = Graph()
+    vocab, d, n, k = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("k", base_size=2)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(e, "ln", gain=False)
+    scores = g.act(g.linear(x, (n,), "W_router"), "sigmoid", name="scores")
+    members = g.expand(e, (n, d), "copies", new=(0,)) if values == "copies" else g.linear(x, (n, d), "fresh")
+    g.loss(g.linear(g.route(scores, members, n, k, "routed"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _centred_unread(kind: str) -> Graph:
+    """A LayerNorm (eps 1e3: a fixed group's statistic enters at its mean) over n entries whose moments along n no rule
+    derives: ``kind`` "dropped" (dropped copies of the embedding), "paired" (the embedding concatenated with itself)
+    or "shares" (a softmax over n of a fresh map)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    if kind == "dropped":
+        x = g.dropout(g.expand(e, (d, n), "copies", new=(1,)), 0.25, "dropped")
+    elif kind == "paired":
+        col = g.reshape(e, (d, g.dim("one")), "col")
+        x = g.concat([col, col], (d, n), "pair")
+    else:
+        x = g.feature_softmax(g.linear(g.norm(e, "ln", gain=False), (d, n), "W_s"), n, "shares")
+    g.loss(g.linear(g.norm(x, "centred", gain=False, kind="layer", over=(n,), eps=1e3), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 # name: (graph, base sizes, ratios, blocks per stream)
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {"width": 1.0}, {}),
@@ -191,12 +270,21 @@ CASES = {
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
     "floored_sum": (lambda: _sum("floored"), BASE | {"d": 512}, {"width": 1.0}, {}),   # wide: its rows' spread is small
+    **{f"square_{kind}": (lambda kind=kind: _square(kind), BASE, {"width": 1.0}, {})
+       for kind in ("normed", "biased", "sinkhorn", "rows")},
+    "carved_layernorm": (lambda: _carved("layernorm"), BASE | {"d": 16, "k": 4, "c": 8, "c2": 8}, {"width": 1.0}, {}),
+    "carved_sinkhorn": (lambda: _carved("sinkhorn"), BASE | {"k": 16, "c": 16, "c2": 16}, {"width": 1.0}, {}),
+    **{f"routed_{values}": (lambda values=values: _routed(values), BASE | {"k": 2}, {"width": 1.0}, {})
+       for values in ("copies", "fresh")},
+    **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
+                          {"width": 1.0}, {}) for kind in ("dropped", "paired", "shares")},
 }
 STREAMS = ("multi_stream", "hyper_residual")
 STACKS = (*STREAMS, "attnres")
 # no stack: mup gauge only
 EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection", "gates_sum", "shifted_sum",
-         "negated_sum", "floored_sum", "centred_copies", "noisy_copies")
+         "negated_sum", "floored_sum", "centred_copies", "noisy_copies", "square_normed",
+         "square_rows", "carved_sinkhorn")
 
 
 @cache
@@ -448,3 +536,84 @@ def test_a_sinkhorn_whose_logits_the_quadrature_does_not_read_is_stated_uniform(
     read = _model("projection", False)
     read.predicted_rms(SEQ)
     assert SINKHORN_QUADRATURE in read.init_stated and UNIFORM_SINKHORN not in read.init_stated
+
+
+def test_a_square_map_s_repeated_axis_is_told_apart_by_position():
+    """A LayerNorm over the last n of an (n, n) map centres each row apart (its read misses as one group of n^2), and a
+    bias over the last n is one draw along the first (its read misses as independent draws): `square_normed` and
+    `square_biased` meet the executed reads (`test_predicted_init_moments_match_the_executed_model`); here the
+    LayerNorm over the last n of row copies: one row's centring, not exact copies' zero."""
+    assert not _misses("square_rows", False)
+    assert _model("square_rows", False).predicted_rms(SEQ)["centred"][0] > 0
+
+
+def test_a_bias_over_a_square_map_s_last_axis_is_one_draw_along_the_first():
+    """Read as independent draws along both n the read's mean square would be 2.5 times smaller."""
+    predicted = _model("square_biased", False).predicted_rms(SEQ)["read"][0] ** 2
+    draws = np.array(_executed("square_biased", False)[("read", 0)])
+    band = bands.mean_rel(draws, predicted)
+    assert band < SHARED_DRAW and abs(draws.mean() / predicted - 1) <= band
+
+
+def test_a_route_over_fresh_members_derives():
+    """Its values independent along the members: nothing is refused (its weights' uniform reading is the route's)."""
+    assert _model("routed_fresh", False).predicted_rms(SEQ)["routed"][0] > 0
+
+
+def test_a_sinkhorn_of_logits_with_a_bias_shared_along_rows_is_stated_uniform():
+    """The bias over the last n is one draw along the first: the logits are not i.i.d., so the quadrature does not read
+    them and the 1 / n reading is stated (`UNIFORM_SINKHORN`)."""
+    model = _model("square_sinkhorn", False)
+    model.predicted_rms(SEQ)
+    assert UNIFORM_SINKHORN in model.init_stated and SINKHORN_QUADRATURE not in model.init_stated
+
+
+@pytest.mark.parametrize("case, read", [("carved_layernorm", "centred: norm reads the entries of regroup along n"),
+                                        ("routed_copies", "routed: route reads the entries of copies along n"),
+                                        ("unread_dropped", "centred: norm reads the entries of dropped along n"),
+                                        ("unread_paired", "centred: norm reads the entries of pair along n"),
+                                        ("unread_shares", "centred: norm reads the entries of shares along n")])
+def test_a_centring_or_route_over_entries_repeating_a_source_along_a_fixed_axis_is_refused(case, read):
+    """A LayerNorm's centred mean square and a route's sum over fixed members read the entries along that axis: copies
+    (carved out of a growing axis by a regroup, dropped, concatenated) or shares of nonzero mean are refused."""
+    with pytest.raises(DerivationError, match=read):
+        _model(case, False).predicted_rms(SEQ)
+
+
+@pytest.mark.parametrize("case, tensor", [("carved_layernorm", "centred"), ("routed_copies", "routed"),
+                                          ("unread_dropped", "centred"), ("unread_paired", "centred"),
+                                          ("unread_shares", "centred")])
+def test_a_refused_centring_or_route_s_independent_reading_misses_the_executed_model(case, tensor, monkeypatch):
+    """With the refusals waived (and the regroup's along passed, the centring's group read as of independent
+    entries)."""
+    monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
+    monkeypatch.setattr(Reshape, "_regroups_fixed", lambda self, op, ctx: True)
+    monkeypatch.setattr(norm, "_fixed_group_entries", lambda op, ctx: 1)
+    assert (tensor, 0) in _misses(case, False)
+
+
+def test_a_layer_norm_over_entries_whose_moments_along_its_group_no_rule_derives_is_refused():
+    """A LayerNorm over n of an RMSNorm over n (whose statistic ties its group: no along derived), no provenance record:
+    its centred mean square needs the entries' moments along n."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    tied = g.norm(g.linear(x, (d, n), "W"), "tied", gain=False, over=(n,))
+    g.loss(g.linear(g.norm(tied, "centred", gain=False, kind="layer", over=(n,)), vocab, "head"), CROSS_ENTROPY)
+    d_ = derive_for(g, ADAM)
+    model = GraphModel(g, d_, parameterize(d_, ADAM), Shape(BASE, {"width": 1.0}, {}))
+    with pytest.raises(DerivationError, match="centred: its centred mean square sums its input's entries along fixed"):
+        model.predicted_rms(SEQ)
+
+
+def test_a_layer_norm_over_a_growing_group_of_underived_mean_states_its_zero_reading():
+    """Dropped entries' mean is not derived: a LayerNorm over the growing d reads it zero, stated (`UNDERIVED_MEAN`)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.dropout(g.act(g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), d, "W"),
+                        "sigmoid", name="gate"), 0.25, "dropped")
+    g.loss(g.linear(g.norm(x, "centred", gain=False, kind="layer"), vocab, "head"), CROSS_ENTROPY)
+    d_ = derive_for(g, ADAM)
+    model = GraphModel(g, d_, parameterize(d_, ADAM), Shape(BASE, {"width": 1.0}, {}))
+    model.predicted_rms(SEQ)
+    assert UNDERIVED_MEAN in model.init_stated

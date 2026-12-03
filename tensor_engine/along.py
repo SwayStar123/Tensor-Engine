@@ -15,8 +15,9 @@ from .checks import Passed
 
 UNDERIVED_MEAN = Stated(
     "underived mean read zero",
-    "a sum with a summand whose mean no rule derives adds it as orthogonal to the others: the cross term of the means, "
-    "2 E a E b, is read zero (it is zero where another summand's mean is a derived zero, which states nothing)")
+    "a mean no rule derives is read zero: a sum adds such a summand as orthogonal to the others (the cross term of the "
+    "means, 2 E a E b, read zero; it is zero where another summand's mean is a derived zero, which states nothing), "
+    "and a LayerNorm's centring of such entries removes no mean^2 from their mean square")
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12

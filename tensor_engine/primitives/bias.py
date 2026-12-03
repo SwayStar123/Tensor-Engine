@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
+from ..along import Along, checked_entries, fixed_size, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
@@ -24,21 +24,20 @@ from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
 
-def _random_bias_along(op, x, std: float, ctx):
-    """The along of x (its `Moments`) + b for a zero-mean b of entry std ``std``, independent per coordinate of its own
-    dims and shared along the output's other fixed axes: second moments add (x's mean diluted)."""
-    out_fixed = fixed_dims(op.output.dims)
-    own = op.attrs["bias_dims"] if op.attrs.get("param_slice") is not None else op.param.shape
-    shared = [d for d in out_fixed if d not in own]
-    if not structured(x.along) and not shared:
+def _random_bias_along(op, x, std: float, own: tuple[int, ...], ctx):
+    """The along of x (its `Moments`) + b for a zero-mean b of entry std ``std``, independent per coordinate of the
+    output axes ``own`` it is added along and shared along the output's other fixed axes (by position: a dim may recur):
+    second moments add (x's mean diluted)."""
+    fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
+    if not structured(x.along) and set(fixed) <= set(own):
         mean = x.along.mean
         return Along(None if mean is None else mean * x[0] / math.hypot(x[0], std))
-    size = math.prod(ctx.size(d) for d in out_fixed)
+    size = fixed_size(op.output.dims, ctx)
     if x.along is None or x.along.mean is None or not checked_entries(size):
         return None
-    grid = np.indices([ctx.size(d) for d in out_fixed]).reshape(len(out_fixed), -1)
-    own = grid[[i for i, d in enumerate(out_fixed) if d not in shared]]
-    same = np.all(own[:, :, None] == own[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
+    grid = np.indices([ctx.size(op.output.dims[k]) for k in fixed]).reshape(len(fixed), -1)
+    at = grid[[i for i, k in enumerate(fixed) if k in own]]
+    same = np.all(at[:, :, None] == at[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
     ms = x[0] ** 2 + std ** 2
     second = (x[0] ** 2 * x.along.second(size) + std ** 2 * same) / ms
     mean = x.along.mean * x[0] / math.sqrt(ms)
@@ -305,7 +304,8 @@ class Bias(AddedParameter):
             return xs[0]
         y = mix(xs[0], (std, 1.0))
         # a value that is no zero-mean draw (a constant, a pretrained one) has a mean and entries no rule derives
-        return Moments(*y, _random_bias_along(op, xs[0], std, ctx)) if sign_symmetric_draw(op) else y
+        own = tuple(self._stored_axes(op)[1])
+        return Moments(*y, _random_bias_along(op, xs[0], std, own, ctx)) if sign_symmetric_draw(op) else y
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
