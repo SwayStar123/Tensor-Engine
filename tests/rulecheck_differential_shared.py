@@ -1856,9 +1856,8 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 def test_lean_reads_the_pair_flags_python_reads():
     """Lean's op carries `whole_pairs` (a contraction's and an attend's backward rule read it) and `axes_match` (an
     attend's) at the values the Python rules read, true and false; either sent as 0 fails on such a call. The flag's
-    value only, not the arm Lean then takes: under the guard the aligned and the two-term claims give one exponent
-    (`rulelang.aligned_reading`) and Lean's `backward` answers exponents, so no answer shows the claim selected.
-    The guard is the generated rule's (`Rules/Gen.lean`, checked against the Python rule)."""
+    value only, not the arm Lean then takes: under the guard both claims give one exponent
+    (`rulelang.aligned_reading`), and Lean's `backward` answers exponents."""
     graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
     reads = {"whole_pairs": ("contract", "attend"), "axes_match": ("attend",)}
 

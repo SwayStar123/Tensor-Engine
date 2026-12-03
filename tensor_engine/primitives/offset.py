@@ -57,7 +57,8 @@ def table_within(op) -> bool:
 def fixed_table_stated(self, op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op with a fixed table: a module buffer loaded at each scale has Theta(1) entries; a
     table not proved within its input lies within it."""
-    return ((LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()) + (() if table_within(op) else (TABLE_WITHIN_INPUT,))
+    loaded = (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
+    return loaded if table_within(op) else (*loaded, TABLE_WITHIN_INPUT)
 
 
 class Offset(Primitive):
@@ -80,7 +81,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
-        table_within(op)
+        table_within(op)        # a table of more axes than its input has no position-wise map: refused
         return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod

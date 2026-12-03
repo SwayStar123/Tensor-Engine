@@ -1898,9 +1898,7 @@ TABLE_WITHIN_INPUT = Stated(
     "fixed table within its input",
     "a fixed table added or multiplied broadcasts within its input at every size: no more axes, each axis one entry "
     "or the input's extent. The op's output is read with its input's layout and positions; a table beyond it would "
-    "give the output positions no rule counts. Stated where the graph does not record it (a buffer's shape, a "
-    "recorded table's extents against the input's, an input whose layout is not known): a table recorded with more "
-    "axes than its input is refused at derive, any other one beyond its input where it is executed")
+    "give the output positions no rule counts")
 
 
 # The lower side of the rule of a divisor D = sqrt(m + eps) or max(sqrt(m), eps) (`primitives.norm.through_floor`,

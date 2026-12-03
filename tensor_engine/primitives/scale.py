@@ -70,7 +70,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
-        table_within(op)
+        table_within(op)        # as `Offset.index_map`
         return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod

@@ -49,8 +49,8 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
-from tests.test_claims_attention import (_executed, _one_key_attention, _op, _rectangular, _sequence_attention, _tabled,
-                                         _thin_attention)
+from tests.test_claims_attention import (_executed, _multiplied, _one_key_attention, _op, _rectangular,
+                                         _sequence_attention, _tabled, _thin_attention)
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -623,10 +623,12 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.offset:within": Plant(
         lambda: _executed(_thin_attention(keys=_tabled((1, 1, "T", 1))), 5),
         lambda: _executed(_thin_attention(keys=_tabled((1, "T", 1, 1))), 5), raises=UnsupportedMeasurementError),
-    # a buffer declared with more axes than the keys it is added to
-    "tensor_engine.primitives.offset:table_within": Plant(
-        lambda: _thin_attention(keys=_tabled((1,) * 5)), lambda: _thin_attention(keys=_tabled((1,) * 4)),
-        raises=DerivationError),
+    # a buffer declared, and a table recorded, with more axes than the keys it is added to or multiplies
+    "tensor_engine.primitives.offset:table_within": (
+        Plant(lambda: _thin_attention(keys=_tabled((1,) * 5)), lambda: _thin_attention(keys=_tabled((1,) * 4)),
+              raises=DerivationError),
+        Plant(lambda: _thin_attention(keys=_multiplied((1,) * 5)),
+              lambda: _thin_attention(keys=_multiplied((1,) * 4)), raises=DerivationError)),
     # a count Lean never reads that needs an attribute the reading does not
     "tensor_engine.rulelang.semantics:_python_only": Plant(
         lambda: _stated_over(Need(Attr("support"), "support")), lambda: _stated_over(ONE_), raises=RuntimeError),
