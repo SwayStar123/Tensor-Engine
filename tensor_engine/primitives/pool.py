@@ -33,6 +33,7 @@ import dataclasses
 from dataclasses import replace
 import functools
 import math
+import sys
 
 import numpy as np
 
@@ -92,8 +93,9 @@ LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and lo
 
 
 def tail_mean(rho: float, c: float) -> float:
-    """E (rho N - c)_+ for a standard Gaussian N, rho > 0; 0, a lower bound, past c / rho = 30 (below 1e-195), where
-    the closed form loses its relative precision in the subnormal range."""
+    """E (rho N - c)_+ for a standard Gaussian N, rho > 0: a logit's given the input only for Gaussian logit-map
+    entries (`init_law.InitLaw.GAUSSIAN`); 0, a lower bound, past c / rho = 30 (below 1e-195), where the closed form
+    loses its relative precision in the subnormal range."""
     a = c / rho
     if a > 30:
         return 0.0
@@ -174,7 +176,8 @@ class Pool(BaseValue, Primitive):
         """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
         (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at values and logits of
         RMS `LOGIT_SHARE` times their base values', `PREMISED` on the executed output keeping it (`Premise`): the bound is
-        a population moment over the maps' Gaussian draws, not linear in the logit map's constant."""
+        a population moment over the maps' Gaussian draws, not linear in the logit map's constant. A bound that
+        underflows (zero or subnormal) places nothing: None."""
         block = op.attrs["block"].base_size
         if block is None:
             return None
@@ -188,6 +191,8 @@ class Pool(BaseValue, Primitive):
         factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
         floor = LOGIT_SHARE * z.value
         low = factor_v / factor_z * tail_mean(floor, math.log(n)) / math.sqrt(n)
+        if not sys.float_info.min <= low < math.inf:
+            return None
         return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_OUTPUT_CHECK, op.output.name, low)}))
 
     @staticmethod
