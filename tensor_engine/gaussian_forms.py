@@ -306,7 +306,7 @@ def moment(form, bound, r: float, h) -> object:
     from flint import acb, arb, ctx
     with ctx.workprec(PRECISION):
         rb = arb(r)
-        power = {MEAN: 1, SQUARE: 2, FOURTH: 4, ABSOLUTE: 1}[h]
+        power = h[1]
         if isinstance(form, Exponential):        # E e^{p a X} = e^{(p a r)^2 / 2}
             factor = abs(ball(form.factor)) if h is ABSOLUTE else ball(form.factor)
             return factor ** power * (ball(power * form.rate) ** 2 * rb * rb / 2).exp()

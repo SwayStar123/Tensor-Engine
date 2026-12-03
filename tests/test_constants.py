@@ -188,10 +188,33 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
-def test_act_corr_map_refuses_at_large_scale_near_endpoints(derivative, rho):
-    """tanh at r = 10, |rho| = 0.99: Mehler's series does not close within `gaussian_forms.TERMS`; refused, typed."""
-    with pytest.raises(DerivationError, match="wider than the budget"):
-        constants.act_corr_map("tanh", 10.0, derivative=derivative)(rho)
+def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
+    """tanh and tanh' at r = 10, |rho| = 0.99 against nested QUADPACK (independent of the enclosure)."""
+    from scipy.integrate import quad
+
+    r = 10.0
+    conditional = math.sqrt(1 - rho ** 2)
+    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+    g = (lambda x: 1 - math.tanh(x) ** 2) if derivative else math.tanh
+
+    def outer(z):
+        point = -rho * z / conditional
+        inner = quad(
+            lambda q: g(r * (rho * z + conditional * q)) * density(q),
+            -10,
+            10,
+            points=[point] if -10 < point < 10 else None,
+            epsabs=2e-11,
+            epsrel=2e-11,
+            limit=300,
+        )[0]
+        return g(r * z) * inner * density(z)
+
+    cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
+    second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
+                  epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
+    assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
@@ -211,16 +234,6 @@ def test_large_scale_relu_correlation_matches_arc_cosine_kernel(r, rho):
     assert actual == pytest.approx(expected, rel=1e-7, abs=1e-15)
 
 
-def _scaled_reference(mapped, r, negative_endpoint, interior, positive_endpoint):
-    np.testing.assert_allclose(mapped(0.5), interior, rtol=2e-8, atol=2e-12)
-    for rho, expected in ((-0.99, negative_endpoint), (0.99, positive_endpoint)):
-        if r == 1.0:
-            np.testing.assert_allclose(mapped(rho), expected, rtol=2e-8, atol=2e-12)
-        else:
-            with pytest.raises(DerivationError, match="wider than the budget"):
-                mapped(rho)
-
-
 @pytest.mark.parametrize(
     ("r", "negative_endpoint", "interior", "positive_endpoint"),
     [
@@ -233,10 +246,11 @@ def _scaled_reference(mapped, r, negative_endpoint, interior, positive_endpoint)
 def test_tanh_derivative_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates; past r = 1
-    the endpoints' Mehler series does not close within the budget and is refused."""
-    _scaled_reference(constants.act_corr_map("tanh", r, derivative=True), r, negative_endpoint, interior,
-                      positive_endpoint)
+    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
+    mapped = constants.act_corr_map("tanh", r, derivative=True)
+    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    expected = [negative_endpoint, interior, positive_endpoint]
+    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
 
 
 @pytest.mark.parametrize(
@@ -251,8 +265,11 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration in activation coordinates (endpoints past r = 1: refused)."""
-    _scaled_reference(constants.act_corr_map("tanh", r), r, negative_endpoint, interior, positive_endpoint)
+    """References use nested SciPy integration in activation coordinates."""
+    mapped = constants.act_corr_map("tanh", r)
+    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    expected = [negative_endpoint, interior, positive_endpoint]
+    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
