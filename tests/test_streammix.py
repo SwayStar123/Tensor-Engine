@@ -17,6 +17,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine.assumptions import EPS_DAMPED_ONSET
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
@@ -24,7 +25,7 @@ from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
-from tensor_engine.exponents import ONE, mono_max, mono_min
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
@@ -431,12 +432,12 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(optimizer,
-                                                                                                random_biases):
+def test_depth_transferred_eps_keeps_the_training_reading_and_leaves_adam_eps_unsized(optimizer, random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
     (SINKHORN_EXECUTED, fixed size and iters): in training the deviation part's order, so the mixing's gradient and lr
-    read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
-    (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
+    read as at eps = 0. At init it can exceed the deviation part; a declared growth contracting the defect restores every
+    eps = 0 reading. Sinkhorn's backward is upper-only (`SINKHORN_STEP_DERIVATIVE`), so no reading bounds the gradient
+    below and eps stays unsized (`solve.size_eps`), resting on `EPS_DAMPED_ONSET`."""
     def scales(eps, decay=Mono()):
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
@@ -449,9 +450,10 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
     d, _, positive = scales(1e-6)
     defect = d.numeric_scales[("B", "eps")][0] + exact_init.grad["B"]     # Mono + is the product of scales
     for name, (grad, lr, init, eps) in positive.items():
-        assert (grad, lr) == exact[name][:2]
+        assert (grad, lr, eps) == (*exact[name][:2], exact[name][3])
         assert init == mono_max([exact[name][2], defect])
-        assert eps == (None if exact[name][3] is None else mono_min([grad, init]))
+        if eps is not None:
+            assert d.params[name].eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated[name]
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])
@@ -903,9 +905,10 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     d = mhc_derivation(opt)
-    # Muon: the coefficient projection's slices (gradients L^-2, L^-1, L^-1) move at the rule in Newton-Schulz's band
-    # (`ROW_BLOCK_SATURATION`, `parts`)
-    _assert_sinkhorn_reads_unknown(d)
+    # Muon couples a fused matrix's row blocks through their gradients' ratio (`parts`); the coefficient projections' and
+    # qkv's slice gradients come back through Sinkhorn's upper-only backward, so that ratio is not derived
+    coupled = ("h.0.hc_attn.fn.weight", "h.0.hc_mlp.fn.weight", "h.0.qkv.weight")
+    _assert_sinkhorn_reads_unknown(d, coupled if opt is MUON else ())
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
