@@ -8262,7 +8262,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         found = floor_reading(op, graph, fwd)
         if found is None:
             continue
-        moment, eps, known, under, premise = found
+        moment, eps, known, under, premise, _ = found
         bound = floor_bound(op)
 
         def record(axis, order, leading, dropped, holds):
@@ -8286,7 +8286,8 @@ def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | N
     """Of ``op``'s floored divisor (`Primitive.eps_moment`; None: none) at forward scales ``fwd``: (its moment's scale;
     eps over its base value; whether that value bounds the moment on the side its branch (`floor_bound`) makes a
     crossover location conservative, so the location is derived; what the location rests on; its premise: an upper
-    bound through floored norms read as a lower one under their rows' `floor_rows_above_eps`)."""
+    bound through floored norms read as a lower one under their rows' `floor_rows_above_eps`; whether the location is
+    the crossover's own, the value exact and unpremised, not a bound the moment crosses at or beyond)."""
     primitive = primitives.of(op)
     found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
     if found is None:
@@ -8301,7 +8302,7 @@ def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | N
         if lower[2] in sides:
             eps, side = lower[1], lower[2]
             premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
-    return moment, eps, side in sides, under, premise
+    return moment, eps, side in sides, under, premise, side == EXACT and not premise
 
 
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived

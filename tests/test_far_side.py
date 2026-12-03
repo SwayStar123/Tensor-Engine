@@ -407,12 +407,42 @@ def _flattening(branches: dict[str, str] | None = None) -> Graph:
 
 
 def test_an_earlier_flip_flattened_by_a_later_one_keeps_its_branch():
-    """n2 flips first; n1's later flip flattens n2's moment, which sits where n2's regime moved it, on its eps-free
-    branch: the chain derives both regimes. The same flat moment just flipped would stay at its epsilon: refused."""
-    first, second = far_side.chain(derive_for(_flattening(), ADAM), "width", "past").regimes
-    assert (first.flipped, second.flipped) == ((("n2", EPS_FREE),), (("n1", EPS_DOMINATED),))
+    """n2 flips first, n1 later, flattening n2's moment where n2's regime moved it, on its eps-free branch: consistent.
+    The same flat moment just flipped would stay at its epsilon: refused. The chain itself stops at n2's location, a
+    bound (its base value rests on n1's rows above eps), so their order is not derived."""
+    chain = far_side.chain(derive_for(_flattening(), ADAM), "width", "past")
+    assert not chain.regimes and chain.pending == ("n1", "n2") and "n2: located only by a bound" in chain.why
     d = derive_for(_flattening({"n1": EPS_DOMINATED, "n2": EPS_FREE}), ADAM)
     assert _moment(d, "n2")[0] == 0
     assert far_side.inconsistency(d, ["n1", "n2"], ["n1"], "width", "past") is None
     assert "flipped at its epsilon, it stays there" in far_side.inconsistency(d, ["n1", "n2"], ["n1", "n2"],
                                                                                 "width", "past")
+
+
+def _bounded_graph() -> Graph:
+    """Two norms on their eps-free branches, each to its own loss: A (L2 over a width dim with no declared base size,
+    so its base value is a lower bound) is eps-free at least through 10x and may cross only later; B (RMS, moment
+    order -2) meets eps exactly at 20x."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    loose = g.dim("loose", width=1)
+    x = g.input("x", d_in)
+    a = g.scale(g.linear(x, loose, "W_a"), B, "sa", base_factor=(10 * P402_EPS) ** 0.5)
+    g.loss(g.linear(g.norm(a, "A", eps=P402_EPS, kind="l2"), d_out, "W_outa"), CROSS_ENTROPY)
+    b = g.scale(g.linear(x, n, "W_b"), B, "sb", base_factor=(400 * P402_EPS) ** 0.5)
+    g.loss(g.linear(g.norm(b, "B", eps=P402_EPS), d_out, "W_outb"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
+    """A's 10x is a bound, B's 20x exact: at 30x the build may be in the B-only regime, which reading A first skips.
+    The order is not derived, so every field on either is refused from A's bound on and admitted before it."""
+    d = derive_for(_bounded_graph(), ADAM)
+    chain = far_side.chain(d, "width", "past")
+    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(10)
+    assert "located only by a bound" in chain.why
+    for rule in parameterize(d, ADAM).values():
+        require_branch(rule, {"width": 8}, COMPARED)
+        with pytest.raises(DerivationError, match="located only by a bound"):
+            require_branch(rule, {"width": 30}, COMPARED)
+

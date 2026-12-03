@@ -26,7 +26,8 @@ SIDES = {"past": 1, "below": -1}     # a branch end's far side lies up the axis,
 @dataclass(frozen=True)
 class Regime:
     """The regime starting where the divisors ``flipped`` (output name, the branch they move into) change branch, at
-    ratio ``at`` to the base build along the chain's axis (None: not located; a located one rests on the floored rows
+    ratio ``at`` to the base build along the chain's axis (None: not located; a bound where it is not the crossover's
+    own placement, the one divisor crossing there or beyond; a located one rests on the floored rows
     ``premise`` names being above eps, `assumptions.floor_rows_above_eps`), derived with those branches declared;
     ``orders``: each flipped moment's orders in the regime before, by axis; ``ahead``: the previous regime's divisors
     whose moments meet eps at a finite ratio (what a stop at this regime gates, its own crossings being unknown)."""
@@ -67,7 +68,7 @@ def chain(d: Derivation, axis: str, side: str) -> Chain:
 def _chain(d: Derivation, axis: str, side: str) -> Chain:
     step = SIDES[side]
     regimes: list[Regime] = []
-    current, declared, start, premise = d, {}, 1.0, ()
+    current, declared, start, premise, placed = d, {}, 1.0, (), True     # placed: the start is a crossover's own
     terms: dict[str, list] = {}         # by divisor, eps over its moment at the regime's start, as a product of powers
     seen = set()
     while True:
@@ -84,7 +85,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
             return Chain(axis, side, tuple(regimes), tuple(pending), why, at, finite, under if at is not None else ())
 
         found = {name: _location(terms[name], start, order, known and start is not None, step)
-                 for name, (order, _, known, _) in crossing.items()}
+                 for name, (order, _, known, *_) in crossing.items()}
         unlocated = sorted(name for name in crossing if found[name] is None)
         if unlocated and len(crossing) > 1:
             return stop(sorted(crossing), f"{len(crossing)} divisors cross along {axis}, {', '.join(unlocated)} at no "
@@ -99,7 +100,12 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
                         f"({start:g}x), which may then lie off its branch{_from(regimes, start)}", start, premise)
         at, under = start, premise        # where a stop below gates from, under its location's premise
         if early is not None:
-            at, under = early, tuple(dict.fromkeys(premise + tuple(s for name in flipping for s in crossing[name][3])))
+            at, under = early, tuple(dict.fromkeys(premise + tuple(s for name in flipping for s in crossing[name][4])))
+        bounded = [name for name in flipping if early is not None and not (placed and crossing[name][3])]
+        if bounded and len(crossing) > 1:     # it crosses there or beyond: another may cross first
+            return stop(sorted(crossing), f"{', '.join(bounded)}: located only by a bound ({early:g}x along {axis}), "
+                        f"crossing there or beyond, so the order of the crossings from there is not derived"
+                        f"{_from(regimes, start)}", at, under)
         ops = {op.output.name: op for op in current.graph.ops}
         ruleless = [name for name in flipping if not primitives.of(ops[name]).floor_branches]
         if ruleless:
@@ -120,7 +126,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
         for name, (order, *_) in readings.items():     # each moment moves at its order up to the new start
             if terms[name] is not None and early is not None and start is not None:
                 terms[name] += [(Fraction(early), -order), (Fraction(start), order)]
-        current, start = far, early
+        current, start, placed = far, early, not bounded
 
 
 def _from(regimes: list[Regime], start: float | None) -> str:
@@ -132,15 +138,16 @@ def _from(regimes: list[Regime], start: float | None) -> str:
 
 def _readings(d: Derivation, axis: str) -> dict:
     """By floored divisor whose moment moves along ``axis``: (its order; eps over its base value, None: not derived;
-    whether that value places a location, `solve.floor_reading`; the floored norms such a location's premise names)."""
+    whether that value places a location, and whether exactly, `solve.floor_reading`; the floored norms such a
+    location's premise names)."""
     fwd = {t: d.forward[t.name] for t in d.graph.tensors.values()}
     out = {}
     for op in d.graph.ops:
         found = floor_reading(op, d.graph, fwd)
         if found is None or found[0].get(axis) == 0:
             continue
-        moment, q, known, _, premise = found
-        out[op.output.name] = (moment.get(axis), q, known,
+        moment, q, known, _, premise, exact = found
+        out[op.output.name] = (moment.get(axis), q, known, exact,
                                tuple(o.output.name for o in floored_sources(op)) if premise else ())
     return out
 
