@@ -541,7 +541,7 @@ def test_upper_only_growth_cannot_witness_a_second_step_gradient(monkeypatch):
         return real(derivation, scales, assumptions, *args, **kwargs)
 
     monkeypatch.setattr(onset, "state", record)
-    run = orders(replace(d, orders_memo={}), SGD, damping=False)
+    run = orders(replace(d), SGD, damping=False)       # fresh orders_memo (init=False: default_factory)
     assert carried and set(carried) == {("upper_bound", "upper_bound")}
     for bracket in (run, run.lower):
         assert bracket.estimate("grad", "V", 1) is None
