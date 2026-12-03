@@ -39,7 +39,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
 from tensor_engine.primitives.unfold import Unfold, conformance_graph as unfold_graph
 from tensor_engine.rulelang.semantics import _op_env
-from tensor_engine.rulelang.vocabulary import _active_members, current_item
+from tensor_engine.rulelang.vocabulary import _active_members, _over_size, current_item
 from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -68,6 +68,15 @@ NOT_CHECKS = {
 
 def _op(graph: Graph, name: str):
     return graph.tensors[name].producer
+
+
+def _l2_over(eps: float):
+    """`_over_size` of an l2 norm over a shrinking dim of base size two, built without epsilon and read with ``eps``."""
+    g = Graph()
+    x = g.input("x", g.dim("shrink", base_size=2, width=-1), encoding="dense")
+    op = g.norm(x, "norm", gain=False, kind="l2", eps=0.0).producer
+    op.attrs["eps"] = eps
+    return _over_size(SimpleNamespace(op=op))
 
 
 # ---- attention ---------------------------------------------------------------------------------------------------
@@ -1008,6 +1017,7 @@ PLANTS = {
         raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:_active_members": guards(
         lambda name: _active_members(_op_env(_op(_moe(), name))), ("expert_up",), [("gate",)], raises=DerivationError),
+    "tensor_engine.rulelang.vocabulary:_over_size": guards(_l2_over, (0.0,), [(1e-12,)], DerivationError),
     "tensor_engine.rulelang.vocabulary:current_item": guards(
         lambda item: current_item(replace(_op_env(_op(mlp(), "h1")), item=item)), (0,), [(None,)]),
     "tensor_engine.norm_ball:NormBall.__post_init__": guards(

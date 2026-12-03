@@ -534,6 +534,8 @@ BASE = {
     "tensor_engine.primitives.base:read_pairs": guards(_read_pairs, (SEQ,), [(WIDE,)], DerivationError),
     "tensor_engine.primitives.base:refuse_unknown_gain": guards(lambda kind: base.refuse_unknown_gain(
         _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
+    "tensor_engine.primitives.base:unknown_gain": Plant(lambda: base.unknown_gain(_mlp_op("linear")[1]),
+                                                        lambda: base.unknown_gain(_mlp_op("bias")[1])),
     "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
     "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
         ({"effective": WIDE},), ({"share": WIDE},), ({"spans": WIDE},)]),

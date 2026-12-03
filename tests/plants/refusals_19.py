@@ -5,14 +5,15 @@ import dataclasses
 import functools
 import math
 from fractions import Fraction
+from types import SimpleNamespace
 
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, trace
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, parts, primitives, solve, trace
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
-from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
@@ -168,6 +169,30 @@ def _tail_refusal(steps=(1, 1), why=None, blind=()):
     return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
 
 
+def _stream_write(normalized: bool):
+    """A gelu of a dense input written into its width stream: the op, the nGPT write (step "step") if ``normalized``."""
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1), encoding="dense")
+    stream = g.stream(x, "stream", depth=Mono.of(depth=1))
+    return g.residual(stream, g.act(x, "gelu", name="mean"), "write", scale=Mono(),
+                      normalized="step" if normalized else None).producer
+
+
+RUNNING = SimpleNamespace(factor=lambda op: 1.0, dtype=torch.float32)
+
+
+def _ngpt_predict(normalized: bool):
+    op = _stream_write(normalized)
+    return primitives.of(op).predict(op, [(1.0, 0.0), (1.0, 0.0)], RUNNING)
+
+
+def _ngpt_run(stream_dtype=torch.float32, step=4):
+    """The nGPT write of float32 (2, 3, 4) ones into a ``stream_dtype`` stream, its step of ``step`` ones."""
+    op = _stream_write(True)
+    return primitives.of(op).run(op, [torch.ones(2, 3, 4, dtype=stream_dtype), torch.ones(2, 3, 4)], torch.ones(step),
+                                 RUNNING)
+
+
 PLANTS = {
     "tensor_engine.fx_ops:call_key": (
         Plant(lambda: call_key("output", None), lambda: call_key("call_method", "relu"), fired=lambda key: key is None,
@@ -204,7 +229,9 @@ PLANTS = {
                                                                   [("x", "scores"), ("scores", "x")], ValueError),
     "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
-                                                             UnsupportedMeasurementError),
+                                                             UnsupportedMeasurementError) + guards(
+        _ngpt_run, (), [(torch.float32, 3), (torch.float64,)], UnsupportedMeasurementError),
+    "tensor_engine.primitives.residual:Residual.predict": guards(_ngpt_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),

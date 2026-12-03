@@ -485,11 +485,23 @@ def _tied_heads():
             _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)[1])
 
 
+def _base_residuals(name: str):
+    """`GraphModel._base_residuals` of the op writing ``name`` in a one-block relu stream."""
+    graph = Graph()
+    stream = graph.stream(graph.input("x", graph.dim("features", base_size=2), encoding="dense"), "stream",
+                          depth=Mono.of(depth=1))
+    graph.loss(graph.residual(stream, graph.act(stream, "relu", name="a"), "res", scale=ONE))
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {"depth": 1.0}, {"stream": 1}))
+    return model._base_residuals(graph.tensors[name].producer)
+
+
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
         _lineage, (1,), [(("input", "ghost", 1),)]),
+    "tensor_engine.torch_model:GraphModel._base_residuals": guards(_base_residuals, ("res",), [("stream",)],
+                                                                    UnsupportedMeasurementError),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(
         lambda name: _alibi_model()._runtime_size(name, 1), ("tokens",), [("ghost",)]),
     "tensor_engine.torch_model:GraphModel.fixed_buffer": guards(_fixed_buffer, ("freqs", torch.ones(4)), [
