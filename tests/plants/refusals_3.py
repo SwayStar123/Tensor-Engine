@@ -828,7 +828,8 @@ def _derive_with(patches=(), floated: bool = False):
     with contextlib.ExitStack() as stack:
         _patched(stack, [*patches, ("_solve", floating)])
         stack.enter_context(rule_memo.scope())
-        return solve._derive_with(graph, a, (), None, False, {}, solve.Pretrain(None, a), True, False)
+        record = solve.Pretrain(None, a, None, a.grown_starts is not None)
+        return solve._derive_with(graph, a, (), None, False, {}, record, True, False)
 
 
 def _starts_moving(real):

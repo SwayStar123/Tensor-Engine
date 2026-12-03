@@ -532,8 +532,9 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     document where it reaches that entry (`_moved`), and those that change the entry's value or status (`_changed`).
     Each knob applies wherever it is one: the derivation's and each run's own resolved assumptions, as given and with
     their derived shares derived again (`_shares_rederived`), derived as the derivation was (`derive`, or `derive_for`
-    under its recorded optimizer). And by knob, what its alternative could not derive: a refusal or a diagnostic the
-    derivation itself does not have; every entry then rests on it, and none can say whether it moves. The derivation
+    under the optimizer its solve ran under). And by knob, what its alternative could not derive: a refusal, or a
+    diagnostic the derivation (or one of its pretraining runs) does not have; every entry then rests on it, and none can
+    say whether it moves. The derivation
     re-derived the same way must export as it does: where it does not, the entries that differ are not computed (with
     why), as are all where a pretraining run has runs of its own, whose baseline would not reproduce from resolved
     assumptions."""
@@ -549,7 +550,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         return not_computed("pretraining", f"the pretraining runs of {nested} have their own, whose baseline a "
                             "re-derivation from resolved assumptions would not reproduce")
     record = _pretrain_of(derivation)
-    made_for = record.optimizer is not None         # `derive_for`'s record names its optimizer
+    made_for = record.optimizer is not None         # `derive_for`'s record names the optimizer its solve ran under
     # derived again as it was: by `derive_for` under its optimizer, or by `derive` sizing eps as it did (`eps_sized`)
     derived_with = record.optimizer if made_for else derivation.eps_sized
 
@@ -575,7 +576,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     outer = dict(_ablations(derivation))
     subs = dict(_pretraining_runs(derivation))
     in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
-    inherited = set(_diagnostics(derivation))         # the derivation's own: no alternative fails by them
+    # the derivation's own and each pretraining run's: no alternative fails by them
+    inherited = {(): set(_diagnostics(derivation)), **{key: set(_diagnostics(sub)) for key, sub in subs.items()}}
+
+    def diagnosed(ablated: Derivation) -> list[str]:
+        """``ablated``'s diagnostics and each of its runs' that the derivation's, or that run's, lacks."""
+        found = [why for why in _diagnostics(ablated) if why not in inherited[()]]
+        return found + [f"pretraining run {list(key)}: {why}" for key, sub in _pretraining_runs(ablated)
+                        for why in _diagnostics(sub) if why not in inherited.get(key, ())]
 
     def charge(found: tuple[dict, dict], label: str, reached: tuple[set, set]) -> None:
         entries, factors = found
@@ -600,7 +608,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         except DerivationError as error:
             failure = [f"solver failure: {error}"]
         else:
-            failure = [why for why in _diagnostics(ablated) if why not in inherited]
+            failure = diagnosed(ablated)
         if failure:
             requires[label] = failure
             charge(depends_on, dependency, every)
