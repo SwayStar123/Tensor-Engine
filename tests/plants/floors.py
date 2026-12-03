@@ -187,7 +187,10 @@ PLANTS = {
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:sinkhorn_logit_range": (
         Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
-        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0))),
+        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0)),
+        # a shared Sinkhorn's second stream cancelled by its last write: only its carried output shows it
+        Plant(lambda: eps._collapsed_chain(0.0, shared=True, collapsed="cres"),
+              lambda: eps._collapsed_chain(1.0, shared=True, collapsed="cres"))),
     "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
         lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
         raises=FloatingPointError),
