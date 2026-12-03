@@ -1086,7 +1086,8 @@ KURTOSIS_NORM = Stated(
     "on one use ||G||_F is |k| ||delta|| ||x||, the sides independent (a lookup's one live column: the signals the "
     "only side); a side whose statistics are not a Gaussian's has its squared norm's mean and variance exactly from "
     "its kurtosis, its own coordinates' squares uncorrelated (refused where the law declares a tie between them: a "
-    "rows' atom, a row law, a gate, a latent's value, a covariance along fixed axes), and is read Gamma at them, an "
+    "rows' atom, a row law, a gate, a latent's value, a covariance along fixed axes; a direction removed from a "
+    "signal moves that variance by O(1 / n) of itself, not enclosed), and is read Gamma at them, an "
     "approximation but for one magnitude (exact): for any other law the moment of order p in [0, 2] the step reads "
     "lies, with the reading, between the mean's power and (1 + (kurt - 1) / n)^(p - 1) times it "
     "(`spectral_law.moment_bounds`), n the side's effective size")
@@ -1215,7 +1216,7 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
     uses they mix a side's coordinates, so every side is judged (`gaussian_sides`). On one use each squared norm is
     a sum over its side's own coordinates: a side not taken Gaussian is read at its kurtosis, the shape times
     2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated; under a probe spectrum, whose eigenbasis mixes
-    them, or a law that ties them (`tied`: their squares correlated), it is refused. ``matched`` is left to a
+    them, or a law that ties them (`_tied`: their squares correlated), it is refused. ``matched`` is left to a
     Gaussian side's non-flat form."""
     from .use_limit import GAUSSIAN, SIDES
     if spectrum.rank != 1:
@@ -1230,7 +1231,7 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
             raise FirstStepRefused(
                 f"a rank-one gradient's norm over {name} of kurtosis {stat.kurt:.3g} under a probe spectrum: its "
                 "eigenbasis mixes their coordinates, whose law is not carried (Gaussian premise contradicted)")
-        if side is None and tied(stat):
+        if side is None and _tied(stat):
             raise FirstStepRefused(
                 f"a rank-one gradient's norm over {name} of kurtosis {stat.kurt:.3g} whose law ties their coordinates "
                 "(a rows' atom, a row law, a gate, a latent's value or a covariance along fixed axes): their squares "
@@ -1452,12 +1453,12 @@ def _mean_abs(stat: Stat, ratio: float) -> bool:
     return stat.abs_mean is None or math.isclose(stat.abs_mean, ratio * stat.rms)
 
 
-def tied(stat: Stat) -> bool:
-    """Whether the law declares a tie between ``stat``'s coordinates on one use, or derives none along its fixed
-    axes: a rows' atom, a derived row law (a shared scale, a fixed norm), a gate, a latent's value, a covariance
-    along fixed axes. Their squares are then not read as uncorrelated."""
-    return (any(mark is not None for mark in (stat.row_atom, stat.row, stat.value)) or stat.gated
-            or structured(stat.along))
+def _tied(stat: Stat) -> bool:
+    """Whether the law ties ``stat``'s coordinates on one use, so that their squares are not read as uncorrelated:
+    a rows' atom, a row law other than i.i.d. Gaussian entries (a shared scale, a fixed norm), a gate, a latent's
+    value, a covariance along fixed axes or none derived (`Stat.along` None)."""
+    return (stat.row_atom is not None or stat.row not in (None, GAUSSIAN_ROWS) or stat.value is not None
+            or stat.gated or structured(stat.along))
 
 
 def _uncontradicted(stat: Stat) -> str | None:

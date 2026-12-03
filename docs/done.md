@@ -2315,5 +2315,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   rows, the constant 1); the narrow readout's gap is in the findings (2026-12-03).
 - **A rank-one norm at a kurtosis refuses tied coordinates (2026-12-03, O17 b).** `KURTOSIS_NORM` read a side's
   squares as uncorrelated whatever its law declared; a rows' atom, a row law, a gate, a latent's value or a
-  covariance along fixed axes (`step_constants.tied`) now refuses that side. `spectral_law.moment_bounds` is the
+  covariance along fixed axes (`step_constants._tied`) now refuses that side. `spectral_law.moment_bounds` is the
   second moment itself at p = 2.
