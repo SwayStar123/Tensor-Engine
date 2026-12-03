@@ -922,7 +922,7 @@ def test_checkpoint_falls_back_to_previous_complete_checkpoint(tmp_path):
     _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
     _save(tmp_path, model, optimizer, 2, 2.0, 0, 0, 1)
     (tmp_path / "step_2" / "rng_0.pt").unlink()
-    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0)
+    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0, None)
 
 
 def test_a_skipped_unusable_checkpoint_is_reported_with_its_reason(tmp_path, capsys):
@@ -1697,7 +1697,7 @@ def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premise
     forwards at init, step 0's micro-batches as trained (`premises`), and records them with its provenance; at 2x the
     base width a base value's premise also needs the base build's run's reading (the sweep's base run, same seed and
     code): with it the target applies; without it the run refuses before its first step; one check's reading refuted
-    (``check``, planted on its real reading) refuses the base run itself, naming its sites."""
+    at the target (``check``, planted on its real reading) refuses it, naming its sites."""
     from tensor_engine import validate
     from tensor_engine.validate import CheckReading
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -1716,6 +1716,7 @@ def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premise
         logged = _records(tmp_path, cfg.name, "premises")
         assert len(logged) == 1 and not sites <= set(logged[0]["confirmed"])
         return
+    base = _deepseek_run(tmp_path, "deepseek-base")
     if check is not None:
         real, refuted = validate.PREMISE_READINGS[check], []
 
@@ -1725,11 +1726,10 @@ def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premise
             return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
         monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
         with pytest.raises(DerivationError, match="located under the premises of") as error:
-            _deepseek_run(tmp_path, "deepseek-base")
+            train_main(path)
         assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)
-        assert not _records(tmp_path, "deepseek-base", "train")
+        assert not _records(tmp_path, cfg.name, "train")
         return
-    base = _deepseek_run(tmp_path, "deepseek-base")
     assert train_main(path) == 0
     for run in (base, cfg):
         logged = _records(tmp_path, run.name, "premises")
@@ -1765,6 +1765,7 @@ def test_a_resume_carries_only_its_own_draws_evidence(tmp_path, monkeypatch, see
     """A checkpoint carries its run's init read with its provenance (seed, code, init digest): a run of the same draw
     resumes from it; one at another seed (whose draw the evidence is not about) refuses before training on it."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    monkeypatch.setattr(train, "_prune", lambda run, final: None)    # its final checkpoint is resumed below
     _write_data(tmp_path)
     _deepseek_run(tmp_path, "deepseek-first")
     cfg, path = _tiny_config(tmp_path, f"deepseek-resumed-{seed}", "deepseek", seed=seed)
@@ -1779,7 +1780,8 @@ def test_a_resume_carries_only_its_own_draws_evidence(tmp_path, monkeypatch, see
 @pytest.mark.parametrize("held", ["both", "target only", "reference only", "neither"])
 def test_the_premise_gate_refuses_where_the_draw_and_groups_would(tmp_path, held):
     """`premises.require_premises` makes the branch checks of the draw (`arms._draw`) and the groups
-    (`arms.make_groups`) at the run's confirmed sets: it refuses exactly where either of them would."""
+    (`arms.make_groups`) at the run's confirmed sets: it refuses exactly where either of them would (the reference
+    here is the base build, which needs no evidence; the target off it does)."""
     cfg = _tiny_config(tmp_path, f"deepseek-gate-{held}", "deepseek", width=128)[0]
     every = arms.premised(arms.engine(cfg)[1])
     confirmed = every if held in ("both", "target only") else frozenset()
@@ -1792,7 +1794,7 @@ def test_the_premise_gate_refuses_where_the_draw_and_groups_would(tmp_path, held
         built = False
     else:
         built = True
-    assert built == (held == "both")
+    assert built == (held in ("both", "target only"))
     info = arms.initialize(cfg, arms.construct(cfg))
     if built:
         premises.require_premises(cfg, info, confirmed, reference)

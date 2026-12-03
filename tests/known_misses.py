@@ -672,14 +672,11 @@ MISSES += (
          "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
-    Miss("unit gauge refusals", "deepseek", "refused: the kv / c / global-kv norms' width crossovers are located only "
-         "under premises the harness does not confirm (`PastCrossover.premise`), so no width target is applied; behind "
-         "it, no init moment for the mHC reads",
-         "the locations rest on the Sinkhorns' logit ranges, the compressor pool's logit scale and upstream floored "
-         "rows (`validate.sinkhorn_logit_range`, `pool_output_floor`, `upstream_floor_rows`), which the release harness "
-         "does not run; `predict` carries (RMS, correlation across positions) only, not second moments along a fixed "
-         "axis", "todo O26 (a) and O20 'Init moments along fixed axes'",
-         "located under the premises of"),
+    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (a mix reading the stream's "
+         "copies of one embedding as uncorrelated operands)",
+         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis",
+         "todo O20 'Init moments along fixed axes'",
+         "its init moment has no rule for correlated operands"),
 )
 
 
