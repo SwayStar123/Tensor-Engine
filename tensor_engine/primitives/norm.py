@@ -41,13 +41,46 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law")
-def _init_statistic(kind: str, rms: float, along: Along | None, n: int) -> float:
+
+
+# the least spread 1 - mean^2 of independent entries that the mean ratio's rounding (one eps) leaves within sqrt(eps)
+RESOLVED = math.sqrt(np.finfo(float).eps)
+
+
+def _same_group(op, ctx) -> np.ndarray:
+    """Whether two of the input's flattened fixed entries are at one coordinate of the fixed axes ``op`` does not reduce
+    over (one statistic's group holds both)."""
+    reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
+    same = np.ones((1, 1))
+    for d in fixed_dims(op.inputs[0].dims):
+        same = np.kron(same, np.ones((ctx.size(d),) * 2) if d.name in reduced else np.eye(ctx.size(d)))
+    return same
+
+
+def _init_statistic(op, rms: float, along: Along | None, n: int, ctx) -> float:
     """The mean square a norm of ``n`` entries divides by: an RMSNorm's is the input's; a LayerNorm's the expected
-    centred one (claim `centred_mean_square`) about the entries' derived mean (one not derived is read zero)."""
-    if kind != "layer":
+    centred one, E x^2 - E xbar^2, from the entries' derived mean and covariance along the fixed axes (the mean of
+    its groups' where they differ): ms (tr C - sum of C within the groups / n) / entries, for independent entries ms
+    (1 - mean^2) (1 - 1/n) (claim `centred_mean_square`). A mean not derived is read zero."""
+    if op.attrs["norm_kind"] != "layer":
         return rms ** 2
-    mean = 0.0 if along is None or along.mean is None else along.mean
-    return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * max(0.0, 1.0 - mean ** 2), n=n)
+    if along is None or along.mean is None:
+        return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2, n=n)
+    if along.cov is None:
+        spread = 1.0 - along.mean ** 2
+        if spread < RESOLVED:
+            raise DerivationError(f"norm {op.output.name}: its input's spread about its mean, 1 - mean^2 = {spread:.3g}"
+                                  " of its mean square, is not resolved by the mean ratio's rounding")
+        return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * spread, n=n)
+    over = op.attrs["over"]
+    if over.groups != 1 and fixed_dims(e for e in over.extents if isinstance(e, Dim)):
+        raise DerivationError(f"norm {op.output.name}: its centred mean square over groups of a fixed axis, whose "
+                              "entries are correlated along it, is not derived")
+    within = along.cov * _same_group(op, ctx)
+    kept = float(np.trace(along.cov) - within.sum() / n)
+    terms = float(np.trace(along.cov) + np.abs(within).sum() / n)
+    gamma = along.cov.size * np.finfo(float).eps
+    return rms ** 2 * kept / len(along.cov) if kept > gamma * terms else 0.0     # a cancelled sum's rounding is 0
 
 
 EXCHANGEABLE_GROUP = Stated(
@@ -650,7 +683,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
-        ms = _init_statistic(kind, xs[0][0], xs[0].along, n)
+        ms = _init_statistic(op, xs[0][0], xs[0].along, n, ctx)
         eps = _eps(op, ctx)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
@@ -701,7 +734,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        ms = _init_statistic(kind, x.rms, x.along, n)
+        ms = _init_statistic(op, x.rms, x.along, n, ctx)
+        if not ms + eps:
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a zero statistic without eps")
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")

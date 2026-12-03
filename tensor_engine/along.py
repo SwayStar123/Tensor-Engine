@@ -176,6 +176,15 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
     return certified.product([(ms, Fraction(1, 2))]) if ms > 0 else 0.0
 
 
+def sum_across(parts: list[tuple[Along, float]], rms: float, rho: float) -> tuple[float, float]:
+    """(RMS, correlation across positions) of a sum of two independent tensors with derived means (each part: its along
+    and RMS) from its orthogonal reading (``rms``, ``rho``): both gain the cross term of the means, 2 E a E b."""
+    total, cross = sum_rms(parts), 2.0 * math.prod(a.mean * r for a, r in parts)
+    if not cross:
+        return total, rho
+    return total, max(-1.0, min(1.0, (rho * rms * rms + cross) / total ** 2)) if total else 0.0
+
+
 def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:
     """(cos^2, oblique) between each independent summand x_i of y = sum x_i and y, per coordinate (each part: its along
     and RMS): cos^2 = (E x_i^2 + E x_i (E y - E x_i))^2 / (E x_i^2 E y^2), the cross term from the derived means

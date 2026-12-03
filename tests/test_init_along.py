@@ -70,15 +70,15 @@ def _read(weights: str, dropped: bool = False, normed: bool = True) -> Graph:
 def _sum(kind: str) -> Graph:
     """A sum of tensors with means, of fresh maps a and b of the normalised embedding: ``kind`` "gates" (two sigmoid
     gates), "shifted" (a gate plus 1/2), "negated" (a + 1 through an RMSNorm of gain -1, plus b + 1), "dropped" (a
-    gate plus a dropped one, whose mean no rule derives) or "floored" (a LayerNorm, eps 1e-4, of 0.01 a + 3: its
-    centred mean square is its eps)."""
+    gate plus a dropped one, whose mean no rule derives), "floored" (a LayerNorm, eps 1e-4, of 0.01 a + 3: its
+    centred mean square is its eps) or "unresolved" (of 0.01 a + 1e9: its spread is below the mean ratio's rounding)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     e = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     a, b = g.linear(e, d, "W_a"), g.linear(e, d, "W_b")
-    if kind == "floored":
-        y = g.norm(g.offset(g.scale(a, Mono(), "small", base_factor=0.01), "lifted", value=3.0), "sum", gain=False,
-                   kind="layer", eps=1e-4)
+    if kind in ("floored", "unresolved"):
+        lifted = g.offset(g.scale(a, Mono(), "small", base_factor=0.01), "lifted", value=3.0 if kind == "floored" else 1e9)
+        y = g.norm(lifted, "sum", gain=False, kind="layer", eps=1e-4)
     elif kind == "shifted":
         y = g.offset(g.act(a, "sigmoid", name="gate"), "sum", value=0.5)
     elif kind == "negated":
@@ -88,6 +88,21 @@ def _sum(kind: str) -> Graph:
         other = g.act(b, "sigmoid", name="other")
         y = g.add(g.act(a, "sigmoid", name="gate"), g.dropout(other, 0.25, "dropped") if kind == "dropped" else other,
                   "sum")
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _centred_copies(noise: bool) -> Graph:
+    """A LayerNorm over the n copies of the embedding, along their own axis: centred, exact copies vanish; with a fresh
+    map's independent entries added (``noise``) only the map's part is left (eps 1e3: the output's mean square is its
+    centred one / eps, so a fixed group's statistic enters at its mean)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.expand(e, (d, n), "copies", new=(1,))
+    if noise:
+        x = g.add(x, g.linear(g.norm(e, "ln", gain=False), (d, n), "W_noise"), "noisy")
+    y = g.norm(x, "centred", gain=False, kind="layer", over=(n,), **({"eps": 1e3} if noise else {}))
     g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g
 
@@ -141,14 +156,16 @@ CASES = {
     "reused_read": (lambda: _read("reused"), BASE, {"width": 1.0}, {}),
     "bounded_read": (lambda: _read("bounded"), BASE | {"n": 2}, {"width": 1.0}, {}),
     **{f"{kind}_sum": (lambda kind=kind: _sum(kind), BASE, {"width": 1.0}, {})
-       for kind in ("gates", "shifted", "negated", "dropped")},
+       for kind in ("gates", "shifted", "negated", "dropped", "unresolved")},
+    "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
+    "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
     "floored_sum": (lambda: _sum("floored"), BASE | {"d": 512}, {"width": 1.0}, {}),   # wide: its rows' spread is small
 }
 STREAMS = ("multi_stream", "hyper_residual")
 STACKS = (*STREAMS, "attnres")
 # no stack: mup gauge only
 EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection", "gates_sum", "shifted_sum",
-         "negated_sum", "floored_sum")
+         "negated_sum", "floored_sum", "centred_copies", "noisy_copies")
 
 
 @cache
@@ -209,13 +226,12 @@ def test_predicted_init_moments_match_the_executed_model(case, unit):
 
 
 @pytest.mark.parametrize("case", STACKS)
-def test_the_unit_gauge_starts_every_unit_constant_op_of_a_stack_at_unit_scale(case):
-    """And its pass states the stream moments and the Sinkhorn quadrature exactly where the graph has their ops."""
+def test_a_stack_s_unit_gauge_pass_states_what_its_op_constants_read(case):
+    """The stream moments and the Sinkhorn quadrature exactly where the graph has their ops (the constants' executed
+    scale is `test_predicted_init_moments_match_the_executed_model`'s)."""
     model = _model(case, True)
     assert model.op_scale
-    predicted = model.predicted_rms(SEQ)
-    for (op, layer), _ in model.op_scale.items():
-        assert predicted[op.output.name][layer] == pytest.approx(1.0, rel=1e-12), op.output.name
+    model.predicted_rms(SEQ)
     kinds = {op.kind for op in model.graph.ops}
     assert (STREAM_MOMENTS in model.init_stated) == ("mix" in kinds)
     assert (SINKHORN_QUADRATURE in model.init_stated) == ("sinkhorn" in kinds)
@@ -270,6 +286,12 @@ def test_a_sliced_bias_gives_each_entry_its_own_draw():
     draws = np.array(_executed("sliced_read", False)[("read", 0)])
     band = bands.mean_rel(draws, predicted)
     assert band < SHARED_DRAW and abs(draws.mean() / predicted - 1) <= band
+
+
+def test_a_layer_norm_whose_input_s_spread_the_mean_ratio_does_not_resolve_is_refused():
+    """0.01 a + 1e9: 1 - mean^2 rounds to 0, so the centred mean square (1e-4, its eps) is not derived from it."""
+    with pytest.raises(DerivationError, match="sum: its input's spread about its mean"):
+        _model("unresolved_sum", False).predicted_rms(SEQ)
 
 
 def _across(case: str, name: str) -> tuple[np.ndarray, np.ndarray]:

@@ -1,10 +1,8 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rulelang
-from ..along import UNDERIVED_MEAN, elementwise_size, sum_rms, summand_cosines, summed
+from ..along import UNDERIVED_MEAN, elementwise_size, sum_across, summand_cosines, summed
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -174,9 +172,7 @@ class Add(BaseValue, InitRows, Primitive):
             if 0 not in means:
                 ctx.state(UNDERIVED_MEAN)
             return Moments(rms, rho, along)
-        total = sum_rms(parts)
-        across = rho * rms * rms + 2.0 * math.prod(m * x[0] for m, x in zip(means, xs))
-        return Moments(total, max(-1.0, min(1.0, across / total ** 2)) if total else 0.0, along)
+        return Moments(*sum_across(parts, rms, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

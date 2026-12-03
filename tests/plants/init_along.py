@@ -1,7 +1,9 @@
 """Plants of the init moments along fixed axes (`Moments.along`): a read of streams whose second moments along the
-summed axis are not derived, a hyper-residual over fixed-size features and the Sinkhorn quadrature."""
+summed axis are not derived, a hyper-residual over fixed-size features, the Sinkhorn quadrature and a LayerNorm's
+centred mean square."""
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
@@ -10,6 +12,7 @@ from tensor_engine.along import Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.hyper_residual import HyperResidual
+from tensor_engine.primitives.norm import _init_statistic
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tests.plants import calls, guards, Plant
 from tests.test_init_along import SEQ, _model
@@ -47,6 +50,13 @@ def _sinkhorn_unread(logits: Along | None):
     return Sinkhorn()._unread(op, Moments(1.0, 0.0, logits), model.ctx, jacobian=False)
 
 
+def _centred(along: Along, groups: int):
+    """`norm._init_statistic` of the LayerNorm over four copies, its input's entries ``along`` in ``groups`` groups."""
+    model, op = _op("centred_copies", "norm")
+    op = replace(op, attrs=op.attrs | {"over": replace(op.attrs["over"], groups=groups)})
+    return _init_statistic(op, 1.0, along, 4 // groups, model.ctx)
+
+
 PLANTS = {
     "tensor_engine.torch_model:GraphModel._along_refusal": Plant(lambda: _read_refusal(None),
                                                                  lambda: _read_refusal(COPIES)),
@@ -54,4 +64,7 @@ PLANTS = {
         _hyper, ("hyper_residual",), [("fixed_features",)], raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": Plant(lambda: _sinkhorn_unread(None),
                                                                lambda: _sinkhorn_unread(Along(0.0))),
+    # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
+    "tensor_engine.primitives.norm:_init_statistic": guards(
+        _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2)], raises=DerivationError),
 }

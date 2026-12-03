@@ -269,11 +269,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     keys (1-D quadrature); not derived for selected keys, keys correlated across positions, a finite fan-in.
     (c) No along is derived (a read needing it is refused) through: a softmax, an RMS norm over a fixed group, a
     dropout, a fixed axis reshaped out of a growing one, a linear use along a carried fixed axis of uncentred inputs or
-    reusing a fixed-fan-in draw, a route over growing members with fixed feature axes. Stated readings: a
-    hyper-residual of such operands, a Sinkhorn of correlated logits or past 26 x 26, a sum with a summand of
-    underived mean. Unstated, as on master: a mix of independent entries with nonzero means on both sides (orthogonal),
-    a LayerNorm's centred mean square of an input of underived mean (against its eps), the first step's along after a
-    rule that declares none (a `feature_softmax` or `concat` over a fixed axis reads independent).
+    reusing a fixed-fan-in draw, a route over growing members with fixed feature axes. Refused: a LayerNorm of
+    independent entries whose spread about their mean the mean ratio's rounding does not resolve (x + 1e9, and an
+    exact constant), or of correlated entries in groups of a fixed axis (the covariance form of
+    `centred_mean_square` is no claim yet). Stated readings: a hyper-residual of such operands, a Sinkhorn of
+    correlated logits or past 26 x 26, a sum with a summand of underived mean. Unstated, as on master: a mix of
+    independent entries with nonzero means on both sides (orthogonal); a `residual`'s, a `score_bias`'s and a
+    constant bias's sum (the means' cross term read zero: these derive no along, so a LayerNorm of a residual stream
+    reads an underived mean as zero against its eps); a norm's statistic over a fixed-size group read at its mean
+    (Jensen: 0.8 % at 64 entries with eps equal to it); the first step's along after a rule that declares none (a
+    `feature_softmax` or `concat` over a fixed axis reads independent).
     (d) An activation reads its input Gaussian: stated for entries correlated along fixed axes (`GAUSSIAN_ENTRIES`),
     not for its marginal. Straight after a read of copies (a scale mixture: one weight sum per position) or a
     LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts 0.635 against
