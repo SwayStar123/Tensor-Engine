@@ -6189,10 +6189,10 @@ def _state_left(d: Derivation) -> Derivation:
     """What the returned rules leave conditional (`Derivation.opened`: `partly_witnessed_open`) or unmet
     (`Derivation.coupled_unmet`: `desiderata_unresolved`), on the derivation and on the coefficients moved for it
     (`_rule_owners`; an unmet ray with no enforced point: every coefficient)."""
-    on: dict[str, list[str]] = {}
+    on: dict[str, dict[str, None]] = {}     # by reason, its rays (one per row of it: a tensor's init alternatives)
     for ray, opening in d.opened.items():
         for item in opening.items:
-            on.setdefault(item.why, []).append(ray)
+            on.setdefault(item.why, {})[ray] = None
     if on:
         _state_on(d, partly_witnessed_open([f"{why} on {', '.join(rays)}" for why, rays in on.items()]),
                   frozenset().union(*(opening.moved for opening in d.opened.values())))

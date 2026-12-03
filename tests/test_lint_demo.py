@@ -31,10 +31,19 @@ SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for
 # the one block is the last: its attention keeps the image tokens only, which the text queries never reach
 SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
                "19 of input 0")
+
+
+def own_changes(*tensors: str) -> list:
+    """The own changes no witnessed term reaches, met by the order's point only at their bound (`Build.opened`): the
+    rows conditional on no coefficient."""
+    return [("conditional", (), f"{t}'s own change is not below its init scale") for t in tensors]
+
+
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
     # the feed-forward's first projection: only an upper bound reaches its gradient (#484), its eps read from it
     ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
+    *own_changes("model.transformer_blocks.0.ff.net.0.proj.bias"),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
     # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
@@ -80,6 +89,7 @@ QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projectio
 # part (`gain_param_gradient`'s first term) is an upper bound only, n^1/2 above the witnessed noise term (OLMoE's norms
 # span the whole width: no copies)
 QK_NORM_ONE_SIDED = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq"))
+QWEN3_NORMED = own_changes("mul_6", "mul_8")        # the per-head q / k norm gains' products
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
@@ -112,9 +122,9 @@ def undetermined(dense, members):
 STARVED = "falls as experts^-1, and these rules do not follow it: `training=` leaves their lr, weight_decay undetermined"
 
 
-def raw_experts(*one_sided):
+def raw_experts(*one_sided, conditional=()):
     return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-            ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+            ("starved", EXPERTS, STARVED), *one_sided, *conditional, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
             *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
@@ -123,8 +133,8 @@ ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
-def normalized_experts(*one_sided):
-    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+def normalized_experts(*one_sided, conditional=()):
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *conditional, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
             *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
@@ -142,12 +152,16 @@ BIAS_UNCHECKED = ("unchecked", (), "liveness: the graph loads module buffers "
                   f"[{MOE_LAYER + 'mlp.gate.e_score_correction_bias'!r}], whose values it does not hold")
 
 
-def sigmoid_routed(attention: tuple) -> list:
+def sigmoid_routed(attention: tuple, conditional: list) -> list:
     """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): liveness
     unchecked (the bias is a buffer of the block, whose value per layer the trace does not hold), the router's margin,
-    read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one group
-    per layer with the ``attention`` projections (no q / k norms)."""
-    return [BIAS_UNCHECKED, MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
+    read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), the ``conditional`` rows,
+    then the gauges, one group per layer with the ``attention`` projections (no q / k norms)."""
+    return [BIAS_UNCHECKED, MARGIN, *conditional, *sigmoid_gauges(attention)]
+
+
+def sigmoid_gauges(attention: tuple) -> list:
+    return [MOE_GAUGES[0], ("gauge", tuple(sorted((
         MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "post_attention_layernorm.weight",
             *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
@@ -155,7 +169,8 @@ def sigmoid_routed(attention: tuple) -> list:
 
 
 GLM_ATTENTION = tuple(f"{p}_proj" for p in "koqv")
-GLM_FINDINGS = sigmoid_routed(GLM_ATTENTION)
+GLM_NORM = own_changes("rms_norm_2")      # its q / k norm's own change
+GLM_FINDINGS = sigmoid_routed(GLM_ATTENTION, GLM_NORM)
 # GLM-4-MoE's dense parameters: the shared expert's, no q / k norms
 GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
     MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
@@ -163,7 +178,8 @@ GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", M
         f"self_attn.{q}.weight" for q in GLM_ATTENTION))))))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
-SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
+SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *GLM_NORM, HELD_ROUTER,
+                   *sigmoid_gauges(GLM_ATTENTION),
                    *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
 # the enforced solve still violates nondegenerate on these rays, so the order's point is kept (`coupled_unmet`): its
 # coefficients fail a desideratum, and with no rule the enforced point moved, every one is named
@@ -202,14 +218,17 @@ EXPECTED = {
         MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "mlp.experts.down_proj",
             *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, *QWEN3_NORMED, *ROUTED_GAUGES,
+                     *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, *unresolved(WIDTH_RAYS), MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED)],
-    "hf_qwen3_moe_normalized_experts": [*unresolved(EXPERT_RAYS), *normalized_experts(QK_NORM_ONE_SIDED)],
+    "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED, conditional=QWEN3_NORMED)],
+    "hf_qwen3_moe_normalized_experts": [*unresolved(EXPERT_RAYS), *normalized_experts(QK_NORM_ONE_SIDED,
+                                                                                      conditional=QWEN3_NORMED)],
     "hf_olmoe_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *raw_experts()],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
-    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj"),
+                                     own_changes("rms_norm_2", "rms_norm_3")),
     "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,

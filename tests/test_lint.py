@@ -854,7 +854,13 @@ def test_traced_fused_key_bias_slice_is_redundant(bias):
     reason, *rest = INVARIANT_SLICE
     redundant = [("redundant", ("qkv.bias",), reason.format("n12 [4-7]", SDPA), *rest)] if bias else []
     assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[len(found) - len(redundant):]] == redundant
+    # with the bias, enforcing the scores read on the width still violates it: the order's point is kept, moving no
+    # rule, so every coefficient is named
+    unresolved = [("unresolved", ("embed.weight", "head.weight", "qkv.bias", "qkv.weight"),
+                   "order solution kept: the enforced solution still violates nondegenerate (the desiderata are not "
+                   "shown unattainable)")] if bias else []
     assert [(f.kind, f.params, f.reason) for f in found[:len(found) - len(redundant)]] == [
+        *unresolved,
         ("vanishing", ("qkv.weight",), "attend 'scaled_dot_product_attention' reads its head-specific score part "
                                        "'scaled_dot_product_attention_scores' below its trained scale"),   # 2 heads
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "

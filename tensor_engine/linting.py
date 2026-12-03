@@ -251,11 +251,11 @@ def _unresolved(derivation) -> list[Finding]:
 
 def _conditional(derivation) -> list[Finding]:
     """Desiderata met only at their necessary form (`Derivation.opened`), on the coefficients moved for them."""
-    rays: dict[str, list[str]] = {}
+    rays: dict[str, dict[str, None]] = {}      # by reason, its rays (one per row of it: a tensor's init alternatives)
     moved: dict[str, frozenset] = {}
     for ray, opening in derivation.opened.items():
         for item in opening.items:
-            rays.setdefault(item.why, []).append(ray)
+            rays.setdefault(item.why, {})[ray] = None
             moved[item.why] = moved.get(item.why, frozenset()) | opening.moved
     return [Finding("conditional", _owners(derivation, moved[why]),
                     f"{why}: met only where its upper-only terms' net contribution reaches the required threshold",
