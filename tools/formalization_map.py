@@ -1002,6 +1002,24 @@ ASSUMPTION_DISPOSITIONS = {
     "collision P_eff ceiling": ("numerical bound, stated — a lookup read's cotangent-free bracket [1/T, E c_max / T] "
                                 "at init (`effective_positions.ceiling`), E c_max by a union bound on exact binomial "
                                 "tails, proved in the docstring, not in Lean"),
+    "correlated uses": ("bracket, proved in the docstring, not in Lean — a read whose uses structure does not show "
+                        "uncorrelated has P_eff >= 1 only (`effective_positions.correlated`); its routed count's "
+                        "upper end decides only under declared isotropic cotangents, else it is conditional"),
+    "cotangent premise not established": ("stated caveat — fresh randomness or a shared readout between the read "
+                                          "and its loss (`effective_positions._downstream`) leaves its cotangent "
+                                          "law unestablished by structure"),
+    "declared cotangent law": ("user declaration — the cotangent law given to `finite_width.counted` "
+                               "(`WHITE_COTANGENTS` or `ISOTROPIC_COTANGENTS`), not derived from the graph"),
+    "declared data law": ("user declaration — a `DataLaw` given to `finite_width.counted` declares its dense data "
+                          "inputs' positions i.i.d. (`effective_positions.DECLARED_DATA`), not derived"),
+    "isotropic cotangents": ("conditional modelling assumption, not proved — a read's cotangent covariance is "
+                             "isotropic across its uses and independent of its inputs, so P_eff <= the routed count; "
+                             "decides only where the user declares it"),
+    "undeclared premises": ("stated caveat — the value a lookup read would take under premises the user has not "
+                            "declared is reported as `EffectivePositions.conditional`, never deciding"),
+    "white cotangents": ("conditional modelling assumption, not proved — independent equal-variance Gaussian "
+                         "cotangents plus a target-law mean, the closure `effective_positions.collisions` evaluates; "
+                         "decides only where the user declares it with the token and target laws"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
