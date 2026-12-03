@@ -661,13 +661,14 @@ MISSES += (
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: the kv / c norms' width crossovers have no derived location "
-         "(`Rule.past_crossover`), so no width target is applied; behind it, no init moment for the top-k keymasks and "
-         "the shared K = V attends (the mHC reads and the indexer's head sums derive)",
+         "(`Rule.past_crossover`), so no width target is applied",
          "the norms: no base value from the mHC stream on (a floored norm's premised lower side would place the kv "
-         "norms, unconfirmed on the release path; `pool` has no lower side for c_norm); the keymasks: a selector "
-         "reading the scores' keys (exact where the queries are a fresh normed draw the selector does not read and the "
-         "keys are normed: no rule decides it); the attends: values that are the scores' keys (the selected keys' Gram "
-         "and keys correlated across positions are not derived)",
+         "norms, unconfirmed on the release path; `pool` has no lower side for c_norm). Behind it, as "
+         "tests/test_frontier_replicas_deepseek_v41_adam.py's init-moments test observes, no init moment for the "
+         "top-k keymasks (a selector reading the scores' keys: exact where the queries are a fresh normed draw the "
+         "selector does not read and the keys are normed, which no rule decides) and the shared K = V attends (the "
+         "selected keys' Gram and keys correlated across positions are not derived); the mHC reads and the indexer's "
+         "head sums derive",
          "todo O26 (the norms' locations) and O20 'Init moments beyond second moments along an axis'",
          "undetermined past crossover at width an underived ratio"),
 )
