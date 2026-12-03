@@ -26,7 +26,7 @@ from functools import lru_cache
 import numpy as np
 
 from .errors import QuadratureRefused
-from .float_intervals import PI, Box, LOG1P_REACH, log_one_minus, one_minus_exp, positive_inner, positive_sum, up
+from .float_intervals import PI, Box, LOG1P_REACH, down, log_one_minus, one_minus_exp, positive_inner, positive_sum, up
 from .softmax_moments import (INNER, MAX_RMS, TAIL, Certified, Row, Table, _complement, _log_sum, _relative_strip,
                               _tail, _tilted, _upper_log_f, flat, inner, power_sum)
 
@@ -120,36 +120,37 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
     j = np.arange(lo, hi + 1)
     k = np.arange(-rule.count, rule.count + 1)
     own = j[:, None] * rule.divide + k[None, :] * rule.multiple
-    other = j[:, None] * rule.divide + np.sign(rho) * k[None, :] * rule.multiple if rho else own
+    other = j[:, None] * rule.divide + int(np.sign(rho)) * k[None, :] * rule.multiple if rho else own
     weights = Box(rule.weights.lo[None, :], rule.weights.hi[None, :])
     u = Box.of(j * STEP)
     b2 = _independent_variance(sigma, rho)
     # sqrt P_i at v = u - D: P_i(v) = e^(2 i v) phi_2i(2 e^v)
     below = j - DROP
-    root = {i: ((outer.read(2 * i, below) + Box.of(below * STEP) * float(2 * i)) * 0.5).exp().hi for i in (0, 1)}
+    root = {i: ((outer.read(2 * i, below) + Box.of(below * STEP) * float(2 * i)) * 0.5).exp() for i in (0, 1)}
+    half_eta = Box.of(rule.eta).square() * 0.5
     found = {}
     for i in (0, 1):
         for jj in (0, 1):
             total = positive_inner(table.read(i, own) * weights, table.read(jj, other))
-            strip = up(rule.strip * Box.of(rule.eta ** 2 / 2 + (i + jj) * DROP * STEP).exp().hi
-                       * np.outer(root[i], root[jj]))
-            crude = rule.tails[0] * (math.exp(-i) * math.exp(-jj) if i or jj else 1.0)
+            strip = (Box.of(rule.strip) * (half_eta + float((i + jj) * DROP) * STEP).exp()
+                     * root[i][:, None] * root[jj][None, :]).hi
+            crude = rule.tails[0] * Box.of(-float(i + jj)).exp() if i or jj else rule.tails[0]       # e^-i e^-j
             tilt = i + jj if rho >= 0 else abs(i - jj)
             scaled = (u[:, None] * float(i) + u[None, :] * float(jj) + b2 * float((i + jj) / 2)).exp() \
                 * rule.tails[tilt]
-            left_out = np.minimum(up(crude.hi), scaled.hi)
-            found[i, jj] = Box(np.maximum(total.lo - strip, 0.0), up(up(total.hi + strip) + left_out)).log()
+            left_out = np.minimum(crude.hi, scaled.hi)
+            found[i, jj] = Box(np.maximum(down(total.lo - strip), 0.0), up(up(total.hi + strip) + left_out)).log()
     # 1 - X_00 by its positive complement, accurate where X_00 is near 1
     single = positive_sum(table.read(-1, own) * weights)
     complement = positive_inner(table.read(0, own) * weights, table.read(-1, other)) \
         + Box(single.lo[:, None], single.hi[:, None])
     left_out = np.minimum(rule.tails[0].hi, ((u + b2 * 0.5).exp() * rule.tails[1]).hi)
-    s_q = up(rule.strip * up((Box.of(4.0) * Box.of(rule.eta ** 2 / 2).exp() / ONE_MINUS_E).hi))
-    if not s_q < 1:
+    s_q = Box.of(rule.strip) * 4.0 * half_eta.exp() / ONE_MINUS_E
+    if not s_q.hi < 1:
         raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: a c-strip bound of 1 or "
                                 "more")
-    complement = Box(complement.lo / up(1.0 + s_q),
-                     up(up(complement.hi + up(np.add.outer(left_out, left_out))) / (1.0 - s_q)))
+    spill = Box.of(left_out)[:, None] + Box.of(left_out)[None, :]
+    complement = Box((complement / (1.0 + Box.of(s_q.hi))).lo, ((complement + spill) / (1.0 - Box.of(s_q.hi))).hi)
     small = complement.hi <= LOG1P_REACH
     via = log_one_minus(Box(np.where(small, complement.lo, 0.0), np.where(small, complement.hi, 0.0)))
     direct = found[0, 0]
@@ -162,15 +163,17 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
 def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
     """E[prod_e p_e^a_e q_e^b_e] over len(``pattern``) distinct entries, ``pattern`` the (a_e, b_e) in {0, 1}^2, A = Sum a,
     B = Sum b >= 1, enclosed (module docstring)."""
-    if not (0 < sigma < math.inf and -1 <= rho <= 1 and len(pattern) <= n):
-        raise ValueError(f"pair moment of {pattern} over {n} entries at logit RMS {sigma} and correlation {rho}")
     big_a, big_b = sum(a for a, _ in pattern), sum(b for _, b in pattern)
+    if not (0 < sigma < math.inf and -1 <= rho <= 1 and len(pattern) <= n and big_a >= 1 and big_b >= 1
+            and set(pattern) <= {(0, 0), (0, 1), (1, 0), (1, 1)}):
+        raise ValueError(f"pair moment of {pattern} over {n} entries at logit RMS {sigma} and correlation {rho}")
     # log of the product moves by a_e - A p_e (b_e - B q_e), at most A (B), per logit; Hoelder over the two rows
     near = flat(1.0 / Box.of(float(n)) ** (big_a + big_b), n * (big_a + big_b), n * (big_a ** 2 + big_b ** 2), sigma)
     if near is not None:
         return near
-    if sigma > MAX_RMS:
-        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}: beyond the quadrature's reach ({MAX_RMS:g})")
+    if sigma > MAX_RMS or max(big_a, big_b) > 18:
+        raise QuadratureRefused(f"pair moment {pattern} at logit RMS {sigma:g}: beyond the quadrature's reach (RMS "
+                                f"{MAX_RMS:g}, 18 weights of a row)")
     rest = n - len(pattern)
     outer = _outer_table(sigma)
     constant = -(LOG_FACTORIAL[big_a - 1] + LOG_FACTORIAL[big_b - 1])
@@ -227,10 +230,10 @@ def pair_moment(n: int, sigma: float, rho: float, pattern: tuple) -> Certified:
             raise QuadratureRefused(f"pair moment {pattern} over {n} entries: no decaying majorant of the outer tails")
     d = 1.2
     strip = _relative_strip((1.0 / (1.0 - Box.of(d).square() * 0.5)).log() * float(max(big_a, big_b)), d, STEP)
-    s = up(2 * strip.hi + strip.hi * strip.hi)
+    s = (Box.of(strip.hi) * (2.0 + Box.of(strip.hi))).hi
     # by rows, then their sums: (rows + columns) u of roundoff, not rows x columns
     total = positive_sum(positive_sum(Box(np.maximum(value.lo, 0.0), value.hi))) * (Box.of(STEP) * STEP)
-    extra = up(Box.of(float(outside)).exp().hi * STEP * STEP)
+    extra = (Box.of(float(outside)).exp() * (STEP * STEP)).hi
     if not s < 1:
         raise QuadratureRefused("pair moments: an outer strip bound of 1 or more")
     low = max(float((total / (1.0 + Box.of(s))).lo), 0.0)
