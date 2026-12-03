@@ -62,6 +62,11 @@ def tagging(claims: frozenset[str], axes: dict | None = None) -> Iterator[Taggin
         _TAGGING.reset(token)
 
 
+def active() -> bool:
+    """Whether a `tagging` block is open: its readings must run to be tagged and counted (`rule_memo._live`)."""
+    return _TAGGING.get() is not None
+
+
 def phase(name: str) -> Callable:
     """A rule entry point (its first argument the op) whose readings are made at that op in phase ``name``."""
     def decorate(fn):

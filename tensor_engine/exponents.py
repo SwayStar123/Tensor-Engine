@@ -212,12 +212,13 @@ _BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
 
 
 def scale_context_key() -> tuple:
-    """Key `_BUDGET`, `_FREE_BUDGET`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
+    """Key `_BUDGET`, `_FREE_BUDGET`, `_SWEPT`, `_FREE`, `_KEYED`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget
+    message.
     Replay checks `search_steps_remaining()` and bypasses `_MAX_HOOK` via `maxes_hooked()`."""
     counter = _STEPS.get()
     search = None if counter is None or counter.limit is None else counter.why
-    return (MAX_MONOMIALS, _BUDGET.get(), _FREE_BUDGET.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
-            search, tuple(AXIS_SYMBOLS.items()))
+    return (MAX_MONOMIALS, _BUDGET.get(), _FREE_BUDGET.get(), _SWEPT.get(), _FREE.get(), _KEYED.get(), _EXACT.get(),
+            _MESSAGE.get(), search, tuple(AXIS_SYMBOLS.items()))
 
 
 @contextmanager

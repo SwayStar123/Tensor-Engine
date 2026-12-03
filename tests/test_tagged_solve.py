@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import torch
 
-from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_for, parameterize, premise_tags, solve,
-                           tagged_solve, torch_ops)
+from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_for, parameterize, premise_tags,
+                           rule_memo, solve, tagged_solve, torch_ops)
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims.core import shifted
 from tensor_engine.exponents import Mono, Var, mono_max
@@ -316,3 +316,20 @@ def test_the_falsifiers_refuse_only_what_test_b_keeps():
                 tag = why.removeprefix("whole solve: test B keeps ").split(" (")[0]
                 assert tag in release(lp, ({axis.index[Var(kind, name)]: Fraction(1)}, Fraction(0))).kept
     assert fast
+
+
+def test_no_memoised_rule_call_crosses_a_premise_tagging():
+    """A computation `rule_memo.once` (the stream fixed points' `OnceMemo` alike) recorded outside a premise tagging is
+    run anew inside one, and one run inside is not recorded (`rule_memo._live`): no reading is replayed past the tags."""
+    runs = []
+
+    def compute():
+        runs.append(premise_tags.active())
+        return len(runs)
+    with rule_memo.scope(fresh=True):
+        key = ("a computation",)
+        assert rule_memo.once(key, None, compute) == 1 and rule_memo.once(key, None, compute) == 1     # replayed
+        with premise_tags.tagging(tagged_solve.CLAIMS):
+            assert rule_memo.once(key, None, compute) == 2 and rule_memo.once(("inside",), None, compute) == 3
+        assert rule_memo.once(("inside",), None, compute) == 4
+    assert runs == [False, True, True, False]

@@ -135,6 +135,7 @@ RECORDS = {
         "coupled_unmet", "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning",
         "uniqueness_report", "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach",
         "exchanges", "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
+        "traced",       # the final solve `tagged_solve` rebuilds: verification's input, not executed
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 
